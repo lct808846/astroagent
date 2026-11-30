@@ -1,6 +1,6 @@
 ---
 name: celestial-identification-field-query
-description: 当用户提供天体名称、星表编号或 ICRS 坐标，要求确认天体身份、坐标、光谱型或检索 Gaia DR3 视场候选源及天体测量统计时使用。
+description: 当用户提供天体名称、星表编号或 ICRS 坐标，要求确认天体身份、坐标、光谱型或检索全站天文数据库、Gaia DR3 视场候选源及天体测量统计时使用。
 metadata:
   title: 天体识别与视场查询
   version: "1.0.0"
@@ -9,6 +9,8 @@ metadata:
     - query_simbad
     - query_gaia
     - query_vizier
+    - find_shared_catalogs
+    - prepare_shared_catalog_action
   intent_keywords:
     - simbad
     - gaia

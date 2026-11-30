@@ -2,10 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import { api, apiUrl, download, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
+import { tablesApi } from '../api/tables'
 import { useAttachments } from '../stores/attachments'
 import { useDirectPlots } from '../stores/directPlots'
 import { useProjects } from '../stores/projects'
-import type { ArtifactInfo, ChatAttachment, Manifest, PlotSpec, Turn } from '../types'
+import { getConversationResultView, setConversationResultView, type SavedResultViewState } from '../conversation-panel-state'
+import type { AnalysisDataset, ArtifactInfo, ChatAttachment, Manifest, PlotSpec, Turn } from '../types'
 import ArtifactFileViewer, { type ArtifactPreviewItem } from './ArtifactFileViewer.vue'
 import ComputeResultPanel from './ComputeResultPanel.vue'
 import PlotResultPanel from './PlotResultPanel.vue'
@@ -599,6 +601,7 @@ const hasAnyConversationItems = computed(() =>
   conversationPlotEntries.value.some(item => !!item.runId) ||
   runningDirectPlots.value.length > 0 ||
   conversationTableEntries.value.some(item => !!item.runId || !!item.datasetId) ||
+  projectDatasets.value.length > 0 ||
   conversationQueryEntries.value.length > 0 ||
   Boolean(artifact.value?.figures?.length),
 )
@@ -614,6 +617,36 @@ const effectivePlotRunId = computed(() => activePlotRunId.value || props.plotRun
 const effectiveTableProjectId = computed(() => activeTableProjectId.value || props.projectId || projectsStore.activeProjectId || projectsStore.defaultProjectId || '')
 const effectiveTableDatasetId = computed(() => activeTableDatasetId.value || props.tableDatasetId || '')
 const effectiveTableRunId = computed(() => activeTableRunId.value || props.tableRunId || '')
+
+const projectDatasets = ref<AnalysisDataset[]>([])
+let projectDatasetsSeq = 0
+
+async function refreshProjectDatasets() {
+  const pid = effectiveTableProjectId.value
+  if (isStandaloneSnapshot.value || !pid) {
+    projectDatasets.value = []
+    return
+  }
+  const seq = ++projectDatasetsSeq
+  try {
+    const page = await tablesApi.list(pid)
+    if (seq === projectDatasetsSeq) {
+      projectDatasets.value = page.datasets || []
+    }
+  } catch {
+    if (seq === projectDatasetsSeq) {
+      projectDatasets.value = []
+    }
+  }
+}
+
+watch(
+  [effectiveTableProjectId, () => props.focusNonce, () => props.tableDatasetId],
+  () => {
+    void refreshProjectDatasets()
+  },
+  { immediate: true },
+)
 
 const dynamicHeading = computed(() => {
   if (props.heading) return props.heading
@@ -814,6 +847,123 @@ function resetArtifact() {
   error.value = ''
 }
 
+const persistScopeId = computed(() =>
+  isStandaloneSnapshot.value || props.projectScopedBrowse ? '' : (props.conversationId || props.turn?.conversation_id || ''),
+)
+const activeScopeKey = computed(() =>
+  isStandaloneSnapshot.value
+    ? `snap:${props.artifactPath || ''}:${props.turn?.turn_id || ''}`
+    : (props.conversationId || props.turn?.conversation_id || ''),
+)
+let suppressPersist = false
+let hydratedConversationId = ''
+let pendingTurnRestoreCid = ''
+let lastAppliedTurnCid = ''
+
+function canShowTurnView(targetView: ResultViewKey, turn: Turn | null | undefined): boolean {
+  if (!turn?.response) return false
+  if (targetView === 'gaia') return Boolean(turn.response.gaia_results?.length)
+  if (targetView === 'vizier') return Boolean(turn.response.vizier_results?.length)
+  if (targetView === 'ads') return Boolean(turn.response.literature_results?.length)
+  if (targetView === 'simbad') return Boolean(turn.response.results?.length)
+  if (targetView === 'export') {
+    return Boolean(
+      !props.disableExport &&
+      (
+        turn.response.gaia_results?.length ||
+        turn.response.vizier_results?.length ||
+        turn.response.literature_results?.length ||
+        turn.response.results?.length
+      ),
+    )
+  }
+  return true
+}
+
+function applySavedView(cid: string, saved: SavedResultViewState): 'applied' | 'waiting_turn' | 'fallback' {
+  if (saved.view === 'overview') {
+    view.value = 'overview'
+    return 'applied'
+  }
+  if (saved.view === 'tables') {
+    activeTableProjectId.value = saved.tableProjectId || props.projectId || projectsStore.activeProjectId || projectsStore.defaultProjectId || ''
+    activeTableDatasetId.value = saved.tableDatasetId || ''
+    activeTableRunId.value = saved.tableRunId || ''
+    view.value = 'tables'
+    return 'applied'
+  }
+  if (saved.view === 'compute') {
+    activeComputeProjectId.value = saved.computeProjectId || props.projectId || ''
+    activeComputeTaskId.value = saved.computeTaskId || ''
+    view.value = 'compute'
+    return 'applied'
+  }
+  if (saved.view === 'plot') {
+    activePlotProjectId.value = saved.plotProjectId || props.projectId || ''
+    activePlotRunId.value = saved.plotRunId || ''
+    activePlotTitle.value = saved.plotTitle || ''
+    activePlotFiles.value = saved.plotFiles ? [...saved.plotFiles] : []
+    view.value = 'plot'
+    return 'applied'
+  }
+  if (saved.view === 'files') {
+    activeFileId.value = saved.activeFileId || ''
+    activeFileScope.value = saved.activeFileScope || 'all'
+    view.value = 'files'
+    return 'applied'
+  }
+
+  const matchingTurns = conversationTurns.value.filter(t => t.conversation_id === cid)
+  if (!matchingTurns.length) return 'waiting_turn'
+  const targetTurn =
+    (saved.turnId ? matchingTurns.find(t => t.turn_id === saved.turnId) : null) ||
+    (props.turn?.conversation_id === cid ? props.turn : matchingTurns.at(-1))
+  if (!targetTurn || !canShowTurnView(saved.view, targetTurn)) return 'fallback'
+  if (props.turn?.turn_id !== targetTurn.turn_id) {
+    pendingOverviewTarget = saved.view
+    emit('select-turn', targetTurn.turn_id)
+  }
+  const gaiaLen = targetTurn.response?.gaia_results?.length || 0
+  if (saved.gaiaIndex !== undefined && gaiaLen > 0) {
+    index.value = Math.min(saved.gaiaIndex, gaiaLen - 1)
+  }
+  const vizierLen = targetTurn.response?.vizier_results?.length || 0
+  if (saved.vizierIndex !== undefined && vizierLen > 0) {
+    vizierIndex.value = Math.min(saved.vizierIndex, vizierLen - 1)
+  }
+  view.value = saved.view
+  return 'applied'
+}
+
+function persistCurrentView() {
+  if (suppressPersist) return
+  const cid = persistScopeId.value
+  if (!cid) return
+  if (props.turn && props.turn.conversation_id !== cid) return
+  if (pendingTurnRestoreCid === cid) {
+    pendingTurnRestoreCid = ''
+    hydratedConversationId = cid
+  }
+  if (hydratedConversationId !== cid) return
+  setConversationResultView(cid, {
+    view: view.value,
+    turnId: props.turn?.conversation_id === cid ? props.turn.turn_id : undefined,
+    gaiaIndex: index.value,
+    vizierIndex: vizierIndex.value,
+    activeFileId: activeFileId.value || undefined,
+    activeFileScope: activeFileScope.value,
+    computeProjectId: activeComputeProjectId.value || undefined,
+    computeTaskId: activeComputeTaskId.value || undefined,
+    plotProjectId: activePlotProjectId.value || undefined,
+    plotRunId: activePlotRunId.value || undefined,
+    plotTitle: activePlotTitle.value || undefined,
+    plotFiles: activePlotFiles.value.length ? [...activePlotFiles.value] : undefined,
+    tableProjectId: activeTableProjectId.value || undefined,
+    tableDatasetId: activeTableDatasetId.value || undefined,
+    tableRunId: activeTableRunId.value || undefined,
+  })
+}
+
 function syncDefaultView() {
   if (props.focusKind === 'compute' && (props.projectScopedBrowse || props.computeTaskId || executedComputeTaskIds.value.length)) {
     activeComputeProjectId.value = props.projectId || ''
@@ -883,9 +1033,12 @@ function syncDefaultView() {
 }
 
 watch(
-  [() => props.conversationId, () => props.turn?.conversation_id],
+  activeScopeKey,
   () => {
+    suppressPersist = true
     pendingOverviewTarget = null
+    pendingTurnRestoreCid = ''
+    lastAppliedTurnCid = ''
     resetArtifact()
     index.value = 0
     page.value = 0
@@ -903,7 +1056,42 @@ watch(
     activeTableProjectId.value = ''
     activeTableDatasetId.value = ''
     activeTableRunId.value = ''
-    syncDefaultView()
+
+    const cid = persistScopeId.value
+    if (cid) {
+      const saved = getConversationResultView(cid)
+      if (saved) {
+        const outcome = applySavedView(cid, saved)
+        if (outcome === 'applied') {
+          hydratedConversationId = cid
+          if (props.turn?.conversation_id === cid) {
+            lastAppliedTurnCid = cid
+          }
+        } else if (outcome === 'waiting_turn') {
+          pendingTurnRestoreCid = cid
+          hydratedConversationId = ''
+          view.value = 'overview'
+        } else {
+          syncDefaultView()
+          hydratedConversationId = cid
+          if (props.turn?.conversation_id === cid) {
+            lastAppliedTurnCid = cid
+          }
+        }
+      } else if (props.turn?.conversation_id === cid) {
+        syncDefaultView()
+        hydratedConversationId = cid
+        lastAppliedTurnCid = cid
+      } else {
+        pendingTurnRestoreCid = cid
+        hydratedConversationId = ''
+        view.value = 'overview'
+      }
+    } else {
+      hydratedConversationId = ''
+      syncDefaultView()
+    }
+    suppressPersist = false
   },
   { immediate: true },
 )
@@ -917,21 +1105,85 @@ watch(
     vizierIndex.value = 0
     vizierPage.value = 0
     kinds.value = []
+    const cid = persistScopeId.value
+    if (cid && props.turn && props.turn.conversation_id !== cid) return
     if (pendingOverviewTarget) {
       const target = pendingOverviewTarget
       pendingOverviewTarget = null
+      suppressPersist = true
       view.value = target
+      if (cid) {
+        hydratedConversationId = cid
+        lastAppliedTurnCid = cid
+      }
+      suppressPersist = false
+      persistCurrentView()
       return
     }
+    if (cid && pendingTurnRestoreCid === cid && props.turn?.conversation_id === cid) {
+      pendingTurnRestoreCid = ''
+      suppressPersist = true
+      const saved = getConversationResultView(cid)
+      if (!saved || applySavedView(cid, saved) === 'fallback') {
+        syncDefaultView()
+      }
+      hydratedConversationId = cid
+      lastAppliedTurnCid = cid
+      suppressPersist = false
+      return
+    }
+    if (cid && hydratedConversationId === cid && props.turn?.conversation_id === cid && lastAppliedTurnCid !== cid) {
+      lastAppliedTurnCid = cid
+      return
+    }
+    if (cid && props.turn?.conversation_id === cid) {
+      lastAppliedTurnCid = cid
+    }
     syncDefaultView()
+    if (cid) {
+      hydratedConversationId = cid
+      persistCurrentView()
+    }
   },
 )
 
 watch(
-  [() => props.focusKind, () => props.focusNonce, () => props.focusBatchIndex, () => props.computeTaskId, () => props.plotRunId, () => props.tableDatasetId, () => props.tableRunId, () => props.projectScopedBrowse],
+  () => props.focusNonce,
   () => {
+    pendingTurnRestoreCid = ''
     syncDefaultView()
+    const cid = persistScopeId.value
+    if (cid) {
+      hydratedConversationId = cid
+      if (props.turn?.conversation_id === cid) {
+        lastAppliedTurnCid = cid
+      }
+      persistCurrentView()
+    }
   },
+)
+
+watch(
+  [
+    view,
+    index,
+    vizierIndex,
+    activeFileId,
+    activeFileScope,
+    activeComputeProjectId,
+    activeComputeTaskId,
+    activePlotProjectId,
+    activePlotRunId,
+    activePlotTitle,
+    activePlotFiles,
+    activeTableProjectId,
+    activeTableDatasetId,
+    activeTableRunId,
+  ],
+  () => {
+    persistCurrentView()
+  },
+  { deep: true },
 )
 
 watch([index, kinds], resetArtifact, { deep: true })
@@ -1166,6 +1418,30 @@ async function save() {
                 <span class="overview-row-copy">
                   <strong>{{ file.name }}</strong>
                   <small>{{ file.subtitle }}</small>
+                </span>
+                <span class="overview-row-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Saved Tables / Copied Catalogs in THIS Project / Personal Space -->
+          <section v-if="projectDatasets.length" class="overview-group">
+            <header class="overview-group-head">
+              <span>空间数据表</span>
+              <em>{{ projectDatasets.length }}</em>
+            </header>
+            <div class="overview-list">
+              <button
+                v-for="ds in projectDatasets"
+                :key="ds.id"
+                type="button"
+                class="overview-row"
+                @click="openTablesView(effectiveTableProjectId, ds.id)"
+              >
+                <span class="overview-row-badge is-gaia">表</span>
+                <span class="overview-row-copy">
+                  <strong>{{ ds.name }}</strong>
+                  <small>{{ ds.row_count.toLocaleString('zh-CN') }} 行 · {{ ds.column_count }} 列 · {{ ds.format.toUpperCase() }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>

@@ -18,7 +18,7 @@ from starlette.websockets import WebSocketDisconnect
 from test_identity_security import otp
 
 from astroagent.auth_config import AuthSettings
-from astroagent.auth_store import AuthStore
+from astroagent.auth_store import AuthStore, generate_invite_code, normalize_invite_code
 from astroagent.config import LocalSettings
 from astroagent.errors import ServiceError
 
@@ -101,8 +101,25 @@ def mail_token(client, email):
     return parse_qs(urlsplit(payload["url"]).fragment)["token"][0]
 
 
+def seed_invite(client, code=None, *, max_uses=None, expires_at=None):
+    display = normalize_invite_code(code) if code else generate_invite_code()
+    with client.store.connect() as db:
+        db.execute(
+            "INSERT INTO public.auth_invites "
+            "(id, code_key, code_display, note, max_uses, expires_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (str(uuid4()), display, display, "test", max_uses, expires_at),
+        )
+    return display
+
+
 def account(client, email="observer@example.org", *, login=True):
-    response = post(client, "auth/register", {"email": email, "request_id": str(uuid4())})
+    invite = seed_invite(client, max_uses=1)
+    response = post(
+        client,
+        "auth/register",
+        {"email": email, "request_id": str(uuid4()), "invite_code": invite},
+    )
     assert response.status_code == 200, response.text
     token = mail_token(client, email)
     response = post(client, "auth/activate/confirm", {"token": token})
@@ -365,7 +382,7 @@ def test_all_business_routes_deny_anonymous_before_body(identity_client):
 def test_registration_scanner_replay_and_cookie_policy(identity_client):
     client = identity_client
     email, request_id = "observer@example.org", str(uuid4())
-    body = {"email": email, "request_id": request_id}
+    body = {"email": email, "request_id": request_id, "invite_code": seed_invite(client)}
     assert post(client, "auth/register", body).status_code == 200
     token = mail_token(client, email)
     assert client.get("/activate#token=" + token).status_code == 401
@@ -397,7 +414,11 @@ def test_registration_scanner_replay_and_cookie_policy(identity_client):
 def test_csrf_origin_body_limit_and_error_redaction(identity_client):
     client = identity_client
     csrf = client.get("/api/v1/auth/csrf").json()["csrf_token"]
-    body = {"email": "observer@example.org", "request_id": str(uuid4())}
+    body = {
+        "email": "observer@example.org",
+        "request_id": str(uuid4()),
+        "invite_code": "SF-CSRF-TEST",
+    }
     assert client.post("/api/v1/auth/register", json=body).status_code == 403
     assert (
         client.post(
@@ -525,7 +546,15 @@ def test_wrong_key_and_lost_lock_fail_closed(identity_client):
 
 def test_encrypted_outbox_submission_and_expired_mail(identity_client, monkeypatch):
     client = identity_client
-    post(client, "auth/register", {"email": "observer@example.org", "request_id": str(uuid4())})
+    post(
+        client,
+        "auth/register",
+        {
+            "email": "observer@example.org",
+            "request_id": str(uuid4()),
+            "invite_code": seed_invite(client),
+        },
+    )
     token = mail_token(client, "observer@example.org")
     worker = client.identity.mail
     row = worker.take()
@@ -609,7 +638,15 @@ def test_generation_change_during_transaction_rolls_back(identity_client):
 
 def test_concurrent_email_confirmation_is_one_use(identity_client):
     client = identity_client
-    post(client, "auth/register", {"email": "observer@example.org", "request_id": str(uuid4())})
+    post(
+        client,
+        "auth/register",
+        {
+            "email": "observer@example.org",
+            "request_id": str(uuid4()),
+            "invite_code": seed_invite(client),
+        },
+    )
     token = mail_token(client, "observer@example.org")
     from astroagent.main import app
 
@@ -684,15 +721,20 @@ def test_offline_maintenance_refuses_running_backend(identity_client, monkeypatc
 
 def test_email_rate_limit_idempotency_and_expiry(identity_client):
     client = identity_client
-    request = {"email": "observer@example.org", "request_id": str(uuid4())}
+    request = {
+        "email": "observer@example.org",
+        "request_id": str(uuid4()),
+        "invite_code": seed_invite(client),
+    }
     assert post(client, "auth/register", request).status_code == 200
     token = mail_token(client, request["email"])
+    resend_request = {key: value for key, value in request.items() if key != "invite_code"}
     with client.store.connect() as db:
         db.execute("UPDATE public.auth_tokens SET expires_at=now()-interval '1 second'")
     assert post(client, "auth/activate/confirm", {"token": token}).status_code == 422
     for _ in range(4):
-        assert post(client, "auth/resend", request).status_code == 200
-    assert post(client, "auth/resend", request).status_code == 429
+        assert post(client, "auth/resend", resend_request).status_code == 200
+    assert post(client, "auth/resend", resend_request).status_code == 429
     with client.store.connect() as db:
         assert db.execute("SELECT count(*) AS n FROM public.auth_outbox").fetchone()["n"] == 1
 
@@ -758,7 +800,15 @@ def test_smtp_rejection_does_not_activate_account(identity_client, monkeypatch):
     import smtplib
 
     client = identity_client
-    post(client, "auth/register", {"email": "observer@example.org", "request_id": str(uuid4())})
+    post(
+        client,
+        "auth/register",
+        {
+            "email": "observer@example.org",
+            "request_id": str(uuid4()),
+            "invite_code": seed_invite(client),
+        },
+    )
     worker = client.identity.mail
 
     @contextmanager
@@ -823,7 +873,15 @@ def test_offline_admin_preview_confirmation_and_no_default_admin(identity_client
 
 def test_expired_mail_lease_recovers_and_exhaustion_stops_retry(identity_client, monkeypatch):
     client = identity_client
-    post(client, "auth/register", {"email": "observer@example.org", "request_id": str(uuid4())})
+    post(
+        client,
+        "auth/register",
+        {
+            "email": "observer@example.org",
+            "request_id": str(uuid4()),
+            "invite_code": seed_invite(client),
+        },
+    )
     worker = client.identity.mail
     first = worker.take()
     assert first and worker.take() is None
@@ -843,7 +901,15 @@ def test_expired_mail_lease_recovers_and_exhaustion_stops_retry(identity_client,
 
 def test_starttls_precedes_authentication_and_submission(identity_client, monkeypatch):
     client = identity_client
-    post(client, "auth/register", {"email": "observer@example.org", "request_id": str(uuid4())})
+    post(
+        client,
+        "auth/register",
+        {
+            "email": "observer@example.org",
+            "request_id": str(uuid4()),
+            "invite_code": seed_invite(client),
+        },
+    )
     worker = client.identity.mail
     worker.settings.smtp_mode = "starttls"
     operations = []
@@ -968,10 +1034,29 @@ def test_current_email_continue_flow_and_resend_cooldown(identity_client):
     assert known.status_code == 200
     assert known.json() == {"action": "login", "totp_enabled": False}
     body = {"email": "new@example.org", "request_id": str(uuid4())}
-    first = post(client, "auth/continue", body)
+    unregistered = post(client, "auth/continue", body)
+    assert unregistered.status_code == 200
+    assert unregistered.json() == {"action": "invite_required"}
+    with client.store.connect() as db:
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM public.auth_users WHERE email_key='new@example.org'"
+            ).fetchone()["n"]
+            == 0
+        )
+    invalid = post(client, "auth/register", {**body, "invite_code": "INVALID-CODE"})
+    assert invalid.status_code == 422 and invalid.json()["error"]["code"] == "invalid_invite_code"
+    invite = seed_invite(client, max_uses=1)
+    first = post(
+        client,
+        "auth/register",
+        {"email": "new@example.org", "request_id": str(uuid4()), "invite_code": invite},
+    )
     assert first.status_code == 200 and first.json()["action"] == "activate_sent"
+    assert 0 < first.json()["cooldown"] <= 60
     second = post(client, "auth/continue", {**body, "request_id": str(uuid4())})
-    assert second.status_code == 200 and 0 < second.json()["cooldown"] <= 60
+    assert second.status_code == 200
+    assert second.json()["action"] == "activate_sent" and 0 < second.json()["cooldown"] <= 60
     with client.store.connect() as db:
         count = db.execute(
             "SELECT count(*) AS n FROM public.auth_outbox o JOIN public.auth_users u "
@@ -1050,3 +1135,122 @@ def test_multidevice_details_anomaly_email_non_revoking_and_revoke_others(identi
     finally:
         other.close()
         third.close()
+
+
+def test_invite_code_registration_and_admin_management(identity_client):
+    client = identity_client
+    assert (
+        post(
+            client, "auth/resend", {"email": "ghost@example.org", "request_id": str(uuid4())}
+        ).status_code
+        == 200
+    )
+    with client.store.connect() as db:
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM public.auth_users WHERE email_key='ghost@example.org'"
+            ).fetchone()["n"]
+            == 0
+        )
+        assert db.execute("SELECT count(*) AS n FROM public.auth_outbox").fetchone()["n"] == 0
+
+    account(client)
+    assert client.get("/api/v1/admin/invites").status_code == 403
+    assert post(client, "admin/invites", {"max_uses": 1}).status_code == 403
+
+    with client.store.connect() as db:
+        db.execute("UPDATE public.auth_users SET admin=true")
+        db.execute("UPDATE public.auth_sessions SET reauth_at=now()-interval '6 minutes'")
+    assert post(client, "admin/invites", {"max_uses": 1}).status_code == 403
+    assert post(client, "auth/reauthenticate", {"password": PASSWORD}).status_code == 200
+
+    single_resp = post(client, "admin/invites", {"max_uses": 1, "note": "Single use batch"})
+    assert single_resp.status_code == 200, single_resp.text
+    single = single_resp.json()
+    assert single["code"].startswith("SF-") and single["status"] == "active"
+
+    custom_resp = post(
+        client,
+        "admin/invites",
+        {"code": "team-2026", "max_uses": 2, "expires_in_days": 30, "note": "Lab invite"},
+    )
+    assert custom_resp.status_code == 200, custom_resp.text
+    custom = custom_resp.json()
+    assert custom["code"] == "TEAM-2026" and custom["status"] == "active"
+    assert post(client, "admin/invites", {"code": "team-2026"}).status_code == 409
+
+    listed = client.get("/api/v1/admin/invites")
+    assert listed.status_code == 200 and len(listed.json()) >= 2
+
+    reg = client.fresh()
+    try:
+        r1 = post(
+            reg,
+            "auth/register",
+            {
+                "email": "invitee1@example.org",
+                "request_id": str(uuid4()),
+                "invite_code": f"  {single['code'].lower()} ",
+            },
+        )
+        assert r1.status_code == 200, r1.text
+        r2 = post(
+            reg,
+            "auth/register",
+            {
+                "email": "invitee2@example.org",
+                "request_id": str(uuid4()),
+                "invite_code": single["code"],
+            },
+        )
+        assert r2.status_code == 422 and r2.json()["error"]["code"] == "invalid_invite_code"
+
+        after_use = client.get("/api/v1/admin/invites").json()
+        single_after = next(item for item in after_use if item["id"] == single["id"])
+        assert single_after["used_count"] == 1 and single_after["status"] == "exhausted"
+
+        with client.store.connect() as db:
+            db.execute(
+                "UPDATE public.auth_invites SET expires_at=now()-interval '1 minute' WHERE id=%s",
+                (custom["id"],),
+            )
+        expired_reg = post(
+            reg,
+            "auth/register",
+            {
+                "email": "invitee3@example.org",
+                "request_id": str(uuid4()),
+                "invite_code": "team-2026",
+            },
+        )
+        assert expired_reg.status_code == 422
+
+        live_resp = post(client, "admin/invites", {"code": "DELETE-ME", "max_uses": 5})
+        assert live_resp.status_code == 200
+        live_id = live_resp.json()["id"]
+        assert post(client, f"admin/invites/{live_id}", {}, "DELETE").status_code == 200
+        assert post(client, f"admin/invites/{live_id}", {}, "DELETE").status_code == 404
+        deleted_reg = post(
+            reg,
+            "auth/register",
+            {
+                "email": "invitee4@example.org",
+                "request_id": str(uuid4()),
+                "invite_code": "DELETE-ME",
+            },
+        )
+        assert deleted_reg.status_code == 422
+
+        with client.store.connect() as db:
+            events = {
+                row["event"]
+                for row in db.execute("SELECT DISTINCT event FROM public.auth_audit").fetchall()
+            }
+            assert {
+                "invite_created",
+                "invite_redeemed",
+                "invite_rejected",
+                "invite_deleted",
+            } <= events
+    finally:
+        reg.close()

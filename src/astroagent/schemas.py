@@ -6,6 +6,7 @@ from urllib.parse import quote_plus
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
+from astroagent.catalog_schemas import CatalogWorkbenchCard
 from astroagent.literature_schemas import LiteratureSaveReceipt
 from astroagent.memory_schemas import MemorySaveReceipt
 from astroagent.skill_schemas import SkillResolution
@@ -634,6 +635,7 @@ class ChatResponse(BaseModel):
     nbody_proposals: list[NBodyProposalResult] = Field(default_factory=list)
     plot_proposals: list[PlotProposalResult] = Field(default_factory=list)
     table_analysis_proposals: list[TableAnalysisProposalResult] = Field(default_factory=list)
+    catalog_actions: list[CatalogWorkbenchCard] = Field(default_factory=list)
     literature_receipts: list[LiteratureSaveReceipt] = Field(default_factory=list)
     memory_receipts: list[MemorySaveReceipt] = Field(default_factory=list)
     skill_resolution: SkillResolution | None = None

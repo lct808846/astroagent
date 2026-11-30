@@ -7,18 +7,6 @@ import { useAttachments } from '../stores/attachments'
 import { useProjects } from '../stores/projects'
 import type { ChatAttachment, PlotProposalResult, Turn } from '../types'
 import StatusNotice from './StatusNotice.vue'
-import UiSelect, { type UiSelectOption } from './UiSelect.vue'
-
-const plotEngineOptions: readonly UiSelectOption<'python' | 'gnuplot'>[] = [
-  { value: 'python', label: 'Python (Matplotlib)' },
-  { value: 'gnuplot', label: 'Gnuplot' },
-]
-const plotChartOptions: readonly UiSelectOption<'scatter' | 'line' | 'histogram' | 'errorbar'>[] = [
-  { value: 'scatter', label: '散点图 (scatter)' },
-  { value: 'line', label: '折线图 (line)' },
-  { value: 'histogram', label: '直方图 (histogram)' },
-  { value: 'errorbar', label: '误差棒图 (errorbar)' },
-]
 
 export interface PlotResultPayload {
   kind: 'plot'
@@ -43,12 +31,8 @@ const emit = defineEmits<{
 const projectsStore = useProjects()
 const attachmentsStore = useAttachments()
 const storageKey = computed(() => `astroagent.chat_plot.${props.turn.turn_id}.${props.proposalIndex}`)
+const proposalEngine = computed<'python' | 'gnuplot'>(() => props.proposal.engine || 'python')
 
-const editing = ref(false)
-const draftTitle = ref(props.proposal.title)
-const draftEngine = ref<'python' | 'gnuplot'>(props.proposal.engine || 'python')
-const draftChart = ref<'scatter' | 'line' | 'histogram' | 'errorbar'>(props.proposal.chart)
-const draftScript = ref(props.proposal.script)
 const localCsvFile = ref<File | null>(null)
 const csvPicker = ref<HTMLInputElement | null>(null)
 
@@ -157,14 +141,6 @@ function revokeFigure() {
   }
 }
 
-function resetProposal() {
-  draftTitle.value = props.proposal.title
-  draftEngine.value = props.proposal.engine || 'python'
-  draftChart.value = props.proposal.chart
-  draftScript.value = props.proposal.script
-  error.value = ''
-}
-
 function onPickCsv(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -181,7 +157,7 @@ function openInResultPanel() {
     kind: 'plot',
     projectId: runProjectId.value,
     runId: runOp.value.id,
-    title: draftTitle.value.trim() || props.proposal.title,
+    title: props.proposal.title,
     files: [...(runOp.value.files || [])],
   })
 }
@@ -212,7 +188,7 @@ async function initializePlotStorage() {
 
 async function confirmAndExecute() {
   if (busy.value) return
-  if (!draftScript.value.trim()) {
+  if (!props.proposal.script.trim()) {
     error.value = '绘图脚本不能为空。'
     return
   }
@@ -270,15 +246,15 @@ async function confirmAndExecute() {
       model_id: props.turn.model || 'chat-proposal',
       question: props.turn.message,
       proposal: {
-        engine: draftEngine.value,
-        chart: draftChart.value,
-        title: draftTitle.value.trim() || props.proposal.title,
+        engine: proposalEngine.value,
+        chart: props.proposal.chart,
+        title: props.proposal.title,
         columns: props.proposal.columns,
         axes: props.proposal.axes || {},
         filters: props.proposal.filters || [],
         explanation: props.proposal.explanation,
         warnings: props.proposal.warnings || [],
-        script: draftScript.value,
+        script: props.proposal.script,
       },
     })
 
@@ -286,7 +262,6 @@ async function confirmAndExecute() {
       plan_id: planOp.id,
       confirm_execute: true,
     })
-    editing.value = false
     runProjectId.value = targetProject
     runOp.value = executed
     try {
@@ -301,7 +276,7 @@ async function confirmAndExecute() {
         kind: 'plot',
         projectId: targetProject,
         runId: executed.id,
-        title: draftTitle.value.trim() || props.proposal.title,
+        title: props.proposal.title,
         files: [...(executed.files || [])],
       })
     } else if (executed.state === 'failed') {
@@ -340,12 +315,12 @@ async function downloadBundle() {
 }
 
 function askModelToRefine() {
-  emit('refine', `针对刚才「${draftTitle.value}」的科研绘图方案，请帮我继续微调：`)
+  emit('refine', `针对刚才「${props.proposal.title}」的科研绘图方案，请帮我继续微调：`)
 }
 
 function askModelToFix() {
   const reason = [error.value, diagnosticText.value].filter(Boolean).join('\n').slice(0, 1200)
-  emit('refine', `刚才「${draftTitle.value}」的绘图脚本在隔离容器中执行失败，请根据以下报错修复脚本并重新生成方案：\n${reason}`)
+  emit('refine', `刚才「${props.proposal.title}」的绘图脚本在隔离容器中执行失败，请根据以下报错修复脚本并重新生成方案：\n${reason}`)
 }
 
 onMounted(async () => {
@@ -378,17 +353,14 @@ onBeforeUnmount(() => {
     <header class="tool-card-head">
       <div class="tool-card-title-row">
         <span class="ui-pill ui-pill-gaia">科研绘图</span>
-        <h3>{{ draftTitle }}</h3>
-        <span class="ui-pill ui-pill-neutral">{{ draftEngine === 'gnuplot' ? 'Gnuplot' : 'Python · Matplotlib' }}</span>
-        <span class="ui-pill ui-pill-neutral">{{ chartLabels[draftChart] || draftChart }}</span>
+        <h3>{{ proposal.title }}</h3>
+        <span class="ui-pill ui-pill-neutral">{{ proposalEngine === 'gnuplot' ? 'Gnuplot' : 'Python · Matplotlib' }}</span>
+        <span class="ui-pill ui-pill-neutral">{{ chartLabels[proposal.chart] || proposal.chart }}</span>
         <span v-if="runOp" class="ui-pill" :class="runOp.state === 'completed' ? 'ui-pill-success' : runOp.state === 'failed' ? 'ui-pill-danger' : 'ui-pill-warning'">
           {{ runOp.state === 'completed' ? '已出图' : runOp.state === 'failed' ? '执行失败' : runOp.state }}
         </span>
       </div>
       <div class="tool-card-head-actions">
-        <button type="button" class="tool-card-ghost" :disabled="busy" @click="editing = !editing">
-          {{ editing ? '收起编辑' : '修改脚本' }}
-        </button>
         <button type="button" class="tool-card-ghost" @click="askModelToRefine">让模型微调</button>
       </div>
     </header>
@@ -409,34 +381,9 @@ onBeforeUnmount(() => {
       <span v-for="(val, key) in proposal.axes" :key="key" class="ui-pill ui-pill-mono">{{ key.toUpperCase() }}: {{ val }}</span>
     </div>
 
-    <!-- Inline Editor -->
-    <div v-if="editing" class="tool-edit-panel">
-      <div class="tool-edit-grid">
-        <label>
-          <span>图标题</span>
-          <input v-model="draftTitle" maxlength="200" :disabled="busy">
-        </label>
-        <label>
-          <span>绘图引擎</span>
-          <UiSelect v-model="draftEngine" :options="plotEngineOptions" aria-label="绘图引擎" :disabled="busy" />
-        </label>
-        <label>
-          <span>图种</span>
-          <UiSelect v-model="draftChart" :options="plotChartOptions" aria-label="图种" :disabled="busy" />
-        </label>
-      </div>
-      <label class="plot-script-label">
-        <div class="plot-script-head">
-          <span>可执行脚本（读取 <code>/input/data.csv</code>，输出 <code>/output/figure.png</code> 与 <code>/output/figure.pdf</code>）</span>
-          <button type="button" class="tool-card-ghost" :disabled="busy" @click="resetProposal">恢复模型脚本</button>
-        </div>
-        <textarea v-model="draftScript" rows="12" spellcheck="false" class="plot-script-editor" :disabled="busy" />
-      </label>
-    </div>
-
-    <details v-else class="plot-script-preview">
-      <summary>审阅将执行的 {{ draftEngine === 'gnuplot' ? 'Gnuplot' : 'Python' }} 绘图脚本</summary>
-      <pre>{{ draftScript }}</pre>
+    <details class="plot-script-preview">
+      <summary>审阅将执行的 {{ proposalEngine === 'gnuplot' ? 'Gnuplot' : 'Python' }} 绘图脚本</summary>
+      <pre>{{ proposal.script }}</pre>
     </details>
 
     <!-- Compact Collapsible Notes -->
@@ -472,9 +419,6 @@ onBeforeUnmount(() => {
     <footer class="tool-card-footer">
       <span class="tool-space-meta">空间 <b>{{ spaceLabel }}</b> · 隔离只读容器出图</span>
       <div class="tool-card-actions">
-        <button v-if="runOp?.state === 'completed'" type="button" class="tool-result-link" @click="openInResultPanel">
-          在右侧结果栏查看 ↗
-        </button>
         <button type="button" class="button-primary" :disabled="busy || initializing" @click="confirmAndExecute">
           {{ busy ? '正在隔离容器中出图…' : runOp?.state === 'completed' ? '重新执行出图' : '确认执行隔离绘图' }}
         </button>
@@ -485,11 +429,19 @@ onBeforeUnmount(() => {
     <div v-if="figureUrl && runOp?.state === 'completed'" class="tool-result-section">
       <figure class="plot-figure-box">
         <button type="button" class="plot-figure-zoom" aria-label="放大查看科研图形" @click="zoomDialog?.showModal()">
-          <img :src="figureUrl" :alt="draftTitle">
+          <img :src="figureUrl" :alt="proposal.title">
         </button>
         <figcaption class="plot-figure-caption">
-          <span>点击可全屏放大 · 已同步至右侧结果栏（支持 PNG / PDF / 脚本预览）</span>
-          <button type="button" class="tool-card-ghost" @click="openInResultPanel">在右侧打开 ↗</button>
+          <span>点击可全屏放大（支持 PNG / PDF / 脚本预览）</span>
+          <button
+            type="button"
+            class="tool-card-ghost plot-open-icon-btn"
+            aria-label="展开产物与脚本详情"
+            title="展开产物与脚本详情"
+            @click="openInResultPanel"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg>
+          </button>
         </figcaption>
       </figure>
       <div class="plot-download-bar">
@@ -503,12 +455,12 @@ onBeforeUnmount(() => {
 
     <dialog ref="zoomDialog" class="plot-zoom plot-lightbox" @click.self="zoomDialog?.close()">
       <div class="plot-lightbox-head">
-        <b>{{ draftTitle }}</b>
+        <b>{{ proposal.title }}</b>
         <button type="button" class="dialog-close" aria-label="关闭大图预览" @click="zoomDialog?.close()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
-      <img v-if="figureUrl" :src="figureUrl" :alt="draftTitle" class="plot-lightbox-img">
+      <img v-if="figureUrl" :src="figureUrl" :alt="proposal.title" class="plot-lightbox-img">
     </dialog>
   </section>
 </template>
@@ -633,64 +585,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.tool-edit-panel {
-  display: grid;
-  gap: 12px;
-  padding: 13px;
-  border: 1px solid color-mix(in srgb, var(--border-subtle) 90%, transparent);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--surface-muted) 50%, transparent);
-}
-
-.tool-edit-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-}
-
-.tool-edit-grid label {
-  display: grid;
-  gap: 4px;
-  font-size: 11.5px;
-  font-weight: 550;
-  color: var(--text-muted);
-}
-
-.tool-edit-grid input,
-.tool-edit-grid select {
-  min-height: 33px;
-  padding: 5px 10px;
-  border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
-  background: color-mix(in srgb, var(--surface-card) 86%, transparent);
-  color: var(--text-primary);
-  font-size: 12.5px;
-}
-
-.plot-script-label {
-  display: grid;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.plot-script-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.plot-script-editor {
-  width: 100%;
-  font-family: var(--font-mono, Consolas, monospace);
-  font-size: 12px;
-  line-height: 1.65;
-  resize: vertical;
-  border-radius: 10px;
 }
 
 .plot-script-preview {
@@ -852,25 +746,6 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
-.tool-result-link {
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border-subtle));
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
-  font-size: 12.5px;
-  font-weight: 620;
-  cursor: pointer;
-  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
-}
-
-.tool-result-link:hover {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border-color: var(--accent);
-  transform: translateY(-1px);
-}
-
 .tool-result-section {
   display: grid;
   gap: 10px;
@@ -914,6 +789,27 @@ onBeforeUnmount(() => {
   gap: 8px;
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+.plot-open-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  flex: none;
+}
+
+.plot-open-icon-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .plot-download-bar {

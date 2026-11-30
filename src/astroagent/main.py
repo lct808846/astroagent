@@ -12,6 +12,8 @@ from astroagent.api.admin import router as admin_router
 from astroagent.api.artifacts import router as artifacts_router
 from astroagent.api.attachments import router as attachments_router
 from astroagent.api.auth import router as auth_router
+from astroagent.api.catalogs import admin_router as admin_catalogs_router
+from astroagent.api.catalogs import router as catalogs_router
 from astroagent.api.chat import router as chat_router
 from astroagent.api.compute import router as compute_router
 from astroagent.api.compute import status_router as compute_status_router
@@ -125,6 +127,8 @@ app.include_router(local_titles_router)
 app.include_router(literature_router)
 app.include_router(profile_router)
 app.include_router(tables_router)
+app.include_router(catalogs_router)
+app.include_router(admin_catalogs_router)
 app.add_middleware(ExportBodyLimit)
 app.add_middleware(LocalAccess)
 app.add_middleware(IdentityAccess)
@@ -236,7 +240,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
                 }
             },
         )
-    if request.url.path.startswith("/api/v1/tables"):
+    if request.url.path.startswith(("/api/v1/tables", "/api/v1/catalogs")):
         return JSONResponse(
             status_code=422,
             content={

@@ -1,0 +1,25 @@
+<script setup lang="ts">
+import type { CatalogColumn } from '../api/catalogs'
+
+defineProps<{ columns: CatalogColumn[]; rows: (string | null)[][]; label: string }>()
+</script>
+
+<template>
+  <p v-if="!rows.length" class="ui-empty-inline">当前条件下没有记录。</p>
+  <div v-else class="catalog-table-wrap" tabindex="0" :aria-label="label">
+    <table class="catalog-data-table">
+      <thead>
+<tr>
+<th v-for="column in columns" :key="column.name" scope="col">
+        {{ column.name }} <small v-if="column.unit">{{ column.unit }}</small>
+      </th>
+</tr>
+</thead>
+      <tbody>
+<tr v-for="(row, number) in rows" :key="number">
+        <td v-for="(cell, index) in row" :key="index">{{ cell ?? '—' }}</td>
+      </tr>
+</tbody>
+    </table>
+  </div>
+</template>

@@ -20,6 +20,7 @@ import './research-flow.css'
 import './workspace-theme.css'
 import './workbench-plot.css'
 import './identity.css'
+import './catalog-workspace.css'
 
 function plottingRedirect(to: Pick<RouteLocationNormalized, 'query' | 'params'>) {
   const conversation = typeof to.query.conversation === 'string' ? to.query.conversation : ''
@@ -70,6 +71,7 @@ function tablesRedirect(to: Pick<RouteLocationNormalized, 'query' | 'params'>) {
 
 const router = createRouter({ history: createWebHistory(), routes: [{ path: '/local-assistant', redirect: '/' }, { path: '/projects/:projectId/plotting', redirect: plottingRedirect }, { path: '/settings', component: { render: () => null } }, { path: '/profile', component: { render: () => null } }, { path: '/literature/:itemId?', component: { render: () => null } }, { path: '/knowledge/:documentId?', component: { render: () => null } }, { path: '/rag', component: { render: () => null } }, { path: '/workflows/:runId?', component: { render: () => null } }, { path: '/tables', redirect: tablesRedirect }, { path: '/compute/:taskId?', redirect: computeRedirect }, { path: '/projects/:projectId/rag', component: { render: () => null } }, { path: '/', component: { render: () => null } }, { path: '/conversations/:id', component: { render: () => null } }, { path: '/projects', redirect: '/' }, { path: '/projects/:projectId', redirect: projectRedirect }, { path: '/projects/:projectId/overview', component: { render: () => null } }, { path: '/projects/:projectId/knowledge/:documentId?', component: { render: () => null } }, { path: '/projects/:projectId/workflows/:runId?', component: { render: () => null } }, { path: '/projects/:projectId/tables', redirect: tablesRedirect }, { path: '/projects/:projectId/compute/:taskId?', redirect: computeRedirect }] })
 router.addRoute({ path: '/plotting', redirect: plottingRedirect })
+router.addRoute({ path: '/catalogs/:catalogId?', component: { render: () => null } })
 router.addRoute({ path: '/account', redirect: { path: '/settings', query: { section: 'account' } } })
 for (const path of ['/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/admin', '/feedback']) router.addRoute({ path, component: { render: () => null } })
 initAppearance()

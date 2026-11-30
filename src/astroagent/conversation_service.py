@@ -45,6 +45,7 @@ class ConversationService:
         self.memory = None
         self.external_mcp = None
         self.tables = None
+        self.catalog_agent = None
 
     def delete(self, identifier):
         with self.gate:
@@ -460,6 +461,7 @@ class ConversationService:
             base_catalog = build_turn_tool_catalog(
                 astronomy_transport=astro_transport,
                 include_literature_save=literature_saver is not None,
+                include_shared_catalogs=self.catalog_agent is not None,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
             )
@@ -491,6 +493,7 @@ class ConversationService:
             turn_catalog = build_turn_tool_catalog(
                 astronomy_transport=astro_transport,
                 include_literature_save=literature_saver is not None,
+                include_shared_catalogs=self.catalog_agent is not None,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
                 external_max_calls_per_turn=getattr(
@@ -606,7 +609,16 @@ class ConversationService:
                 converse_kwargs["project_tables_lister"] = project_tables_lister
             if "active_project_id" in converse_params:
                 converse_kwargs["active_project_id"] = resolved_active_project_id
+            catalog_cards = []
+            if self.catalog_agent is not None and "catalog_tool" in converse_params:
+
+                def catalog_tool(name, arguments):
+                    return self.catalog_agent.run(name, arguments, catalog_cards)
+
+                converse_kwargs["catalog_tool"] = catalog_tool
             turn.response = agent.converse(request.message, context, **converse_kwargs)
+            if catalog_cards:
+                turn.response.catalog_actions = catalog_cards
             if turn.response is not None and turn.response.skill_resolution is None:
                 turn.response.skill_resolution = skill_resolution
             turn.execution_status = "completed"

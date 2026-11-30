@@ -4416,6 +4416,12 @@ a.ui-pill:hover {
 }
 
 /* Workbench left/right sidebar free drag-resizing handles */
+.workspace-account-footer {
+  flex: none;
+  padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
 .workbench-resizer {
   position: relative;
   z-index: 25;

@@ -13,6 +13,7 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord, match_coordinates_sky, search_around_sky
 from scipy import optimize, stats
+from scipy.spatial import cKDTree
 
 from astroagent import __version__
 from astroagent.errors import ServiceError
@@ -396,12 +397,54 @@ def run_filter_derive(table: ParsedTable, req: FilterDeriveOperatorRequest) -> O
     float_cache: dict[str, np.ndarray] = {}
     condition_reports: list[dict[str, Any]] = []
 
+    work_cols = list(table.columns)
+    work_rows: list[list[str | None]] = [list(row) for row in table.rows]
+    derived_col_entries: list[tuple[int, Any]] = []
+
+    if req.derived_columns:
+        work_table = ParsedTable(columns=work_cols, rows=work_rows, format=table.format)
+        env: dict[str, np.ndarray] = {}
+        for col in work_cols:
+            if col.kind in ("number", "integer", "empty"):
+                env[col.name] = _to_float_array(work_table, col.name)
+        existing_names = {c.name for c in work_cols}
+        for spec in req.derived_columns:
+            if spec.name in existing_names:
+                raise _op_error(f"派生列名「{spec.name}」与现有列重名。")
+            if len(work_cols) >= MAX_TABLE_COLUMNS:
+                raise _op_error(f"列数已达 {MAX_TABLE_COLUMNS} 上限，无法继续添加派生列。")
+            arr, used_cols = _eval_ast_expression(spec.expression, env)
+            finite_mask = np.isfinite(arr)
+            str_vals = [
+                _format_float(float(v)) if ok else None
+                for v, ok in zip(arr, finite_mask, strict=True)
+            ]
+            new_meta = TableColumnMeta(
+                name=spec.name,
+                kind="number" if int(np.sum(finite_mask)) > 0 else "empty",
+                dtype="float64",
+                unit=spec.unit,
+                description=spec.description or f"派生列: {spec.expression}",
+                missing=len(str_vals) - int(np.sum(finite_mask)),
+            )
+            work_cols.append(new_meta)
+            derived_col_entries.append((len(work_cols) - 1, spec))
+            existing_names.add(spec.name)
+            env[spec.name] = np.where(finite_mask, arr, np.nan)
+            for row_idx, cell in enumerate(str_vals):
+                work_rows[row_idx].append(cell)
+            if any("parallax" in col.lower() for col in used_cols):
+                warnings_list.append(
+                    "涉及视差的派生计算仅作近似，未校正视差零点、星际消光或系统误差。"
+                )
+
+    eval_table = ParsedTable(columns=work_cols, rows=work_rows, format=table.format)
     if req.conditions:
         combined = (
             np.ones(nrows, dtype=bool) if req.combine == "and" else np.zeros(nrows, dtype=bool)
         )
         for cond in req.conditions:
-            mask = _eval_condition(table, cond, float_cache)
+            mask = _eval_condition(eval_table, cond, float_cache)
             matched = int(np.sum(mask))
             condition_reports.append(
                 {
@@ -419,56 +462,28 @@ def run_filter_derive(table: ParsedTable, req: FilterDeriveOperatorRequest) -> O
     if len(kept_indices) == 0:
         raise _op_error("筛选后剩余 0 行数据，无法生成有效结果表；请放宽筛选条件。")
 
-    out_cols = list(table.columns)
-    out_rows: list[list[str | None]] = [list(table.rows[i]) for i in kept_indices]
+    out_cols = list(work_cols)
+    out_rows: list[list[str | None]] = [work_rows[i] for i in kept_indices]
 
-    if req.derived_columns:
-        filtered_table = ParsedTable(columns=out_cols, rows=out_rows, format=table.format)
-        env: dict[str, np.ndarray] = {}
-        for col in out_cols:
-            if col.kind in ("number", "integer", "empty"):
-                env[col.name] = _to_float_array(filtered_table, col.name)
-        existing_names = {c.name for c in out_cols}
-        derived_summaries: list[dict[str, Any]] = []
-        for spec in req.derived_columns:
-            if spec.name in existing_names:
-                raise _op_error(f"派生列名「{spec.name}」与现有列重名。")
-            if len(out_cols) >= MAX_TABLE_COLUMNS:
-                raise _op_error(f"列数已达 {MAX_TABLE_COLUMNS} 上限，无法继续添加派生列。")
-            arr, used_cols = _eval_ast_expression(spec.expression, env)
-            finite_mask = np.isfinite(arr)
-            str_vals = [
-                _format_float(float(v)) if ok else None
-                for v, ok in zip(arr, finite_mask, strict=True)
-            ]
-            new_meta = TableColumnMeta(
-                name=spec.name,
-                kind="number" if int(np.sum(finite_mask)) > 0 else "empty",
-                dtype="float64",
-                unit=spec.unit,
-                description=spec.description or f"派生列: {spec.expression}",
-                missing=len(str_vals) - int(np.sum(finite_mask)),
-            )
-            out_cols.append(new_meta)
-            existing_names.add(spec.name)
-            env[spec.name] = np.where(finite_mask, arr, np.nan)
-            for row_idx, cell in enumerate(str_vals):
-                out_rows[row_idx].append(cell)
-            if any("parallax" in col.lower() for col in used_cols):
-                warnings_list.append(
-                    "涉及视差的派生计算仅作近似，未校正视差零点、星际消光或系统误差。"
-                )
-            derived_summaries.append(
-                {
-                    "name": spec.name,
-                    "expression": spec.expression,
-                    "unit": spec.unit,
-                    "valid_rows": int(np.sum(finite_mask)),
-                    "null_rows": len(str_vals) - int(np.sum(finite_mask)),
-                }
-            )
-    else:
-        derived_summaries = []
+    derived_summaries: list[dict[str, Any]] = []
+    for col_idx, spec in derived_col_entries:
+        valid_rows = sum(1 for row in out_rows if row[col_idx] is not None)
+        null_rows = len(out_rows) - valid_rows
+        out_cols[col_idx] = out_cols[col_idx].model_copy(
+            update={
+                "kind": "number" if valid_rows > 0 else "empty",
+                "missing": null_rows,
+            }
+        )
+        derived_summaries.append(
+            {
+                "name": spec.name,
+                "expression": spec.expression,
+                "unit": spec.unit,
+                "valid_rows": valid_rows,
+                "null_rows": null_rows,
+            }
+        )
 
     derived_table = ParsedTable(
         columns=out_cols,
@@ -661,6 +676,9 @@ def run_crossmatch(
     left_table: ParsedTable,
     right_table: ParsedTable,
     req: CrossmatchOperatorRequest,
+    *,
+    allow_empty: bool = False,
+    max_output_rows: int = MAX_TABLE_ROWS,
 ) -> OperatorOutcome:
     left_coords, left_mask = _build_skycoord(
         left_table, req.left_ra_col, req.left_dec_col, req.left_frame, req.left_unit
@@ -668,30 +686,47 @@ def run_crossmatch(
     right_coords, right_mask = _build_skycoord(
         right_table, req.right_ra_col, req.right_dec_col, req.right_frame, req.right_unit
     )
-    if left_coords is None or right_coords is None:
+    if (left_coords is None or right_coords is None) and not allow_empty:
         raise _op_error("左表或右表缺少有效的有限天球坐标，无法执行交叉匹配。")
 
-    left_icrs = left_coords.icrs
-    right_icrs = right_coords.icrs
     left_orig_idx = np.flatnonzero(left_mask)
     right_orig_idx = np.flatnonzero(right_mask)
-
-    idx_l, idx_r, sep2d, _ = search_around_sky(left_icrs, right_icrs, req.radius_arcsec * u.arcsec)
-    sep_arcsec_all = sep2d.arcsec
-
     candidates_by_left: dict[int, list[tuple[int, float]]] = {}
-    for l_pos, r_pos, sep_val in zip(
-        idx_l.tolist(), idx_r.tolist(), sep_arcsec_all.tolist(), strict=True
-    ):
-        candidates_by_left.setdefault(l_pos, []).append((r_pos, float(sep_val)))
-    for cands in candidates_by_left.values():
-        cands.sort(key=lambda pair: pair[1])
-
     next_sep_lookup: dict[int, float] = {}
-    if len(right_icrs) >= 2:
-        _, sep_2nd, _ = match_coordinates_sky(left_icrs, right_icrs, nthneighbor=2)
-        for l_pos, sep_val in enumerate(sep_2nd.arcsec.tolist()):
-            next_sep_lookup[l_pos] = float(sep_val)
+    bulk_counts: list[int] | None = None
+    if left_coords is not None and right_coords is not None:
+        left_icrs, right_icrs = left_coords.icrs, right_coords.icrs
+        if req.mode == "nearest" and max_output_rows > MAX_TABLE_ROWS:
+            left_xyz = left_icrs.cartesian.xyz.value.T
+            right_xyz = right_icrs.cartesian.xyz.value.T
+            tree = cKDTree(right_xyz)
+            radius = 2 * np.sin(np.deg2rad(req.radius_arcsec / 3600) / 2)
+            bulk_counts = tree.query_ball_point(left_xyz, radius, return_length=True).tolist()
+            distances, indices = tree.query(left_xyz, k=[1, 2])
+            for left_pos, count in enumerate(bulk_counts):
+                if count:
+                    sep = float(
+                        np.rad2deg(2 * np.arcsin(min(1, distances[left_pos, 0] / 2))) * 3600
+                    )
+                    candidates_by_left[left_pos] = [(int(indices[left_pos, 0]), sep)]
+                if np.isfinite(distances[left_pos, 1]):
+                    next_sep_lookup[left_pos] = float(
+                        np.rad2deg(2 * np.arcsin(min(1, distances[left_pos, 1] / 2))) * 3600
+                    )
+        else:
+            idx_l, idx_r, sep2d, _ = search_around_sky(
+                left_icrs, right_icrs, req.radius_arcsec * u.arcsec
+            )
+            for l_pos, r_pos, sep_val in zip(
+                idx_l.tolist(), idx_r.tolist(), sep2d.arcsec.tolist(), strict=True
+            ):
+                candidates_by_left.setdefault(l_pos, []).append((r_pos, float(sep_val)))
+            for cands in candidates_by_left.values():
+                cands.sort(key=lambda pair: pair[1])
+            if len(right_icrs) >= 2:
+                _, sep_2nd, _ = match_coordinates_sky(left_icrs, right_icrs, nthneighbor=2)
+                for l_pos, sep_val in enumerate(sep_2nd.arcsec.tolist()):
+                    next_sep_lookup[l_pos] = float(sep_val)
 
     left_names = {c.name for c in left_table.columns}
     right_out_names: list[str] = []
@@ -722,7 +757,9 @@ def run_crossmatch(
         l_row = list(left_table.rows[orig_l])
         l_pos = left_pos_by_row.get(orig_l)
         cands = candidates_by_left.get(l_pos, []) if l_pos is not None else []
-        cand_total = len(cands)
+        cand_total = (
+            bulk_counts[l_pos] if bulk_counts is not None and l_pos is not None else len(cands)
+        )
         if cand_total > 0:
             matched_left_count += 1
         if cand_total > 1:
@@ -731,6 +768,8 @@ def run_crossmatch(
         if not cands:
             if req.join_type == "left":
                 merged_rows.append([*l_row, *right_null_row, None, "0", None])
+                if len(merged_rows) > max_output_rows:
+                    raise _op_error(f"交叉匹配输出超过 {max_output_rows} 行上限，请缩小匹配范围。")
             continue
 
         selected = cands[:1] if req.mode == "nearest" else cands[:MAX_CROSSMATCH_CANDIDATES_PER_ROW]
@@ -757,12 +796,13 @@ def run_crossmatch(
                     _format_float(next_sep_val),
                 ]
             )
-            if len(merged_rows) > MAX_TABLE_ROWS:
+            if len(merged_rows) > max_output_rows:
                 raise _op_error(
-                    f"交叉匹配输出超过 {MAX_TABLE_ROWS} 行上限，请缩小搜索半径或改用 nearest 模式。"
+                    f"交叉匹配输出超过 {max_output_rows} 行上限，"
+                    "请缩小搜索半径或改用 nearest 模式。"
                 )
 
-    if not merged_rows:
+    if not merged_rows and not allow_empty:
         raise _op_error("在给定搜索半径内未找到任何匹配源（inner 连接结果为空）。")
 
     out_cols: list[TableColumnMeta] = [

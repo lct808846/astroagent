@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/catalogs/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Group */
+        post: operations["create_group_api_v1_admin_catalogs_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/feedback": {
         parameters: {
             query?: never;
@@ -85,6 +102,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Invites */
+        get: operations["list_invites_api_v1_admin_invites_get"];
+        put?: never;
+        /** Create Invite */
+        post: operations["create_invite_api_v1_admin_invites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/invites/{invite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Invite */
+        delete: operations["delete_invite_api_v1_admin_invites__invite_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -783,6 +835,589 @@ export interface paths {
         put?: never;
         /** Enroll */
         post: operations["enroll_api_v1_auth_totp_enroll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Catalogs */
+        get: operations["list_catalogs_api_v1_catalogs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/from-project-table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish From Project Table */
+        post: operations["publish_from_project_table_api_v1_catalogs_from_project_table_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Group */
+        post: operations["create_group_api_v1_catalogs_groups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Group */
+        delete: operations["delete_group_api_v1_catalogs_groups__group_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename Group */
+        patch: operations["rename_group_api_v1_catalogs_groups__group_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/catalogs/groups/{group_id}/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect */
+        post: operations["inspect_api_v1_catalogs_groups__group_id__inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect */
+        post: operations["inspect_api_v1_catalogs_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Match */
+        post: operations["match_api_v1_catalogs_match_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/match/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Match Copy */
+        post: operations["match_copy_api_v1_catalogs_match_copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/match/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Match Export */
+        post: operations["match_export_api_v1_catalogs_match_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/position-match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Position Match */
+        post: operations["position_match_api_v1_catalogs_position_match_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/position-match/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Position Match */
+        post: operations["export_position_match_api_v1_catalogs_position_match_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish */
+        post: operations["publish_api_v1_catalogs_publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/region": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Regional Search */
+        post: operations["regional_search_api_v1_catalogs_region_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/resolve-target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Target */
+        post: operations["resolve_target_api_v1_catalogs_resolve_target_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Catalog Resources */
+        get: operations["list_catalog_resources_api_v1_catalogs_resources_get"];
+        put?: never;
+        /** Publish Catalog Resource */
+        post: operations["publish_catalog_resource_api_v1_catalogs_resources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/resources/{resource_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Catalog Resource */
+        delete: operations["delete_catalog_resource_api_v1_catalogs_resources__resource_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/resources/{resource_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Catalog Resource */
+        get: operations["download_catalog_resource_api_v1_catalogs_resources__resource_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/sql": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Advanced Sql */
+        post: operations["advanced_sql_api_v1_catalogs_sql_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/sql/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Advanced Sql */
+        post: operations["export_advanced_sql_api_v1_catalogs_sql_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Catalog Tasks */
+        get: operations["list_catalog_tasks_api_v1_catalogs_tasks_get"];
+        put?: never;
+        /** Submit Catalog Task */
+        post: operations["submit_catalog_task_api_v1_catalogs_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Catalog Task */
+        get: operations["get_catalog_task_api_v1_catalogs_tasks__task_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Catalog Task */
+        delete: operations["delete_catalog_task_api_v1_catalogs_tasks__task_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/tasks/{task_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Catalog Task */
+        get: operations["download_catalog_task_api_v1_catalogs_tasks__task_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog */
+        get: operations["catalog_api_v1_catalogs__catalog_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Metadata */
+        patch: operations["update_metadata_api_v1_catalogs__catalog_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive */
+        post: operations["archive_api_v1_catalogs__catalog_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy */
+        post: operations["copy_api_v1_catalogs__catalog_id__copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/csv-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Csv Archive */
+        get: operations["download_csv_archive_api_v1_catalogs__catalog_id__csv_archive_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export */
+        post: operations["export_api_v1_catalogs__catalog_id__export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/image-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Image Preview */
+        get: operations["image_preview_api_v1_catalogs__catalog_id__image_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reorder Catalog */
+        post: operations["reorder_catalog_api_v1_catalogs__catalog_id__order_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Original */
+        get: operations["original_api_v1_catalogs__catalog_id__original_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Policy */
+        put: operations["set_policy_api_v1_catalogs__catalog_id__policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Query */
+        post: operations["query_api_v1_catalogs__catalog_id__query_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/spectrum": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Spectrum Preview */
+        get: operations["spectrum_preview_api_v1_catalogs__catalog_id__spectrum_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Catalog Statistics */
+        post: operations["run_catalog_statistics_api_v1_catalogs__catalog_id__statistics_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3026,6 +3661,42 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** Body_inspect_api_v1_catalogs_groups__group_id__inspect_post */
+        Body_inspect_api_v1_catalogs_groups__group_id__inspect_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_inspect_api_v1_catalogs_inspect_post */
+        Body_inspect_api_v1_catalogs_inspect_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_publish_api_v1_catalogs_publish_post */
+        Body_publish_api_v1_catalogs_publish_post: {
+            /** File */
+            file: string;
+            /** Metadata */
+            metadata: string;
+        };
+        /** Body_publish_catalog_resource_api_v1_catalogs_resources_post */
+        Body_publish_catalog_resource_api_v1_catalogs_resources_post: {
+            /** Category */
+            category: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** File */
+            file: string;
+            /** Title */
+            title: string;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+        };
         /** Body_submit_feedback_api_v1_feedback_post */
         Body_submit_feedback_api_v1_feedback_post: {
             /**
@@ -3049,6 +3720,943 @@ export interface components {
         Body_upload_avatar_api_v1_profile_avatar_post: {
             /** File */
             file: string;
+        };
+        /** CatalogAssetUpdate */
+        CatalogAssetUpdate: {
+            /** Band */
+            band?: ("" | "optical" | "nir" | "mir" | "fir" | "uv" | "xray" | "radio" | "multi" | "other") | null;
+            /** Description */
+            description?: string | null;
+            /** Facility */
+            facility?: string | null;
+            /** Group Id */
+            group_id?: string | null;
+            /** Icrs Dec */
+            icrs_dec?: number | null;
+            /** Icrs Ra */
+            icrs_ra?: number | null;
+            /** Name */
+            name?: string | null;
+            /** Radius Deg */
+            radius_deg?: number | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Target Name */
+            target_name?: string | null;
+        };
+        /** CatalogCondition */
+        CatalogCondition: {
+            /** Column */
+            column: string;
+            /**
+             * Operator
+             * @enum {string}
+             */
+            operator: "=" | "!=" | "<" | "<=" | ">" | ">=" | "between" | "contains" | "is_null" | "is_not_null";
+            /** Value */
+            value?: string | number | boolean | null;
+            /** Value Max */
+            value_max?: string | number | null;
+        };
+        /** CatalogCone */
+        CatalogCone: {
+            /** Dec Deg */
+            dec_deg: number;
+            /** Ra Deg */
+            ra_deg: number;
+            /** Radius Deg */
+            radius_deg: number;
+        };
+        /** CatalogCoordinates */
+        CatalogCoordinates: {
+            /**
+             * Frame
+             * @enum {string}
+             */
+            frame: "icrs" | "fk5" | "galactic";
+            /** Latitude */
+            latitude: string;
+            /** Longitude */
+            longitude: string;
+            /** Reference Epoch */
+            reference_epoch?: string | null;
+        };
+        /** CatalogCopy */
+        CatalogCopy: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            query?: components["schemas"]["CatalogQueryInput"] | null;
+        };
+        /** CatalogDetail */
+        CatalogDetail: {
+            data: components["schemas"]["CatalogVersion"];
+            entry: components["schemas"]["CatalogEntry"];
+            /** Versions */
+            versions: number[];
+        };
+        /** CatalogEntry */
+        CatalogEntry: {
+            /**
+             * Asset Type
+             * @default catalog
+             * @enum {string}
+             */
+            asset_type: "catalog" | "spectrum" | "image";
+            /**
+             * Band
+             * @default
+             */
+            band: string;
+            /** Can Manage */
+            can_manage: boolean;
+            /** Description */
+            description: string;
+            /** Display Order */
+            display_order?: number | null;
+            /**
+             * Facility
+             * @default
+             */
+            facility: string;
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+            /** Group Name */
+            group_name: string;
+            /** Icrs Dec */
+            icrs_dec?: number | null;
+            /** Icrs Ra */
+            icrs_ra?: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Latest Version */
+            latest_version: number;
+            /** Name */
+            name: string;
+            /** Obs Mjd */
+            obs_mjd?: number | null;
+            policy: components["schemas"]["CatalogPolicy"];
+            /** Radius Deg */
+            radius_deg?: number | null;
+            /** Tags */
+            tags: string[];
+            /**
+             * Target Name
+             * @default
+             */
+            target_name: string;
+        };
+        /** CatalogExport */
+        CatalogExport: {
+            /**
+             * Format
+             * @default ecsv
+             * @enum {string}
+             */
+            format: "csv" | "ecsv" | "tsv" | "fits" | "votable" | "json" | "parquet" | "hdf5";
+            query: components["schemas"]["CatalogQueryInput"];
+        };
+        /** CatalogFromProjectTable */
+        CatalogFromProjectTable: {
+            /**
+             * Band
+             * @default
+             * @enum {string}
+             */
+            band: "" | "optical" | "nir" | "mir" | "fir" | "uv" | "xray" | "radio" | "multi" | "other";
+            /** Citation */
+            citation?: string | null;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Dec Column */
+            dec_column?: string | null;
+            /** Description */
+            description?: string | null;
+            /**
+             * Facility
+             * @default
+             */
+            facility: string;
+            /** Group Id */
+            group_id?: string | null;
+            /** Key */
+            key?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Ra Column */
+            ra_column?: string | null;
+            /** Source Id Column */
+            source_id_column?: string | null;
+            /**
+             * Target Name
+             * @default
+             */
+            target_name: string;
+        };
+        /** CatalogGroup */
+        CatalogGroup: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "maintainer" | "member";
+        };
+        /** CatalogGroupCreate */
+        CatalogGroupCreate: {
+            /** Name */
+            name: string;
+        };
+        /** CatalogImageHduInfo */
+        CatalogImageHduInfo: {
+            /** Exptime */
+            exptime?: number | null;
+            /**
+             * Filter Name
+             * @default
+             */
+            filter_name: string;
+            /** Fov Height Deg */
+            fov_height_deg?: number | null;
+            /** Fov Width Deg */
+            fov_width_deg?: number | null;
+            /**
+             * Has Wcs
+             * @default false
+             */
+            has_wcs: boolean;
+            /** Height */
+            height: number;
+            /** Icrs Dec */
+            icrs_dec?: number | null;
+            /** Icrs Ra */
+            icrs_ra?: number | null;
+            /** Index */
+            index: number;
+            /** Name */
+            name: string;
+            /** Pixel Scale Arcsec */
+            pixel_scale_arcsec?: number | null;
+            /** Radius Deg */
+            radius_deg?: number | null;
+            /** Slices */
+            slices?: number[];
+            /** Width */
+            width: number;
+        };
+        /** CatalogInspectResponse */
+        CatalogInspectResponse: {
+            /** Default Hdu Index */
+            default_hdu_index?: number | null;
+            /**
+             * Detected Type
+             * @enum {string}
+             */
+            detected_type: "catalog" | "spectrum" | "image";
+            /** Filename */
+            filename: string;
+            /** Format */
+            format: string;
+            /** Hdus */
+            hdus?: components["schemas"]["TableHduInfo"][];
+            /** Image Hdus */
+            image_hdus?: components["schemas"]["CatalogImageHduInfo"][];
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Spectrum Hdus */
+            spectrum_hdus?: components["schemas"]["CatalogSpectrumHduInfo"][];
+            suggested: components["schemas"]["CatalogInspectSuggested"];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** CatalogInspectSuggested */
+        CatalogInspectSuggested: {
+            /**
+             * Band
+             * @default
+             */
+            band: string;
+            /** Collected On */
+            collected_on?: string | null;
+            /** Error Column */
+            error_column?: string | null;
+            /**
+             * Facility
+             * @default
+             */
+            facility: string;
+            /** Flux Column */
+            flux_column?: string | null;
+            /** Icrs Dec */
+            icrs_dec?: number | null;
+            /** Icrs Ra */
+            icrs_ra?: number | null;
+            /** Obs Mjd */
+            obs_mjd?: number | null;
+            /** Radius Deg */
+            radius_deg?: number | null;
+            /**
+             * Target Name
+             * @default
+             */
+            target_name: string;
+            /** Wavelength Column */
+            wavelength_column?: string | null;
+        };
+        /** CatalogLocator */
+        CatalogLocator: {
+            /**
+             * Catalog Id
+             * Format: uuid
+             */
+            catalog_id: string;
+            /** Version */
+            version: number;
+        };
+        /** CatalogMatchCopy */
+        CatalogMatchCopy: {
+            match: components["schemas"]["CatalogMatchRequest"];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /** CatalogMatchExport */
+        CatalogMatchExport: {
+            /**
+             * Format
+             * @default ecsv
+             * @enum {string}
+             */
+            format: "csv" | "ecsv" | "tsv" | "fits" | "votable" | "json" | "parquet" | "hdf5";
+            match: components["schemas"]["CatalogMatchRequest"];
+        };
+        /** CatalogMatchRequest */
+        CatalogMatchRequest: {
+            left: components["schemas"]["CatalogMatchSide"];
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /**
+             * Radius Arcsec
+             * @default 2
+             */
+            radius_arcsec: number;
+            right: components["schemas"]["CatalogMatchSide"];
+        };
+        /** CatalogMatchResult */
+        CatalogMatchResult: {
+            /** Columns */
+            columns: components["schemas"]["TableColumnMeta"][];
+            /** Matched */
+            matched: number;
+            /** Rows */
+            rows: (string | null)[][];
+            /** Total Rows */
+            total_rows: number;
+            /** Unmatched */
+            unmatched: number;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** CatalogMatchSide */
+        CatalogMatchSide: {
+            /**
+             * Catalog Id
+             * Format: uuid
+             */
+            catalog_id: string;
+            /** Latitude */
+            latitude?: string | null;
+            /** Longitude */
+            longitude?: string | null;
+            selection?: components["schemas"]["CatalogQuery"];
+            /** Version */
+            version: number;
+        };
+        /** CatalogPage */
+        CatalogPage: {
+            /** Counts By Type */
+            counts_by_type?: {
+                [key: string]: number;
+            };
+            /** Groups */
+            groups: components["schemas"]["CatalogGroup"][];
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["CatalogEntry"][];
+            /**
+             * Total Items
+             * @default 0
+             */
+            total_items: number;
+        };
+        /** CatalogPlotRequest */
+        CatalogPlotRequest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "stats" | "sky" | "cmd" | "scatter" | "hist" | "density";
+            selection?: components["schemas"]["CatalogQuery"];
+            /** X */
+            x?: string | null;
+            /** Y */
+            y?: string | null;
+        };
+        /** CatalogPlotResult */
+        CatalogPlotResult: {
+            /** Samples */
+            samples: number;
+            /** Stats */
+            stats?: {
+                [key: string]: {
+                    [key: string]: number | null;
+                };
+            };
+            /** Total Rows */
+            total_rows: number;
+            /** X */
+            x?: number[];
+            /** Y */
+            y?: number[];
+        };
+        /** CatalogPolicy */
+        CatalogPolicy: {
+            /**
+             * Allow Copy
+             * @default false
+             */
+            allow_copy: boolean;
+            /**
+             * Allow Download
+             * @default false
+             */
+            allow_download: boolean;
+            /**
+             * Allow Model Rows
+             * @default false
+             */
+            allow_model_rows: boolean;
+            /**
+             * Allow Model Summary
+             * @default false
+             */
+            allow_model_summary: boolean;
+        };
+        /** CatalogPositionRequest */
+        CatalogPositionRequest: {
+            /**
+             * Keep Unmatched
+             * @default true
+             */
+            keep_unmatched: boolean;
+            /**
+             * Mode
+             * @default nearest
+             * @enum {string}
+             */
+            mode: "nearest" | "all";
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /** Positions */
+            positions: string;
+            /**
+             * Radius Arcsec
+             * @default 2
+             */
+            radius_arcsec: number;
+            reference: components["schemas"]["CatalogLocator"];
+        };
+        /** CatalogPublish */
+        CatalogPublish: {
+            /**
+             * Asset Type
+             * @default catalog
+             * @enum {string}
+             */
+            asset_type: "catalog" | "spectrum" | "image";
+            /**
+             * Band
+             * @default
+             * @enum {string}
+             */
+            band: "" | "optical" | "nir" | "mir" | "fir" | "uv" | "xray" | "radio" | "multi" | "other";
+            /** Citation */
+            citation: string;
+            /**
+             * Collected On
+             * Format: date
+             */
+            collected_on: string;
+            coordinates?: components["schemas"]["CatalogCoordinates"] | null;
+            /** Coverage */
+            coverage: string;
+            /** Description */
+            description: string;
+            /** Error Column */
+            error_column?: string | null;
+            /** Expected Sha256 */
+            expected_sha256: string;
+            /**
+             * Facility
+             * @default
+             */
+            facility: string;
+            /** Flux Column */
+            flux_column?: string | null;
+            /** Group Id */
+            group_id?: string | null;
+            /** Hdu Index */
+            hdu_index?: number | null;
+            /** Icrs Dec */
+            icrs_dec?: number | null;
+            /** Icrs Ra */
+            icrs_ra?: number | null;
+            /** Institution */
+            institution: string;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Obs Mjd */
+            obs_mjd?: number | null;
+            policy?: components["schemas"]["CatalogPolicy"];
+            /** Radius Deg */
+            radius_deg?: number | null;
+            /** Redshift */
+            redshift?: number | null;
+            /** Source Id Column */
+            source_id_column?: string | null;
+            /** Source Table */
+            source_table: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Tags */
+            tags?: string[];
+            /**
+             * Target Name
+             * @default
+             */
+            target_name: string;
+            /** Wavelength Column */
+            wavelength_column?: string | null;
+        };
+        /** CatalogQuery */
+        CatalogQuery: {
+            /** Columns */
+            columns?: string[] | null;
+            /** Conditions */
+            conditions?: components["schemas"]["CatalogCondition"][];
+            cone?: components["schemas"]["CatalogCone"] | null;
+            /**
+             * Descending
+             * @default false
+             */
+            descending: boolean;
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /** Order By */
+            order_by?: string | null;
+            /**
+             * Page Size
+             * @default 50
+             */
+            page_size: number;
+            /**
+             * Row Limit
+             * @default 20000
+             */
+            row_limit: number;
+        };
+        /** CatalogQueryInput */
+        CatalogQueryInput: {
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            query?: components["schemas"]["CatalogQuery"] | null;
+            /** Statement */
+            statement?: string | null;
+        };
+        /** CatalogRegionItem */
+        CatalogRegionItem: {
+            reference: components["schemas"]["CatalogLocator"];
+            result?: components["schemas"]["CatalogResult"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "success" | "unavailable" | "invalid_coordinates" | "timeout";
+        };
+        /** CatalogRegionSearch */
+        CatalogRegionSearch: {
+            /** Catalogs */
+            catalogs: components["schemas"]["CatalogLocator"][];
+            cone: components["schemas"]["CatalogCone"];
+        };
+        /** CatalogRemoteImport */
+        CatalogRemoteImport: {
+            /** Category */
+            category?: string | null;
+            /** Citation */
+            citation?: string | null;
+            /** Dec Column */
+            dec_column?: string | null;
+            /** Endpoint */
+            endpoint?: string | null;
+            /** Id Column */
+            id_column?: string | null;
+            /** Key */
+            key: string;
+            /**
+             * Max Rows
+             * @default 10000
+             */
+            max_rows: number;
+            /** Name */
+            name: string;
+            /** Query */
+            query: string;
+            /** Ra Column */
+            ra_column?: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "gaia" | "vizier" | "sdss" | "tap";
+            /** Source Table */
+            source_table: string;
+        };
+        /** CatalogReorder */
+        CatalogReorder: {
+            /** Anchor Id */
+            anchor_id?: string | null;
+            /** Group Id */
+            group_id?: string | null;
+            /**
+             * Placement
+             * @enum {string}
+             */
+            placement: "before" | "after" | "end";
+        };
+        /** CatalogResource */
+        CatalogResource: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "data" | "code" | "document" | "other";
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /** Description */
+            description: string;
+            /** Downloads */
+            downloads: number;
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /** Title */
+            title: string;
+            /** Version */
+            version: string;
+        };
+        /** CatalogResult */
+        CatalogResult: {
+            /** Columns */
+            columns: components["schemas"]["TableColumnMeta"][];
+            query: components["schemas"]["CatalogQuery"];
+            reference: components["schemas"]["CatalogLocator"];
+            /** Rows */
+            rows: (string | null)[][];
+            /** Total Rows */
+            total_rows: number;
+            /** Truncated */
+            truncated: boolean;
+        };
+        /** CatalogRows */
+        CatalogRows: {
+            /** Columns */
+            columns: components["schemas"]["TableColumnMeta"][];
+            /**
+             * Has More
+             * @default false
+             */
+            has_more: boolean;
+            /** Rows */
+            rows: (string | null)[][];
+        };
+        /** CatalogSpectrumHduInfo */
+        CatalogSpectrumHduInfo: {
+            /** Error Column */
+            error_column?: string | null;
+            /** Flux Column */
+            flux_column?: string | null;
+            /** Icrs Dec */
+            icrs_dec?: number | null;
+            /** Icrs Ra */
+            icrs_ra?: number | null;
+            /** Index */
+            index: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "image_1d" | "table";
+            /** Name */
+            name: string;
+            /** Points */
+            points: number;
+            /** Wavelength Column */
+            wavelength_column?: string | null;
+            /**
+             * Wavelength Unit
+             * @default Angstrom
+             */
+            wavelength_unit: string;
+        };
+        /** CatalogSqlExport */
+        CatalogSqlExport: {
+            /**
+             * Format
+             * @default ecsv
+             * @enum {string}
+             */
+            format: "csv" | "ecsv" | "tsv" | "fits" | "votable" | "json" | "parquet" | "hdf5";
+            /** Statement */
+            statement: string;
+        };
+        /** CatalogSqlRequest */
+        CatalogSqlRequest: {
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            /** Statement */
+            statement: string;
+        };
+        /** CatalogTask */
+        CatalogTask: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Finished */
+            finished?: string | null;
+            /**
+             * Has Download
+             * @default false
+             */
+            has_download: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Import Keys */
+            import_keys?: string[];
+            /** Imported */
+            imported?: components["schemas"]["CatalogLocator"][];
+            /** Kind */
+            kind: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Progress Done */
+            progress_done?: number | null;
+            /** Progress Total */
+            progress_total?: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "succeeded" | "failed";
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /** CatalogTaskRequest */
+        CatalogTaskRequest: {
+            /**
+             * Format
+             * @default ecsv
+             * @enum {string}
+             */
+            format: "csv" | "ecsv" | "tsv" | "fits" | "votable" | "json" | "parquet" | "hdf5";
+            /** Imports */
+            imports?: components["schemas"]["CatalogRemoteImport"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "query" | "match" | "import" | "sql";
+            match?: components["schemas"]["CatalogMatchRequest"] | null;
+            query?: components["schemas"]["CatalogQueryInput"] | null;
+            reference?: components["schemas"]["CatalogLocator"] | null;
+            /** Sql */
+            sql?: string | null;
+        };
+        /** CatalogVersion */
+        CatalogVersion: {
+            /** Citation */
+            citation: string;
+            /**
+             * Collected On
+             * Format: date
+             */
+            collected_on: string;
+            /** Columns */
+            columns?: components["schemas"]["TableColumnMeta"][];
+            /** Coordinate Frame */
+            coordinate_frame?: string | null;
+            coordinates?: components["schemas"]["CatalogCoordinates"] | null;
+            /** Coverage */
+            coverage: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "fits" | "votable" | "ecsv" | "csv" | "tsv";
+            /** Hdu Index */
+            hdu_index?: number | null;
+            /** Header Cards */
+            header_cards?: {
+                [key: string]: string;
+            }[];
+            /** Image Meta */
+            image_meta?: {
+                [key: string]: unknown;
+            } | null;
+            /** Institution */
+            institution: string;
+            /** Origin Query */
+            origin_query?: string | null;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Reference Epoch */
+            reference_epoch?: string | null;
+            /**
+             * Row Count
+             * @default 0
+             */
+            row_count: number;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Source Id Column
+             * @default
+             */
+            source_id_column: string;
+            /** Source Table */
+            source_table: string;
+            /** Source Url */
+            source_url?: string | null;
+            /** Spectrum Meta */
+            spectrum_meta?: {
+                [key: string]: unknown;
+            } | null;
+            /** Version */
+            version: number;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** CatalogWorkbenchCard */
+        CatalogWorkbenchCard: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "directory" | "query" | "import" | "region" | "match" | "manage";
+            cone?: components["schemas"]["CatalogCone"] | null;
+            /** Import Name */
+            import_name?: string | null;
+            match?: components["schemas"]["CatalogMatchRequest"] | null;
+            query?: components["schemas"]["CatalogQuery"] | null;
+            /**
+             * Radius Arcsec
+             * @default 2
+             */
+            radius_arcsec: number;
+            reference?: components["schemas"]["CatalogLocator"] | null;
+            region?: components["schemas"]["CatalogRegionSearch"] | null;
+            /** Remote Imports */
+            remote_imports?: components["schemas"]["CatalogRemoteImport"][];
+            /**
+             * Search
+             * @default
+             */
+            search: string;
+            /** Source Dataset Id */
+            source_dataset_id?: string | null;
+            /** Statement */
+            statement?: string | null;
+            statistics?: components["schemas"]["CatalogPlotRequest"] | null;
+            /** Targets */
+            targets?: string[];
         };
         /** ChangePasswordInput */
         ChangePasswordInput: {
@@ -3129,6 +4737,8 @@ export interface components {
         ChatResponse: {
             /** Answer */
             answer: string;
+            /** Catalog Actions */
+            catalog_actions?: components["schemas"]["CatalogWorkbenchCard"][];
             /** External Mcp Proposals */
             external_mcp_proposals?: components["schemas"]["ExternalMcpProposal"][];
             /** External Mcp Results */
@@ -3821,10 +5431,164 @@ export interface components {
             /** Warning */
             warning: string;
         };
+        /** ExportCatalogCondition */
+        ExportCatalogCondition: {
+            /** Column */
+            column: string;
+            /**
+             * Operator
+             * @enum {string}
+             */
+            operator: "=" | "!=" | "<" | "<=" | ">" | ">=" | "between" | "contains" | "is_null" | "is_not_null";
+            /** Value */
+            value: string | number | boolean | null;
+            /** Value Max */
+            value_max: string | number | null;
+        };
+        /** ExportCatalogCone */
+        ExportCatalogCone: {
+            /** Dec Deg */
+            dec_deg: number;
+            /** Ra Deg */
+            ra_deg: number;
+            /** Radius Deg */
+            radius_deg: number;
+        };
+        /** ExportCatalogLocator */
+        ExportCatalogLocator: {
+            /**
+             * Catalog Id
+             * Format: uuid
+             */
+            catalog_id: string;
+            /** Version */
+            version: number;
+        };
+        /** ExportCatalogMatchRequest */
+        ExportCatalogMatchRequest: {
+            left: components["schemas"]["ExportCatalogMatchSide"];
+            /** Offset */
+            offset: number;
+            /** Radius Arcsec */
+            radius_arcsec: number;
+            right: components["schemas"]["ExportCatalogMatchSide"];
+        };
+        /** ExportCatalogMatchSide */
+        ExportCatalogMatchSide: {
+            /**
+             * Catalog Id
+             * Format: uuid
+             */
+            catalog_id: string;
+            /** Latitude */
+            latitude: string | null;
+            /** Longitude */
+            longitude: string | null;
+            selection: components["schemas"]["ExportCatalogQuery"];
+            /** Version */
+            version: number;
+        };
+        /** ExportCatalogPlotRequest */
+        ExportCatalogPlotRequest: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "stats" | "sky" | "cmd" | "scatter" | "hist" | "density";
+            selection: components["schemas"]["ExportCatalogQuery"];
+            /** X */
+            x: string | null;
+            /** Y */
+            y: string | null;
+        };
+        /** ExportCatalogQuery */
+        ExportCatalogQuery: {
+            /** Columns */
+            columns: string[] | null;
+            /** Conditions */
+            conditions: components["schemas"]["ExportCatalogCondition"][];
+            cone: components["schemas"]["ExportCatalogCone"] | null;
+            /** Descending */
+            descending: boolean;
+            /** Offset */
+            offset: number;
+            /** Order By */
+            order_by: string | null;
+            /** Page Size */
+            page_size: number;
+            /** Row Limit */
+            row_limit: number;
+        };
+        /** ExportCatalogRegionSearch */
+        ExportCatalogRegionSearch: {
+            /** Catalogs */
+            catalogs: components["schemas"]["ExportCatalogLocator"][];
+            cone: components["schemas"]["ExportCatalogCone"];
+        };
+        /** ExportCatalogRemoteImport */
+        ExportCatalogRemoteImport: {
+            /** Category */
+            category: string | null;
+            /** Citation */
+            citation: string | null;
+            /** Dec Column */
+            dec_column: string | null;
+            /** Endpoint */
+            endpoint: string | null;
+            /** Id Column */
+            id_column: string | null;
+            /** Key */
+            key: string;
+            /** Max Rows */
+            max_rows: number;
+            /** Name */
+            name: string;
+            /** Query */
+            query: string;
+            /** Ra Column */
+            ra_column: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "gaia" | "vizier" | "sdss" | "tap";
+            /** Source Table */
+            source_table: string;
+        };
+        /** ExportCatalogWorkbenchCard */
+        ExportCatalogWorkbenchCard: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "directory" | "query" | "import" | "region" | "match" | "manage";
+            cone: components["schemas"]["ExportCatalogCone"] | null;
+            /** Import Name */
+            import_name: string | null;
+            match: components["schemas"]["ExportCatalogMatchRequest"] | null;
+            query: components["schemas"]["ExportCatalogQuery"] | null;
+            /** Radius Arcsec */
+            radius_arcsec: number;
+            reference: components["schemas"]["ExportCatalogLocator"] | null;
+            region: components["schemas"]["ExportCatalogRegionSearch"] | null;
+            /** Remote Imports */
+            remote_imports: components["schemas"]["ExportCatalogRemoteImport"][];
+            /** Search */
+            search: string;
+            /** Source Dataset Id */
+            source_dataset_id: string | null;
+            /** Statement */
+            statement: string | null;
+            statistics: components["schemas"]["ExportCatalogPlotRequest"] | null;
+            /** Targets */
+            targets: string[];
+        };
         /** ExportChatResponse */
         ExportChatResponse: {
             /** Answer */
             answer: string;
+            /** Catalog Actions */
+            catalog_actions?: components["schemas"]["ExportCatalogWorkbenchCard"][];
             /** External Mcp Proposals */
             external_mcp_proposals?: components["schemas"]["ExportExternalMcpProposal"][];
             /** External Mcp Results */
@@ -5377,6 +7141,53 @@ export interface components {
             state: "pending" | "running" | "ready" | "failed" | "stale" | "interrupted";
             /** Total */
             total: number;
+        };
+        /** InviteCodeItem */
+        InviteCodeItem: {
+            /** Code */
+            code: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** Id */
+            id: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Max Uses */
+            max_uses: number | null;
+            /** Note */
+            note: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "exhausted" | "expired";
+            /** Used Count */
+            used_count: number;
+        };
+        /** InviteCreateInput */
+        InviteCreateInput: {
+            /**
+             * Code
+             * @default
+             */
+            code: string;
+            /** Expires In Days */
+            expires_in_days?: number | null;
+            /**
+             * Max Uses
+             * @default 1
+             */
+            max_uses: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /** KnowledgeDocument */
         KnowledgeDocument: {
@@ -7507,6 +9318,18 @@ export interface components {
             /** Zero Threshold */
             zero_threshold: number;
         };
+        /** RegisterInput */
+        RegisterInput: {
+            /** Email */
+            email: string;
+            /** Invite Code */
+            invite_code: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+        };
         /** Rerun */
         Rerun: {
             /** Client Request Id */
@@ -7657,7 +9480,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "turn" | "rag_context" | "memory_context" | "conversation_summary" | "model" | "tool_simbad" | "tool_ads" | "tool_gaia" | "tool_vizier" | "tool_project_tables" | "tool_table_analysis_proposal" | "tool_literature_save" | "tool_nbody_proposal" | "tool_plot_proposal" | "tool_external_mcp" | "compute_task" | "plot_run";
+            kind: "turn" | "rag_context" | "memory_context" | "conversation_summary" | "model" | "tool_simbad" | "tool_ads" | "tool_gaia" | "tool_vizier" | "tool_project_tables" | "tool_shared_catalog" | "tool_table_analysis_proposal" | "tool_literature_save" | "tool_nbody_proposal" | "tool_plot_proposal" | "tool_external_mcp" | "compute_task" | "plot_run";
             /** Model */
             model?: string | null;
             /** Name */
@@ -8188,6 +10011,43 @@ export interface components {
             /** Url */
             url?: string | null;
         };
+        /** SpectralLineRef */
+        SpectralLineRef: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Wavelength Angstrom */
+            wavelength_angstrom: number;
+        };
+        /** SpectrumPreviewResponse */
+        SpectrumPreviewResponse: {
+            /** Error */
+            error?: (number | null)[] | null;
+            /** Flux */
+            flux: number[];
+            /**
+             * Flux Unit
+             * @default
+             */
+            flux_unit: string;
+            /** Header Cards */
+            header_cards?: {
+                [key: string]: string;
+            }[];
+            /** Redshift */
+            redshift?: number | null;
+            reference: components["schemas"]["CatalogLocator"];
+            /** Spectral Lines */
+            spectral_lines?: components["schemas"]["SpectralLineRef"][];
+            /** Wavelength */
+            wavelength: number[];
+            /**
+             * Wavelength Unit
+             * @default Angstrom
+             */
+            wavelength_unit: string;
+        };
         /** StepAttempt */
         StepAttempt: {
             /** Client Request Id */
@@ -8447,6 +10307,31 @@ export interface components {
             rows: (string | null)[][];
             /** Total Rows */
             total_rows: number;
+        };
+        /** TargetResolveInput */
+        TargetResolveInput: {
+            /** Target Name */
+            target_name: string;
+        };
+        /** TargetResolveResult */
+        TargetResolveResult: {
+            /** Dec Deg */
+            dec_deg: number;
+            /** Main Id */
+            main_id: string;
+            /** Otype */
+            otype?: string | null;
+            /** Ra Deg */
+            ra_deg: number;
+            /**
+             * Source Url
+             * @default
+             */
+            source_url: string;
+            /** Sp Type */
+            sp_type?: string | null;
+            /** Target Name */
+            target_name: string;
         };
         /** TextPreview */
         TextPreview: {
@@ -9128,6 +11013,39 @@ export interface operations {
             };
         };
     };
+    create_group_api_v1_admin_catalogs_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogGroup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_all_feedback_api_v1_admin_feedback_get: {
         parameters: {
             query?: {
@@ -9247,6 +11165,101 @@ export interface operations {
                 };
                 content: {
                     "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_invites_api_v1_admin_invites_get: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCodeItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_invite_api_v1_admin_invites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteCreateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCodeItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_invite_api_v1_admin_invites__invite_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -10661,7 +12674,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EmailInput"];
+                "application/json": components["schemas"]["RegisterInput"];
             };
         };
         responses: {
@@ -10976,6 +12989,1280 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_catalogs_api_v1_catalogs_get: {
+        parameters: {
+            query?: {
+                search?: string;
+                group_id?: string | null;
+                asset_type?: ("catalog" | "spectrum" | "image") | null;
+                band?: ("" | "optical" | "nir" | "mir" | "fir" | "uv" | "xray" | "radio" | "multi" | "other") | null;
+                ra_deg?: number | null;
+                dec_deg?: number | null;
+                radius_deg?: number | null;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_from_project_table_api_v1_catalogs_from_project_table_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogFromProjectTable"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_group_api_v1_catalogs_groups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogGroup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_group_api_v1_catalogs_groups__group_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_group_api_v1_catalogs_groups__group_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogGroup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_api_v1_catalogs_groups__group_id__inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string | null;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_inspect_api_v1_catalogs_groups__group_id__inspect_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogInspectResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_api_v1_catalogs_inspect_post: {
+        parameters: {
+            query?: {
+                group_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_inspect_api_v1_catalogs_inspect_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogInspectResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_api_v1_catalogs_match_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogMatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogMatchResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_copy_api_v1_catalogs_match_copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogMatchCopy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_export_api_v1_catalogs_match_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogMatchExport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    position_match_api_v1_catalogs_position_match_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPositionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogRows"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_position_match_api_v1_catalogs_position_match_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPositionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_api_v1_catalogs_publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_publish_api_v1_catalogs_publish_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regional_search_api_v1_catalogs_region_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogRegionSearch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogRegionItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_target_api_v1_catalogs_resolve_target_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetResolveInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetResolveResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_catalog_resources_api_v1_catalogs_resources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogResource"][];
+                };
+            };
+        };
+    };
+    publish_catalog_resource_api_v1_catalogs_resources_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_publish_catalog_resource_api_v1_catalogs_resources_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogResource"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_catalog_resource_api_v1_catalogs_resources__resource_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_catalog_resource_api_v1_catalogs_resources__resource_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    advanced_sql_api_v1_catalogs_sql_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogSqlRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogRows"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_advanced_sql_api_v1_catalogs_sql_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogSqlExport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_catalog_tasks_api_v1_catalogs_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogTask"][];
+                };
+            };
+        };
+    };
+    submit_catalog_task_api_v1_catalogs_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogTask"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_catalog_task_api_v1_catalogs_tasks__task_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogTask"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_catalog_task_api_v1_catalogs_tasks__task_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_catalog_task_api_v1_catalogs_tasks__task_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_api_v1_catalogs__catalog_id__get: {
+        parameters: {
+            query?: {
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_metadata_api_v1_catalogs__catalog_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogAssetUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_api_v1_catalogs__catalog_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    copy_api_v1_catalogs__catalog_id__copy_post: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogCopy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_csv_archive_api_v1_catalogs__catalog_id__csv_archive_get: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_api_v1_catalogs__catalog_id__export_post: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogExport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    image_preview_api_v1_catalogs__catalog_id__image_preview_get: {
+        parameters: {
+            query?: {
+                version?: number | null;
+                interval?: "zscale" | "p995" | "p99" | "minmax";
+                stretch?: "asinh" | "log" | "linear" | "sqrt";
+                cmap?: "gray" | "viridis" | "magma" | "inferno";
+                invert?: boolean;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_catalog_api_v1_catalogs__catalog_id__order_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogReorder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    original_api_v1_catalogs__catalog_id__original_get: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_policy_api_v1_catalogs__catalog_id__policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPolicy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    query_api_v1_catalogs__catalog_id__query_post: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogQueryInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    spectrum_preview_api_v1_catalogs__catalog_id__spectrum_get: {
+        parameters: {
+            query?: {
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpectrumPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_catalog_statistics_api_v1_catalogs__catalog_id__statistics_post: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPlotRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogPlotResult"];
                 };
             };
             /** @description Validation Error */

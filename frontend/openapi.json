@@ -581,6 +581,96 @@
         "title": "AvatarResponse",
         "type": "object"
       },
+      "Body_inspect_api_v1_catalogs_groups__group_id__inspect_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_inspect_api_v1_catalogs_groups__group_id__inspect_post",
+        "type": "object"
+      },
+      "Body_inspect_api_v1_catalogs_inspect_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_inspect_api_v1_catalogs_inspect_post",
+        "type": "object"
+      },
+      "Body_publish_api_v1_catalogs_publish_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "metadata": {
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "$ref": "#/components/schemas/CatalogPublish"
+            },
+            "title": "Metadata",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "metadata"
+        ],
+        "title": "Body_publish_api_v1_catalogs_publish_post",
+        "type": "object"
+      },
+      "Body_publish_catalog_resource_api_v1_catalogs_resources_post": {
+        "properties": {
+          "category": {
+            "pattern": "^(data|code|document|other)$",
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Description",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "title",
+          "category"
+        ],
+        "title": "Body_publish_catalog_resource_api_v1_catalogs_resources_post",
+        "type": "object"
+      },
       "Body_submit_feedback_api_v1_feedback_post": {
         "properties": {
           "category": {
@@ -645,6 +735,2922 @@
           "file"
         ],
         "title": "Body_upload_avatar_api_v1_profile_avatar_post",
+        "type": "object"
+      },
+      "CatalogAssetUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "band": {
+            "anyOf": [
+              {
+                "enum": [
+                  "",
+                  "optical",
+                  "nir",
+                  "mir",
+                  "fir",
+                  "uv",
+                  "xray",
+                  "radio",
+                  "multi",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Band"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "facility": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "icrs_dec": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Dec"
+          },
+          "icrs_ra": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 360.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Ra"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "radius_deg": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius Deg"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "target_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          }
+        },
+        "title": "CatalogAssetUpdate",
+        "type": "object"
+      },
+      "CatalogCondition": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "=",
+              "!=",
+              "<",
+              "<=",
+              ">",
+              ">=",
+              "between",
+              "contains",
+              "is_null",
+              "is_not_null"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "value_max": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Max"
+          }
+        },
+        "required": [
+          "column",
+          "operator"
+        ],
+        "title": "CatalogCondition",
+        "type": "object"
+      },
+      "CatalogCone": {
+        "additionalProperties": false,
+        "properties": {
+          "dec_deg": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Dec Deg",
+            "type": "number"
+          },
+          "ra_deg": {
+            "exclusiveMaximum": 360.0,
+            "minimum": 0.0,
+            "title": "Ra Deg",
+            "type": "number"
+          },
+          "radius_deg": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 180.0,
+            "title": "Radius Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ra_deg",
+          "dec_deg",
+          "radius_deg"
+        ],
+        "title": "CatalogCone",
+        "type": "object"
+      },
+      "CatalogCoordinates": {
+        "additionalProperties": false,
+        "properties": {
+          "frame": {
+            "enum": [
+              "icrs",
+              "fk5",
+              "galactic"
+            ],
+            "title": "Frame",
+            "type": "string"
+          },
+          "latitude": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Latitude",
+            "type": "string"
+          },
+          "longitude": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Longitude",
+            "type": "string"
+          },
+          "reference_epoch": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Epoch"
+          }
+        },
+        "required": [
+          "longitude",
+          "latitude",
+          "frame"
+        ],
+        "title": "CatalogCoordinates",
+        "type": "object"
+      },
+      "CatalogCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogQueryInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "CatalogCopy",
+        "type": "object"
+      },
+      "CatalogDetail": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CatalogVersion"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/CatalogEntry"
+          },
+          "versions": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry",
+          "data",
+          "versions"
+        ],
+        "title": "CatalogDetail",
+        "type": "object"
+      },
+      "CatalogEntry": {
+        "properties": {
+          "asset_type": {
+            "default": "catalog",
+            "enum": [
+              "catalog",
+              "spectrum",
+              "image"
+            ],
+            "title": "Asset Type",
+            "type": "string"
+          },
+          "band": {
+            "default": "",
+            "title": "Band",
+            "type": "string"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "display_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Order"
+          },
+          "facility": {
+            "default": "",
+            "title": "Facility",
+            "type": "string"
+          },
+          "group_id": {
+            "format": "uuid",
+            "title": "Group Id",
+            "type": "string"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "icrs_dec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Dec"
+          },
+          "icrs_ra": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Ra"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "latest_version": {
+            "title": "Latest Version",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "obs_mjd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obs Mjd"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CatalogPolicy"
+          },
+          "radius_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius Deg"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "target_name": {
+            "default": "",
+            "title": "Target Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "group_id",
+          "group_name",
+          "key",
+          "name",
+          "description",
+          "tags",
+          "latest_version",
+          "can_manage",
+          "policy"
+        ],
+        "title": "CatalogEntry",
+        "type": "object"
+      },
+      "CatalogExport": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "default": "ecsv",
+            "enum": [
+              "csv",
+              "ecsv",
+              "tsv",
+              "fits",
+              "votable",
+              "json",
+              "parquet",
+              "hdf5"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "query": {
+            "$ref": "#/components/schemas/CatalogQueryInput"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "CatalogExport",
+        "type": "object"
+      },
+      "CatalogFromProjectTable": {
+        "additionalProperties": false,
+        "properties": {
+          "band": {
+            "default": "",
+            "enum": [
+              "",
+              "optical",
+              "nir",
+              "mir",
+              "fir",
+              "uv",
+              "xray",
+              "radio",
+              "multi",
+              "other"
+            ],
+            "title": "Band",
+            "type": "string"
+          },
+          "citation": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation"
+          },
+          "dataset_id": {
+            "format": "uuid",
+            "title": "Dataset Id",
+            "type": "string"
+          },
+          "dec_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dec Column"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "facility": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Facility",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,47}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "ra_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ra Column"
+          },
+          "source_id_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id Column"
+          },
+          "target_name": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Target Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "dataset_id"
+        ],
+        "title": "CatalogFromProjectTable",
+        "type": "object"
+      },
+      "CatalogGroup": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "maintainer",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "title": "CatalogGroup",
+        "type": "object"
+      },
+      "CatalogGroupCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CatalogGroupCreate",
+        "type": "object"
+      },
+      "CatalogImageHduInfo": {
+        "properties": {
+          "exptime": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exptime"
+          },
+          "filter_name": {
+            "default": "",
+            "title": "Filter Name",
+            "type": "string"
+          },
+          "fov_height_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fov Height Deg"
+          },
+          "fov_width_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fov Width Deg"
+          },
+          "has_wcs": {
+            "default": false,
+            "title": "Has Wcs",
+            "type": "boolean"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "icrs_dec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Dec"
+          },
+          "icrs_ra": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Ra"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pixel_scale_arcsec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pixel Scale Arcsec"
+          },
+          "radius_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius Deg"
+          },
+          "slices": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Slices",
+            "type": "array"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "width",
+          "height"
+        ],
+        "title": "CatalogImageHduInfo",
+        "type": "object"
+      },
+      "CatalogInspectResponse": {
+        "properties": {
+          "default_hdu_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Hdu Index"
+          },
+          "detected_type": {
+            "enum": [
+              "catalog",
+              "spectrum",
+              "image"
+            ],
+            "title": "Detected Type",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "hdus": {
+            "items": {
+              "$ref": "#/components/schemas/TableHduInfo"
+            },
+            "title": "Hdus",
+            "type": "array"
+          },
+          "image_hdus": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogImageHduInfo"
+            },
+            "title": "Image Hdus",
+            "type": "array"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "spectrum_hdus": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogSpectrumHduInfo"
+            },
+            "title": "Spectrum Hdus",
+            "type": "array"
+          },
+          "suggested": {
+            "$ref": "#/components/schemas/CatalogInspectSuggested"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "filename",
+          "format",
+          "sha256",
+          "size_bytes",
+          "detected_type",
+          "suggested"
+        ],
+        "title": "CatalogInspectResponse",
+        "type": "object"
+      },
+      "CatalogInspectSuggested": {
+        "properties": {
+          "band": {
+            "default": "",
+            "title": "Band",
+            "type": "string"
+          },
+          "collected_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected On"
+          },
+          "error_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Column"
+          },
+          "facility": {
+            "default": "",
+            "title": "Facility",
+            "type": "string"
+          },
+          "flux_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flux Column"
+          },
+          "icrs_dec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Dec"
+          },
+          "icrs_ra": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Ra"
+          },
+          "obs_mjd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obs Mjd"
+          },
+          "radius_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius Deg"
+          },
+          "target_name": {
+            "default": "",
+            "title": "Target Name",
+            "type": "string"
+          },
+          "wavelength_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wavelength Column"
+          }
+        },
+        "title": "CatalogInspectSuggested",
+        "type": "object"
+      },
+      "CatalogLocator": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog_id": {
+            "format": "uuid",
+            "title": "Catalog Id",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "catalog_id",
+          "version"
+        ],
+        "title": "CatalogLocator",
+        "type": "object"
+      },
+      "CatalogMatchCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "match": {
+            "$ref": "#/components/schemas/CatalogMatchRequest"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match",
+          "project_id"
+        ],
+        "title": "CatalogMatchCopy",
+        "type": "object"
+      },
+      "CatalogMatchExport": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "default": "ecsv",
+            "enum": [
+              "csv",
+              "ecsv",
+              "tsv",
+              "fits",
+              "votable",
+              "json",
+              "parquet",
+              "hdf5"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/CatalogMatchRequest"
+          }
+        },
+        "required": [
+          "match"
+        ],
+        "title": "CatalogMatchExport",
+        "type": "object"
+      },
+      "CatalogMatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/CatalogMatchSide"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "radius_arcsec": {
+            "default": 2.0,
+            "maximum": 300.0,
+            "minimum": 0.05,
+            "title": "Radius Arcsec",
+            "type": "number"
+          },
+          "right": {
+            "$ref": "#/components/schemas/CatalogMatchSide"
+          }
+        },
+        "required": [
+          "left",
+          "right"
+        ],
+        "title": "CatalogMatchRequest",
+        "type": "object"
+      },
+      "CatalogMatchResult": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          },
+          "unmatched": {
+            "title": "Unmatched",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "total_rows",
+          "matched",
+          "unmatched",
+          "warnings"
+        ],
+        "title": "CatalogMatchResult",
+        "type": "object"
+      },
+      "CatalogMatchSide": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog_id": {
+            "format": "uuid",
+            "title": "Catalog Id",
+            "type": "string"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/CatalogQuery"
+          },
+          "version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "catalog_id",
+          "version"
+        ],
+        "title": "CatalogMatchSide",
+        "type": "object"
+      },
+      "CatalogPage": {
+        "properties": {
+          "counts_by_type": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts By Type",
+            "type": "object"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total_items": {
+            "default": 0,
+            "title": "Total Items",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "groups",
+          "has_more"
+        ],
+        "title": "CatalogPage",
+        "type": "object"
+      },
+      "CatalogPlotRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "stats",
+              "sky",
+              "cmd",
+              "scatter",
+              "hist",
+              "density"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/CatalogQuery"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "CatalogPlotRequest",
+        "type": "object"
+      },
+      "CatalogPlotResult": {
+        "properties": {
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "stats": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Stats",
+            "type": "object"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          },
+          "x": {
+            "items": {
+              "type": "number"
+            },
+            "title": "X",
+            "type": "array"
+          },
+          "y": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Y",
+            "type": "array"
+          }
+        },
+        "required": [
+          "samples",
+          "total_rows"
+        ],
+        "title": "CatalogPlotResult",
+        "type": "object"
+      },
+      "CatalogPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_copy": {
+            "default": false,
+            "title": "Allow Copy",
+            "type": "boolean"
+          },
+          "allow_download": {
+            "default": false,
+            "title": "Allow Download",
+            "type": "boolean"
+          },
+          "allow_model_rows": {
+            "default": false,
+            "title": "Allow Model Rows",
+            "type": "boolean"
+          },
+          "allow_model_summary": {
+            "default": false,
+            "title": "Allow Model Summary",
+            "type": "boolean"
+          }
+        },
+        "title": "CatalogPolicy",
+        "type": "object"
+      },
+      "CatalogPositionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_unmatched": {
+            "default": true,
+            "title": "Keep Unmatched",
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "nearest",
+            "enum": [
+              "nearest",
+              "all"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 250000.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "positions": {
+            "maxLength": 180000,
+            "minLength": 3,
+            "title": "Positions",
+            "type": "string"
+          },
+          "radius_arcsec": {
+            "default": 2.0,
+            "maximum": 300.0,
+            "minimum": 0.05,
+            "title": "Radius Arcsec",
+            "type": "number"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/CatalogLocator"
+          }
+        },
+        "required": [
+          "reference",
+          "positions"
+        ],
+        "title": "CatalogPositionRequest",
+        "type": "object"
+      },
+      "CatalogPublish": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_type": {
+            "default": "catalog",
+            "enum": [
+              "catalog",
+              "spectrum",
+              "image"
+            ],
+            "title": "Asset Type",
+            "type": "string"
+          },
+          "band": {
+            "default": "",
+            "enum": [
+              "",
+              "optical",
+              "nir",
+              "mir",
+              "fir",
+              "uv",
+              "xray",
+              "radio",
+              "multi",
+              "other"
+            ],
+            "title": "Band",
+            "type": "string"
+          },
+          "citation": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Citation",
+            "type": "string"
+          },
+          "collected_on": {
+            "format": "date",
+            "title": "Collected On",
+            "type": "string"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogCoordinates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverage": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Coverage",
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "error_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Column"
+          },
+          "expected_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Sha256",
+            "type": "string"
+          },
+          "facility": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Facility",
+            "type": "string"
+          },
+          "flux_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flux Column"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "hdu_index": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hdu Index"
+          },
+          "icrs_dec": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Dec"
+          },
+          "icrs_ra": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 360.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Ra"
+          },
+          "institution": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Institution",
+            "type": "string"
+          },
+          "key": {
+            "pattern": "^[a-z][a-z0-9_]{0,47}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "obs_mjd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obs Mjd"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CatalogPolicy"
+          },
+          "radius_deg": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius Deg"
+          },
+          "redshift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redshift"
+          },
+          "source_id_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id Column"
+          },
+          "source_table": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Table",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Tags",
+            "type": "array"
+          },
+          "target_name": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Target Name",
+            "type": "string"
+          },
+          "wavelength_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wavelength Column"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "institution",
+          "source_table",
+          "citation",
+          "collected_on",
+          "coverage",
+          "expected_sha256"
+        ],
+        "title": "CatalogPublish",
+        "type": "object"
+      },
+      "CatalogQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogCondition"
+            },
+            "maxItems": 12,
+            "title": "Conditions",
+            "type": "array"
+          },
+          "cone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogCone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "descending": {
+            "default": false,
+            "title": "Descending",
+            "type": "boolean"
+          },
+          "offset": {
+            "default": 0,
+            "maximum": 250000.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "order_by": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order By"
+          },
+          "page_size": {
+            "default": 50,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "row_limit": {
+            "default": 20000,
+            "maximum": 250000.0,
+            "minimum": 1.0,
+            "title": "Row Limit",
+            "type": "integer"
+          }
+        },
+        "title": "CatalogQuery",
+        "type": "object"
+      },
+      "CatalogQueryInput": {
+        "additionalProperties": false,
+        "properties": {
+          "offset": {
+            "default": 0,
+            "maximum": 250000.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogQuery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          }
+        },
+        "title": "CatalogQueryInput",
+        "type": "object"
+      },
+      "CatalogRegionItem": {
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/CatalogLocator"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "success",
+              "unavailable",
+              "invalid_coordinates",
+              "timeout"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "status"
+        ],
+        "title": "CatalogRegionItem",
+        "type": "object"
+      },
+      "CatalogRegionSearch": {
+        "additionalProperties": false,
+        "properties": {
+          "catalogs": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogLocator"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Catalogs",
+            "type": "array"
+          },
+          "cone": {
+            "$ref": "#/components/schemas/CatalogCone"
+          }
+        },
+        "required": [
+          "catalogs",
+          "cone"
+        ],
+        "title": "CatalogRegionSearch",
+        "type": "object"
+      },
+      "CatalogRemoteImport": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "citation": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation"
+          },
+          "dec_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dec Column"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "id_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id Column"
+          },
+          "key": {
+            "pattern": "^[a-z][a-z0-9_]{0,47}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "max_rows": {
+            "default": 10000,
+            "maximum": 250000.0,
+            "minimum": 1.0,
+            "title": "Max Rows",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "query": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "ra_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ra Column"
+          },
+          "source": {
+            "enum": [
+              "gaia",
+              "vizier",
+              "sdss",
+              "tap"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_table": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "query",
+          "source_table",
+          "key",
+          "name"
+        ],
+        "title": "CatalogRemoteImport",
+        "type": "object"
+      },
+      "CatalogReorder": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Id"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "placement": {
+            "enum": [
+              "before",
+              "after",
+              "end"
+            ],
+            "title": "Placement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "placement"
+        ],
+        "title": "CatalogReorder",
+        "type": "object"
+      },
+      "CatalogResource": {
+        "properties": {
+          "category": {
+            "enum": [
+              "data",
+              "code",
+              "document",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "category",
+          "version",
+          "description",
+          "filename",
+          "sha256",
+          "size",
+          "downloads",
+          "created"
+        ],
+        "title": "CatalogResource",
+        "type": "object"
+      },
+      "CatalogResult": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "query": {
+            "$ref": "#/components/schemas/CatalogQuery"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/CatalogLocator"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reference",
+          "query",
+          "columns",
+          "rows",
+          "total_rows",
+          "truncated"
+        ],
+        "title": "CatalogResult",
+        "type": "object"
+      },
+      "CatalogRows": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "has_more": {
+            "default": false,
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows"
+        ],
+        "title": "CatalogRows",
+        "type": "object"
+      },
+      "CatalogSpectrumHduInfo": {
+        "properties": {
+          "error_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Column"
+          },
+          "flux_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flux Column"
+          },
+          "icrs_dec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Dec"
+          },
+          "icrs_ra": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icrs Ra"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "image_1d",
+              "table"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "points": {
+            "title": "Points",
+            "type": "integer"
+          },
+          "wavelength_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wavelength Column"
+          },
+          "wavelength_unit": {
+            "default": "Angstrom",
+            "title": "Wavelength Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "name",
+          "kind",
+          "points"
+        ],
+        "title": "CatalogSpectrumHduInfo",
+        "type": "object"
+      },
+      "CatalogSqlExport": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "default": "ecsv",
+            "enum": [
+              "csv",
+              "ecsv",
+              "tsv",
+              "fits",
+              "votable",
+              "json",
+              "parquet",
+              "hdf5"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "statement": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement"
+        ],
+        "title": "CatalogSqlExport",
+        "type": "object"
+      },
+      "CatalogSqlRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "offset": {
+            "default": 0,
+            "maximum": 250000.0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "statement": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Statement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "statement"
+        ],
+        "title": "CatalogSqlRequest",
+        "type": "object"
+      },
+      "CatalogTask": {
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished"
+          },
+          "has_download": {
+            "default": false,
+            "title": "Has Download",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Import Keys",
+            "type": "array"
+          },
+          "imported": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogLocator"
+            },
+            "title": "Imported",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "progress_done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Done"
+          },
+          "progress_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Total"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "created"
+        ],
+        "title": "CatalogTask",
+        "type": "object"
+      },
+      "CatalogTaskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "default": "ecsv",
+            "enum": [
+              "csv",
+              "ecsv",
+              "tsv",
+              "fits",
+              "votable",
+              "json",
+              "parquet",
+              "hdf5"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRemoteImport"
+            },
+            "maxItems": 12,
+            "title": "Imports",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "query",
+              "match",
+              "import",
+              "sql"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogMatchRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "query": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogQueryInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogLocator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sql": {
+            "anyOf": [
+              {
+                "maxLength": 12000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sql"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "CatalogTaskRequest",
+        "type": "object"
+      },
+      "CatalogVersion": {
+        "properties": {
+          "citation": {
+            "title": "Citation",
+            "type": "string"
+          },
+          "collected_on": {
+            "format": "date",
+            "title": "Collected On",
+            "type": "string"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "coordinate_frame": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coordinate Frame"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogCoordinates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverage": {
+            "title": "Coverage",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "fits",
+              "votable",
+              "ecsv",
+              "csv",
+              "tsv"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "hdu_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hdu Index"
+          },
+          "header_cards": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Header Cards",
+            "type": "array"
+          },
+          "image_meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Meta"
+          },
+          "institution": {
+            "title": "Institution",
+            "type": "string"
+          },
+          "origin_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Query"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "reference_epoch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Epoch"
+          },
+          "row_count": {
+            "default": 0,
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "source_id_column": {
+            "default": "",
+            "title": "Source Id Column",
+            "type": "string"
+          },
+          "source_table": {
+            "title": "Source Table",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "spectrum_meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spectrum Meta"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "institution",
+          "source_table",
+          "citation",
+          "collected_on",
+          "coverage",
+          "filename",
+          "format",
+          "sha256",
+          "published_at"
+        ],
+        "title": "CatalogVersion",
+        "type": "object"
+      },
+      "CatalogWorkbenchCard": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "directory",
+              "query",
+              "import",
+              "region",
+              "match",
+              "manage"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "cone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogCone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "import_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Name"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogMatchRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "query": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogQuery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "radius_arcsec": {
+            "default": 2.0,
+            "maximum": 300.0,
+            "minimum": 0.05,
+            "title": "Radius Arcsec",
+            "type": "number"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogLocator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogRegionSearch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remote_imports": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogRemoteImport"
+            },
+            "maxItems": 12,
+            "title": "Remote Imports",
+            "type": "array"
+          },
+          "search": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Search",
+            "type": "string"
+          },
+          "source_dataset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Dataset Id"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "statistics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogPlotRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targets": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "CatalogWorkbenchCard",
         "type": "object"
       },
       "ChangePasswordInput": {
@@ -883,6 +3889,13 @@
           "answer": {
             "title": "Answer",
             "type": "string"
+          },
+          "catalog_actions": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogWorkbenchCard"
+            },
+            "title": "Catalog Actions",
+            "type": "array"
           },
           "external_mcp_proposals": {
             "items": {
@@ -2793,12 +5806,689 @@
         "title": "EvidenceView",
         "type": "object"
       },
+      "ExportCatalogCondition": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "operator": {
+            "enum": [
+              "=",
+              "!=",
+              "<",
+              "<=",
+              ">",
+              ">=",
+              "between",
+              "contains",
+              "is_null",
+              "is_not_null"
+            ],
+            "title": "Operator",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "value_max": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Max"
+          }
+        },
+        "required": [
+          "column",
+          "operator",
+          "value",
+          "value_max"
+        ],
+        "title": "ExportCatalogCondition",
+        "type": "object"
+      },
+      "ExportCatalogCone": {
+        "additionalProperties": false,
+        "properties": {
+          "dec_deg": {
+            "maximum": 90,
+            "minimum": -90,
+            "title": "Dec Deg",
+            "type": "number"
+          },
+          "ra_deg": {
+            "exclusiveMaximum": 360,
+            "minimum": 0,
+            "title": "Ra Deg",
+            "type": "number"
+          },
+          "radius_deg": {
+            "exclusiveMinimum": 0,
+            "maximum": 180,
+            "title": "Radius Deg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ra_deg",
+          "dec_deg",
+          "radius_deg"
+        ],
+        "title": "ExportCatalogCone",
+        "type": "object"
+      },
+      "ExportCatalogLocator": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog_id": {
+            "format": "uuid",
+            "title": "Catalog Id",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "catalog_id",
+          "version"
+        ],
+        "title": "ExportCatalogLocator",
+        "type": "object"
+      },
+      "ExportCatalogMatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/ExportCatalogMatchSide"
+          },
+          "offset": {
+            "maximum": 1000,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "radius_arcsec": {
+            "maximum": 300,
+            "minimum": 0.05,
+            "title": "Radius Arcsec",
+            "type": "number"
+          },
+          "right": {
+            "$ref": "#/components/schemas/ExportCatalogMatchSide"
+          }
+        },
+        "required": [
+          "left",
+          "right",
+          "radius_arcsec",
+          "offset"
+        ],
+        "title": "ExportCatalogMatchRequest",
+        "type": "object"
+      },
+      "ExportCatalogMatchSide": {
+        "additionalProperties": false,
+        "properties": {
+          "catalog_id": {
+            "format": "uuid",
+            "title": "Catalog Id",
+            "type": "string"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/ExportCatalogQuery"
+          },
+          "version": {
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "catalog_id",
+          "version",
+          "selection",
+          "longitude",
+          "latitude"
+        ],
+        "title": "ExportCatalogMatchSide",
+        "type": "object"
+      },
+      "ExportCatalogPlotRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "stats",
+              "sky",
+              "cmd",
+              "scatter",
+              "hist",
+              "density"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/ExportCatalogQuery"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          }
+        },
+        "required": [
+          "kind",
+          "selection",
+          "x",
+          "y"
+        ],
+        "title": "ExportCatalogPlotRequest",
+        "type": "object"
+      },
+      "ExportCatalogQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/ExportCatalogCondition"
+            },
+            "maxItems": 12,
+            "title": "Conditions",
+            "type": "array"
+          },
+          "cone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportCatalogCone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "descending": {
+            "title": "Descending",
+            "type": "boolean"
+          },
+          "offset": {
+            "maximum": 250000,
+            "minimum": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "order_by": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order By"
+          },
+          "page_size": {
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "row_limit": {
+            "maximum": 250000,
+            "minimum": 1,
+            "title": "Row Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "columns",
+          "conditions",
+          "cone",
+          "order_by",
+          "descending",
+          "row_limit",
+          "offset",
+          "page_size"
+        ],
+        "title": "ExportCatalogQuery",
+        "type": "object"
+      },
+      "ExportCatalogRegionSearch": {
+        "additionalProperties": false,
+        "properties": {
+          "catalogs": {
+            "items": {
+              "$ref": "#/components/schemas/ExportCatalogLocator"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Catalogs",
+            "type": "array"
+          },
+          "cone": {
+            "$ref": "#/components/schemas/ExportCatalogCone"
+          }
+        },
+        "required": [
+          "catalogs",
+          "cone"
+        ],
+        "title": "ExportCatalogRegionSearch",
+        "type": "object"
+      },
+      "ExportCatalogRemoteImport": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "citation": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation"
+          },
+          "dec_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dec Column"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "format": "uri",
+                "maxLength": 2083,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "id_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id Column"
+          },
+          "key": {
+            "pattern": "^[a-z][a-z0-9_]{0,47}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "max_rows": {
+            "maximum": 250000,
+            "minimum": 1,
+            "title": "Max Rows",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "query": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "ra_column": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ra Column"
+          },
+          "source": {
+            "enum": [
+              "gaia",
+              "vizier",
+              "sdss",
+              "tap"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_table": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Table",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "query",
+          "source_table",
+          "key",
+          "name",
+          "category",
+          "endpoint",
+          "max_rows",
+          "id_column",
+          "ra_column",
+          "dec_column",
+          "citation"
+        ],
+        "title": "ExportCatalogRemoteImport",
+        "type": "object"
+      },
+      "ExportCatalogWorkbenchCard": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "directory",
+              "query",
+              "import",
+              "region",
+              "match",
+              "manage"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "cone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportCatalogCone"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "import_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Name"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportCatalogMatchRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "query": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportCatalogQuery"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "radius_arcsec": {
+            "maximum": 300,
+            "minimum": 0.05,
+            "title": "Radius Arcsec",
+            "type": "number"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportCatalogLocator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportCatalogRegionSearch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remote_imports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportCatalogRemoteImport"
+            },
+            "maxItems": 12,
+            "title": "Remote Imports",
+            "type": "array"
+          },
+          "search": {
+            "maxLength": 128,
+            "title": "Search",
+            "type": "string"
+          },
+          "source_dataset_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Dataset Id"
+          },
+          "statement": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement"
+          },
+          "statistics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportCatalogPlotRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "targets": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "reference",
+          "search",
+          "targets",
+          "cone",
+          "radius_arcsec",
+          "query",
+          "statement",
+          "region",
+          "match",
+          "import_name",
+          "source_dataset_id",
+          "remote_imports",
+          "statistics"
+        ],
+        "title": "ExportCatalogWorkbenchCard",
+        "type": "object"
+      },
       "ExportChatResponse": {
         "additionalProperties": false,
         "properties": {
           "answer": {
             "title": "Answer",
             "type": "string"
+          },
+          "catalog_actions": {
+            "items": {
+              "$ref": "#/components/schemas/ExportCatalogWorkbenchCard"
+            },
+            "title": "Catalog Actions",
+            "type": "array"
           },
           "external_mcp_proposals": {
             "items": {
@@ -7130,6 +10820,134 @@
           "processed"
         ],
         "title": "IndexStatus",
+        "type": "object"
+      },
+      "InviteCodeItem": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "max_uses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Uses"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "exhausted",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "used_count": {
+            "title": "Used Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "note",
+          "max_uses",
+          "used_count",
+          "status",
+          "expires_at",
+          "created_at",
+          "last_used_at"
+        ],
+        "title": "InviteCodeItem",
+        "type": "object"
+      },
+      "InviteCreateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Code",
+            "type": "string"
+          },
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Days"
+          },
+          "max_uses": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 1,
+            "title": "Max Uses"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "InviteCreateInput",
         "type": "object"
       },
       "KnowledgeDocument": {
@@ -12897,6 +16715,34 @@
         "title": "ReboundResult",
         "type": "object"
       },
+      "RegisterInput": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "title": "Email",
+            "type": "string"
+          },
+          "invite_code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Invite Code",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "request_id",
+          "invite_code"
+        ],
+        "title": "RegisterInput",
+        "type": "object"
+      },
       "Rerun": {
         "additionalProperties": false,
         "properties": {
@@ -13363,6 +17209,7 @@
               "tool_gaia",
               "tool_vizier",
               "tool_project_tables",
+              "tool_shared_catalog",
               "tool_table_analysis_proposal",
               "tool_literature_save",
               "tool_nbody_proposal",
@@ -14848,6 +18695,116 @@
         "title": "SourceSummary",
         "type": "object"
       },
+      "SpectralLineRef": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "wavelength_angstrom": {
+            "title": "Wavelength Angstrom",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "wavelength_angstrom",
+          "kind"
+        ],
+        "title": "SpectralLineRef",
+        "type": "object"
+      },
+      "SpectrumPreviewResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "flux": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Flux",
+            "type": "array"
+          },
+          "flux_unit": {
+            "default": "",
+            "title": "Flux Unit",
+            "type": "string"
+          },
+          "header_cards": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Header Cards",
+            "type": "array"
+          },
+          "redshift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redshift"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/CatalogLocator"
+          },
+          "spectral_lines": {
+            "items": {
+              "$ref": "#/components/schemas/SpectralLineRef"
+            },
+            "title": "Spectral Lines",
+            "type": "array"
+          },
+          "wavelength": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Wavelength",
+            "type": "array"
+          },
+          "wavelength_unit": {
+            "default": "Angstrom",
+            "title": "Wavelength Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "wavelength",
+          "flux"
+        ],
+        "title": "SpectrumPreviewResponse",
+        "type": "object"
+      },
       "StepAttempt": {
         "additionalProperties": false,
         "properties": {
@@ -15240,7 +19197,6 @@
           },
           "missing": {
             "default": 0,
-            "maximum": 20000.0,
             "minimum": 0.0,
             "title": "Missing",
             "type": "integer"
@@ -15667,6 +19623,77 @@
           "rows"
         ],
         "title": "TablePreviewResponse",
+        "type": "object"
+      },
+      "TargetResolveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "target_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Target Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_name"
+        ],
+        "title": "TargetResolveInput",
+        "type": "object"
+      },
+      "TargetResolveResult": {
+        "properties": {
+          "dec_deg": {
+            "title": "Dec Deg",
+            "type": "number"
+          },
+          "main_id": {
+            "title": "Main Id",
+            "type": "string"
+          },
+          "otype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Otype"
+          },
+          "ra_deg": {
+            "title": "Ra Deg",
+            "type": "number"
+          },
+          "source_url": {
+            "default": "",
+            "title": "Source Url",
+            "type": "string"
+          },
+          "sp_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sp Type"
+          },
+          "target_name": {
+            "title": "Target Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_name",
+          "main_id",
+          "ra_deg",
+          "dec_deg"
+        ],
+        "title": "TargetResolveResult",
         "type": "object"
       },
       "TextPreview": {
@@ -17497,7 +21524,7 @@
   },
   "info": {
     "title": "Siderfolio",
-    "version": "2.3.0"
+    "version": "2.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -17560,6 +21587,47 @@
           }
         },
         "summary": "Capacity",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/api/v1/admin/catalogs/groups": {
+      "post": {
+        "operationId": "create_group_api_v1_admin_catalogs_groups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogGroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Group",
         "tags": [
           "administration"
         ]
@@ -17817,6 +21885,135 @@
           }
         },
         "summary": "Admin Feedback Screenshot",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/api/v1/admin/invites": {
+      "get": {
+        "operationId": "list_invites_api_v1_admin_invites_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InviteCodeItem"
+                  },
+                  "title": "Response List Invites Api V1 Admin Invites Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Invites",
+        "tags": [
+          "administration"
+        ]
+      },
+      "post": {
+        "operationId": "create_invite_api_v1_admin_invites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteCreateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCodeItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Invite",
+        "tags": [
+          "administration"
+        ]
+      }
+    },
+    "/api/v1/admin/invites/{invite_id}": {
+      "delete": {
+        "operationId": "delete_invite_api_v1_admin_invites__invite_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invite Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Invite",
         "tags": [
           "administration"
         ]
@@ -19546,7 +23743,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EmailInput"
+                "$ref": "#/components/schemas/RegisterInput"
               }
             }
           },
@@ -19933,6 +24130,1985 @@
         "summary": "Enroll",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/api/v1/catalogs": {
+      "get": {
+        "operationId": "list_catalogs_api_v1_catalogs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 128,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "asset_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "catalog",
+                    "spectrum",
+                    "image"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asset Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "band",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "",
+                    "optical",
+                    "nir",
+                    "mir",
+                    "fir",
+                    "uv",
+                    "xray",
+                    "radio",
+                    "multi",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Band"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ra_deg",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMaximum": 360,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ra Deg"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dec_deg",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 90,
+                  "minimum": -90,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dec Deg"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius_deg",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 180,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Radius Deg"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Catalogs",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/from-project-table": {
+      "post": {
+        "operationId": "publish_from_project_table_api_v1_catalogs_from_project_table_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogFromProjectTable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish From Project Table",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/groups": {
+      "post": {
+        "operationId": "create_group_api_v1_catalogs_groups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogGroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Group",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/groups/{group_id}": {
+      "delete": {
+        "operationId": "delete_group_api_v1_catalogs_groups__group_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Group",
+        "tags": [
+          "catalogs"
+        ]
+      },
+      "patch": {
+        "operationId": "rename_group_api_v1_catalogs_groups__group_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Group Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogGroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogGroup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Group",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/groups/{group_id}/inspect": {
+      "post": {
+        "operationId": "inspect_api_v1_catalogs_groups__group_id__inspect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_inspect_api_v1_catalogs_groups__group_id__inspect_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogInspectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/inspect": {
+      "post": {
+        "operationId": "inspect_api_v1_catalogs_inspect_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_inspect_api_v1_catalogs_inspect_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogInspectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/match": {
+      "post": {
+        "operationId": "match_api_v1_catalogs_match_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogMatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogMatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Match",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/match/copy": {
+      "post": {
+        "operationId": "match_copy_api_v1_catalogs_match_copy_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogMatchCopy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisDataset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Match Copy",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/match/export": {
+      "post": {
+        "operationId": "match_export_api_v1_catalogs_match_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogMatchExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Match Export",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/position-match": {
+      "post": {
+        "operationId": "position_match_api_v1_catalogs_position_match_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogPositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogRows"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Position Match",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/position-match/export": {
+      "post": {
+        "operationId": "export_position_match_api_v1_catalogs_position_match_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogPositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Position Match",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/publish": {
+      "post": {
+        "operationId": "publish_api_v1_catalogs_publish_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_publish_api_v1_catalogs_publish_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/region": {
+      "post": {
+        "operationId": "regional_search_api_v1_catalogs_region_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogRegionSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogRegionItem"
+                  },
+                  "title": "Response Regional Search Api V1 Catalogs Region Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Regional Search",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/resolve-target": {
+      "post": {
+        "operationId": "resolve_target_api_v1_catalogs_resolve_target_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetResolveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetResolveResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Target",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/resources": {
+      "get": {
+        "operationId": "list_catalog_resources_api_v1_catalogs_resources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogResource"
+                  },
+                  "title": "Response List Catalog Resources Api V1 Catalogs Resources Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Catalog Resources",
+        "tags": [
+          "catalogs"
+        ]
+      },
+      "post": {
+        "operationId": "publish_catalog_resource_api_v1_catalogs_resources_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_publish_catalog_resource_api_v1_catalogs_resources_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogResource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Catalog Resource",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/resources/{resource_id}": {
+      "delete": {
+        "operationId": "delete_catalog_resource_api_v1_catalogs_resources__resource_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Catalog Resource",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/resources/{resource_id}/download": {
+      "get": {
+        "operationId": "download_catalog_resource_api_v1_catalogs_resources__resource_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Resource Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Catalog Resource",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/sql": {
+      "post": {
+        "operationId": "advanced_sql_api_v1_catalogs_sql_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogSqlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogRows"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Advanced Sql",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/sql/export": {
+      "post": {
+        "operationId": "export_advanced_sql_api_v1_catalogs_sql_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogSqlExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Advanced Sql",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/tasks": {
+      "get": {
+        "operationId": "list_catalog_tasks_api_v1_catalogs_tasks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogTask"
+                  },
+                  "title": "Response List Catalog Tasks Api V1 Catalogs Tasks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Catalog Tasks",
+        "tags": [
+          "catalogs"
+        ]
+      },
+      "post": {
+        "operationId": "submit_catalog_task_api_v1_catalogs_tasks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogTask"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Catalog Task",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/tasks/{task_id}": {
+      "delete": {
+        "operationId": "delete_catalog_task_api_v1_catalogs_tasks__task_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Catalog Task",
+        "tags": [
+          "catalogs"
+        ]
+      },
+      "get": {
+        "operationId": "get_catalog_task_api_v1_catalogs_tasks__task_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogTask"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Catalog Task",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/tasks/{task_id}/download": {
+      "get": {
+        "operationId": "download_catalog_task_api_v1_catalogs_tasks__task_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Catalog Task",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}": {
+      "get": {
+        "operationId": "catalog_api_v1_catalogs__catalog_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Catalog",
+        "tags": [
+          "catalogs"
+        ]
+      },
+      "patch": {
+        "operationId": "update_metadata_api_v1_catalogs__catalog_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogAssetUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Metadata",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/archive": {
+      "post": {
+        "operationId": "archive_api_v1_catalogs__catalog_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/copy": {
+      "post": {
+        "operationId": "copy_api_v1_catalogs__catalog_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogCopy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisDataset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Copy",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/csv-archive": {
+      "get": {
+        "operationId": "download_csv_archive_api_v1_catalogs__catalog_id__csv_archive_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Csv Archive",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/export": {
+      "post": {
+        "operationId": "export_api_v1_catalogs__catalog_id__export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/image-preview": {
+      "get": {
+        "operationId": "image_preview_api_v1_catalogs__catalog_id__image_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "interval",
+            "required": false,
+            "schema": {
+              "default": "zscale",
+              "enum": [
+                "zscale",
+                "p995",
+                "p99",
+                "minmax"
+              ],
+              "title": "Interval",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stretch",
+            "required": false,
+            "schema": {
+              "default": "asinh",
+              "enum": [
+                "asinh",
+                "log",
+                "linear",
+                "sqrt"
+              ],
+              "title": "Stretch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cmap",
+            "required": false,
+            "schema": {
+              "default": "gray",
+              "enum": [
+                "gray",
+                "viridis",
+                "magma",
+                "inferno"
+              ],
+              "title": "Cmap",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "invert",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Invert",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Image Preview",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/order": {
+      "post": {
+        "operationId": "reorder_catalog_api_v1_catalogs__catalog_id__order_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogReorder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reorder Catalog",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/original": {
+      "get": {
+        "operationId": "original_api_v1_catalogs__catalog_id__original_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Original",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/policy": {
+      "put": {
+        "operationId": "set_policy_api_v1_catalogs__catalog_id__policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Policy",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/query": {
+      "post": {
+        "operationId": "query_api_v1_catalogs__catalog_id__query_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogQueryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Query",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/spectrum": {
+      "get": {
+        "operationId": "spectrum_preview_api_v1_catalogs__catalog_id__spectrum_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpectrumPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Spectrum Preview",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/statistics": {
+      "post": {
+        "operationId": "run_catalog_statistics_api_v1_catalogs__catalog_id__statistics_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogPlotRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPlotResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Catalog Statistics",
+        "tags": [
+          "catalogs"
         ]
       }
     },

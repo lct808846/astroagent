@@ -65,6 +65,7 @@ services:
     environment:
       PYTHONPATH: /app/src
       ASTROAGENT_DEV_STACK: astroagent-dev
+      ASTROAGENT_CATALOG_TAP_ENDPOINTS: "${ASTROAGENT_CATALOG_TAP_ENDPOINTS:-}"
       ASTROAGENT_DEPLOYMENT_MODE: container
       ASTROAGENT_DATA_DIR: /var/lib/astroagent
       ASTROAGENT_DATABASE_URL: "postgresql://astroagent:${ASTRO_DEV_DB_PASSWORD:?Use scripts/dev.ps1}@postgres:5432/astroagent_dev"

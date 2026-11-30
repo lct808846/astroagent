@@ -71,7 +71,7 @@ class TableColumnMeta(BaseModel):
     unit: str | None = Field(default=None, max_length=128)
     ucd: str | None = Field(default=None, max_length=128)
     description: str | None = Field(default=None, max_length=500)
-    missing: int = Field(default=0, ge=0, le=MAX_TABLE_ROWS)
+    missing: int = Field(default=0, ge=0)
 
 
 class TableHduInfo(BaseModel):

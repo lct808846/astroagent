@@ -94,9 +94,9 @@ def _invalid(message: str, *, code: str = "table_invalid") -> ServiceError:
 
 def detect_table_format(filename: str) -> TableFormat:
     suffix = PurePosixPath((filename or "").replace("\\", "/").rsplit("/", 1)[-1]).suffix.lower()
-    if suffix in (".fits", ".fit"):
+    if suffix in (".fits", ".fit", ".fts"):
         return "fits"
-    if suffix in (".vot", ".xml"):
+    if suffix in (".vot", ".xml", ".votable"):
         return "votable"
     if suffix == ".ecsv":
         return "ecsv"
@@ -285,6 +285,7 @@ def _fits_column_selectable(col) -> tuple[bool, str | None]:
 
 def _inspect_fits(
     raw: bytes,
+    max_rows: int = MAX_TABLE_ROWS,
 ) -> tuple[list[TableHduInfo], str | None, str | None, dict[str, str], list[str]]:
     if not raw.startswith(b"SIMPLE  ="):
         raise _invalid("无效 FITS 文件：缺少标准 SIMPLE 头签名。")
@@ -355,13 +356,11 @@ def _inspect_fits(
                             description=(str(comm).strip()[:500] if comm else None),
                         )
                     )
-                selectable = (
-                    bad_reason is None and 1 <= nrows <= MAX_TABLE_ROWS and len(cols_meta) >= 1
-                )
+                selectable = bad_reason is None and 1 <= nrows <= max_rows and len(cols_meta) >= 1
                 if nrows == 0:
                     bad_reason = bad_reason or "表格为空（0 行）"
-                elif nrows > MAX_TABLE_ROWS:
-                    bad_reason = bad_reason or f"行数 {nrows} 超过上限 {MAX_TABLE_ROWS}"
+                elif nrows > max_rows:
+                    bad_reason = bad_reason or f"行数 {nrows} 超过上限 {max_rows}"
                 hdus_info.append(
                     TableHduInfo(
                         index=idx,
@@ -384,7 +383,9 @@ def _inspect_fits(
     return hdus_info, coord_frame, ref_epoch, merged_meta, warnings_list
 
 
-def _validate_votable_xml(raw: bytes) -> tuple[list[Any], str | None, str | None]:
+def _validate_votable_xml(
+    raw: bytes, max_rows: int = MAX_TABLE_ROWS
+) -> tuple[list[Any], str | None, str | None]:
     try:
         root = SafeET.fromstring(raw, forbid_dtd=True, forbid_entities=True, forbid_external=True)
     except (SafeET.ParseError, DefusedXmlException) as exc:
@@ -406,12 +407,12 @@ def _validate_votable_xml(raw: bytes) -> tuple[list[Any], str | None, str | None
     for table_xml in tables:
         nrows = table_xml.get("nrows")
         if nrows is not None and (
-            not nrows.isascii() or not nrows.isdigit() or int(nrows) > MAX_TABLE_ROWS
+            not nrows.isascii() or not nrows.isdigit() or int(nrows) > max_rows
         ):
-            raise _invalid(f"VOTable 声明行数无效或超过上限 {MAX_TABLE_ROWS}。")
+            raise _invalid(f"VOTable 声明行数无效或超过上限 {max_rows}。")
         for tdata in table_xml.iter():
-            if _tag_name(tdata) == "TABLEDATA" and len(tdata) > MAX_TABLE_ROWS:
-                raise _invalid(f"VOTable 数据行数超过上限 {MAX_TABLE_ROWS}。")
+            if _tag_name(tdata) == "TABLEDATA" and len(tdata) > max_rows:
+                raise _invalid(f"VOTable 数据行数超过上限 {max_rows}。")
         for field in table_xml:
             if _tag_name(field) != "FIELD":
                 continue
@@ -427,9 +428,17 @@ def _validate_votable_xml(raw: bytes) -> tuple[list[Any], str | None, str | None
     return tables, coord_frame, ref_epoch
 
 
-def inspect_table_bytes(raw: bytes, filename: str) -> TableInspectResponse:
-    if not raw or len(raw) > MAX_TABLE_UPLOAD_BYTES:
-        raise ServiceError(413, "table_too_large", "文件不能为空，且不能超过 10 MiB。")
+def inspect_table_bytes(
+    raw: bytes,
+    filename: str,
+    *,
+    max_rows: int = MAX_TABLE_ROWS,
+    max_bytes: int = MAX_TABLE_UPLOAD_BYTES,
+) -> TableInspectResponse:
+    if not raw or len(raw) > max_bytes:
+        raise ServiceError(
+            413, "table_too_large", f"文件不能为空，且不能超过 {max_bytes // 1024**2} MiB。"
+        )
     fmt = detect_table_format(filename)
     digest = sha256_hex(raw)
     base_name = (filename or "table").replace("\\", "/").rsplit("/", 1)[-1].strip() or "table"
@@ -443,7 +452,7 @@ def inspect_table_bytes(raw: bytes, filename: str) -> TableInspectResponse:
             )
         try:
             if fmt == "fits":
-                hdus, frame, epoch, meta, warn = _inspect_fits(raw)
+                hdus, frame, epoch, meta, warn = _inspect_fits(raw, max_rows)
                 default_idx = next((h.index for h in hdus if h.selectable), None)
                 return TableInspectResponse(
                     filename=base_name,
@@ -457,7 +466,7 @@ def inspect_table_bytes(raw: bytes, filename: str) -> TableInspectResponse:
                     header_meta=meta,
                     warnings=[*warn, *SCIENTIFIC_BOUNDARY_WARNINGS],
                 )
-            tables_xml, frame, epoch = _validate_votable_xml(raw)
+            tables_xml, frame, epoch = _validate_votable_xml(raw, max_rows)
             try:
                 with warnings.catch_warnings(record=True) as caught:
                     warnings.simplefilter("always", VOWarning)
@@ -484,11 +493,11 @@ def inspect_table_bytes(raw: bytes, filename: str) -> TableInspectResponse:
                         for i, f in enumerate(table.fields)
                     ]
                     nrows = int(len(table.array))
-                    selectable = 1 <= nrows <= MAX_TABLE_ROWS and len(cols) >= 1
+                    selectable = 1 <= nrows <= max_rows and len(cols) >= 1
                     reason = (
                         None
                         if selectable
-                        else ("表格为空" if nrows == 0 else f"行数超过 {MAX_TABLE_ROWS}")
+                        else ("表格为空" if nrows == 0 else f"行数超过 {max_rows}")
                     )
                     hdus.append(
                         TableHduInfo(
@@ -518,7 +527,9 @@ def inspect_table_bytes(raw: bytes, filename: str) -> TableInspectResponse:
         finally:
             ANALYSIS_SLOTS.release()
 
-    parsed = parse_table_bytes(raw, base_name, allow_wide=True)
+    parsed = parse_table_bytes(
+        raw, base_name, allow_wide=True, max_rows=max_rows, max_bytes=max_bytes
+    )
     return TableInspectResponse(
         filename=base_name,
         format=fmt,
@@ -549,9 +560,13 @@ def parse_table_bytes(
     hdu_index: int | None = None,
     selected_columns: list[str] | None = None,
     allow_wide: bool = False,
+    max_rows: int = MAX_TABLE_ROWS,
+    max_bytes: int = MAX_TABLE_UPLOAD_BYTES,
 ) -> ParsedTable:
-    if not raw or len(raw) > MAX_TABLE_UPLOAD_BYTES:
-        raise ServiceError(413, "table_too_large", "文件不能为空，且不能超过 10 MiB。")
+    if not raw or len(raw) > max_bytes:
+        raise ServiceError(
+            413, "table_too_large", f"文件不能为空，且不能超过 {max_bytes // 1024**2} MiB。"
+        )
     fmt = detect_table_format(filename)
     if not ANALYSIS_SLOTS.acquire(timeout=2.0):
         raise ServiceError(
@@ -560,16 +575,26 @@ def parse_table_bytes(
     try:
         if fmt == "fits":
             return _parse_fits_bytes(
-                raw, hdu_index=hdu_index, selected_columns=selected_columns, allow_wide=allow_wide
+                raw,
+                hdu_index=hdu_index,
+                selected_columns=selected_columns,
+                allow_wide=allow_wide,
+                max_rows=max_rows,
             )
         if fmt == "votable":
             return _parse_votable_bytes(
-                raw, hdu_index=hdu_index, selected_columns=selected_columns, allow_wide=allow_wide
+                raw,
+                hdu_index=hdu_index,
+                selected_columns=selected_columns,
+                allow_wide=allow_wide,
+                max_rows=max_rows,
             )
         if fmt == "ecsv":
-            return _parse_ecsv_bytes(raw, selected_columns=selected_columns, allow_wide=allow_wide)
+            return _parse_ecsv_bytes(
+                raw, selected_columns=selected_columns, allow_wide=allow_wide, max_rows=max_rows
+            )
         return _parse_delimited_bytes(
-            raw, fmt, selected_columns=selected_columns, allow_wide=allow_wide
+            raw, fmt, selected_columns=selected_columns, allow_wide=allow_wide, max_rows=max_rows
         )
     finally:
         ANALYSIS_SLOTS.release()
@@ -581,6 +606,7 @@ def _parse_fits_bytes(
     hdu_index: int | None,
     selected_columns: list[str] | None,
     allow_wide: bool,
+    max_rows: int,
 ) -> ParsedTable:
     if not raw.startswith(b"SIMPLE  ="):
         raise _invalid("无效 FITS 文件：缺少标准 SIMPLE 头签名。")
@@ -597,8 +623,8 @@ def _parse_fits_bytes(
                 raise _invalid(f"指定的 HDU #{target_idx} 不是有效的 FITS 表格扩展。")
             hdu = hdul[target_idx]
             nrows = len(hdu.data) if hdu.data is not None else 0
-            if nrows < 1 or nrows > MAX_TABLE_ROWS:
-                raise _invalid(f"FITS 表格行数须在 1 至 {MAX_TABLE_ROWS} 之间（当前 {nrows} 行）。")
+            if nrows < 1 or nrows > max_rows:
+                raise _invalid(f"FITS 表格行数须在 1 至 {max_rows} 之间（当前 {nrows} 行）。")
             raw_names = _validate_col_names([str(c.name) for c in hdu.columns])
             for col in hdu.columns:
                 ok_col, reason = _fits_column_selectable(col)
@@ -658,8 +684,9 @@ def _parse_votable_bytes(
     hdu_index: int | None,
     selected_columns: list[str] | None,
     allow_wide: bool,
+    max_rows: int,
 ) -> ParsedTable:
-    _, frame, epoch = _validate_votable_xml(raw)
+    _, frame, epoch = _validate_votable_xml(raw, max_rows)
     try:
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", VOWarning)
@@ -675,8 +702,8 @@ def _parse_votable_bytes(
     vtable = all_tables[target_idx]
     arr = vtable.array
     nrows = len(arr)
-    if nrows < 1 or nrows > MAX_TABLE_ROWS:
-        raise _invalid(f"VOTable 行数须在 1 至 {MAX_TABLE_ROWS} 之间（当前 {nrows} 行）。")
+    if nrows < 1 or nrows > max_rows:
+        raise _invalid(f"VOTable 行数须在 1 至 {max_rows} 之间（当前 {nrows} 行）。")
     field_names = _validate_col_names(
         [str(f.name or f.ID or f"col_{i + 1}") for i, f in enumerate(vtable.fields)]
     )
@@ -717,6 +744,7 @@ def _parse_ecsv_bytes(
     *,
     selected_columns: list[str] | None,
     allow_wide: bool,
+    max_rows: int,
 ) -> ParsedTable:
     try:
         text = raw.decode("utf-8-sig")
@@ -729,8 +757,8 @@ def _parse_ecsv_bytes(
     except Exception as exc:
         raise _invalid("无法解析 ECSV 文件，请核对 ECSV 表头与数据格式。") from exc
     nrows = len(table)
-    if nrows < 1 or nrows > MAX_TABLE_ROWS:
-        raise _invalid(f"ECSV 行数须在 1 至 {MAX_TABLE_ROWS} 之间（当前 {nrows} 行）。")
+    if nrows < 1 or nrows > max_rows:
+        raise _invalid(f"ECSV 行数须在 1 至 {max_rows} 之间（当前 {nrows} 行）。")
     names = _validate_col_names(list(table.colnames))
     col_values: list[list[str | None]] = []
     col_metas: list[TableColumnMeta] = []
@@ -774,6 +802,7 @@ def _parse_delimited_bytes(
     *,
     selected_columns: list[str] | None,
     allow_wide: bool,
+    max_rows: int,
 ) -> ParsedTable:
     try:
         text = raw.decode("utf-8-sig")
@@ -798,8 +827,8 @@ def _parse_delimited_bytes(
                 trimmed = cell.strip()
                 cleaned_row.append(trimmed if trimmed != "" else None)
             rows.append(cleaned_row)
-            if len(rows) > MAX_TABLE_ROWS:
-                raise _invalid(f"数据表最多支持 {MAX_TABLE_ROWS} 行，未截断导入。")
+            if len(rows) > max_rows:
+                raise _invalid(f"数据表最多支持 {max_rows} 行，未截断导入。")
         if not rows:
             raise _invalid("数据表至少需要一行数据。")
     except ServiceError:
@@ -819,9 +848,11 @@ def _parse_delimited_bytes(
     )
 
 
-def encode_canonical_ecsv_gz(table: ParsedTable) -> tuple[bytes, bytes, str]:
+def encode_canonical_ecsv_gz(
+    table: ParsedTable, *, allow_empty: bool = False
+) -> tuple[bytes, bytes, str]:
     """将 ParsedTable 编码为 gzip 压缩的规范化 ECSV 字节流，确保 64 位标识符与单位 100% 保真。"""
-    if not 1 <= len(table.rows) <= MAX_TABLE_ROWS:
+    if not (0 if allow_empty else 1) <= len(table.rows) <= MAX_TABLE_ROWS:
         raise _invalid(f"数据表行数须在 1 至 {MAX_TABLE_ROWS} 之间。")
     if not 1 <= len(table.columns) <= MAX_TABLE_COLUMNS:
         raise _invalid(f"数据表列数须在 1 至 {MAX_TABLE_COLUMNS} 之间。")
@@ -916,11 +947,13 @@ def _fits_ascii(text: str | None) -> str:
 def export_table_bytes(
     table: ParsedTable,
     fmt: Literal["csv", "ecsv", "fits"],
+    *,
+    allow_empty: bool = False,
 ) -> tuple[bytes, str, str]:
     if fmt == "csv":
         return table_to_csv_bytes(table), "text/csv; charset=utf-8", "csv"
     if fmt == "ecsv":
-        ecsv_bytes, _, _ = encode_canonical_ecsv_gz(table)
+        ecsv_bytes, _, _ = encode_canonical_ecsv_gz(table, allow_empty=allow_empty)
         return ecsv_bytes, "text/plain; charset=utf-8", "ecsv"
     if fmt == "fits":
         fits_cols: list[fits.Column] = []

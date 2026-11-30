@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+import { catalogsApi, type CatalogDetail, type CatalogGroup } from '../api/catalogs'
 import { tablesApi } from '../api/tables'
+import { identityUser } from '../identity-state'
 import type { AnalysisDataset, AnalysisRunRecord, TablePreviewResponse } from '../types'
 import DirectPlotDialog from './DirectPlotDialog.vue'
 import type { DirectPlotJob } from '../stores/directPlots'
@@ -26,6 +29,16 @@ const busy = ref(false)
 const error = ref('')
 const toastMessage = ref('')
 
+const isAdmin = computed(() => Boolean(identityUser.value?.admin))
+const catalogGroups = ref<CatalogGroup[]>([])
+const publishGroupId = ref('')
+const publishingCatalog = ref(false)
+const publishedByDataset = ref<Record<string, CatalogDetail>>({})
+const publishGroupOptions = computed<UiSelectOption<string>[]>(() => [
+  { value: '', label: '未分类' },
+  ...catalogGroups.value.filter(g => g.name !== '公共天文数据库').map(g => ({ value: g.id, label: g.name })),
+])
+
 const datasets = ref<AnalysisDataset[]>([])
 const runs = ref<AnalysisRunRecord[]>([])
 const selectedDatasetId = ref('')
@@ -41,6 +54,9 @@ const deleteTarget = ref<AnalysisDataset | null>(null)
 
 const selectedDataset = computed(
   () => datasets.value.find(d => d.id === selectedDatasetId.value) || null,
+)
+const publishedCatalog = computed(() =>
+  selectedDatasetId.value ? publishedByDataset.value[selectedDatasetId.value] || null : null,
 )
 const activeRun = computed(
   () => runs.value.find(r => r.id === activeRunId.value) || runs.value[0] || null,
@@ -124,6 +140,12 @@ async function refresh() {
     } else if (!datasets.value.some(d => d.id === selectedDatasetId.value)) {
       selectedDatasetId.value = datasets.value[0]?.id || ''
     }
+    if (isAdmin.value && datasets.value.length > 0 && !catalogGroups.value.length) {
+      void catalogsApi
+        .list({ asset_type: 'catalog', page: 1 })
+        .then(res => { catalogGroups.value = res.groups })
+        .catch(() => undefined)
+    }
   } catch (e) {
     if (seq === loadSeq) {
       error.value = e instanceof Error ? e.message : '读取项目数据表失败。'
@@ -173,6 +195,8 @@ watch(
       previewOffset.value = 0
       activeSubView.value = 'preview'
     } else if (nextId) {
+      previewOffset.value = 0
+      activeSubView.value = 'preview'
       void refresh()
     }
   },
@@ -255,6 +279,28 @@ async function exportTable(fmt: 'csv' | 'ecsv' | 'fits', targetId?: string) {
     error.value = e instanceof Error ? e.message : `导出 ${fmt.toUpperCase()} 失败。`
   } finally {
     busy.value = false
+  }
+}
+
+async function publishToCatalog() {
+  if (!props.projectId || !selectedDataset.value || publishingCatalog.value || busy.value) return
+  publishingCatalog.value = true
+  error.value = ''
+  try {
+    const detail = await catalogsApi.publishFromProjectTable({
+      project_id: props.projectId,
+      dataset_id: selectedDataset.value.id,
+      group_id: publishGroupId.value || null,
+    })
+    publishedByDataset.value = {
+      ...publishedByDataset.value,
+      [selectedDataset.value.id]: detail,
+    }
+    toastMessage.value = `已转存到天文数据库「${detail.entry.name}」· 第 ${detail.data.version} 版`
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '转存到天文数据库失败。'
+  } finally {
+    publishingCatalog.value = false
   }
 }
 
@@ -442,6 +488,34 @@ async function downloadBundle(runId: string) {
               <button type="button" :disabled="busy" @click="exportTable('ecsv')">ECSV</button>
               <button type="button" :disabled="busy" @click="exportTable('fits')">FITS</button>
             </div>
+          </div>
+
+          <div v-if="isAdmin" class="table-export-card table-publish-card">
+            <span class="table-export-title">转存到天文数据库</span>
+            <div class="table-publish-controls">
+              <UiSelect
+                v-model="publishGroupId"
+                variant="compact"
+                aria-label="选择目标分类"
+                :options="publishGroupOptions"
+                :disabled="busy || publishingCatalog"
+              />
+              <button
+                type="button"
+                class="button-primary table-publish-btn"
+                :disabled="busy || publishingCatalog"
+                @click="publishToCatalog"
+              >
+                {{ publishingCatalog ? '正在转存…' : '一键转存' }}
+              </button>
+            </div>
+            <RouterLink
+              v-if="publishedCatalog"
+              class="table-publish-link"
+              :to="{ path: `/catalogs/${publishedCatalog.entry.id}`, query: { version: publishedCatalog.data.version } }"
+            >
+              已入库：{{ publishedCatalog.entry.name }} · v{{ publishedCatalog.data.version }} →
+            </RouterLink>
           </div>
 
           <footer v-if="selectedDataset.warnings?.length" class="table-footer-card">
@@ -1203,5 +1277,35 @@ async function downloadBundle(runId: string) {
   border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-card));
   color: var(--accent);
+}
+
+.table-publish-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.table-publish-controls > :first-child {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.table-publish-btn {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+  flex: none;
+}
+
+.table-publish-link {
+  font-size: 12px;
+  font-weight: 580;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.table-publish-link:hover {
+  text-decoration: underline;
 }
 </style>

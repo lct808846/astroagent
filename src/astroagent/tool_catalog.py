@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from astroagent.catalog_schemas import CATALOG_TOOL_NAMES, CatalogFindTool, CatalogWorkbenchTool
 from astroagent.literature_schemas import SaveLiteratureQuery
 from astroagent.schemas import (
     GaiaQuery,
@@ -41,6 +42,7 @@ BUILTIN_TOOL_NAMES = frozenset(
         "prepare_nbody_simulation",
         "prepare_scientific_plot",
         "save_literature",
+        *CATALOG_TOOL_NAMES,
     }
 )
 
@@ -142,6 +144,7 @@ def builtin_tool_entries(
     *,
     astronomy_transport: str = "direct",
     include_literature_save: bool = True,
+    include_shared_catalogs: bool = False,
     max_calls_per_turn: int = 6,
 ) -> list[ToolCatalogEntry]:
     astro_source: ToolSource = "local_mcp" if astronomy_transport == "mcp" else "builtin"
@@ -229,6 +232,52 @@ def builtin_tool_entries(
             ("validation", "not_found", "timeout", "upstream", "mcp_subprocess", "mcp_protocol"),
             "正在检索 CDS VizieR 星表…",
             astro_proto,
+        ),
+        (
+            "find_shared_catalogs",
+            "检索天文数据库",
+            "按名称、说明、波段、仪器、目标名或标签检索天文星表数据库。"
+            'search 支持单个或空格分隔的多个关键词，留空 "" 可列出当前完整目录；'
+            "也可用 band（optical/nir/mir/fir/uv/xray/radio/multi）按波段精确筛选。"
+            "模型只接收允许外发摘要的条目。",
+            "builtin",
+            "account_readonly",
+            "readonly",
+            CatalogFindTool,
+            False,
+            ("已登录有效账号",),
+            ("authorization", "not_found"),
+            "正在检索天文数据库…",
+            None,
+        ),
+        (
+            "prepare_shared_catalog_action",
+            "打开天文数据库操作",
+            "在工作台准备天文星表的查询、导入、跨库查询、匹配或管理卡片。"
+            "查表有真实星表编号时传 reference，否则传用户提供的 search。"
+            "筛选列与条件必须严格使用 find_shared_catalogs 返回的真实 columns 名称。"
+            "筛选通过 query 提交；用户要求统计分布时直接在同一次 action=query 调用中附带 "
+            'statistics={"kind": "stats"}（无需手写聚合 SQL）。'
+            "需要复杂筛选或连接时可构造只读 SELECT/ADQL 并传 statement。"
+            "读取统计和样本受星表策略约束。"
+            "跨库查询或交叉匹配可传明确给出的星表名称 targets、ICRS 天区 cone "
+            "和匹配角秒 radius_arcsec。"
+            "从外部查表并添加到共享天文数据库时使用 action=import 和 remote_imports。"
+            "为每张表指定 source、query、source_table、唯一 key 和 name。"
+            "用户没说分类时省略 category。"
+            "用户在卡片确认后提交取数和发布任务。"
+            "若要把对话中刚上传的本地 FITS / 表格或已有空间数据表转存到天文数据库，"
+            "先调用 list_project_tables 获取 dataset_id，"
+            "再传 action=import、source_dataset_id 和可选 import_name。",
+            "builtin",
+            "project_draft",
+            "draft_only",
+            CatalogWorkbenchTool,
+            True,
+            ("使用已获准的星表或用户给出的名称",),
+            ("authorization", "validation", "not_found"),
+            "正在准备星表操作…",
+            None,
         ),
         (
             "list_project_tables",
@@ -335,6 +384,8 @@ def builtin_tool_entries(
         label,
         proto,
     ) in specs:
+        if tool_id in CATALOG_TOOL_NAMES and not include_shared_catalogs:
+            continue
         schema = model_cls.model_json_schema()
         digest = compute_tool_definition_sha256(
             name=tool_id,
@@ -426,6 +477,7 @@ def build_turn_tool_catalog(
     *,
     astronomy_transport: str = "direct",
     include_literature_save: bool = False,
+    include_shared_catalogs: bool = False,
     max_calls_per_turn: int = 6,
     external_entries: list[ToolCatalogEntry] | None = None,
     external_max_calls_per_turn: int = 2,
@@ -435,6 +487,7 @@ def build_turn_tool_catalog(
     builtins = builtin_tool_entries(
         astronomy_transport=astronomy_transport,
         include_literature_save=include_literature_save,
+        include_shared_catalogs=include_shared_catalogs,
         max_calls_per_turn=max_calls_per_turn,
     )
     if skill_allowed_tools is not None:

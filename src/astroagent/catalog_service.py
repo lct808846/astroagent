@@ -1,0 +1,704 @@
+"""Authorized queries, exports and analysis handoff for shared astronomy tables."""
+
+import io
+import json
+import math
+import re
+import threading
+import zipfile
+from dataclasses import replace
+from datetime import UTC, date, datetime
+from decimal import Decimal, InvalidOperation
+from uuid import NAMESPACE_URL, uuid5
+
+from psycopg import sql
+
+from astroagent.catalog_formats import shared_export
+from astroagent.catalog_query import parse_catalog_statement
+from astroagent.catalog_schemas import (
+    MAX_CATALOG_ROWS,
+    MAX_CATALOG_UPLOAD_BYTES,
+    CatalogCoordinates,
+    CatalogFromProjectTable,
+    CatalogLocator,
+    CatalogMatchResult,
+    CatalogPolicy,
+    CatalogPublish,
+    CatalogQuery,
+    CatalogRegionItem,
+    CatalogResult,
+)
+from astroagent.errors import ServiceError
+from astroagent.table_io import ParsedTable, export_table_bytes, parse_table_bytes, sha256_hex
+from astroagent.table_ops import _build_skycoord, run_crossmatch
+from astroagent.table_schemas import (
+    MAX_TABLE_COLUMNS,
+    CrossmatchOperatorRequest,
+    TableColumnMeta,
+    TableLineage,
+)
+
+MATCH_MAX_ROWS = 1000
+_MATCH_SLOTS = threading.BoundedSemaphore(1)
+_COMPARISONS = {token: sql.SQL(token) for token in ("=", "!=", "<", "<=", ">", ">=")}
+_NUMERIC_CELL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?\Z")
+
+
+def _invalid(message, code="catalog_query_invalid"):
+    return ServiceError(422, code, message)
+
+
+def require_permission(details, permission):
+    if any(not getattr(detail.entry.policy, permission) for detail in details):
+        raise ServiceError(403, "catalog_action_denied", "数据发布策略未授权此操作。")
+
+
+def prepare_version(payload, filename, raw, *, table=None):
+    if sha256_hex(raw) != payload.expected_sha256:
+        raise ServiceError(409, "catalog_upload_changed", "文件与预检结果不同，请重新检查。")
+    if table is None:
+        table = parse_table_bytes(
+            raw,
+            filename,
+            hdu_index=payload.hdu_index,
+            max_rows=MAX_CATALOG_ROWS,
+            max_bytes=MAX_CATALOG_UPLOAD_BYTES,
+        )
+    for index, column in enumerate(table.columns):
+        if column.kind in {"integer", "number"} and any(
+            row[index] is not None and not _NUMERIC_CELL.fullmatch(row[index].strip())
+            for row in table.rows
+        ):
+            table.columns[index] = column.model_copy(update={"kind": "text"})
+    if any(cell and "\x00" in cell for row in table.rows for cell in row):
+        raise _invalid("表格内容含有不可保存的空字符。")
+    columns = {column.name: (index, column) for index, column in enumerate(table.columns)}
+    if payload.source_id_column not in columns:
+        raise _invalid("请选择原表源编号列。")
+    id_index, id_meta = columns[payload.source_id_column]
+    if any(not row[id_index] for row in table.rows):
+        raise _invalid("原表源编号列不能包含空值。")
+    table.columns[id_index] = id_meta.model_copy(update={"kind": "identifier"})
+    coordinates = [(None, None)] * len(table.rows)
+    if payload.coordinates:
+        coords = payload.coordinates
+        if table.coordinate_frame and table.coordinate_frame.strip().lower() != coords.frame:
+            raise _invalid("登记的坐标系与原文件的坐标系不同。")
+        if table.ref_epoch and coords.reference_epoch and table.ref_epoch != coords.reference_epoch:
+            raise _invalid("登记的历元与原文件的历元不同。")
+        for field in (coords.longitude, coords.latitude):
+            if field not in columns or columns[field][1].kind not in {"integer", "number"}:
+                raise _invalid("请登记两个数值坐标字段。")
+            unit = (columns[field][1].unit or "").lower()
+            if unit not in {"", "deg", "degree", "degrees"}:
+                raise _invalid("共享星表的登记坐标须以度为单位。")
+            index = columns[field][0]
+            table.columns[index] = table.columns[index].model_copy(update={"unit": "deg"})
+        if coords.longitude == coords.latitude:
+            raise _invalid("经度和纬度须使用不同字段。")
+        sky, mask = _build_skycoord(table, coords.longitude, coords.latitude, coords.frame, "deg")
+        if sky is None:
+            raise _invalid("坐标字段没有有效坐标。")
+        icrs = sky.icrs
+        position_rows = iter(zip(icrs.ra.deg.tolist(), icrs.dec.deg.tolist(), strict=True))
+        coordinates = [next(position_rows) if valid else (None, None) for valid in mask]
+        if not mask.all():
+            table.warnings = [*(table.warnings or []), "缺失或无效坐标的记录不参加天区查询。"]
+    metadata = payload.model_dump(
+        mode="json",
+        include={
+            "institution",
+            "source_table",
+            "citation",
+            "source_url",
+            "collected_on",
+            "coverage",
+            "source_id_column",
+            "coordinates",
+        },
+    )
+    metadata.update(
+        filename=filename,
+        format=table.format,
+        row_count=len(table.rows),
+        columns=[column.model_dump(mode="json") for column in table.columns],
+        coordinate_frame=payload.coordinates.frame.upper()
+        if payload.coordinates
+        else table.coordinate_frame,
+        reference_epoch=(payload.coordinates.reference_epoch if payload.coordinates else None)
+        or table.ref_epoch,
+        warnings=table.warnings or [],
+    )
+    return metadata, table, coordinates
+
+
+def resolve_query(detail, request):
+    if request.statement is not None:
+        return parse_catalog_statement(
+            request.statement, detail.entry.key, detail.data, request.offset
+        )
+    return request.query
+
+
+def _column(columns, name):
+    if name not in columns:
+        available = ", ".join(list(columns)[:32])
+        raise _invalid(f"此版本没有字段「{name}」，可用字段：{available}。")
+    return columns[name]
+
+
+def _expression(index, column):
+    cell = sql.SQL("(cells ->> {})").format(sql.Literal(index))
+    if column.kind in {"integer", "number"}:
+        return sql.SQL("({})::numeric").format(cell)
+    return sql.SQL('({}) COLLATE "C"').format(cell)
+
+
+def _sky_bounds(cone):
+    dec, radius = cone.dec_deg, cone.radius_deg
+    bottom, top = max(-90.0, dec - radius), min(90.0, dec + radius)
+    if bottom == -90 or top == 90:
+        ranges = [(0, 360)]
+    else:
+        cr = math.radians(radius)
+        half = math.degrees(math.asin(min(1.0, math.sin(cr) / math.cos(math.radians(dec))))) + 1e-10
+        left, right = cone.ra_deg - half, cone.ra_deg + half
+        ranges = (
+            [(0, right), (left + 360, 360)]
+            if left < 0
+            else [(left, 360), (0, right - 360)]
+            if right > 360
+            else [(left, right)]
+        )
+    sql_box = sql.SQL("point(icrs_ra,icrs_dec) <@ box(point(%s,%s),point(%s,%s))")
+    params = [value for left, right in ranges for value in (left, bottom, right, top)]
+    return sql.SQL("({})").format(sql.SQL(" OR ").join([sql_box] * len(ranges))), params
+
+
+def _condition(columns, condition):
+    index, column = _column(columns, condition.column)
+    expression = _expression(index, column)
+    if condition.operator in {"is_null", "is_not_null"}:
+        operator = sql.SQL("IS NULL" if condition.operator == "is_null" else "IS NOT NULL")
+        return sql.SQL("{} {}").format(expression, operator), []
+    values = (
+        [condition.value, condition.value_max]
+        if condition.operator == "between"
+        else [condition.value]
+    )
+    if column.kind in {"integer", "number"}:
+        if condition.operator == "contains":
+            raise _invalid(f"字段「{column.name}」只支持数值比较。")
+        try:
+            values = [Decimal(str(value)) for value in values]
+            if any(
+                not value.is_finite() or (value and not -400 <= value.adjusted() <= 400)
+                for value in values
+            ):
+                raise InvalidOperation
+        except (InvalidOperation, ValueError) as exc:
+            raise _invalid(f"字段「{column.name}」需要有效数值。") from exc
+    elif column.kind == "boolean":
+        values = [str(values[0]).lower()]
+        if values[0] not in {"true", "false"} or condition.operator not in {"=", "!="}:
+            raise _invalid(f"字段「{column.name}」只支持比较真或假。")
+        expression = sql.SQL("lower({})").format(expression)
+    elif not all(isinstance(value, str) and "\x00" not in value for value in values):
+        raise _invalid(f"字段「{column.name}」需要文本或原始源编号。")
+    if condition.operator == "between":
+        if values[0] > values[1]:
+            raise _invalid("区间下界须小于或等于上界。")
+        return sql.SQL("{} BETWEEN %s AND %s").format(expression), values
+    if condition.operator == "contains":
+        return sql.SQL("strpos({},%s)>0").format(expression), values
+    return sql.SQL("{} {} %s").format(expression, _COMPARISONS[condition.operator]), values
+
+
+def read_selection(db, detail, query, *, all_rows=False, row_cap=None):
+    if detail.entry.asset_type != "catalog":
+        raise _invalid("该资产不是星表数据，无法执行表格查询。", "catalog_not_table")
+    columns = {column.name: (index, column) for index, column in enumerate(detail.data.columns)}
+    if query.columns and len(set(query.columns)) != len(query.columns):
+        raise _invalid("查询列不能重复。")
+    selected = [_column(columns, name) for name in query.columns or columns]
+    clauses = [sql.SQL("dataset_id=%s AND version=%s")]
+    params = [detail.entry.id, detail.data.version]
+    for condition in query.conditions:
+        clause, values = _condition(columns, condition)
+        clauses.append(clause)
+        params.extend(values)
+    if query.cone:
+        if not detail.data.coordinates:
+            raise _invalid("该版本没有可用坐标定义。", "catalog_coordinates_unavailable")
+        cone = query.cone
+        bound, values = _sky_bounds(cone)
+        clauses.append(bound)
+        params.extend(values)
+        clauses.append(
+            sql.SQL(
+                "icrs_ra IS NOT NULL AND icrs_dec BETWEEN %s AND %s AND "
+                "power(sin(radians(icrs_dec-%s)/2),2) + "
+                "cos(radians(icrs_dec))*cos(radians(%s))*power(sin(radians(icrs_ra-%s)/2),2) "
+                "<= power(sin(radians(%s)/2),2)"
+            )
+        )
+        params.extend(
+            [
+                max(-90.0, cone.dec_deg - cone.radius_deg),
+                min(90.0, cone.dec_deg + cone.radius_deg),
+                cone.dec_deg,
+                cone.dec_deg,
+                cone.ra_deg,
+                cone.radius_deg,
+            ]
+        )
+    source = sql.SQL(" FROM astronomy_catalog.rows WHERE ") + sql.SQL(" AND ").join(clauses)
+    total = db.execute(sql.SQL("SELECT count(*) AS count") + source, params).fetchone()["count"]
+    limit = min(total, query.row_limit)
+    if row_cap is not None and limit > row_cap:
+        raise _invalid(f"每侧最多匹配 {row_cap} 行，请缩小范围或设置行数上限。")
+    offset = 0 if all_rows else query.offset
+    count = max(0, limit - offset) if all_rows else max(0, min(query.page_size, limit - offset))
+    order = sql.SQL("ordinal")
+    if query.order_by:
+        direction = sql.SQL("DESC" if query.descending else "ASC")
+        order = sql.SQL("{} {} NULLS LAST, ordinal").format(
+            _expression(*_column(columns, query.order_by)),
+            direction,
+        )
+    items = (
+        db.execute(
+            sql.SQL("SELECT cells")
+            + source
+            + sql.SQL(" ORDER BY {} LIMIT %s OFFSET %s").format(order),
+            [*params, count, offset],
+        ).fetchall()
+        if count
+        else []
+    )
+    return CatalogResult(
+        reference=CatalogLocator(catalog_id=detail.entry.id, version=detail.data.version),
+        query=query,
+        columns=[column for _, column in selected],
+        rows=[[item["cells"][index] for index, _ in selected] for item in items],
+        total_rows=total,
+        truncated=total > query.row_limit,
+    )
+
+
+def region_search(store, user, request):
+    items = []
+    statuses = {
+        "catalog_not_found": "unavailable",
+        "catalog_not_table": "unavailable",
+        "catalog_coordinates_unavailable": "invalid_coordinates",
+        "catalog_timeout": "timeout",
+    }
+    if len({(item.catalog_id, item.version) for item in request.catalogs}) != len(request.catalogs):
+        raise _invalid("请勿重复选择同一星表版本。")
+    for reference in request.catalogs:
+        try:
+            with store.access(user, "region_query", reference.catalog_id, reference.version) as db:
+                detail = store.detail(db, user, reference.catalog_id, reference.version)
+                result = read_selection(db, detail, CatalogQuery(cone=request.cone, row_limit=50))
+                item = CatalogRegionItem(reference=reference, result=result, status="success")
+        except ServiceError as exc:
+            if exc.error.code not in statuses:
+                raise
+            item = CatalogRegionItem(reference=reference, status=statuses[exc.error.code])
+        items.append(item)
+    return items
+
+
+def provenance(detail, result):
+    return {
+        "catalog_id": str(detail.entry.id),
+        "version": detail.data.version,
+        "institution": detail.data.institution,
+        "source_table": detail.data.source_table,
+        "citation": detail.data.citation,
+        "source_url": str(detail.data.source_url) if detail.data.source_url else None,
+        "coverage": detail.data.coverage,
+        "origin_query": detail.data.origin_query,
+        "collected_on": detail.data.collected_on.isoformat(),
+        "source_sha256": detail.data.sha256,
+        "query": result.query.model_dump(mode="json", exclude={"offset", "page_size"}),
+        "total_rows": result.total_rows,
+        "truncated": result.truncated,
+    }
+
+
+def result_table(detail, result):
+    # Missing-value counts describe the selected subset when materializing a result.
+    columns = [
+        column.model_copy(update={"missing": sum(row[i] is None for row in result.rows)})
+        for i, column in enumerate(result.columns)
+    ]
+    return ParsedTable(
+        columns,
+        result.rows,
+        "ecsv",
+        detail.data.coordinate_frame,
+        detail.data.reference_epoch,
+        warnings=detail.data.warnings,
+    )
+
+
+def export_bundle(table, fmt, metadata):
+    if fmt in {"csv", "tsv"}:
+        # Keep CSV safe when opened in a spreadsheet. ECSV retains literal text.
+        dangerous = {"text", "identifier", "empty"}
+
+        def spreadsheet_cell(value):
+            return (
+                "'" + value if value and value.lstrip().startswith(("=", "+", "-", "@")) else value
+            )
+
+        table = replace(
+            table,
+            rows=[
+                [
+                    spreadsheet_cell(cell) if column.kind in dangerous else cell
+                    for column, cell in zip(table.columns, row, strict=True)
+                ]
+                for row in table.rows
+            ],
+            columns=[
+                column.model_copy(update={"name": spreadsheet_cell(column.name)})
+                for column in table.columns
+            ],
+        )
+    data, extension = shared_export(table, fmt)
+    manifest = {**metadata, "result_sha256": sha256_hex(data), "returned_rows": len(table.rows)}
+    with io.BytesIO() as buffer:
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            bundle.writestr(f"result.{extension}", data)
+            bundle.writestr("provenance.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        return buffer.getvalue()
+
+
+def copy_to_project(tenant, project_id, name, table, metadata):
+    if not table.rows:
+        raise _invalid("没有可保存的记录。")
+    source = sha256_hex(json.dumps(metadata, ensure_ascii=False, sort_keys=True).encode())
+    copy_id = uuid5(NAMESPACE_URL, f"siderfolio:catalog-copy:{project_id}:{source}")
+    return tenant.tables.store.save_dataset(
+        dataset_id=str(copy_id),
+        project_id=str(project_id),
+        name=name,
+        source="derived",
+        source_sha256=source,
+        parsed=table,
+        lineage=TableLineage(
+            source="derived",
+            origin={
+                **metadata,
+                "copied_at": datetime.now(UTC).isoformat(),
+            },
+        ),
+    )
+
+
+def crossmatch(db, details, request, *, bulk=False):
+    tables, inputs, sources = [], [], []
+    for side, detail in zip((request.left, request.right), details, strict=True):
+        if detail.entry.asset_type != "catalog":
+            raise _invalid("交叉匹配仅支持星表数据。", "catalog_not_table")
+        coords = detail.data.coordinates
+        if not coords:
+            raise _invalid("两张星表都需登记坐标。")
+        lon, lat = side.longitude or coords.longitude, side.latitude or coords.latitude
+        columns = {col.name: col for col in detail.data.columns}
+        if lon == lat or any(
+            name not in columns
+            or columns[name].kind not in {"number", "integer"}
+            or columns[name].unit != "deg"
+            for name in (lon, lat)
+        ):
+            raise _invalid("请为每张表指定不同的、单位为度的坐标列。")
+        selection = side.selection.model_copy(
+            update={
+                "columns": list(dict.fromkeys([detail.data.source_id_column, lon, lat])),
+            }
+        )
+        result = read_selection(
+            db,
+            detail,
+            selection,
+            all_rows=True,
+            row_cap=MAX_CATALOG_ROWS if bulk else MATCH_MAX_ROWS,
+        )
+        table = result_table(detail, result)
+        tables.append(table)
+        inputs.append((lon, lat, coords.frame))
+        sources.append(provenance(detail, result))
+    left, right = inputs
+    options = CrossmatchOperatorRequest(
+        left_dataset_id=str(details[0].entry.id),
+        right_dataset_id=str(details[1].entry.id),
+        left_ra_col=left[0],
+        left_dec_col=left[1],
+        right_ra_col=right[0],
+        right_dec_col=right[1],
+        left_frame=left[2],
+        right_frame=right[2],
+        radius_arcsec=request.radius_arcsec,
+        join_type="left",
+    )
+    if not _MATCH_SLOTS.acquire(timeout=2):
+        raise ServiceError(503, "catalog_match_busy", "正在处理其他匹配请求，请稍后再试。")
+    try:
+        outcome = run_crossmatch(
+            *tables,
+            options,
+            allow_empty=True,
+            max_output_rows=MAX_CATALOG_ROWS if bulk else MATCH_MAX_ROWS,
+        )
+    finally:
+        _MATCH_SLOTS.release()
+    table = outcome.derived_table
+    # The result contains coordinates in each source's original reference frame.
+    table.coordinate_frame = None
+    table.ref_epoch = None
+    for source, detail in zip(sources, details, strict=True):
+        source.update(
+            coordinate_frame=detail.data.coordinate_frame,
+            reference_epoch=detail.data.reference_epoch,
+        )
+    matched = outcome.summary["matched_left_rows"]
+    page = CatalogMatchResult(
+        columns=table.columns,
+        rows=table.rows[request.offset : request.offset + 50],
+        total_rows=len(table.rows),
+        matched=matched,
+        unmatched=len(table.rows) - matched,
+        warnings=outcome.warnings,
+    )
+    return (
+        table,
+        page,
+        {
+            "inputs": sources,
+            "crossmatch": options.model_dump(mode="json"),
+            "warnings": outcome.warnings,
+            "summary": outcome.summary,
+        },
+    )
+
+
+def _infer_band_for_table(requested: str, name: str, facility: str, column_names: set[str]) -> str:
+    if requested:
+        return requested
+    blob = f"{name} {facility} {' '.join(sorted(column_names))}".lower()
+    if any(tok in blob for tok in ("gaia", "phot_g_mean_mag", "bp_rp", "sdss", "lamost")):
+        return "optical"
+    if any(tok in blob for tok in ("2mass", "jmag", "hmag", "kmag")):
+        return "nir"
+    if any(tok in blob for tok in ("allwise", "wise", "w1mag", "w2mag")):
+        return "mir"
+    return ""
+
+
+def publish_project_table(store, tenant, user, payload: CatalogFromProjectTable):
+    """Publish an existing project space table directly to the shared astronomy catalog archive."""
+    with store.access(user, "publish_project_table_prepare", payload.group_id) as db:
+        store.require_admin(db, user)
+    if tenant.tables is None:
+        raise ServiceError(503, "table_storage_unavailable", "星表服务暂不可用。")
+    ds, parsed, _ = tenant.tables.store.get_dataset_with_data(
+        str(payload.project_id), str(payload.dataset_id)
+    )
+    table = ParsedTable(
+        columns=list(parsed.columns),
+        rows=[list(row) for row in parsed.rows],
+        format=parsed.format,
+        coordinate_frame=parsed.coordinate_frame,
+        ref_epoch=parsed.ref_epoch,
+        header_meta=dict(parsed.header_meta or {}),
+        warnings=list(parsed.warnings or []),
+    )
+    if not table.rows:
+        raise _invalid("数据表为空，无法转存为星表。")
+    if len(table.rows) > MAX_CATALOG_ROWS:
+        raise _invalid(f"数据表超过 {MAX_CATALOG_ROWS} 行上限，请先筛选后再转存。")
+
+    name_index = {col.name.casefold(): (idx, col.name) for idx, col in enumerate(table.columns)}
+
+    # Resolve non-empty source identifier column or synthesize row IDs.
+    identifier: str | None = None
+    if payload.source_id_column:
+        match = name_index.get(payload.source_id_column.casefold())
+        if match is None:
+            raise _invalid(f"数据表中不存在源编号列「{payload.source_id_column}」。")
+        col_idx, col_name = match
+        if any(not row[col_idx] for row in table.rows):
+            raise _invalid(f"源编号列「{col_name}」包含空值，请换用其他标识列或留空自动生成。")
+        identifier = col_name
+    else:
+        for candidate in ("source_id", "objid", "designation", "hip", "id", "c_2mass", "allwise"):
+            match = name_index.get(candidate)
+            if match is not None:
+                col_idx, col_name = match
+                if all(row[col_idx] for row in table.rows):
+                    identifier = col_name
+                    break
+    if identifier is None:
+        if len(table.columns) >= MAX_TABLE_COLUMNS:
+            raise ServiceError(422, "catalog_source_id_required", "请在查询结果中指定源编号字段。")
+        identifier = "import_row_id"
+        existing_fold = {c.name.casefold() for c in table.columns}
+        while identifier.casefold() in existing_fold:
+            identifier = "_" + identifier
+        table.columns.append(TableColumnMeta(name=identifier, kind="identifier"))
+        for number, row in enumerate(table.rows, 1):
+            row.append(str(number))
+        table.warnings = [*(table.warnings or []), "原表缺少非空源编号列，已附加导入行号。"]
+        name_index[identifier.casefold()] = (len(table.columns) - 1, identifier)
+
+    # Resolve sky coordinates (strict when user-specified, best-effort when auto-detected).
+    coords: CatalogCoordinates | None = None
+    if (payload.ra_column is None) != (payload.dec_column is None):
+        raise _invalid("请成对指定赤经、赤纬字段。")
+    frame_raw = (table.coordinate_frame or "icrs").strip().lower()
+    if payload.ra_column and payload.dec_column:
+        ra_match = name_index.get(payload.ra_column.casefold())
+        dec_match = name_index.get(payload.dec_column.casefold())
+        if ra_match is None or dec_match is None:
+            raise _invalid("指定的赤经或赤纬列不存在。")
+        frame = frame_raw if frame_raw in {"icrs", "fk5", "galactic"} else "icrs"
+        coords = CatalogCoordinates(
+            longitude=ra_match[1],
+            latitude=dec_match[1],
+            frame=frame,
+            reference_epoch=table.ref_epoch,
+        )
+    elif frame_raw in {"icrs", "fk5", "galactic"}:
+        ra_match = next(
+            (
+                name_index[k]
+                for k in ("ra", "raj2000", "_raj2000", "ra_icrs", "ra_deg")
+                if k in name_index
+            ),
+            None,
+        )
+        dec_match = next(
+            (
+                name_index[k]
+                for k in ("dec", "dej2000", "_dej2000", "de_icrs", "dec_icrs", "dec_deg")
+                if k in name_index
+            ),
+            None,
+        )
+        if ra_match and dec_match and ra_match[1] != dec_match[1]:
+            ra_meta = table.columns[ra_match[0]]
+            dec_meta = table.columns[dec_match[0]]
+            units_ok = all(
+                (m.unit or "").lower() in {"", "deg", "degree", "degrees"}
+                and m.kind in {"integer", "number"}
+                for m in (ra_meta, dec_meta)
+            )
+            if units_ok:
+                try:
+                    sky, _ = _build_skycoord(table, ra_match[1], dec_match[1], frame_raw, "deg")
+                    if sky is not None:
+                        coords = CatalogCoordinates(
+                            longitude=ra_match[1],
+                            latitude=dec_match[1],
+                            frame=frame_raw,
+                            reference_epoch=table.ref_epoch,
+                        )
+                except Exception:
+                    coords = None
+
+    origin = (ds.lineage.origin if ds.lineage else {}) or {}
+    origin_filename = str(origin.get("filename") or "").strip()
+    clean_name = (payload.name or ds.name).strip()[:128] or "上传星表"
+    if payload.key is not None:
+        key = payload.key
+    else:
+        stem = origin_filename.rsplit(".", 1)[0] if origin_filename else clean_name
+        normalized = re.sub(r"[^a-z0-9_]+", "_", stem.lower()).strip("_")
+        normalized = re.sub(r"^[^a-z]+", "", normalized)[:48].strip("_")
+        key = normalized if len(normalized) >= 2 else f"table_{str(ds.id).replace('-', '')[:8]}"
+
+    header_meta = table.header_meta or {}
+    target_name = (payload.target_name or str(header_meta.get("OBJECT") or "")).strip()[:128]
+    facility = (payload.facility or str(header_meta.get("TELESCOP") or "")).strip()[:128]
+    obs_mjd: float | None = None
+    raw_mjd = header_meta.get("MJD-OBS")
+    if raw_mjd is not None:
+        try:
+            mjd_val = float(raw_mjd)
+            if math.isfinite(mjd_val):
+                obs_mjd = mjd_val
+        except (TypeError, ValueError):
+            obs_mjd = None
+
+    collected_on = datetime.now(UTC).date()
+    raw_date = str(header_meta.get("DATE-OBS") or "").strip()[:10]
+    if raw_date:
+        try:
+            collected_on = date.fromisoformat(raw_date)
+        except ValueError:
+            pass
+
+    band = _infer_band_for_table(
+        payload.band, f"{clean_name} {origin_filename}", facility, set(name_index.keys())
+    )
+    export_fmt = "fits" if ds.format == "fits" else "ecsv"
+    raw, _, ext = export_table_bytes(table, export_fmt)
+    if len(raw) > MAX_CATALOG_UPLOAD_BYTES:
+        raise ServiceError(413, "catalog_file_size", "导出星表超过 25 MiB 上限，请先筛选列或行数。")
+    filename = f"{key}.{ext}"
+
+    citation_default = f"来自空间数据表：{ds.name}" + (
+        f" ({origin_filename})" if origin_filename else ""
+    )
+    publish_payload = CatalogPublish(
+        group_id=payload.group_id,
+        asset_type="catalog",
+        band=band,
+        facility=facility,
+        target_name=target_name,
+        obs_mjd=obs_mjd,
+        key=key,
+        name=clean_name,
+        description=(
+            payload.description
+            or f"由空间数据表「{ds.name}」一键转存（{ds.row_count} 行 × {ds.column_count} 列）"
+        )[:2000],
+        tags=[],
+        institution=(facility or "个人空间导入")[:128],
+        source_table=(origin_filename or ds.name)[:128],
+        citation=(payload.citation or citation_default)[:1000],
+        source_url=None,
+        collected_on=collected_on,
+        coverage=f"空间数据表 {ds.name}（{ds.row_count} 行 × {ds.column_count} 列）",
+        source_id_column=identifier,
+        expected_sha256=sha256_hex(raw),
+        coordinates=coords,
+        policy=CatalogPolicy(
+            allow_download=True,
+            allow_copy=True,
+            allow_model_summary=True,
+            allow_model_rows=True,
+        ),
+    )
+    metadata, prepared_table, prepared_coords = prepare_version(
+        publish_payload, filename, raw, table=table
+    )
+    metadata["origin_project_dataset"] = {
+        "project_id": str(payload.project_id),
+        "dataset_id": str(payload.dataset_id),
+        "source": ds.source,
+    }
+    with store.access(user, "publish_project_table_commit", payload.group_id, timeout="180s") as db:
+        return store.publish(
+            db,
+            user,
+            publish_payload,
+            metadata,
+            table=prepared_table,
+            coordinates=prepared_coords,
+            raw=raw,
+        )

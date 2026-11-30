@@ -108,7 +108,7 @@ test('admin filters and replies after identity confirmation on a light desktop',
   await chooseUiOption(page, page.getByRole('button', { name: '处理状态', exact: true }), '已解决')
   await page.getByLabel('给用户的回复').fill('合成验收回复')
   await expect(page.getByRole('button', { name: '保存并回复' })).toBeDisabled()
-  await page.getByText('敏感操作重新认证', { exact: false }).click()
+  await page.locator('summary').filter({ hasText: '敏感操作重新认证' }).click()
   await page.getByPlaceholder('输入管理员密码').fill('synthetic-only')
   await page.getByPlaceholder('6 位动态口令或恢复码').fill('123456')
   await page.getByRole('button', { name: '确认身份', exact: true }).click()

@@ -51,6 +51,16 @@ export const useProjects = defineStore('projects', {
       }
       return count
     },
+    copyProjectOptions(): { value: string; label: string }[] {
+      const options: { value: string; label: string }[] = []
+      if (this.defaultProject) {
+        options.push({ value: this.defaultProject.id, label: '个人空间（默认）' })
+      }
+      for (const project of this.customProjects) {
+        options.push({ value: project.id, label: project.name })
+      }
+      return options
+    },
   },
   actions: {
     load(force = false): Promise<void> {
@@ -74,6 +84,13 @@ export const useProjects = defineStore('projects', {
       })
       pendingLoad = pending
       return pending
+    },
+    async loadWithDefault(): Promise<string> {
+      await this.load()
+      if (!this.defaultProject) {
+        await this.ensureDefault()
+      }
+      return this.defaultProjectId || this.projects[0]?.id || ''
     },
     async ensureDefault(): Promise<Project> {
       const existing = this.defaultProject

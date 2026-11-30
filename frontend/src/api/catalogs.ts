@@ -1,0 +1,178 @@
+import { request } from './index'
+import { downloadBinary, multipartRequest } from './tables'
+import type { components, paths } from '../types/generated'
+
+type Schema = components['schemas']
+export type CatalogEntry = Schema['CatalogEntry']
+export type AssetType = CatalogEntry['asset_type']
+export type CatalogGroup = Schema['CatalogGroup']
+export type CatalogVersion = Schema['CatalogVersion']
+export type CatalogDetail = Schema['CatalogDetail']
+export type CatalogPage = Schema['CatalogPage']
+export type CatalogQuery = Schema['CatalogQuery']
+export type CatalogQueryInput = Schema['CatalogQueryInput']
+export type CatalogResult = Schema['CatalogResult']
+export type CatalogMatchRequest = Schema['CatalogMatchRequest']
+export type CatalogMatchResult = Schema['CatalogMatchResult']
+export type CatalogRegionItem = Schema['CatalogRegionItem']
+export type CatalogRegionSearch = Schema['CatalogRegionSearch']
+export type CatalogPolicy = Schema['CatalogPolicy']
+export type CatalogPublish = Schema['CatalogPublish']
+type ProjectTableInput = Schema['CatalogFromProjectTable']
+type OptionalProjectTableFields = 'band' | 'facility' | 'target_name'
+export type CatalogFromProjectTable = Omit<ProjectTableInput, OptionalProjectTableFields>
+  & Partial<Pick<ProjectTableInput, OptionalProjectTableFields>>
+export type CatalogBand = NonNullable<CatalogPublish['band']>
+export type CatalogAssetUpdate = Schema['CatalogAssetUpdate']
+export type CatalogInspectResponse = Schema['CatalogInspectResponse']
+export type CatalogWorkbenchCard = Schema['CatalogWorkbenchCard']
+export type SpectrumPreviewResponse = Schema['SpectrumPreviewResponse']
+export type TargetResolveResult = Schema['TargetResolveResult']
+export type CatalogColumn = Schema['TableColumnMeta']
+export type CatalogFormat = NonNullable<Schema['CatalogExport']['format']>
+export type CatalogRows = Schema['CatalogRows']
+export type CatalogPlotRequest = Schema['CatalogPlotRequest']
+export type CatalogPlotResult = Schema['CatalogPlotResult']
+export type CatalogPositionRequest = Schema['CatalogPositionRequest']
+export type CatalogRemoteImport = Schema['CatalogRemoteImport']
+export type CatalogTask = Schema['CatalogTask']
+export type CatalogTaskRequest = Schema['CatalogTaskRequest']
+export type CatalogResource = Schema['CatalogResource']
+export const CATALOG_EXPORT_OPTIONS: readonly { value: CatalogFormat; label: string }[] = [
+  { value: 'ecsv', label: 'ECSV' }, { value: 'csv', label: 'CSV' },
+  { value: 'tsv', label: 'TSV' }, { value: 'fits', label: 'FITS' },
+  { value: 'votable', label: 'VOTable' }, { value: 'json', label: 'JSON' },
+  { value: 'parquet', label: 'Parquet' }, { value: 'hdf5', label: 'HDF5' },
+]
+type ImagePreviewQuery = NonNullable<paths['/api/v1/catalogs/{catalog_id}/image-preview']['get']['parameters']['query']>
+export type ImageInterval = NonNullable<ImagePreviewQuery['interval']>
+export type ImageStretch = NonNullable<ImagePreviewQuery['stretch']>
+export type ImageColormap = NonNullable<ImagePreviewQuery['cmap']>
+
+export interface CatalogListFilter {
+  search?: string
+  group_id?: string
+  asset_type?: AssetType | ''
+  band?: CatalogBand
+  ra_deg?: number
+  dec_deg?: number
+  radius_deg?: number
+  page?: number
+}
+
+const root = '/api/v1/catalogs'
+const item = (id: string) => `${root}/${encodeURIComponent(id)}`
+const versioned = (id: string, version: number, action: string) => `${item(id)}/${action}?version=${version}`
+const group = (id: string) => `${root}/groups/${encodeURIComponent(id)}`
+
+export const BAND_OPTIONS: readonly { value: CatalogBand; label: string }[] = [
+  { value: '', label: '全部波段' },
+  { value: 'optical', label: '光学 Optical' },
+  { value: 'nir', label: '近红外 NIR' },
+  { value: 'mir', label: '中红外 MIR' },
+  { value: 'fir', label: '远红外 FIR' },
+  { value: 'uv', label: '紫外 UV' },
+  { value: 'xray', label: 'X 射线 X-ray' },
+  { value: 'radio', label: '射电 Radio' },
+  { value: 'multi', label: '多波段 Multi' },
+  { value: 'other', label: '其他波段' },
+]
+
+export const BAND_LABELS: Record<string, string> = Object.fromEntries(
+  BAND_OPTIONS.filter(item => item.value).map(item => [item.value, item.label]),
+)
+
+export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
+  catalog: '星表',
+  spectrum: '光谱',
+  image: '图像',
+}
+
+export const catalogsApi = {
+  sql: (statement: string, offset = 0) => request<CatalogRows>(`${root}/sql`, 'POST', { statement, offset }),
+  exportSql: (statement: string, format: CatalogFormat) =>
+    downloadBinary(`${root}/sql/export`, 'catalog-sql.zip', { statement, format }),
+  tasks: () => request<CatalogTask[]>(`${root}/tasks`),
+  task: (id: string) => request<CatalogTask>(`${root}/tasks/${encodeURIComponent(id)}`),
+  deleteTask: (id: string) => request<void>(`${root}/tasks/${encodeURIComponent(id)}`, 'DELETE'),
+  submitTask: (payload: CatalogTaskRequest) => request<CatalogTask>(`${root}/tasks`, 'POST', payload),
+  taskDownload: (id: string) => downloadBinary(`${root}/tasks/${encodeURIComponent(id)}/download`, 'catalog-result.zip'),
+  statistics: (id: string, version: number, payload: CatalogPlotRequest) =>
+    request<CatalogPlotResult>(versioned(id, version, 'statistics'), 'POST', payload),
+  positionMatch: (payload: CatalogPositionRequest) => request<CatalogRows>(`${root}/position-match`, 'POST', payload),
+  exportPositions: (payload: CatalogPositionRequest) =>
+    downloadBinary(`${root}/position-match/export`, 'position-match.zip', payload),
+  downloadCsv: (id: string, version: number) => downloadBinary(versioned(id, version, 'csv-archive'), 'catalog.csv.gz'),
+  resources: () => request<CatalogResource[]>(`${root}/resources`),
+  uploadResource: (form: FormData) => multipartRequest<CatalogResource>(`${root}/resources`, form, '资源发布失败。'),
+  downloadResource: (id: string) => downloadBinary(`${root}/resources/${encodeURIComponent(id)}/download`, 'resource'),
+  removeResource: (id: string) => request<void>(`${root}/resources/${encodeURIComponent(id)}`, 'DELETE'),
+  list: (filterOrSearch: CatalogListFilter | string = '', pageArg = 1) => {
+    const params = typeof filterOrSearch === 'string'
+      ? { search: filterOrSearch, page: pageArg }
+      : filterOrSearch
+    const qs = new URLSearchParams()
+    if (params.search?.trim()) qs.set('search', params.search.trim())
+    if (params.group_id) qs.set('group_id', params.group_id)
+    if (params.asset_type) qs.set('asset_type', params.asset_type)
+    if (params.band) qs.set('band', params.band)
+    if (params.ra_deg !== undefined && params.dec_deg !== undefined && params.radius_deg !== undefined) {
+      qs.set('ra_deg', String(params.ra_deg))
+      qs.set('dec_deg', String(params.dec_deg))
+      qs.set('radius_deg', String(params.radius_deg))
+    }
+    qs.set('page', String(params.page ?? 1))
+    return request<CatalogPage>(`${root}?${qs.toString()}`)
+  },
+  resolveTarget: (target_name: string) => request<TargetResolveResult>(`${root}/resolve-target`, 'POST', { target_name }),
+  detail: (id: string, version?: number) => request<CatalogDetail>(item(id) + (version ? `?version=${version}` : '')),
+  query: (id: string, version: number, query: CatalogQueryInput) => request<CatalogResult>(versioned(id, version, 'query'), 'POST', query),
+  spectrum: (id: string, version: number) => request<SpectrumPreviewResponse>(versioned(id, version, 'spectrum')),
+  imagePreviewUrl: (
+    id: string,
+    version: number,
+    options: { interval?: ImageInterval; stretch?: ImageStretch; cmap?: ImageColormap; invert?: boolean } = {},
+  ) => {
+    const qs = new URLSearchParams({
+      version: String(version),
+      interval: options.interval || 'zscale',
+      stretch: options.stretch || 'asinh',
+      cmap: options.cmap || 'gray',
+      invert: String(Boolean(options.invert)),
+    })
+    return `${item(id)}/image-preview?${qs.toString()}`
+  },
+  region: (payload: CatalogRegionSearch) => request<CatalogRegionItem[]>(`${root}/region`, 'POST', payload),
+  match: (payload: CatalogMatchRequest) => request<CatalogMatchResult>(`${root}/match`, 'POST', payload),
+  downloadMatch: (match: CatalogMatchRequest, format: CatalogFormat) => downloadBinary(`${root}/match/export`, 'crossmatch.zip', { match, format }),
+  copyMatch: (match: CatalogMatchRequest, project_id: string) => request<Schema['AnalysisDataset']>(`${root}/match/copy`, 'POST', { match, project_id }),
+  publishFromProjectTable: (payload: CatalogFromProjectTable) =>
+    request<CatalogDetail>(`${root}/from-project-table`, 'POST', payload),
+  downloadOriginal: (id: string, version: number) => downloadBinary(versioned(id, version, 'original'), 'original-file'),
+  export: (id: string, version: number, query: CatalogQueryInput, format: CatalogFormat) => downloadBinary(versioned(id, version, 'export'), 'catalog-result.zip', { query, format }),
+  copy: (id: string, version: number, query: CatalogQueryInput | null, project_id: string) =>
+    request<Schema['AnalysisDataset']>(versioned(id, version, 'copy'), 'POST', { query, project_id }),
+  archive: (id: string) => request<void>(`${item(id)}/archive`, 'POST'),
+  policy: (id: string, payload: CatalogPolicy) => request<CatalogDetail>(`${item(id)}/policy`, 'PUT', payload),
+  updateMetadata: (id: string, payload: CatalogAssetUpdate) => request<CatalogDetail>(item(id), 'PATCH', payload),
+  reorder: (id: string, payload: Schema['CatalogReorder']) => request<void>(`${item(id)}/order`, 'POST', payload),
+  createGroup: (name: string) => request<CatalogGroup>(`${root}/groups`, 'POST', { name }),
+  renameGroup: (id: string, name: string) => request<CatalogGroup>(group(id), 'PATCH', { name }),
+  deleteGroup: (id: string) => request<void>(group(id), 'DELETE'),
+  inspectFile: (file: File) => {
+    const form = new FormData()
+    form.set('file', file)
+    return multipartRequest<CatalogInspectResponse>(`${root}/inspect`, form, '预检文件失败。')
+  },
+  inspect: (_id: string, file: File) => {
+    const form = new FormData()
+    form.set('file', file)
+    return multipartRequest<CatalogInspectResponse>(`${root}/inspect`, form, '预检文件失败。')
+  },
+  publish: (file: File, payload: CatalogPublish) => {
+    const form = new FormData()
+    form.set('file', file)
+    form.set('metadata', JSON.stringify(payload))
+    return multipartRequest<CatalogDetail>(`${root}/publish`, form, '发布天文数据失败。')
+  },
+}

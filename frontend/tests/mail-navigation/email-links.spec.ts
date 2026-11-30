@@ -28,9 +28,21 @@ test.beforeAll(async () => {
       const body = JSON.parse(Buffer.concat(parts).toString())
       posts.push({ path: req.url!, token: body.token })
       if (req.url === '/api/v1/auth/continue') {
+        if (body.email === 'invited@example.org') {
+          res.end(JSON.stringify({ action: 'invite_required' })); return
+        }
         res.end(JSON.stringify(body.email === 'new@example.org'
           ? { action: 'activate_sent', cooldown: 60, message: 'Synthetic activation sent' }
           : { action: 'login', totp_enabled: body.email === 'mfa@example.org' })); return
+      }
+      if (req.url === '/api/v1/auth/register') {
+        if (String(body.invite_code || '').trim().toUpperCase() !== 'SF-TEST-2026') {
+          res.writeHead(422)
+          res.end(JSON.stringify({ error: { code: 'invalid_invite_code', message: '邀请码无效、已用完或已过期，请核对后重试。' } }))
+          return
+        }
+        res.end(JSON.stringify({ action: 'activate_sent', cooldown: 60, message: 'Synthetic activation sent' }))
+        return
       }
       if (req.url === '/api/v1/auth/login') {
         if (body.password !== 'Synthetic nebula entropy 2048') {
@@ -191,4 +203,18 @@ test('activation username and password confirmation notify the waiting login tab
   await expect(page.getByLabel('密码', { exact: true })).toBeFocused()
   expect(posts.filter(value => value.path === '/api/v1/auth/activate/complete')).toHaveLength(1)
   expect(posts.filter(value => value.path === '/api/v1/auth/login')).toHaveLength(0)
+})
+
+test('unregistered email requires invite code before sending activation email', async ({ page }) => {
+  await page.goto('/login')
+  await page.getByLabel('邮箱', { exact: true }).fill('invited@example.org')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '输入邀请码', exact: true })).toBeVisible()
+  await page.getByLabel('邀请码', { exact: true }).fill('WRONG-CODE')
+  await page.getByRole('button', { name: '验证并发送激活邮件', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('邀请码无效')
+  await page.getByLabel('邀请码', { exact: true }).fill('SF-TEST-2026')
+  await page.getByRole('button', { name: '验证并发送激活邮件', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '检查收件箱', exact: true })).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('invited@example.org')
 })

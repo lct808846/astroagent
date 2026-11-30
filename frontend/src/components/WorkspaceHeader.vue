@@ -71,12 +71,13 @@ function current(path: string, descendants = false) {
           </svg>
         </span>
         <b>Siderfolio</b>
-        <span class="version">2.3</span>
+        <span class="version">2.4</span>
       </button>
       <span class="workspace-title">{{ title }}</span>
       <nav class="workspace-global-nav" aria-label="全局导航">
         <RouterLink :to="workbenchTarget" :aria-current="isWorkbenchRoute ? 'page' : undefined">查询工作台</RouterLink>
-        <RouterLink to="/literature" :aria-current="isLiteratureRoute ? 'page' : undefined">文献管理</RouterLink>
+        <RouterLink to="/catalogs" :aria-current="current('/catalogs', true) ? 'page' : undefined">天文数据库</RouterLink>
+        <RouterLink to="/literature" :aria-current="isLiteratureRoute ? 'page' : undefined">天文文献</RouterLink>
         <RouterLink
           to="/settings"
           class="workspace-mobile-settings"

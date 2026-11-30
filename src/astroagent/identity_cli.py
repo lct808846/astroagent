@@ -11,6 +11,7 @@ from psycopg import sql
 from astroagent.auth_config import AuthSettings
 from astroagent.auth_security import email_address
 from astroagent.auth_store import AUTH_LOCK, AuthStore
+from astroagent.catalog_store import CatalogStore, install_catalog_schema
 from astroagent.config import LocalSettings
 from astroagent.errors import ServiceError
 from astroagent.feedback import install_feedback_schema
@@ -75,6 +76,8 @@ def main():
     sub.add_parser("generate-key")
     sub.add_parser("initialize")
     sub.add_parser("install-feedback")
+    for operation in ("install-catalogs", "catalog-manifest"):
+        sub.add_parser(operation).add_argument("--expect-database", required=True)
     for name in ("bootstrap-admin", "recover-admin-totp", "claim-legacy"):
         entry = sub.add_parser(name)
         entry.add_argument("--email", required=True)
@@ -92,7 +95,28 @@ def main():
 
         print(Fernet.generate_key().decode())
         return
-    store = AuthStore(LocalSettings(), AuthSettings())
+    local = LocalSettings()
+    store = AuthStore(local, AuthSettings())
+    if args.action in {"install-catalogs", "catalog-manifest"}:
+        store.check()
+        with store.connect() as db:
+            if (
+                db.execute("SELECT current_database() AS name").fetchone()["name"]
+                != args.expect_database
+            ):
+                raise ValueError("Connected database does not match --expect-database")
+            if args.action == "install-catalogs":
+                db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+                install_catalog_schema(db)
+                print("共享天文星表结构已就绪。")
+                return
+            if not db.execute(
+                "SELECT pg_try_advisory_xact_lock(%s) AS ok", (AUTH_LOCK + 1,)
+            ).fetchone()["ok"]:
+                raise ValueError("Stop the backend before producing a catalog backup manifest")
+            catalog = CatalogStore(store, local.data_dir)
+            print(json.dumps(catalog.backup_manifest(db), ensure_ascii=False, indent=2))
+        return
     if args.action == "install-feedback":
         with store.connect() as db:
             db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))

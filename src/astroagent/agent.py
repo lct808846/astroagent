@@ -14,6 +14,7 @@ from openai import (
 from pydantic import ValidationError
 
 from astroagent.ads import AdsService
+from astroagent.catalog_schemas import CATALOG_TOOL_NAMES
 from astroagent.config import Settings
 from astroagent.errors import ServiceError
 from astroagent.external_mcp_client import validate_external_tool_arguments
@@ -142,6 +143,17 @@ Pan-STARRS (II/349/ps1)、LAMOST (V/156/dr7lrs)、Cantat-Gaudin+2020 (J/A+A/640/
 或合法自定义星表 ID；返回结果仅描述实际交付行、参考历元与单位，不认定为确认匹配。
 项目数据表分析请先调用 list_project_tables 获取真实 dataset_id、列名、单位与参考历元，
 再调用 prepare_table_analysis 生成统计、筛选/派生、坐标变换、交叉匹配或拟合方案卡片交由用户确认。
+用户需要查询站内天文星表数据库时，若工具可用，请用 find_shared_catalogs 查找，或直接用
+prepare_shared_catalog_action 在本条对话打开查询、导入、跨库查询、匹配或管理员维护卡片。
+用户要求从 Gaia、VizieR、SDSS 或 TAP 获取数据并加入站内天文数据库时，使用
+prepare_shared_catalog_action 的 import 与 remote_imports 准备任务。按用户给出的名称填写分类，
+未指定分类时省略 category。确认卡片提交后才开始取数和发布。
+若用户要求把对话中刚上传的 .fits / 表格或当前空间数据表转存/导入到天文数据库，
+先调用 list_project_tables 获取对应 dataset_id，再调用 prepare_shared_catalog_action
+传 action=import、source_dataset_id（及用户指定名称 import_name），由用户在卡片中一键转存。
+站内读表问题可从授权样本和统计直接回答。
+用户给出星表名称时可直接按名称查询。将用户给出的筛选条件传给查询卡片，不猜测编号或字段。
+卡片自行授权并显示可见的数据。导入、下载、保存或权限修改待用户在卡片内确认，勿宣称这些操作已经完成。
 严禁模型在回复中自行口算或编造拟合系数、相关系数、KS 检验 p 值或匹配率。
 """
 
@@ -310,6 +322,7 @@ class AstroAgent:
         tool_catalog: TurnToolCatalog | None = None,
         external_mcp_proposer=None,
         project_tables_lister=None,
+        catalog_tool=None,
         active_project_id: str | None = None,
     ) -> ChatResponse:
         return self._run(
@@ -323,6 +336,7 @@ class AstroAgent:
             tool_catalog=tool_catalog,
             external_mcp_proposer=external_mcp_proposer,
             project_tables_lister=project_tables_lister,
+            catalog_tool=catalog_tool,
             active_project_id=active_project_id,
         )
 
@@ -342,6 +356,7 @@ class AstroAgent:
         tool_catalog: TurnToolCatalog | None = None,
         external_mcp_proposer=None,
         project_tables_lister=None,
+        catalog_tool=None,
         active_project_id: str | None = None,
     ) -> ChatResponse:
         astro_transport = (
@@ -352,6 +367,7 @@ class AstroAgent:
         active_catalog = tool_catalog or build_turn_tool_catalog(
             astronomy_transport=astro_transport,
             include_literature_save=literature_saver is not None,
+            include_shared_catalogs=catalog_tool is not None,
             max_calls_per_turn=self.settings.agent_max_tool_calls,
         )
         if self.model is None:
@@ -436,6 +452,7 @@ class AstroAgent:
         table_analysis_proposals: list[TableAnalysisProposalResult] = []
         literature_receipts: list[LiteratureSaveReceipt] = []
         external_mcp_proposals: list[ExternalMcpProposal] = []
+        catalog_actions_count = 0
         calls = 0
         external_calls = 0
         call_ids = set()
@@ -448,6 +465,7 @@ class AstroAgent:
                 or table_analysis_proposals
                 or literature_receipts
                 or external_mcp_proposals
+                or catalog_actions_count > 0
             )
 
         for round_index in range(self.settings.agent_max_rounds):
@@ -633,6 +651,7 @@ class AstroAgent:
                     skill_resolution,
                     external_mcp_proposals,
                     table_analysis_proposals,
+                    has_catalog_actions=catalog_actions_count > 0,
                 )
             # 先按统一服务端工具目录验证整个批次，再执行，避免未知工具或越权参数触发任意操作。
             validated = []
@@ -682,6 +701,7 @@ class AstroAgent:
                             "prepare_scientific_plot",
                             "prepare_table_analysis",
                             "save_literature",
+                            *CATALOG_TOOL_NAMES,
                         }:
                             proposal_errors.append((call, str(exc)[:600]))
                             continue
@@ -856,6 +876,48 @@ class AstroAgent:
                                 },
                                 ensure_ascii=False,
                             ),
+                            tool_call_id=call["id"],
+                            name=name,
+                        )
+                    )
+                    continue
+                if name in CATALOG_TOOL_NAMES:
+                    span = (
+                        trace_recorder.start_span(kind="tool_shared_catalog", name=entry.title)
+                        if trace_recorder
+                        else None
+                    )
+                    reference = None
+                    code = None
+                    try:
+                        if catalog_tool is None:
+                            raise ServiceError(503, "catalog_unavailable", "共享星表工具暂不可用。")
+                        value, reference = catalog_tool(name, arguments)
+                        catalog_actions_count += 1
+                    except ServiceError as exc:
+                        code = exc.error.code
+                        value = {"status": "error", "code": code, "message": exc.error.message}
+                    if trace_recorder is not None and span is not None:
+                        trace_recorder.record_span(
+                            span_id=span[0],
+                            started_at=span[1],
+                            started_mono=span[2],
+                            kind="tool_shared_catalog",
+                            name=entry.title,
+                            status="error" if code else "ok",
+                            transport="internal",
+                            error_code=code,
+                            result_ref={
+                                "type": "catalog",
+                                "catalog_id": str(reference.catalog_id),
+                                "version": str(reference.version),
+                            }
+                            if reference
+                            else None,
+                        )
+                    messages.append(
+                        ToolMessage(
+                            content=json.dumps(value, ensure_ascii=False),
                             tool_call_id=call["id"],
                             name=name,
                         )
@@ -1349,6 +1411,94 @@ class AstroAgent:
                         name=name,
                     )
                 )
+        if has_partial_work() and calls > 0:
+            synthesis_messages = [
+                *messages,
+                HumanMessage(
+                    content=(
+                        "已达到本轮工具调用次数或轮次上限，请直接根据以上已返回的工具结果"
+                        "整理并回答用户，不要再调用任何工具。"
+                    )
+                ),
+            ]
+            synthesis_span = (
+                trace_recorder.start_span(
+                    kind="model",
+                    name="模型整理回答（收尾轮）",
+                    transport="internal",
+                    provider=provider_label,
+                    model=model_label,
+                )
+                if trace_recorder is not None
+                else None
+            )
+            try:
+                if on_event is not None:
+                    on_event(
+                        {
+                            "type": "status",
+                            "phase": "thinking",
+                            "label": "正在整理结果并生成回答…",
+                        }
+                    )
+
+                    def handle_final_delta(text: str):
+                        on_event({"type": "delta", "text": text})
+
+                    final_response = self._invoke(synthesis_messages, on_delta=handle_final_delta)
+                else:
+                    final_response = self._invoke(synthesis_messages)
+                if trace_recorder is not None and synthesis_span is not None:
+                    usage = extract_message_usage(
+                        final_response,
+                        provider=provider_label,
+                        model=model_label,
+                        pricing_candidates=trace_recorder.pricing_candidates,
+                        pricing_override=pricing_override,
+                    )
+                    trace_recorder.record_span(
+                        span_id=synthesis_span[0],
+                        started_at=synthesis_span[1],
+                        started_mono=synthesis_span[2],
+                        kind="model",
+                        name="模型整理回答（收尾轮）",
+                        status="ok",
+                        transport="internal",
+                        provider=provider_label,
+                        model=model_label,
+                        result_count=len(final_response.tool_calls or ()),
+                        usage=usage,
+                    )
+                final_answer = final_response.content
+                if (
+                    not final_response.tool_calls
+                    and isinstance(final_answer, str)
+                    and final_answer.strip()
+                ):
+                    return self._response(
+                        final_answer.strip(),
+                        results,
+                        nbody_proposals,
+                        plot_proposals,
+                        literature_receipts,
+                        skill_resolution,
+                        external_mcp_proposals,
+                        table_analysis_proposals,
+                    )
+            except ServiceError as exc:
+                if trace_recorder is not None and synthesis_span is not None:
+                    trace_recorder.record_span(
+                        span_id=synthesis_span[0],
+                        started_at=synthesis_span[1],
+                        started_mono=synthesis_span[2],
+                        kind="model",
+                        name="模型整理回答（收尾轮）",
+                        status="error",
+                        transport="internal",
+                        provider=provider_label,
+                        model=model_label,
+                        error_code=exc.error.code,
+                    )
         return self._limit_reached(
             results,
             nbody_proposals,
@@ -1357,6 +1507,7 @@ class AstroAgent:
             skill_resolution,
             external_mcp_proposals,
             table_analysis_proposals,
+            has_catalog_actions=catalog_actions_count > 0,
         )
 
     @staticmethod
@@ -1436,6 +1587,8 @@ class AstroAgent:
         skill_resolution: SkillResolution | None = None,
         external_mcp_proposals: list[ExternalMcpProposal] | None = None,
         table_analysis_proposals: list[TableAnalysisProposalResult] | None = None,
+        *,
+        has_catalog_actions: bool = False,
     ) -> ChatResponse:
         error = ServiceError(
             502, "agent_limit_reached", "已达到本次查询的工具调用限制，请缩小问题范围。"
@@ -1447,6 +1600,7 @@ class AstroAgent:
             or table_analysis_proposals
             or literature_receipts
             or external_mcp_proposals
+            or has_catalog_actions
         ):
             return self._fallback(
                 results,

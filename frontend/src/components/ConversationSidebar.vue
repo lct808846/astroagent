@@ -4,7 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { projectsApi } from '../api/projects'
 import { conversationExport, orderedConversations, readPinnedConversations, saveConversationExport, savePinnedConversations } from '../conversation-tools'
-import { identityUser, logout } from '../identity-state'
 import { useProjects } from '../stores/projects'
 import { useWorkbench } from '../stores/workbench'
 import type { Conversation, Project } from '../types'
@@ -12,6 +11,7 @@ import CreateProjectDialog from './CreateProjectDialog.vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
 import UiSelect from './UiSelect.vue'
+import WorkspaceAccountMenu from './WorkspaceAccountMenu.vue'
 
 const props = defineProps<{ activeProjectId?: string }>()
 const emit = defineEmits<{
@@ -26,20 +26,6 @@ const projectsOpen = ref(true), recentOpen = ref(true)
 const expandedProjects = ref<Record<string, boolean>>({})
 const expandedAllProjects = ref<Record<string, boolean>>({})
 const startingProjectId = ref('')
-const userMenuOpen = ref(false)
-const userMenuTrigger = ref<HTMLButtonElement | null>(null)
-const userMenuRef = ref<HTMLElement | null>(null)
-const displayName = computed(() => identityUser.value?.username?.trim() || identityUser.value?.email?.split('@')[0] || '科研用户')
-const avatarText = computed(() => {
-  const name = displayName.value.trim()
-  return (name.slice(0, 2) || 'AA').toUpperCase()
-})
-const failedAvatarUrl = ref('')
-const rawAvatarUrl = computed(() => identityUser.value?.avatar_url || '')
-const avatarUrl = computed(() => (
-  rawAvatarUrl.value && rawAvatarUrl.value !== failedAvatarUrl.value ? rawAvatarUrl.value : ''
-))
-const userRoleLabel = computed(() => identityUser.value?.admin ? '管理员' : '科研工作台')
 const pins = ref<string[]>(readPinnedConversations()), selecting = ref(false), selected = ref<string[]>([])
 const recentVisible = computed(() => recentOpen.value || selecting.value)
 const selectionToggle = ref<HTMLButtonElement | null>(null), selectionExit = ref<HTMLButtonElement | null>(null)
@@ -181,10 +167,9 @@ function projectMenuKey(event: KeyboardEvent) {
   }
 }
 function outside(event: PointerEvent) {
-  if (!menuId.value && !projectMenuId.value && !userMenuOpen.value) return
+  if (!menuId.value && !projectMenuId.value) return
   if (event.target instanceof Node && !menu.value?.contains(event.target) && !menuTrigger?.contains(event.target)) closeMenu(false)
   if (event.target instanceof Node && !projectMenu.value?.contains(event.target) && !projectMenuTrigger?.contains(event.target)) closeProjectMenu(false)
-  if (event.target instanceof Node && !userMenuRef.value?.contains(event.target) && !userMenuTrigger.value?.contains(event.target)) userMenuOpen.value = false
 }
 function dismissMenu(event: Event) {
   if (!menuId.value && !projectMenuId.value) return
@@ -328,7 +313,7 @@ async function archiveSelected() {
   } finally { busy.value = false }
 }
 async function enterSelection(ids: string[] = []) {
-  selected.value = ids; selecting.value = true; closeMenu(false); userMenuOpen.value = false
+  selected.value = ids; selecting.value = true; closeMenu(false)
   await nextTick()
   selectionExit.value?.focus({ preventScroll: true })
 }
@@ -427,7 +412,7 @@ async function execute() {
   } catch (e) { error.value = e instanceof Error ? e.message : '操作未确认，请稍后重试或重新进入页面核对。' }
   finally { busy.value = false }
 }
-watch(() => route.fullPath, () => { closeMenu(false); closeProjectMenu(false); userMenuOpen.value = false; if (!busy.value) dialog.value?.close() })
+watch(() => route.fullPath, () => { closeMenu(false); closeProjectMenu(false); if (!busy.value) dialog.value?.close() })
 watch(() => store.conversations, items => {
   selected.value = selected.value.filter(id => items.some(item => item.id === id))
   const remainingPins = pins.value.filter(id => items.some(item => item.id === id))
@@ -457,7 +442,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="history-panel" :class="{ 'is-selecting': selecting, 'is-scrolling': scrolling, 'is-dragging-scrollbar': draggingScrollbar }" aria-label="会话列表" @keydown.esc="selecting ? stopSelection() : (userMenuOpen ? (userMenuOpen = false) : emit('close'))">
+  <aside class="history-panel" :class="{ 'is-selecting': selecting, 'is-scrolling': scrolling, 'is-dragging-scrollbar': draggingScrollbar }" aria-label="会话列表" @keydown.esc="selecting ? stopSelection() : emit('close')">
     <div class="mobile-drawer-head">
       <div class="mobile-drawer-brand">
         <span class="mobile-drawer-emblem" aria-hidden="true">
@@ -626,70 +611,7 @@ onBeforeUnmount(() => {
           <button :disabled="locked || !selected.length || store.running" @click="archiveSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>归档</button>
           <button class="selection-delete" :disabled="locked || !selected.length || store.running" aria-label="删除所选会话" @click="deleteSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" /></svg>删除</button>
         </div>
-        <div v-else key="footer" class="sidebar-user-wrap" :inert="selecting">
-          <Transition name="history-mode">
-            <div v-if="userMenuOpen" ref="userMenuRef" class="sidebar-user-menu" role="menu" aria-label="账号菜单">
-              <div class="sidebar-user-menu-header">
-                <span class="sidebar-user-avatar is-sm" aria-hidden="true">
-                  <img
-                    v-if="avatarUrl"
-                    :src="avatarUrl"
-                    alt=""
-                    class="sidebar-user-avatar-img"
-                    @error="failedAvatarUrl = avatarUrl"
-                  />
-                  <template v-else>{{ avatarText }}</template>
-                </span>
-                <div class="sidebar-user-menu-meta">
-                  <b>{{ displayName }}</b>
-                  <small>{{ identityUser?.email }}</small>
-                </div>
-              </div>
-              <div class="sidebar-user-menu-divider"></div>
-              <RouterLink role="menuitem" to="/profile" @click="userMenuOpen = false; emit('close')">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="9.5" r="2.75" /><path d="M6.8 18.8a6 6 0 0 1 10.4 0" /></svg>
-                <span>个人资料</span>
-              </RouterLink>
-              <RouterLink role="menuitem" to="/settings" @click="userMenuOpen = false; emit('close')">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></svg>
-                <span>设置</span>
-              </RouterLink>
-              <RouterLink role="menuitem" to="/feedback" @click="userMenuOpen = false; emit('close')">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" /><path d="M8 9h8m-8 4h5" /></svg>
-                <span>帮助与反馈</span>
-              </RouterLink>
-              <div class="sidebar-user-menu-divider"></div>
-              <button type="button" role="menuitem" class="danger" @click="userMenuOpen = false; logout()">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
-                <span>退出登录</span>
-              </button>
-            </div>
-          </Transition>
-          <button
-            ref="userMenuTrigger"
-            type="button"
-            class="sidebar-user-card"
-            :aria-expanded="userMenuOpen"
-            aria-haspopup="menu"
-            data-tooltip-truncated
-            @click="userMenuOpen = !userMenuOpen"
-          >
-            <span class="sidebar-user-avatar" aria-hidden="true">
-              <img
-                v-if="avatarUrl"
-                :src="avatarUrl"
-                alt=""
-                class="sidebar-user-avatar-img"
-                @error="failedAvatarUrl = avatarUrl"
-              />
-              <template v-else>{{ avatarText }}</template>
-            </span>
-            <span class="sidebar-user-info">
-              <b class="sidebar-user-name" data-tooltip-source>{{ displayName }}</b>
-              <small class="sidebar-user-role">{{ userRoleLabel }}</small>
-            </span>
-          </button>
-        </div>
+        <WorkspaceAccountMenu v-else key="footer" :inert="selecting" @navigate="emit('close')" />
       </Transition>
     </div>
 
@@ -1070,196 +992,6 @@ aside.history-panel.history-panel { overflow: hidden; --selection-duration: 200m
 .history-batch-actions button:hover:not(:disabled), .history-batch-actions button:active:not(:disabled) { border: 0; background: var(--accent-soft); box-shadow: none; transform: none; color: var(--ink); }
 .history-batch-actions button + button { border-left: 1px solid var(--line); border-radius: 0; }
 .history-batch-actions .selection-delete:not(:disabled) { color: var(--danger); }
-.sidebar-user-wrap { position: relative; display: flex; align-items: center; min-width: 0; }
-.sidebar-user-card {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  min-height: 46px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: 11px;
-  background: transparent;
-  box-shadow: none;
-  transform: none;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
-}
-.sidebar-user-card:hover:not(:disabled),
-.sidebar-user-card:active:not(:disabled),
-.sidebar-user-card[aria-expanded="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 26%, var(--line));
-  box-shadow: none;
-  transform: none;
-}
-.sidebar-user-avatar {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--accent), var(--accent-hover));
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 18%), inset 0 1px rgb(255 255 255 / 20%);
-}
-.sidebar-user-avatar.is-sm {
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  font-size: 11px;
-}
-.sidebar-user-avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.sidebar-user-info {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-  line-height: 1.25;
-}
-.sidebar-user-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sidebar-user-role {
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--ink-tertiary, var(--muted));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sidebar-user-menu {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 10px);
-  z-index: 40;
-  padding: 6px;
-  border: 1px solid var(--line-strong);
-  border-radius: calc(var(--radius-control, 8px) + 6px);
-  background: var(--specular-spot, none), var(--surface-glass-float, var(--surface-float));
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  backdrop-filter: blur(28px) saturate(190%);
-  box-shadow: var(--shadow-float, var(--shadow-card-hover));
-  color: var(--ink);
-  animation: menu-pop-in 160ms var(--ease-out);
-  transform-origin: bottom left;
-}
-.sidebar-user-menu::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 10%;
-  right: 10%;
-  height: 1.5px;
-  background: var(--specular-sheen);
-  pointer-events: none;
-}
-.sidebar-user-menu-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  min-width: 0;
-}
-.sidebar-user-menu-meta {
-  display: grid;
-  min-width: 0;
-  line-height: 1.3;
-}
-.sidebar-user-menu-meta b {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sidebar-user-menu-meta small {
-  font-size: 11px;
-  color: var(--ink-tertiary, var(--muted));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sidebar-user-menu-divider {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--line);
-}
-.sidebar-user-menu a,
-.sidebar-user-menu button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 36px;
-  padding: 7px 10px;
-  border: 0;
-  border-radius: var(--radius-control, 9px);
-  background: transparent;
-  box-shadow: none;
-  transform: none;
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 450;
-  text-align: left;
-  text-decoration: none;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-.sidebar-user-menu a:hover,
-.sidebar-user-menu button:hover:not(:disabled),
-.sidebar-user-menu button:active:not(:disabled) {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border: 0;
-  box-shadow: none;
-  transform: none;
-}
-.sidebar-user-menu svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  color: var(--muted);
-  transition: color 140ms ease;
-}
-.sidebar-user-menu a:hover svg,
-.sidebar-user-menu button:hover:not(:disabled) svg {
-  color: currentColor;
-}
-.sidebar-user-menu button.danger {
-  color: var(--danger);
-}
-.sidebar-user-menu button.danger svg {
-  color: var(--danger);
-}
-.sidebar-user-menu button.danger:hover:not(:disabled) {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
 .history-mode-enter-active, .history-mode-leave-active, .history-control-enter-active, .history-control-leave-active { transition: opacity var(--selection-duration) ease, transform var(--selection-duration) var(--selection-easing); }
 .history-mode-enter-from { opacity: 0; transform: translateY(6px); }
 .history-mode-leave-to { opacity: 0; transform: translateY(-6px); }

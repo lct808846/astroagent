@@ -39,25 +39,31 @@ type Overview = {
   registration_available: boolean
   mail_hour_limit: number
   registration_limit: number
+  active_invites?: number
 }
-type AdminTab = 'users' | 'mail' | 'mcp' | 'audit' | 'feedback'
+type AdminTab = 'users' | 'invites' | 'mail' | 'mcp' | 'audit' | 'feedback'
 type UserFilter = 'all' | 'active' | 'pending' | 'disabled' | 'admin'
+type InviteFilter = 'all' | 'active' | 'exhausted' | 'expired'
 type AccountUsage = components['schemas']['AccountUsage']
 type ComputeCapacity = components['schemas']['ComputeCapacity']
+type InviteCodeItem = components['schemas']['InviteCodeItem']
 type MailQuotaUsage = components['schemas']['MailQuotaUsage']
 
 const route = useRoute()
 const tab = ref<AdminTab>(
-  route.query.section === 'feedback'
-    ? 'feedback'
-    : route.query.section === 'mcp'
-      ? 'mcp'
-      : 'users',
+  route.query.section === 'invites'
+    ? 'invites'
+    : route.query.section === 'feedback'
+      ? 'feedback'
+      : route.query.section === 'mcp'
+        ? 'mcp'
+        : 'users',
 )
 const page = ref(1)
 const overview = ref<Overview | null>(null)
 const computeCapacity = ref<ComputeCapacity | null>(null)
 const users = ref<User[]>([])
+const invites = ref<InviteCodeItem[]>([])
 const mails = ref<Mail[]>([])
 const mailUsage = ref<MailQuotaUsage[]>([])
 const mailPeriods = { hour: '本小时', day: '今日', month: '本月' }
@@ -72,6 +78,9 @@ const reauthUntil = ref(0)
 const nowTick = ref(Date.now())
 const searchQuery = ref('')
 const userFilter = ref<UserFilter>('all')
+const inviteFilter = ref<InviteFilter>('all')
+const copiedInviteId = ref('')
+let copyResetTimer: number | null = null
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const target = ref<User | null>(null)
@@ -80,6 +89,17 @@ const reason = ref('account_review')
 
 const mailDialog = ref<HTMLDialogElement | null>(null)
 const retryTarget = ref<Mail | null>(null)
+const createInviteDialog = ref<HTMLDialogElement | null>(null)
+const inviteDialogError = ref('')
+const newInviteCode = ref('')
+const newInviteNote = ref('')
+const newInviteUsageMode = ref<'single' | 'custom' | 'unlimited'>('single')
+const newInviteMaxUses = ref(5)
+const newInviteExpiryMode = ref<'never' | '7' | '30' | 'custom'>('never')
+const newInviteExpiryDays = ref(14)
+const deleteInviteDialog = ref<HTMLDialogElement | null>(null)
+const deleteInviteTarget = ref<InviteCodeItem | null>(null)
+const deleteInviteError = ref('')
 const quotaDialog = ref<HTMLDialogElement | null>(null)
 const quotaTarget = ref<User | null>(null)
 const quota = ref<AccountUsage | null>(null)
@@ -109,10 +129,31 @@ const reasonOptions = [
 
 const tabItems: readonly { id: AdminTab; label: string }[] = [
   { id: 'users', label: '用户' },
+  { id: 'invites', label: '邀请码' },
   { id: 'mail', label: '邮件状态' },
   { id: 'mcp', label: 'MCP 工具' },
   { id: 'feedback', label: '用户反馈管理' },
   { id: 'audit', label: '审计日志' },
+]
+
+const inviteUsageOptions = [
+  { value: 'single', label: '单次有效（1 次）', description: '仅可用于注册 1 个新账号' },
+  { value: 'custom', label: '自定义次数', description: '可重复使用直到达到设定次数上限' },
+  { value: 'unlimited', label: '不限次数', description: '在删除或过期前可持续用于注册' },
+] as const
+
+const inviteExpiryOptions = [
+  { value: 'never', label: '永不过期', description: '除非达到使用上限或手动删除' },
+  { value: '7', label: '7 天后过期' },
+  { value: '30', label: '30 天后过期' },
+  { value: 'custom', label: '自定义天数' },
+] as const
+
+const inviteFilterItems: readonly { id: InviteFilter; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'active', label: '可用' },
+  { id: 'exhausted', label: '已用完' },
+  { id: 'expired', label: '已过期' },
 ]
 
 const userFilterItems: readonly { id: UserFilter; label: string }[] = [
@@ -160,14 +201,25 @@ const filteredEvents = computed(() => {
   return events.value.filter(ev => `${ev.event} ${ev.result} ${ev.target || ''} ${ev.reason || ''}`.toLowerCase().includes(q))
 })
 
+const filteredInvites = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return invites.value.filter(item => {
+    if (inviteFilter.value !== 'all' && item.status !== inviteFilter.value) return false
+    if (q && !`${item.code} ${item.note} ${item.id}`.toLowerCase().includes(q)) return false
+    return true
+  })
+})
+
 const visibleCount = computed(() => {
   if (tab.value === 'users') return filteredUsers.value.length
+  if (tab.value === 'invites') return filteredInvites.value.length
   if (tab.value === 'mail') return filteredMails.value.length
   return filteredEvents.value.length
 })
 
 const hasMore = computed(() => {
   if (tab.value === 'users') return users.value.length >= 30 && (!overview.value || page.value * 30 < overview.value.users.total)
+  if (tab.value === 'invites') return invites.value.length >= 50
   if (tab.value === 'mail') return mails.value.length >= 30
   return events.value.length >= 50
 })
@@ -227,6 +279,31 @@ function auditResultTone(result: string): string {
   return 'ui-pill-neutral'
 }
 
+function inviteStatusLabel(status: InviteCodeItem['status']): string {
+  if (status === 'active') return '可用'
+  if (status === 'exhausted') return '已用完'
+  return '已过期'
+}
+
+function inviteStatusTone(status: InviteCodeItem['status']): string {
+  if (status === 'active') return 'ui-pill-success'
+  if (status === 'expired') return 'ui-pill-warning'
+  return 'ui-pill-neutral'
+}
+
+async function copyInviteCode(item: InviteCodeItem) {
+  try {
+    await navigator.clipboard.writeText(item.code)
+    copiedInviteId.value = item.id
+    if (copyResetTimer !== null) window.clearTimeout(copyResetTimer)
+    copyResetTimer = window.setTimeout(() => {
+      if (copiedInviteId.value === item.id) copiedInviteId.value = ''
+    }, 1800)
+  } catch {
+    error.value = '无法写入剪贴板，请手动选中复制。'
+  }
+}
+
 async function load() {
   error.value = ''
   busy.value = true
@@ -234,6 +311,7 @@ async function load() {
     overview.value = await identityRequest<Overview>('admin/overview')
     computeCapacity.value = await identityRequest<ComputeCapacity>('admin/capacity').catch(() => null)
     if (tab.value === 'users') users.value = await identityRequest<User[]>('admin/users?page=' + page.value)
+    if (tab.value === 'invites') invites.value = await identityRequest<InviteCodeItem[]>('admin/invites?page=' + page.value)
     if (tab.value === 'mail') {
       const [queue, usage] = await Promise.all([
         identityRequest<Mail[]>('admin/mail?page=' + page.value),
@@ -255,6 +333,7 @@ function changeTab(value: AdminTab) {
   page.value = 1
   searchQuery.value = ''
   userFilter.value = 'all'
+  inviteFilter.value = 'all'
   void load()
 }
 
@@ -364,6 +443,77 @@ async function confirmRetryMail() {
   }
 }
 
+function openCreateInvite() {
+  newInviteCode.value = ''
+  newInviteNote.value = ''
+  newInviteUsageMode.value = 'single'
+  newInviteMaxUses.value = 5
+  newInviteExpiryMode.value = 'never'
+  newInviteExpiryDays.value = 14
+  inviteDialogError.value = ''
+  createInviteDialog.value?.showModal()
+}
+
+async function submitCreateInvite() {
+  if (busy.value) return
+  busy.value = true
+  inviteDialogError.value = ''
+  try {
+    const maxUses =
+      newInviteUsageMode.value === 'unlimited'
+        ? null
+        : newInviteUsageMode.value === 'single'
+          ? 1
+          : Math.max(1, Math.min(10000, Math.floor(Number(newInviteMaxUses.value) || 1)))
+    const expiresInDays =
+      newInviteExpiryMode.value === 'never'
+        ? null
+        : newInviteExpiryMode.value === 'custom'
+          ? Math.max(1, Math.min(3650, Math.floor(Number(newInviteExpiryDays.value) || 1)))
+          : Number(newInviteExpiryMode.value)
+    const created = await identityRequest<InviteCodeItem>('admin/invites', 'POST', {
+      code: newInviteCode.value.trim(),
+      max_uses: maxUses,
+      expires_in_days: expiresInDays,
+      note: newInviteNote.value.trim(),
+    })
+    message.value = `已创建邀请码 ${created.code}`
+    createInviteDialog.value?.close()
+    await load()
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '创建邀请码失败。'
+    inviteDialogError.value = msg
+    if (msg.includes('重新认证')) reauthOpen.value = true
+  } finally {
+    busy.value = false
+  }
+}
+
+function openDeleteInvite(item: InviteCodeItem) {
+  deleteInviteTarget.value = item
+  deleteInviteError.value = ''
+  deleteInviteDialog.value?.showModal()
+}
+
+async function confirmDeleteInvite() {
+  if (!deleteInviteTarget.value || busy.value) return
+  busy.value = true
+  deleteInviteError.value = ''
+  try {
+    const result = await identityRequest('admin/invites/' + deleteInviteTarget.value.id, 'DELETE', {})
+    message.value = result.message
+    deleteInviteDialog.value?.close()
+    deleteInviteTarget.value = null
+    await load()
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '删除邀请码失败。'
+    deleteInviteError.value = msg
+    if (msg.includes('重新认证')) reauthOpen.value = true
+  } finally {
+    busy.value = false
+  }
+}
+
 function onReauthToggle(event: Event) {
   reauthOpen.value = (event.target as HTMLDetailsElement).open
 }
@@ -379,6 +529,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (countdownTimer !== null) window.clearInterval(countdownTimer)
+  if (copyResetTimer !== null) window.clearTimeout(copyResetTimer)
 })
 </script>
 
@@ -430,6 +581,7 @@ onBeforeUnmount(() => {
             {{ overview.registration_available ? '注册开放' : '注册暂不可用' }}
           </span>
           <span class="ui-pill ui-pill-mono">配额 {{ overview.users.total }} / {{ overview.registration_limit }}</span>
+          <span v-if="typeof overview.active_invites === 'number'" class="ui-pill ui-pill-mono">可用邀请码 {{ overview.active_invites }}</span>
           <span class="ui-pill ui-pill-mono">发信上限 {{ overview.mail_hour_limit }}/h</span>
           <span v-if="computeCapacity?.enabled" class="ui-pill" :class="computeCapacity.worker_ready ? 'ui-pill-success' : 'ui-pill-warning'">
             计算队列 {{ computeCapacity.queued }} 项排队，{{ computeCapacity.active }} 项执行中<span v-if="!computeCapacity.worker_ready"> · 执行器未就绪</span>
@@ -439,7 +591,7 @@ onBeforeUnmount(() => {
 
       <div class="admin-scroll">
         <div class="admin-reading">
-          <StatusNotice v-if="error && !dialog?.open" title="管理操作未完成" :message="error" @dismiss="error = ''" />
+          <StatusNotice v-if="error && !dialog?.open && !createInviteDialog?.open && !deleteInviteDialog?.open" title="管理操作未完成" :message="error" @dismiss="error = ''" />
           <div v-if="message" class="notice success admin-banner" role="status">
             <span>{{ message }}</span>
             <button type="button" class="admin-banner-close" aria-label="关闭状态提示" @click="message = ''">×</button>
@@ -519,7 +671,7 @@ onBeforeUnmount(() => {
                 </span>
                 <div class="admin-reauth-copy">
                   <span class="admin-reauth-title">敏感操作重新认证（有效期5分钟）</span>
-                  <small>禁用/启用账号、变更管理员权限前需确认当前管理员身份</small>
+                  <small>禁用/启用账号、管理邀请码或变更管理员权限前需确认当前管理员身份</small>
                 </div>
               </div>
               <div class="admin-reauth-right">
@@ -569,6 +721,7 @@ onBeforeUnmount(() => {
                   @click="changeTab(item.id)"
                 >
                   <svg v-if="item.id === 'users'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+                  <svg v-else-if="item.id === 'invites'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5" /><path d="m21 2-9.6 9.6" /><path d="m15.5 7.5 3 3L22 7l-3-3" /></svg>
                   <svg v-else-if="item.id === 'mail'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></svg>
                   <svg v-else-if="item.id === 'mcp'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" /></svg>
                   <svg v-else-if="item.id === 'feedback'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" /><path d="M8 9h8m-8 4h5" /></svg>
@@ -576,47 +729,67 @@ onBeforeUnmount(() => {
                   {{ item.label }}
                 </button>
               </nav>
+            </div>
 
-              <div v-if="tab !== 'feedback' && tab !== 'mcp'" class="admin-ops-controls">
+            <div v-if="tab !== 'feedback' && tab !== 'mcp'" class="admin-subbar">
+              <div v-if="tab === 'users'" class="admin-filter-row" role="group" aria-label="按账号状态筛选">
+                <button
+                  v-for="f in userFilterItems"
+                  :key="f.id"
+                  type="button"
+                  class="admin-filter-pill"
+                  :aria-pressed="userFilter === f.id"
+                  @click="userFilter = f.id"
+                >
+                  {{ f.label }}
+                </button>
+              </div>
+
+              <div v-else-if="tab === 'invites'" class="admin-filter-row" role="group" aria-label="按邀请码状态筛选">
+                <button
+                  v-for="f in inviteFilterItems"
+                  :key="f.id"
+                  type="button"
+                  class="admin-filter-pill"
+                  :aria-pressed="inviteFilter === f.id"
+                  @click="inviteFilter = f.id"
+                >
+                  {{ f.label }}
+                </button>
+              </div>
+
+              <div v-else-if="tab === 'mail' && mailUsage.length" class="admin-filter-row" aria-label="全站发信配额">
+                <span
+                  v-for="item in mailUsage"
+                  :key="item.period"
+                  class="ui-pill"
+                  :class="item.warning ? 'ui-pill-warning' : 'ui-pill-neutral'"
+                  :title="'重置时间 ' + formatDateTime(item.resets_at)"
+                >
+                  {{ mailPeriods[item.period] }} {{ item.used }} / {{ item.limit }}{{ item.warning ? ' · 接近上限' : '' }}
+                </span>
+              </div>
+
+              <div class="admin-ops-controls">
                 <label class="admin-search-box">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
                   <input
                     v-model="searchQuery"
                     type="search"
-                    :placeholder="tab === 'users' ? '筛选邮箱或账号 ID…' : tab === 'mail' ? '筛选邮件用途或状态…' : '筛选事件、结果或目标…'"
+                    :placeholder="tab === 'users' ? '筛选邮箱或账号 ID…' : tab === 'invites' ? '筛选邀请码或备注…' : tab === 'mail' ? '筛选邮件用途或状态…' : '筛选事件、结果或目标…'"
                     aria-label="筛选当前列表"
                   />
                 </label>
-                <span class="ui-pill ui-pill-neutral">当前页 {{ visibleCount }} 条</span>
+                <span class="ui-pill ui-pill-neutral admin-count-pill">当前页 {{ visibleCount }} 条</span>
+                <button v-if="tab === 'invites'" type="button" class="button-primary admin-invite-add-btn" :disabled="busy" @click="openCreateInvite">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                  新增邀请码
+                </button>
               </div>
-            </div>
-
-            <div v-if="tab === 'users'" class="admin-filter-row" role="group" aria-label="按账号状态筛选">
-              <button
-                v-for="f in userFilterItems"
-                :key="f.id"
-                type="button"
-                class="admin-filter-pill"
-                :aria-pressed="userFilter === f.id"
-                @click="userFilter = f.id"
-              >
-                {{ f.label }}
-              </button>
             </div>
 
             <AdminMcpPanel v-if="tab === 'mcp'" :can-handle="reauthRemainingSec > 0" />
             <FeedbackPanel v-if="tab === 'feedback'" admin :can-handle="reauthRemainingSec > 0" />
-            <div v-if="tab === 'mail' && mailUsage.length" class="admin-filter-row" aria-label="全站发信配额">
-              <span
-                v-for="item in mailUsage"
-                :key="item.period"
-                class="ui-pill"
-                :class="item.warning ? 'ui-pill-warning' : 'ui-pill-neutral'"
-                :title="'重置时间 ' + formatDateTime(item.resets_at)"
-              >
-                {{ mailPeriods[item.period] }} {{ item.used }} / {{ item.limit }}{{ item.warning ? ' · 接近上限' : '' }}
-              </span>
-            </div>
             <div v-if="tab !== 'feedback' && tab !== 'mcp'" class="admin-table-wrap">
               <table v-if="tab === 'users'" class="admin-table">
                 <thead>
@@ -687,6 +860,63 @@ onBeforeUnmount(() => {
                         >
                           {{ user.admin ? '撤销管理员' : '授予管理员' }}
                         </button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <table v-else-if="tab === 'invites'" class="admin-table">
+                <thead>
+                  <tr>
+                    <th scope="col">邀请码</th>
+                    <th scope="col">备注</th>
+                    <th scope="col">使用次数</th>
+                    <th scope="col">状态</th>
+                    <th scope="col">有效期与创建时间</th>
+                    <th scope="col" class="admin-col-actions">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="!filteredInvites.length">
+                    <td colspan="6" class="admin-empty-row">
+                      {{ invites.length ? '当前筛选条件下没有匹配的邀请码' : '暂无邀请码记录，点击右侧「新增邀请码」创建' }}
+                    </td>
+                  </tr>
+                  <tr v-for="invite in filteredInvites" :key="invite.id">
+                    <td>
+                      <div class="admin-invite-code-cell">
+                        <code class="admin-event-code">{{ invite.code }}</code>
+                        <button type="button" class="admin-copy-btn" @click="copyInviteCode(invite)">
+                          {{ copiedInviteId === invite.id ? '已复制' : '复制' }}
+                        </button>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="admin-invite-note" :class="{ muted: !invite.note }" :title="invite.note || undefined">
+                        {{ invite.note || '—' }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="ui-pill ui-pill-mono">
+                        {{ invite.used_count }} / {{ invite.max_uses === null ? '不限' : invite.max_uses }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="ui-pill" :class="inviteStatusTone(invite.status)">
+                        <span class="ui-dot" aria-hidden="true" />
+                        {{ inviteStatusLabel(invite.status) }}
+                      </span>
+                    </td>
+                    <td>
+                      <div class="admin-activity-cell">
+                        <span>{{ invite.expires_at ? `过期于 ${formatDateTime(invite.expires_at)}` : '永不过期' }}</span>
+                        <small>创建于 {{ formatDateTime(invite.created_at) }}<template v-if="invite.last_used_at"> · 最近使用 {{ formatDateTime(invite.last_used_at) }}</template></small>
+                      </div>
+                    </td>
+                    <td class="admin-col-actions">
+                      <div class="admin-row-actions">
+                        <button type="button" class="admin-btn-subtle-danger" :disabled="busy" @click="openDeleteInvite(invite)">删除</button>
                       </div>
                     </td>
                   </tr>
@@ -857,6 +1087,106 @@ onBeforeUnmount(() => {
         <div class="project-actions">
           <button type="button" :disabled="busy" @click="mailDialog?.close()">取消</button>
           <button type="submit" class="button-primary" :disabled="busy">确认重试</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog ref="createInviteDialog" class="project-dialog admin-action-dialog" aria-labelledby="create-invite-heading">
+      <form class="admin-dialog-form" @submit.prevent="submitCreateInvite">
+        <div class="dialog-header">
+          <div class="dialog-header-copy">
+            <h2 id="create-invite-heading">新增邀请码</h2>
+            <p class="dialog-subtitle">未注册邮箱提交注册时必须提供可用邀请码，才可发送账号激活邮件。</p>
+          </div>
+          <button type="button" class="dialog-close" aria-label="关闭弹窗" :disabled="busy" @click="createInviteDialog?.close()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+
+        <p v-if="reauthRemainingSec <= 0" class="admin-dialog-hint">
+          提示：新增或删除邀请码前，请先在上方完成 5 分钟敏感操作重新认证。
+        </p>
+
+        <label class="admin-dialog-field">
+          <span class="admin-dialog-label">自定义邀请码（可选）</span>
+          <input
+            v-model="newInviteCode"
+            type="text"
+            placeholder="留空自动生成随机码（如 SF-XXXX-XXXX）"
+            maxlength="64"
+            autocomplete="off"
+            spellcheck="false"
+            :disabled="busy"
+          />
+          <small class="admin-dialog-hint">支持 4 至 64 位字母、数字、短横线或下划线，提交时统一转为大写校验。</small>
+        </label>
+
+        <div class="admin-dialog-field">
+          <span class="admin-dialog-label">可用次数</span>
+          <SettingsSelect v-model="newInviteUsageMode" label="可用次数" :options="inviteUsageOptions" :disabled="busy" />
+        </div>
+
+        <label v-if="newInviteUsageMode === 'custom'" class="admin-dialog-field">
+          <span class="admin-dialog-label">次数上限</span>
+          <input v-model.number="newInviteMaxUses" type="number" min="1" max="10000" step="1" required :disabled="busy" />
+        </label>
+
+        <div class="admin-dialog-field">
+          <span class="admin-dialog-label">有效期</span>
+          <SettingsSelect v-model="newInviteExpiryMode" label="有效期" :options="inviteExpiryOptions" :disabled="busy" />
+        </div>
+
+        <label v-if="newInviteExpiryMode === 'custom'" class="admin-dialog-field">
+          <span class="admin-dialog-label">有效天数</span>
+          <input v-model.number="newInviteExpiryDays" type="number" min="1" max="3650" step="1" required :disabled="busy" />
+        </label>
+
+        <label class="admin-dialog-field">
+          <span class="admin-dialog-label">备注（可选）</span>
+          <input
+            v-model="newInviteNote"
+            type="text"
+            placeholder="例如：发放对象或批次说明"
+            maxlength="120"
+            :disabled="busy"
+          />
+        </label>
+
+        <StatusNotice v-if="inviteDialogError" title="创建邀请码失败" :message="inviteDialogError" @dismiss="inviteDialogError = ''" />
+
+        <div class="project-actions">
+          <button type="button" :disabled="busy" @click="createInviteDialog?.close()">取消</button>
+          <button type="submit" class="button-primary" :disabled="busy">创建邀请码</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog ref="deleteInviteDialog" class="project-dialog admin-action-dialog" aria-labelledby="delete-invite-heading">
+      <form class="admin-dialog-form" @submit.prevent="confirmDeleteInvite">
+        <div class="dialog-header">
+          <div class="dialog-header-copy">
+            <h2 id="delete-invite-heading">删除邀请码</h2>
+            <p class="dialog-subtitle">删除后该邀请码将立即失效，无法再用于发送新账号激活邮件（已发起激活或已注册账号不受影响）。</p>
+          </div>
+          <button type="button" class="dialog-close" aria-label="关闭弹窗" :disabled="busy" @click="deleteInviteDialog?.close()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+
+        <div v-if="deleteInviteTarget" class="admin-dialog-target">
+          <div class="admin-user-meta">
+            <strong><code class="admin-event-code">{{ deleteInviteTarget.code }}</code></strong>
+            <small class="admin-identifier">
+              已使用 {{ deleteInviteTarget.used_count }} 次{{ deleteInviteTarget.note ? ` · ${deleteInviteTarget.note}` : '' }}
+            </small>
+          </div>
+        </div>
+
+        <StatusNotice v-if="deleteInviteError" title="删除邀请码失败" :message="deleteInviteError" @dismiss="deleteInviteError = ''" />
+
+        <div class="project-actions">
+          <button type="button" :disabled="busy" @click="deleteInviteDialog?.close()">取消</button>
+          <button type="submit" class="button-primary" :disabled="busy">确认删除</button>
         </div>
       </form>
     </dialog>

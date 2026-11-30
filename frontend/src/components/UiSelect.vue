@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T extends string | number">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 export interface UiSelectOption<V extends string | number = string | number> {
@@ -41,6 +41,7 @@ const generatedId = useId()
 const listId = `ui-select-list-${generatedId}`
 const trigger = ref<HTMLButtonElement | null>(null)
 const popup = ref<HTMLElement | null>(null)
+const popupTarget = shallowRef<HTMLElement | string>('body')
 const open = ref(false)
 const left = ref(12)
 const top = ref(12)
@@ -83,6 +84,8 @@ function position() {
 
 async function openMenu() {
   if (props.disabled || open.value) return
+  // Keep the popover inside the dialog's interactive subtree while it is modal.
+  popupTarget.value = trigger.value?.closest<HTMLDialogElement>('dialog[open]') || 'body'
   open.value = true
   await nextTick()
   if (!open.value || !popup.value) return
@@ -231,7 +234,7 @@ onBeforeUnmount(() => {
       </svg>
     </button>
 
-    <Teleport to="body">
+    <Teleport :to="popupTarget">
       <div
         v-if="open"
         :id="listId"

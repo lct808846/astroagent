@@ -14,6 +14,7 @@ from test_identity_postgres import (
     PASSWORD,
     account,
     post,
+    seed_invite,
     synthetic_admin,
 )
 from test_identity_postgres import (
@@ -171,8 +172,12 @@ def test_daily_mail_limits_and_cross_route_cooldown(identity_client, monkeypatch
     client = identity_client
     monkeypatch.setattr(client.identity.settings, "mail_request_address_day_limit", 3)
     recipient = {"email": "pending@example.org"}
+    invite = seed_invite(client, max_uses=1)
     for route in ("register", "resend", "continue"):
-        result = post(client, "auth/" + route, {**recipient, "request_id": str(uuid4())})
+        payload = {**recipient, "request_id": str(uuid4())}
+        if route == "register":
+            payload["invite_code"] = invite
+        result = post(client, "auth/" + route, payload)
         assert result.status_code == 200
     assert post(client, "auth/resend", {**recipient, "request_id": str(uuid4())}).status_code == 429
     with client.store.connect() as db:

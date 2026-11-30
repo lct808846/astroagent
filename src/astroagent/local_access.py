@@ -8,6 +8,7 @@ import tempfile
 
 from fastapi.responses import JSONResponse
 
+from astroagent.catalog_media import MAX_CATALOG_UPLOAD_BYTES
 from astroagent.config import LocalSettings
 from astroagent.table_schemas import MAX_TABLE_UPLOAD_BYTES
 
@@ -134,8 +135,13 @@ class LocalAccess:
             r"/api/v1/projects/[0-9a-fA-F-]{36}/plotting/datasets/[0-9a-fA-F-]{36}/upload",
             scope["path"],
         )
+        catalog_uploading = scope["method"] == "POST" and re.fullmatch(
+            r"/api/v1/catalogs/(?:publish|inspect|resources|groups/[0-9a-fA-F-]{36}/inspect)",
+            scope["path"],
+        )
         table_uploading = scope["method"] == "POST" and re.fullmatch(
-            r"/api/v1/projects/[0-9a-fA-F-]{36}/tables/(?:inspect|upload)", scope["path"]
+            r"/api/v1/projects/[0-9a-fA-F-]{36}/tables/(?:inspect|upload)",
+            scope["path"],
         )
         uploading = (
             uploading
@@ -143,6 +149,7 @@ class LocalAccess:
             or avatar_uploading
             or plot_uploading
             or feedback_uploading
+            or catalog_uploading
             or table_uploading
         )
         if uploading:
@@ -155,7 +162,9 @@ class LocalAccess:
                     415, "knowledge_upload_media", "仅接受未压缩multipart单文件上传。"
                 )
             limit_bytes = (
-                MAX_TABLE_UPLOAD_BYTES
+                MAX_CATALOG_UPLOAD_BYTES
+                if catalog_uploading
+                else MAX_TABLE_UPLOAD_BYTES
                 if table_uploading
                 else 5 * 1024**2
                 if (plot_uploading or avatar_uploading or feedback_uploading)
@@ -199,6 +208,7 @@ class LocalAccess:
                 "/api/v1/setup",
                 "/api/v1/local-titles",
                 "/api/v1/literature",
+                "/api/v1/catalogs",
             )
         ) and scope["method"] in {
             "POST",
@@ -219,9 +229,15 @@ class LocalAccess:
                     scope["path"],
                 )
                 is not None
+                or re.fullmatch(
+                    r"/api/v1/catalogs/(?:groups|resources|tasks)/[0-9a-fA-F-]{36}",
+                    scope["path"],
+                )
+                is not None
             )
             bodyless_action = scope["method"] == "POST" and (
                 scope["path"] == "/api/v1/projects/default"
+                or re.fullmatch(r"/api/v1/catalogs/[0-9a-fA-F-]{36}/archive", scope["path"])
                 or re.fullmatch(
                     r"/api/v1/conversations/[0-9a-fA-F-]{36}/archive",
                     scope["path"],
@@ -254,6 +270,13 @@ class LocalAccess:
                 if importing
                 else 4 * 1024**2
                 if turn_upload
+                else 1024**2
+                if scope["path"]
+                in {
+                    "/api/v1/catalogs/tasks",
+                    "/api/v1/catalogs/position-match",
+                    "/api/v1/catalogs/position-match/export",
+                }
                 else CONVERSATION_BODY_LIMIT
             )
             while True:

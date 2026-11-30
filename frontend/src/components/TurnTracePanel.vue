@@ -10,7 +10,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'jump-result': [target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string }]
+  'jump-result': [target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string }]
 }>()
 
 const modelsStore = useModels()
@@ -86,7 +86,7 @@ function jumpLabel(span: RunSpan) {
   const ref = span.result_ref
   if (!ref) return ''
   const kind = String(ref.type || '')
-  if (kind === 'literature') return '查看文献管理 →'
+  if (kind === 'literature') return '查看天文文献 →'
   if (kind === 'ads') return '查看 ADS 结果 →'
   if (kind === 'gaia') return '查看 Gaia 结果 →'
   if (kind === 'vizier') return '查看 VizieR 结果 →'
@@ -94,6 +94,7 @@ function jumpLabel(span: RunSpan) {
   if (kind === 'compute') return '查看 N 体记录 →'
   if (kind === 'plot') return '查看绘图产物 →'
   if (kind === 'tables') return '打开数据分析 →'
+  if (kind === 'catalog') return '打开星表版本 →'
   return ''
 }
 
@@ -108,6 +109,8 @@ function triggerJump(span: RunSpan) {
     batchIndex,
     receiptId: typeof ref.receipt_id === 'string' ? ref.receipt_id : undefined,
     projectId: typeof ref.project_id === 'string' ? ref.project_id : undefined,
+    catalogId: typeof ref.catalog_id === 'string' ? ref.catalog_id : undefined,
+    catalogVersion: typeof ref.version === 'string' ? ref.version : undefined,
   })
 }
 

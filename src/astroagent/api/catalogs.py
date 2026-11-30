@@ -1,0 +1,709 @@
+"""Global multimodal astronomy data archive API (catalogs, 1D spectra, 2D FITS images)."""
+
+import gzip
+from pathlib import PurePosixPath
+from typing import Annotated
+from urllib.parse import quote
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import Json
+
+from astroagent.api.auth import actor, runtime
+from astroagent.api.conversations import Service
+from astroagent.catalog_advanced import MAX_QUERY_ROWS, execute_advanced
+from astroagent.catalog_analysis import catalog_plot, match_positions
+from astroagent.catalog_formats import shared_export
+from astroagent.catalog_media import (
+    MAX_CATALOG_UPLOAD_BYTES,
+    STANDARD_SPECTRAL_LINES,
+    inspect_asset_bytes,
+    prepare_image_version,
+    prepare_spectrum_version,
+    render_fits_image_png,
+    spectrum_preview_to_parsed_table,
+)
+from astroagent.catalog_schemas import (
+    AssetType,
+    CatalogAssetUpdate,
+    CatalogBand,
+    CatalogCopy,
+    CatalogDetail,
+    CatalogExport,
+    CatalogFromProjectTable,
+    CatalogGroup,
+    CatalogGroupCreate,
+    CatalogInspectResponse,
+    CatalogLocator,
+    CatalogMatchCopy,
+    CatalogMatchExport,
+    CatalogMatchRequest,
+    CatalogMatchResult,
+    CatalogPage,
+    CatalogPlotRequest,
+    CatalogPlotResult,
+    CatalogPolicy,
+    CatalogPositionRequest,
+    CatalogPublish,
+    CatalogQueryInput,
+    CatalogRegionItem,
+    CatalogRegionSearch,
+    CatalogReorder,
+    CatalogResource,
+    CatalogResult,
+    CatalogRows,
+    CatalogSqlExport,
+    CatalogSqlRequest,
+    CatalogTask,
+    CatalogTaskRequest,
+    ImageColormap,
+    ImageInterval,
+    ImageStretch,
+    SpectrumPreviewResponse,
+    TargetResolveInput,
+    TargetResolveResult,
+)
+from astroagent.catalog_service import (
+    copy_to_project,
+    crossmatch,
+    export_bundle,
+    prepare_version,
+    provenance,
+    publish_project_table,
+    read_selection,
+    region_search,
+    require_permission,
+    resolve_query,
+    result_table,
+)
+from astroagent.catalog_store import CatalogStore
+from astroagent.errors import ServiceError
+from astroagent.simbad import SimbadService
+from astroagent.table_io import ParsedTable, sha256_hex
+from astroagent.table_schemas import AnalysisDataset
+
+router = APIRouter(prefix="/api/v1/catalogs", tags=["catalogs"])
+admin_router = APIRouter(prefix="/api/v1/admin/catalogs", tags=["administration"])
+Version = Annotated[int, Query(ge=1, le=2147483647)]
+
+
+def _context(request: Request):
+    return runtime(request).catalogs, actor(request)
+
+
+Context = Annotated[tuple[CatalogStore, dict], Depends(_context)]
+
+
+def _read_file(file):
+    name = PurePosixPath((file.filename or "").replace("\\", "/")).name
+    if not name or len(name) > 255 or any(ord(char) < 32 for char in name):
+        raise ServiceError(422, "catalog_filename_invalid", "文件名无效。")
+    raw = file.file.read(MAX_CATALOG_UPLOAD_BYTES + 1)
+    if not raw or len(raw) > MAX_CATALOG_UPLOAD_BYTES:
+        raise ServiceError(413, "catalog_file_size", "文件须在 25 MiB 以内且不能为空。")
+    return name, raw
+
+
+def _attachment(data, filename, media_type="application/zip"):
+    return Response(
+        data,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/sql", response_model=CatalogRows)
+def advanced_sql(payload: CatalogSqlRequest, context: Context):
+    store, user = context
+    with store.access(user, "catalog_advanced_sql") as db:
+        table, more, _ = execute_advanced(db, store, user, payload.statement, offset=payload.offset)
+        return CatalogRows(columns=table.columns, rows=table.rows, has_more=more)
+
+
+@router.post("/sql/export")
+def export_advanced_sql(payload: CatalogSqlExport, context: Context):
+    store, user = context
+    with store.access(user, "catalog_advanced_sql_export", timeout="60s") as db:
+        table, truncated, refs = execute_advanced(
+            db, store, user, payload.statement, limit=MAX_QUERY_ROWS, export=True
+        )
+    return _attachment(
+        export_bundle(
+            table,
+            payload.format,
+            {"sources": refs, "statement": payload.statement, "truncated": truncated},
+        ),
+        "catalog-sql.zip",
+    )
+
+
+@router.get("/tasks", response_model=list[CatalogTask])
+def list_catalog_tasks(request: Request):
+    return runtime(request).catalog_tasks.list(actor(request))
+
+
+@router.get("/tasks/{task_id}", response_model=CatalogTask)
+def get_catalog_task(task_id: UUID, request: Request):
+    return runtime(request).catalog_tasks.get(actor(request), task_id)
+
+
+@router.post("/tasks", response_model=CatalogTask, status_code=202)
+def submit_catalog_task(payload: CatalogTaskRequest, request: Request):
+    return runtime(request).catalog_tasks.submit(actor(request), payload)
+
+
+@router.delete("/tasks/{task_id}", status_code=204)
+def delete_catalog_task(task_id: UUID, request: Request):
+    runtime(request).catalog_tasks.delete(actor(request), task_id)
+    return Response(status_code=204)
+
+
+@router.get("/tasks/{task_id}/download")
+def download_catalog_task(task_id: UUID, request: Request):
+    path = runtime(request).catalog_tasks.download(actor(request), task_id)
+    return FileResponse(
+        path,
+        filename="catalog-result.zip",
+        media_type="application/zip",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/position-match", response_model=CatalogRows)
+def position_match(payload: CatalogPositionRequest, context: Context):
+    store, user = context
+    with store.access(user, "catalog_position_match") as db:
+        ref = payload.reference
+        detail = store.detail(db, user, ref.catalog_id, ref.version)
+        return match_positions(db, detail, payload)
+
+
+@router.post("/position-match/export")
+def export_position_match(payload: CatalogPositionRequest, context: Context):
+    store, user = context
+    with store.access(user, "catalog_position_export") as db:
+        ref = payload.reference
+        detail = store.detail(db, user, ref.catalog_id, ref.version)
+        require_permission([detail], "allow_download")
+        result = match_positions(db, detail, payload, export=True)
+    table = ParsedTable(result.columns, result.rows, "csv", "ICRS", None)
+    return _attachment(
+        export_bundle(
+            table,
+            "csv",
+            {
+                "catalog_id": str(ref.catalog_id),
+                "version": detail.data.version,
+                "radius_arcsec": payload.radius_arcsec,
+                "mode": payload.mode,
+            },
+        ),
+        "position-match.zip",
+    )
+
+
+@router.get("/resources", response_model=list[CatalogResource])
+def list_catalog_resources(context: Context):
+    store, user = context
+    with store.access(user, "catalog_resources_list") as db:
+        return db.execute(
+            "SELECT * FROM astronomy_catalog.resources ORDER BY category,created DESC LIMIT 250"
+        ).fetchall()
+
+
+@router.post("/resources", response_model=CatalogResource, status_code=201)
+def publish_catalog_resource(
+    context: Context,
+    file: Annotated[UploadFile, File()],
+    title: Annotated[str, Form(min_length=1, max_length=160)],
+    category: Annotated[str, Form(pattern="^(data|code|document|other)$")],
+    version: Annotated[str, Form(max_length=40)] = "",
+    description: Annotated[str, Form(max_length=2000)] = "",
+):
+    store, user = context
+    with store.access(user, "catalog_resource_publish") as db:
+        store.require_admin(db, user)
+        if not title.strip():
+            raise ServiceError(422, "catalog_resource_title", "资源名称不能为空。")
+        name, raw = _read_file(file)
+        digest = sha256_hex(raw)
+        store.put_original(raw, digest)
+        return db.execute(
+            "INSERT INTO astronomy_catalog.resources"
+            "(id,title,category,version,description,filename,sha256,size) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
+            (
+                uuid4(),
+                title.strip(),
+                category,
+                version.strip(),
+                description.strip(),
+                name,
+                digest,
+                len(raw),
+            ),
+        ).fetchone()
+
+
+@router.get("/resources/{resource_id}/download")
+def download_catalog_resource(resource_id: UUID, context: Context):
+    store, user = context
+    with store.access(user, "catalog_resource_download", resource_id) as db:
+        row = db.execute(
+            "UPDATE astronomy_catalog.resources SET downloads=downloads+1 "
+            "WHERE id=%s RETURNING filename,sha256",
+            (resource_id,),
+        ).fetchone()
+        if not row:
+            raise ServiceError(404, "catalog_resource_missing", "下载资源不存在。")
+        return _attachment(
+            store.original(row["sha256"]), row["filename"], "application/octet-stream"
+        )
+
+
+@router.delete("/resources/{resource_id}", status_code=204)
+def delete_catalog_resource(resource_id: UUID, context: Context):
+    store, user = context
+    with store.access(user, "catalog_resource_delete", resource_id) as db:
+        store.require_admin(db, user)
+        db.execute("DELETE FROM astronomy_catalog.resources WHERE id=%s", (resource_id,))
+    return Response(status_code=204)
+
+
+@router.post("/{catalog_id}/statistics", response_model=CatalogPlotResult)
+def run_catalog_statistics(
+    catalog_id: UUID, version: Version, payload: CatalogPlotRequest, context: Context
+):
+    store, user = context
+    with store.access(user, "catalog_statistics", catalog_id, version) as db:
+        return catalog_plot(db, store.detail(db, user, catalog_id, version), payload)
+
+
+@router.get("/{catalog_id}/csv-archive")
+def download_csv_archive(catalog_id: UUID, version: Version, context: Context):
+    from astroagent.catalog_schemas import MAX_CATALOG_ROWS, CatalogQuery
+
+    store, user = context
+    with store.access(user, "catalog_csv_archive", catalog_id, version, timeout="30s") as db:
+        detail = store.detail(db, user, catalog_id, version)
+        require_permission([detail], "allow_download")
+        result = read_selection(db, detail, CatalogQuery(row_limit=MAX_CATALOG_ROWS), all_rows=True)
+    raw, _ = shared_export(result_table(detail, result), "csv")
+    return _attachment(
+        gzip.compress(raw, compresslevel=4, mtime=0),
+        f"{detail.entry.key}.csv.gz",
+        "application/gzip",
+    )
+
+
+@router.get("", response_model=CatalogPage)
+def list_catalogs(
+    context: Context,
+    search: Annotated[str, Query(max_length=128)] = "",
+    group_id: UUID | None = None,
+    asset_type: AssetType | None = None,
+    band: CatalogBand | None = None,
+    ra_deg: Annotated[float | None, Query(ge=0, lt=360)] = None,
+    dec_deg: Annotated[float | None, Query(ge=-90, le=90)] = None,
+    radius_deg: Annotated[float | None, Query(gt=0, le=180)] = None,
+    page: Annotated[int, Query(ge=1, le=1000)] = 1,
+):
+    if any(val is not None for val in (ra_deg, dec_deg, radius_deg)) and not all(
+        val is not None for val in (ra_deg, dec_deg, radius_deg)
+    ):
+        raise ServiceError(422, "catalog_cone_incomplete", "天区检索需同时提供 RA、Dec 和半径。")
+    store, user = context
+    with store.access(user, "directory") as db:
+        return store.list(
+            db,
+            user,
+            search.strip(),
+            page,
+            group_id=group_id,
+            asset_type=asset_type,
+            band=band or None,
+            ra_deg=ra_deg,
+            dec_deg=dec_deg,
+            radius_deg=radius_deg,
+        )
+
+
+@router.post("/resolve-target", response_model=TargetResolveResult)
+def resolve_target(payload: TargetResolveInput, context: Context):
+    store, user = context
+    with store.access(user, "resolve_target"):
+        res = SimbadService(timeout=15.0).query(payload.target_name)
+    if (
+        res.status == "success"
+        and res.data is not None
+        and res.data.ra_deg is not None
+        and res.data.dec_deg is not None
+    ):
+        return TargetResolveResult(
+            target_name=payload.target_name,
+            main_id=res.data.main_id,
+            ra_deg=round(float(res.data.ra_deg) % 360.0, 6),
+            dec_deg=round(float(res.data.dec_deg), 6),
+            otype=res.data.otype,
+            sp_type=res.data.sp_type,
+            source_url=res.source.url,
+        )
+    if res.status in {"not_found", "ambiguous"} or (
+        res.status == "success" and res.data is not None
+    ):
+        raise ServiceError(
+            404,
+            "target_not_found",
+            f"未在 SIMBAD 解析到「{payload.target_name}」的精确坐标，请手动填写 RA/Dec。",
+        )
+    raise ServiceError(
+        503,
+        "simbad_unavailable",
+        res.error.message if res.error else "SIMBAD 天体解析暂不可用，请手动输入坐标。",
+    )
+
+
+@router.post("/groups", response_model=CatalogGroup, status_code=201)
+@admin_router.post("/groups", response_model=CatalogGroup, status_code=201)
+def create_group(payload: CatalogGroupCreate, context: Context):
+    store, user = context
+    with store.access(user, "create_group") as db:
+        return store.create_group(db, user, payload.name)
+
+
+@router.patch("/groups/{group_id}", response_model=CatalogGroup)
+def rename_group(group_id: UUID, payload: CatalogGroupCreate, context: Context):
+    store, user = context
+    with store.access(user, "rename_group", group_id) as db:
+        return store.rename_group(db, user, group_id, payload.name)
+
+
+@router.delete("/groups/{group_id}", status_code=204)
+def delete_group(group_id: UUID, context: Context):
+    store, user = context
+    with store.access(user, "delete_group", group_id) as db:
+        store.delete_group(db, user, group_id)
+    return Response(status_code=204)
+
+
+@router.post("/inspect", response_model=CatalogInspectResponse)
+@router.post("/groups/{group_id}/inspect", response_model=CatalogInspectResponse)
+def inspect(
+    context: Context,
+    file: Annotated[UploadFile, File()],
+    group_id: UUID | None = None,
+):
+    store, user = context
+    with store.access(user, "inspect", group_id) as db:
+        store.require_admin(db, user)
+        name, raw = _read_file(file)
+        return inspect_asset_bytes(raw, name)
+
+
+@router.post("/publish", response_model=CatalogDetail)
+def publish(
+    context: Context,
+    file: Annotated[UploadFile, File()],
+    metadata: Annotated[Json[CatalogPublish], Form()],
+):
+    store, user = context
+    payload = metadata
+    with store.access(user, "publish", payload.group_id) as db:
+        store.require_admin(db, user)
+        filename, raw = _read_file(file)
+        table = None
+        coordinates = None
+        sky_center = None
+        preview_payload = None
+        if payload.asset_type == "catalog":
+            description, table, coordinates = prepare_version(payload, filename, raw)
+        elif payload.asset_type == "spectrum":
+            description, preview_payload, sky_center = prepare_spectrum_version(
+                payload, filename, raw
+            )
+        else:
+            description, sky_center = prepare_image_version(payload, filename, raw)
+    # Recheck admin privilege after parsing and persist version atomically.
+    with store.access(user, "publish_commit", payload.group_id) as db:
+        return store.publish(
+            db,
+            user,
+            payload,
+            description,
+            table=table,
+            coordinates=coordinates,
+            raw=raw,
+            sky_center=sky_center,
+            preview_payload=preview_payload,
+        )
+
+
+@router.post("/region", response_model=list[CatalogRegionItem])
+def regional_search(payload: CatalogRegionSearch, context: Context):
+    return region_search(*context, payload)
+
+
+def _match_details(store, db, user, match):
+    return [
+        store.detail(db, user, side.catalog_id, side.version) for side in (match.left, match.right)
+    ]
+
+
+@router.post("/match", response_model=CatalogMatchResult)
+def match(payload: CatalogMatchRequest, context: Context):
+    store, user = context
+    with store.access(user, "crossmatch_left", payload.left.catalog_id, payload.left.version) as db:
+        details = _match_details(store, db, user, payload)
+        _, page, _ = crossmatch(db, details, payload)
+        store.audit(
+            db, user, payload.right.catalog_id, payload.right.version, "crossmatch_right", "ok"
+        )
+        return page
+
+
+@router.post("/match/export")
+def match_export(payload: CatalogMatchExport, context: Context):
+    store, user = context
+    match_request = payload.match
+    with store.access(
+        user, "crossmatch_export_left", match_request.left.catalog_id, match_request.left.version
+    ) as db:
+        details = _match_details(store, db, user, match_request)
+        require_permission(details, "allow_download")
+        table, _, metadata = crossmatch(db, details, match_request)
+        store.audit(
+            db,
+            user,
+            match_request.right.catalog_id,
+            match_request.right.version,
+            "crossmatch_export_right",
+            "ok",
+        )
+        return _attachment(export_bundle(table, payload.format, metadata), "crossmatch.zip")
+
+
+@router.post("/match/copy", response_model=AnalysisDataset)
+def match_copy(payload: CatalogMatchCopy, context: Context, tenant: Service):
+    store, user = context
+    match_request = payload.match
+    with store.access(
+        user, "crossmatch_copy_left", match_request.left.catalog_id, match_request.left.version
+    ) as db:
+        details = _match_details(store, db, user, match_request)
+        require_permission(details, "allow_copy")
+        table, _, metadata = crossmatch(db, details, match_request)
+        store.audit(
+            db,
+            user,
+            match_request.right.catalog_id,
+            match_request.right.version,
+            "crossmatch_copy_right",
+            "ok",
+        )
+        return copy_to_project(tenant, payload.project_id, "天文数据库交叉匹配", table, metadata)
+
+
+@router.post("/from-project-table", response_model=CatalogDetail)
+def publish_from_project_table(payload: CatalogFromProjectTable, context: Context, tenant: Service):
+    store, user = context
+    return publish_project_table(store, tenant, user, payload)
+
+
+@router.get("/{catalog_id}", response_model=CatalogDetail)
+def catalog(catalog_id: UUID, context: Context, version: Version | None = None):
+    store, user = context
+    with store.access(user, "detail", catalog_id, version) as db:
+        result = store.detail(db, user, catalog_id, version)
+        if version is None:
+            store.audit(db, user, catalog_id, result.data.version, "detail_version", "ok")
+        return result
+
+
+@router.patch("/{catalog_id}", response_model=CatalogDetail)
+def update_metadata(catalog_id: UUID, payload: CatalogAssetUpdate, context: Context):
+    store, user = context
+    with store.access(user, "update_metadata", catalog_id) as db:
+        return store.update_metadata(db, user, catalog_id, payload)
+
+
+@router.post("/{catalog_id}/order", status_code=204)
+def reorder_catalog(catalog_id: UUID, payload: CatalogReorder, context: Context):
+    store, user = context
+    with store.access(user, "catalog_reorder", catalog_id) as db:
+        store.reorder(db, user, catalog_id, payload)
+    return Response(status_code=204)
+
+
+@router.put("/{catalog_id}/policy", response_model=CatalogDetail)
+def set_policy(catalog_id: UUID, policy: CatalogPolicy, context: Context):
+    store, user = context
+    with store.access(user, "change_policy", catalog_id) as db:
+        return store.change_policy(db, user, catalog_id, policy)
+
+
+@router.post("/{catalog_id}/archive", status_code=204)
+def archive(catalog_id: UUID, context: Context):
+    store, user = context
+    with store.access(user, "archive", catalog_id) as db:
+        store.archive(db, user, catalog_id)
+    return Response(status_code=204)
+
+
+def _load_or_rebuild_spectrum_preview(store: CatalogStore, detail: CatalogDetail) -> dict:
+    preview = store.get_preview_json(detail.data.sha256)
+    if preview is not None:
+        return preview
+    raw = store.original(detail.data.sha256)
+    spec_meta = detail.data.spectrum_meta or {}
+
+    class _CompatPayload:
+        expected_sha256 = detail.data.sha256
+        hdu_index = detail.data.hdu_index
+        wavelength_column = spec_meta.get("wavelength_column")
+        flux_column = spec_meta.get("flux_column")
+        error_column = None
+        redshift = spec_meta.get("redshift")
+        icrs_ra = detail.entry.icrs_ra
+        icrs_dec = detail.entry.icrs_dec
+        radius_deg = detail.entry.radius_deg
+        obs_mjd = detail.entry.obs_mjd
+
+    _, preview, _ = prepare_spectrum_version(_CompatPayload(), detail.data.filename, raw)
+    store.put_preview_json(detail.data.sha256, preview)
+    return preview
+
+
+@router.get("/{catalog_id}/spectrum", response_model=SpectrumPreviewResponse)
+def spectrum_preview(catalog_id: UUID, context: Context, version: Version | None = None):
+    store, user = context
+    with store.access(user, "spectrum_preview", catalog_id, version) as db:
+        detail = store.detail(db, user, catalog_id, version)
+        if detail.entry.asset_type != "spectrum":
+            raise ServiceError(422, "catalog_not_spectrum", "该数据资产不是一维光谱。")
+        preview = _load_or_rebuild_spectrum_preview(store, detail)
+        return SpectrumPreviewResponse(
+            reference=CatalogLocator(catalog_id=detail.entry.id, version=detail.data.version),
+            wavelength=preview["wavelength"],
+            flux=preview["flux"],
+            error=preview.get("error"),
+            wavelength_unit=preview.get("wavelength_unit") or "Angstrom",
+            flux_unit=preview.get("flux_unit") or "",
+            redshift=preview.get("redshift"),
+            header_cards=preview.get("header_cards") or detail.data.header_cards,
+            spectral_lines=list(STANDARD_SPECTRAL_LINES),
+        )
+
+
+@router.get("/{catalog_id}/image-preview")
+def image_preview(
+    catalog_id: UUID,
+    context: Context,
+    version: Version | None = None,
+    interval: ImageInterval = "zscale",
+    stretch: ImageStretch = "asinh",
+    cmap: ImageColormap = "gray",
+    invert: bool = False,
+):
+    store, user = context
+    with store.access(user, "image_preview", catalog_id, version) as db:
+        detail = store.detail(db, user, catalog_id, version)
+        if detail.entry.asset_type != "image":
+            raise ServiceError(422, "catalog_not_image", "该数据资产不是二维 FITS 图像。")
+        cache_key = f"hdu{detail.data.hdu_index or 0}_{interval}_{stretch}_{cmap}_{int(invert)}"
+        png_bytes = store.cached_image_png(
+            detail.data.sha256,
+            cache_key,
+            lambda: render_fits_image_png(
+                store.original(detail.data.sha256),
+                detail.data.hdu_index,
+                interval=interval,
+                stretch=stretch,
+                cmap=cmap,
+                invert=invert,
+            ),
+        )
+        return Response(
+            png_bytes,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "private, max-age=300",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+
+@router.post("/{catalog_id}/query", response_model=CatalogResult)
+def query(catalog_id: UUID, payload: CatalogQueryInput, version: Version, context: Context):
+    store, user = context
+    with store.access(user, "query", catalog_id, version) as db:
+        detail = store.detail(db, user, catalog_id, version)
+        return read_selection(db, detail, resolve_query(detail, payload))
+
+
+@router.get("/{catalog_id}/original")
+def original(catalog_id: UUID, version: Version, context: Context):
+    store, user = context
+    with store.access(user, "download_original", catalog_id, version) as db:
+        detail = store.detail(db, user, catalog_id, version)
+        require_permission([detail], "allow_download")
+        return _attachment(
+            store.original(detail.data.sha256), detail.data.filename, "application/octet-stream"
+        )
+
+
+@router.post("/{catalog_id}/export")
+def export(catalog_id: UUID, payload: CatalogExport, version: Version, context: Context):
+    store, user = context
+    with store.access(user, "export", catalog_id, version) as db:
+        detail = store.detail(db, user, catalog_id, version)
+        require_permission([detail], "allow_download")
+        result = read_selection(db, detail, resolve_query(detail, payload.query), all_rows=True)
+        zipped = export_bundle(
+            result_table(detail, result), payload.format, provenance(detail, result)
+        )
+        return _attachment(zipped, f"{detail.entry.key}-v{version}.zip")
+
+
+@router.post("/{catalog_id}/copy", response_model=AnalysisDataset)
+def copy(
+    catalog_id: UUID, payload: CatalogCopy, version: Version, context: Context, tenant: Service
+):
+    store, user = context
+    with store.access(user, "copy", catalog_id, version) as db:
+        detail = store.detail(db, user, catalog_id, version)
+        require_permission([detail], "allow_copy")
+        if detail.entry.asset_type == "spectrum":
+            preview = _load_or_rebuild_spectrum_preview(store, detail)
+            table = spectrum_preview_to_parsed_table(detail, preview)
+            meta = {
+                "catalog_id": str(detail.entry.id),
+                "version": detail.data.version,
+                "asset_type": "spectrum",
+                "institution": detail.data.institution,
+                "source_table": detail.data.source_table,
+                "citation": detail.data.citation,
+                "coverage": detail.data.coverage,
+                "source_sha256": detail.data.sha256,
+            }
+            return copy_to_project(tenant, payload.project_id, detail.entry.name, table, meta)
+        if detail.entry.asset_type != "catalog":
+            raise ServiceError(
+                422,
+                "catalog_copy_unsupported",
+                "FITS 图像暂不支持作为表格复制到项目，请直接下载原始 FITS 文件。",
+            )
+        if payload.query is None:
+            raise ServiceError(422, "catalog_query_required", "星表复制到项目需指定查询条件。")
+        result = read_selection(db, detail, resolve_query(detail, payload.query), all_rows=True)
+        return copy_to_project(
+            tenant,
+            payload.project_id,
+            detail.entry.name,
+            result_table(detail, result),
+            provenance(detail, result),
+        )

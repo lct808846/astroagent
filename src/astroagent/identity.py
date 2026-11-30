@@ -10,16 +10,20 @@ from astroagent.auth_config import AuthSettings
 from astroagent.auth_mail import MailWorker
 from astroagent.auth_security import PASSWORDS, blocklist, keyed, normalize_client_source, opaque
 from astroagent.auth_store import AUTH_LOCK, AuthStore
+from astroagent.catalog_agent import CatalogAgent
+from astroagent.catalog_store import CatalogStore
+from astroagent.catalog_tasks import CatalogTasks
 from astroagent.errors import ServiceError
 from astroagent.mcp_registry_store import ExternalMcpRegistryService
 from astroagent.postgres import PostgresRepository
 
 
 class TenantServices:
-    def __init__(self, store, local, control_guard, external_mcp=None):
+    def __init__(self, store, local, control_guard, external_mcp=None, catalogs=None):
         self.store, self.local = store, local
         self.control_guard = control_guard
         self.external_mcp = external_mcp
+        self.catalogs = catalogs
         self.services = {}
         self.lock = threading.RLock()
 
@@ -86,6 +90,8 @@ class TenantServices:
                 service.skills.initialize()
                 service.memory.initialize()
                 service.external_mcp = self.external_mcp
+                if self.catalogs is not None:
+                    service.catalog_agent = CatalogAgent(self.catalogs, user)
             except BaseException:
                 repository.close()
                 raise
@@ -114,6 +120,7 @@ class IdentityRuntime:
     def __init__(self, local):
         self.settings = AuthSettings()
         self.store = AuthStore(local, self.settings)
+        self.catalogs = CatalogStore(self.store, local.data_dir)
         self.store.check()
         # This lifetime lock makes the offline ownership command refuse live migration.
         self.lock_connection = self.store.connect()
@@ -129,10 +136,16 @@ class IdentityRuntime:
             self.dummy_hash = PASSWORDS.hash(opaque())
             self.external_mcp = ExternalMcpRegistryService(self.store, local)
             self.tenants = TenantServices(
-                self.store, local, self.ensure_control_lock, external_mcp=self.external_mcp
+                self.store,
+                local,
+                self.ensure_control_lock,
+                external_mcp=self.external_mcp,
+                catalogs=self.catalogs,
             )
             self.mail = MailWorker(self.store, self.ensure_control_lock)
             self.mail.start()
+            self.catalog_tasks = CatalogTasks(self.catalogs)
+            self.catalog_tasks.start()
         except BaseException as exc:
             self.lock_connection.__exit__(type(exc), exc, exc.__traceback__)
             raise
@@ -175,6 +188,7 @@ class IdentityRuntime:
         return keyed(self.settings, "source", normalize_client_source(value))[:24]
 
     def close(self):
+        self.catalog_tasks.close()
         self.mail.close()
         self.tenants.close()
         self.store.close()

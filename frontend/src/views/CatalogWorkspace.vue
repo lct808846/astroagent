@@ -1,0 +1,1438 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { BAND_LABELS, BAND_OPTIONS, catalogsApi } from '../api/catalogs'
+import type {
+  CatalogBand,
+  CatalogDetail,
+  CatalogEntry,
+  CatalogGroup,
+  CatalogPage,
+  TargetResolveResult,
+} from '../api/catalogs'
+import { identityUser } from '../identity-state'
+import CatalogComparison from '../components/CatalogComparison.vue'
+import CatalogManagement from '../components/CatalogManagement.vue'
+import CatalogOnlineImport from '../components/CatalogOnlineImport.vue'
+import CatalogPolicyActions from '../components/CatalogPolicyActions.vue'
+import CatalogQueryPane from '../components/CatalogQueryPane.vue'
+import CatalogSqlWorkbench from '../components/CatalogSqlWorkbench.vue'
+import CatalogTaskCenter from '../components/CatalogTaskCenter.vue'
+import CatalogResources from '../components/CatalogResources.vue'
+import StatusNotice from '../components/StatusNotice.vue'
+import SuccessToast from '../components/SuccessToast.vue'
+import UiSelect from '../components/UiSelect.vue'
+import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
+import WorkspaceHeader from '../components/WorkspaceHeader.vue'
+import { useSidebarResize } from '../utils/useSidebarResize'
+
+type WorkspaceMode = 'directory' | 'sql' | 'region' | 'match'
+type ModalKind = 'project' | 'import' | 'online' | 'tasks' | 'resources'
+
+interface ProjectTreeNode {
+  id: string
+  name: string
+  items: CatalogEntry[]
+}
+
+const EXPANDED_PROJECTS_KEY = 'astroagent.catalog.expanded_projects.v2'
+
+function loadExpandedProjects(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(EXPANDED_PROJECTS_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return Object.fromEntries(
+        Object.entries(parsed).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
+      )
+    }
+  } catch { /* Ignore storage unavailability */ }
+  return {}
+}
+
+function saveExpandedProjects(state: Record<string, boolean>) {
+  try {
+    localStorage.setItem(EXPANDED_PROJECTS_KEY, JSON.stringify(state))
+  } catch { /* Ignore storage unavailability */ }
+}
+
+const route = useRoute(), router = useRouter()
+const page = ref(1)
+const filterBand = ref<CatalogBand>('')
+const filterCategoryId = ref('')
+const selectedProjectId = ref('')
+
+// Sky-cone & target-name aggregated search
+const targetQuery = ref('')
+const resolvingTarget = ref(false)
+const resolvedTarget = ref<TargetResolveResult | null>(null)
+const skyRa = ref<string | number>('')
+const skyDec = ref<string | number>('')
+const skyRadiusArcmin = ref<string | number>('30')
+const activeCone = ref<{ ra_deg: number; dec_deg: number; radius_deg: number } | null>(null)
+
+function trimNumericInput(value: string | number | null | undefined): string {
+  return value === null || value === undefined ? '' : String(value).trim()
+}
+
+const canApplySkyCone = computed(
+  () => trimNumericInput(skyRa.value) !== '' && trimNumericInput(skyDec.value) !== '',
+)
+
+const directory = ref<CatalogPage | null>(null)
+const allCatalogEntries = ref<CatalogEntry[]>([])
+const detail = ref<CatalogDetail | null>(null)
+const error = ref(''), toast = ref('')
+const loading = ref(false), loadingDetail = ref(false)
+const mode = ref<WorkspaceMode>(parseMode(route.query.mode))
+const toolProjectId = ref('')
+const expandedProjects = ref<Record<string, boolean>>(loadExpandedProjects())
+const sqlCatalogId = ref('')
+const sqlVersion = ref<number | undefined>()
+const comparisonRef = ref<InstanceType<typeof CatalogComparison> | null>(null)
+const comparisonSelectedIds = ref<string[]>([])
+const copiedKey = ref(false)
+const activeTaskCount = ref(0)
+
+function formatSkyRadius(radiusDeg: number | null | undefined): string {
+  if (radiusDeg === null || radiusDeg === undefined || !Number.isFinite(radiusDeg)) return ''
+  if (radiusDeg < 1) return `${(radiusDeg * 60).toFixed(1)}′`
+  if (radiusDeg >= 175) return `${radiusDeg.toFixed(1)}° · 全天`
+  if (radiusDeg >= 10) return `${radiusDeg.toFixed(1)}°`
+  return `${radiusDeg.toFixed(2)}°`
+}
+
+const sidebarRef = ref<HTMLElement | null>(null)
+const { width: sidebarWidth, resizing: resizingSidebar, start: startSidebarResize, step: stepSidebarResize, reset: resetSidebarResize } = useSidebarResize(sidebarRef, {
+  storageKey: 'astroagent.catalog.sidebar_width.v1',
+  minWidth: 210,
+  maxWidth: 480,
+  defaultWidth: 286,
+})
+
+const modalDialog = ref<HTMLDialogElement | null>(null)
+const modalKind = ref<ModalKind | null>(null)
+const modalGroupId = ref('')
+const modalLockGroup = ref(false)
+const modalExisting = ref<CatalogDetail | null>(null)
+const modalNonce = ref(0)
+
+const projectActionDialog = ref<HTMLDialogElement | null>(null)
+const projectActionKind = ref<'rename' | 'delete' | null>(null)
+const projectActionTarget = ref<ProjectTreeNode | null>(null)
+const renameDraft = ref('')
+const projectActionBusy = ref(false)
+
+const projectMenuRef = ref<HTMLElement | null>(null)
+const projectMenuId = ref('')
+const projectMenuPosition = ref<{ left: string; top: string }>({ left: '0px', top: '0px' })
+let projectMenuTrigger: HTMLButtonElement | null = null
+
+const catalogId = computed(() => typeof route.params.catalogId === 'string' ? route.params.catalogId : '')
+const isAdmin = computed(() => Boolean(identityUser.value?.admin))
+const groups = computed(() => directory.value?.groups || [])
+const uncategorizedId = computed(() => groups.value.find(group => group.name === '公共天文数据库')?.id)
+const groupLabel = (name: string) => name === '公共天文数据库' ? '未分类' : name
+const toolModes = [
+  { value: 'sql', label: 'SQL 查询' },
+  { value: 'region', label: '跨库查询' },
+  { value: 'match', label: '交叉匹配' },
+] as const
+const groupFilterOptions = computed(() => [
+  { value: '', label: '全部分类' },
+  ...groups.value.map(group => ({ value: group.id, label: groupLabel(group.name) })),
+])
+const versionOptions = computed(() => detail.value?.versions.map(value => ({ value, label: `第 ${value} 版` })) || [])
+
+const totalCatalogCount = computed(() =>
+  directory.value?.counts_by_type?.catalog ?? displayedAssets.value.length,
+)
+
+function isSidebarCatalogActive(entryId: string): boolean {
+  if (mode.value === 'sql') return (sqlCatalogId.value || catalogId.value) === entryId
+  if (mode.value === 'region' || mode.value === 'match') return comparisonSelectedIds.value.includes(entryId)
+  return catalogId.value === entryId
+}
+
+const projectTree = computed<ProjectTreeNode[]>(() => {
+  const byGroup = new Map<string, CatalogEntry[]>()
+  for (const entry of allCatalogEntries.value) {
+    const bucket = byGroup.get(entry.group_id) || []
+    bucket.push(entry)
+    byGroup.set(entry.group_id, bucket)
+  }
+  for (const bucket of byGroup.values()) {
+    bucket.sort((a, b) => (a.display_order ?? Number.MAX_SAFE_INTEGER) - (b.display_order ?? Number.MAX_SAFE_INTEGER))
+  }
+  const nodes: ProjectTreeNode[] = []
+  const seen = new Set<string>()
+  for (const group of groups.value) {
+    seen.add(group.id)
+    const groupItems = byGroup.get(group.id) || []
+    nodes.push({ id: group.id, name: groupLabel(group.name), items: groupItems })
+  }
+  for (const [groupId, groupItems] of byGroup.entries()) {
+    if (seen.has(groupId)) continue
+    nodes.push({ id: groupId, name: groupLabel(groupItems[0].group_name), items: groupItems })
+  }
+  return nodes
+})
+
+const activeSelectedCollection = computed(() =>
+  groups.value.map(group => ({ ...group, name: groupLabel(group.name) })).find(group => group.id === filterCategoryId.value) || null,
+)
+const displayedAssets = computed(() => directory.value?.items || [])
+
+const projectMenuTarget = computed(() =>
+  projectTree.value.find(project => project.id === projectMenuId.value) || null,
+)
+const draggingEntry = ref<CatalogEntry | null>(null)
+const categoryDropTarget = ref('')
+const entryDropTarget = ref<{ id: string; placement: 'before' | 'after' } | null>(null)
+let categoryExpandTimer: ReturnType<typeof setTimeout> | undefined
+let pendingCategoryExpand = ''
+
+function startCategoryDrag(event: DragEvent, entry: CatalogEntry) {
+  if (!entry.can_manage || !event.dataTransfer) return
+  draggingEntry.value = entry
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('application/x-siderfolio-catalog', entry.id)
+}
+
+function stopCategoryDrag() {
+  draggingEntry.value = null
+  categoryDropTarget.value = ''
+  entryDropTarget.value = null
+  clearTimeout(categoryExpandTimer)
+  pendingCategoryExpand = ''
+}
+
+function allowCategoryDrop(event: DragEvent, targetId: string) {
+  if (!draggingEntry.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  categoryDropTarget.value = targetId
+  entryDropTarget.value = null
+  if (!isProjectExpanded(targetId) && pendingCategoryExpand !== targetId) {
+    clearTimeout(categoryExpandTimer)
+    pendingCategoryExpand = targetId
+    categoryExpandTimer = setTimeout(() => {
+      if (draggingEntry.value && categoryDropTarget.value === targetId) setProjectExpanded(targetId, true)
+      pendingCategoryExpand = ''
+    }, 480)
+  }
+}
+
+function allowEntryDrop(event: DragEvent, target: CatalogEntry) {
+  if (!draggingEntry.value || draggingEntry.value.id === target.id) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  clearTimeout(categoryExpandTimer)
+  pendingCategoryExpand = ''
+  categoryDropTarget.value = ''
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  entryDropTarget.value = { id: target.id, placement: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after' }
+}
+
+function leaveDropTarget(event: DragEvent, clear: () => void) {
+  const inside = event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget)
+  if (!inside) clear()
+}
+
+async function moveToCategory(event: DragEvent, category: ProjectTreeNode, anchor?: CatalogEntry) {
+  const dragged = draggingEntry.value
+  if (!dragged || anchor?.id === dragged.id || event.dataTransfer?.getData('application/x-siderfolio-catalog') !== dragged.id) return
+  const placement = entryDropTarget.value?.placement || 'after'
+  event.preventDefault()
+  stopCategoryDrag()
+  try {
+    await catalogsApi.reorder(dragged.id, anchor
+      ? { anchor_id: anchor.id, placement }
+      : { group_id: category.id, placement: 'end' })
+    setProjectExpanded(category.id, true)
+    if (detail.value?.entry.id === dragged.id) await readDetail(dragged.id, detail.value.data.version)
+    await Promise.all([readDirectory(), readCatalogIndex()])
+  } catch (failure) { showError(failure) }
+}
+
+function moveBesideCard(event: DragEvent, target: CatalogEntry) {
+  const category = projectTree.value.find(node => node.id === target.group_id)
+  if (category) void moveToCategory(event, category, target)
+}
+
+const modalTitle = computed(() => {
+  if (modalKind.value === 'project') return '新建数据分类'
+  if (modalKind.value === 'online') return '在线导入星表'
+  if (modalKind.value === 'tasks') return '任务中心'
+  if (modalKind.value === 'resources') return '资源下载'
+  if (modalExisting.value) return `发布新版本 · ${modalExisting.value.entry.name}`
+  const target = groups.value.find(group => group.id === modalGroupId.value)
+  return modalLockGroup.value && target ? `导入星表 · ${target.name}` : '导入星表'
+})
+
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+let listRevision = 0, indexRevision = 0, detailRevision = 0
+
+function parseMode(value: unknown): WorkspaceMode {
+  if (value === 'sql' || value === 'region' || value === 'match') return value
+  return 'directory'
+}
+
+function showError(failure: unknown) {
+  error.value = failure instanceof Error ? failure.message : '操作未完成，请重试。'
+}
+
+async function readCatalogIndex() {
+  const revision = ++indexRevision
+  try {
+    const items: CatalogEntry[] = []
+    for (let indexPage = 1; indexPage <= 1000; indexPage++) {
+      const res = await catalogsApi.list({ asset_type: 'catalog', page: indexPage })
+      if (revision !== indexRevision) return
+      items.push(...res.items)
+      if (!res.has_more) break
+    }
+    allCatalogEntries.value = items
+  } catch { /* Ignore background catalog tool preload error */ }
+}
+
+async function readDirectory() {
+  const revision = ++listRevision
+  loading.value = true
+  try {
+    const result = await catalogsApi.list({
+      group_id: filterCategoryId.value || undefined,
+      asset_type: 'catalog',
+      band: filterBand.value || undefined,
+      ra_deg: activeCone.value?.ra_deg,
+      dec_deg: activeCone.value?.dec_deg,
+      radius_deg: activeCone.value?.radius_deg,
+      page: page.value,
+    })
+    if (revision === listRevision) {
+      directory.value = result
+    }
+  } catch (failure) {
+    if (revision === listRevision) showError(failure)
+  } finally { if (revision === listRevision) loading.value = false }
+}
+
+async function readDetail(id: string, version?: number) {
+  const revision = ++detailRevision
+  detail.value = null
+  if (!id) { loadingDetail.value = false; return }
+  loadingDetail.value = true
+  try {
+    const result = await catalogsApi.detail(id, version)
+    if (revision === detailRevision) {
+      detail.value = result
+      if (result.entry.asset_type === 'catalog') {
+        sqlCatalogId.value = result.entry.id
+        sqlVersion.value = result.data.version
+      }
+    }
+  } catch (failure) {
+    if (revision === detailRevision) showError(failure)
+  } finally { if (revision === detailRevision) loadingDetail.value = false }
+}
+
+watch([filterBand, filterCategoryId, activeCone], () => {
+  if (page.value === 1) void readDirectory()
+  else page.value = 1
+})
+watch(page, readDirectory, { immediate: true })
+watch(() => route.query.mode, value => {
+  mode.value = parseMode(value)
+  if (mode.value !== 'directory' && !allCatalogEntries.value.length) void readCatalogIndex()
+})
+watch([catalogId, () => route.query.version], ([id, value]) => {
+  const version = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : undefined
+  if (!route.query.mode) mode.value = 'directory'
+  if (id) {
+    sqlCatalogId.value = id
+    sqlVersion.value = version
+  }
+  void readDetail(id, version)
+}, { immediate: true })
+
+async function resolveTargetName() {
+  const name = targetQuery.value.trim()
+  if (!name || resolvingTarget.value) return
+  resolvingTarget.value = true
+  error.value = ''
+  try {
+    const res = await catalogsApi.resolveTarget(name)
+    resolvedTarget.value = res
+    skyRa.value = res.ra_deg.toFixed(5)
+    skyDec.value = res.dec_deg.toFixed(5)
+    applySkyCone(true)
+    toast.value = `已从 SIMBAD 解析 ${res.main_id}（RA ${res.ra_deg.toFixed(4)}°, Dec ${res.dec_deg.toFixed(4)}°）`
+  } catch (failure) {
+    showError(failure)
+  } finally {
+    resolvingTarget.value = false
+  }
+}
+
+function applySkyCone(fromTarget = false) {
+  const raText = trimNumericInput(skyRa.value)
+  const decText = trimNumericInput(skyDec.value)
+  const radText = trimNumericInput(skyRadiusArcmin.value)
+  if (!raText || !decText) {
+    showError(new Error('请先输入 RA 与 Dec 坐标。'))
+    return
+  }
+  const ra = Number(raText)
+  const dec = Number(decText)
+  const radArcmin = radText ? Number(radText) : 30
+  if (!Number.isFinite(ra) || ra < 0 || ra >= 360 || !Number.isFinite(dec) || dec < -90 || dec > 90) {
+    showError(new Error('请输入合法的 ICRS 坐标：赤经 [0, 360)，赤纬 [-90, 90]。'))
+    return
+  }
+  if (!Number.isFinite(radArcmin) || radArcmin <= 0 || radArcmin > 10800) {
+    showError(new Error('查询半径须大于 0 且不超过 10800 角分（180°）。'))
+    return
+  }
+  if (!fromTarget) resolvedTarget.value = null
+  error.value = ''
+  activeCone.value = {
+    ra_deg: ra,
+    dec_deg: dec,
+    radius_deg: Number((radArcmin / 60.0).toFixed(6)),
+  }
+}
+
+function clearSkyCone() {
+  targetQuery.value = ''
+  resolvedTarget.value = null
+  skyRa.value = ''
+  skyDec.value = ''
+  activeCone.value = null
+}
+
+function clearAllFilters() {
+  filterBand.value = ''
+  filterCategoryId.value = ''
+  clearSkyCone()
+}
+
+function closeProjectMenu(restoreFocus = false) {
+  if (!projectMenuId.value) return
+  projectMenuId.value = ''
+  if (restoreFocus && projectMenuTrigger) {
+    const trigger = projectMenuTrigger
+    void nextTick(() => trigger.focus({ preventScroll: true }))
+  }
+}
+
+async function openProjectMenu(event: MouseEvent, id: string) {
+  const trigger = event.currentTarget as HTMLButtonElement
+  if (projectMenuId.value === id) {
+    closeProjectMenu(true)
+    return
+  }
+  projectMenuTrigger = trigger
+  projectMenuId.value = id
+  const rect = trigger.getBoundingClientRect()
+  const approxW = 196
+  const approxH = 180
+  const left = Math.max(10, Math.min(rect.right - approxW, window.innerWidth - approxW - 10))
+  const top = rect.bottom + approxH + 12 <= window.innerHeight
+    ? rect.bottom + 6
+    : Math.max(10, rect.top - approxH - 6)
+  projectMenuPosition.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` }
+  await nextTick()
+  const menuEl = projectMenuRef.value
+  if (menuEl) {
+    const mRect = menuEl.getBoundingClientRect()
+    const adjLeft = Math.max(10, Math.min(rect.right - mRect.width, window.innerWidth - mRect.width - 10))
+    const adjTop = rect.bottom + mRect.height + 12 <= window.innerHeight
+      ? rect.bottom + 6
+      : Math.max(10, rect.top - mRect.height - 6)
+    projectMenuPosition.value = { left: `${Math.round(adjLeft)}px`, top: `${Math.round(adjTop)}px` }
+    menuEl.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus({ preventScroll: true })
+  }
+}
+
+function handleProjectMenuKey(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeProjectMenu(true)
+    return
+  }
+  if (event.key === 'Tab') {
+    closeProjectMenu(false)
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const items = Array.from(projectMenuRef.value?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]') || [])
+    if (!items.length) return
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = event.key === 'ArrowDown' ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length
+    items[next]?.focus({ preventScroll: true })
+  }
+}
+
+function handleOutsideMenuPointer(event: PointerEvent) {
+  if (!projectMenuId.value) return
+  const target = event.target as Node | null
+  if (target && !projectMenuRef.value?.contains(target) && !projectMenuTrigger?.contains(target)) {
+    closeProjectMenu(false)
+  }
+}
+
+function handleViewportDismiss() {
+  if (projectMenuId.value) closeProjectMenu(false)
+}
+
+onMounted(() => {
+  void readCatalogIndex()
+  void catalogsApi.tasks()
+    .then(list => { activeTaskCount.value = list.filter(task => task.state === 'queued' || task.state === 'running').length })
+    .catch(() => {})
+  document.addEventListener('pointerdown', handleOutsideMenuPointer, true)
+  window.addEventListener('resize', handleViewportDismiss, { passive: true })
+  window.addEventListener('scroll', handleViewportDismiss, { capture: true, passive: true })
+})
+onBeforeUnmount(() => {
+  clearTimeout(copyTimer)
+  clearTimeout(categoryExpandTimer)
+  listRevision++
+  indexRevision++
+  detailRevision++
+  document.removeEventListener('pointerdown', handleOutsideMenuPointer, true)
+  window.removeEventListener('resize', handleViewportDismiss)
+  window.removeEventListener('scroll', handleViewportDismiss, true)
+})
+
+function goOverview(projectFilterId = '') {
+  mode.value = 'directory'
+  selectedProjectId.value = projectFilterId
+  filterCategoryId.value = projectFilterId
+  if (route.path !== '/catalogs' || route.query.mode || route.query.version) {
+    void router.push({ path: '/catalogs' })
+  }
+}
+
+function isProjectExpanded(id: string) {
+  return Boolean(expandedProjects.value[id])
+}
+
+function setProjectExpanded(id: string, expanded: boolean) {
+  expandedProjects.value = { ...expandedProjects.value, [id]: expanded }
+  saveExpandedProjects(expandedProjects.value)
+}
+
+function toggleProjectCollapse(id: string) {
+  setProjectExpanded(id, !isProjectExpanded(id))
+}
+
+function focusProject(id: string) {
+  goOverview(id)
+}
+
+async function openProjectAction(kind: 'rename' | 'delete', project: ProjectTreeNode) {
+  closeProjectMenu(false)
+  projectActionKind.value = kind
+  projectActionTarget.value = project
+  renameDraft.value = project.name
+  await nextTick()
+  if (projectActionDialog.value && !projectActionDialog.value.open) {
+    projectActionDialog.value.showModal()
+  }
+}
+
+function closeProjectAction() {
+  if (projectActionBusy.value) return
+  if (projectActionDialog.value?.open) projectActionDialog.value.close()
+  projectActionKind.value = null
+  projectActionTarget.value = null
+  renameDraft.value = ''
+}
+
+async function submitProjectAction() {
+  if (projectActionBusy.value || !projectActionTarget.value || !projectActionKind.value) return
+  const target = projectActionTarget.value
+  const kind = projectActionKind.value
+  projectActionBusy.value = true
+  try {
+    if (kind === 'rename') {
+      const nextName = renameDraft.value.trim()
+      if (!nextName || nextName === target.name) {
+        projectActionBusy.value = false
+        closeProjectAction()
+        return
+      }
+      await catalogsApi.renameGroup(target.id, nextName)
+      toast.value = `已将分类重命名为「${nextName}」。`
+      if (detail.value?.entry.group_id === target.id) {
+        void readDetail(detail.value.entry.id, detail.value.data.version)
+      }
+    } else {
+      await catalogsApi.deleteGroup(target.id)
+      toast.value = `已删除数据分类「${target.name}」。`
+      if (selectedProjectId.value === target.id) selectedProjectId.value = ''
+      if (filterCategoryId.value === target.id) filterCategoryId.value = ''
+      const nextExpanded = { ...expandedProjects.value }
+      delete nextExpanded[target.id]
+      expandedProjects.value = nextExpanded
+      saveExpandedProjects(nextExpanded)
+    }
+    projectActionBusy.value = false
+    closeProjectAction()
+    void readDirectory()
+    void readCatalogIndex()
+  } catch (failure) {
+    projectActionBusy.value = false
+    showError(failure)
+  }
+}
+
+function selectToolMode(next: 'sql' | 'region' | 'match') {
+  if (mode.value === next) {
+    mode.value = 'directory'
+    if (route.query.mode) {
+      const query = { ...route.query }
+      delete query.mode
+      void router.replace({ path: route.path, query })
+    }
+    return
+  }
+  if (!allCatalogEntries.value.length) void readCatalogIndex()
+  mode.value = next
+  if (route.query.mode !== next) {
+    void router.replace({ path: route.path, query: { ...route.query, mode: next } })
+  }
+}
+
+function openCatalog(id: string, version?: number) {
+  mode.value = 'directory'
+  return router.push({ path: `/catalogs/${id}`, query: version ? { version } : {} })
+}
+
+function handleDirectoryClick(entry: CatalogEntry) {
+  if (mode.value === 'sql' && entry.asset_type === 'catalog') {
+    sqlCatalogId.value = entry.id
+    sqlVersion.value = undefined
+    return
+  }
+  if ((mode.value === 'region' || mode.value === 'match') && entry.asset_type === 'catalog') {
+    comparisonRef.value?.toggleFromSidebar(entry)
+    return
+  }
+  void openCatalog(entry.id)
+}
+
+async function openToolForProject(next: 'region' | 'match', projectId: string) {
+  toolProjectId.value = projectId
+  mode.value = next
+  if (route.query.mode !== next) {
+    void router.replace({ path: route.path, query: { ...route.query, mode: next } })
+  }
+  await nextTick()
+  comparisonRef.value?.applyProject(projectId)
+}
+
+function openSqlFor(id?: string, version?: number) {
+  if (id) {
+    sqlCatalogId.value = id
+    sqlVersion.value = version
+  } else if (detail.value && detail.value.entry.asset_type === 'catalog') {
+    sqlCatalogId.value = detail.value.entry.id
+    sqlVersion.value = detail.value.data.version
+  }
+  mode.value = 'sql'
+  if (route.query.mode !== 'sql') {
+    void router.replace({ path: route.path, query: { ...route.query, mode: 'sql' } })
+  }
+}
+
+function handleSqlCatalogSelect(id: string, version?: number) {
+  sqlCatalogId.value = id
+  sqlVersion.value = version
+}
+
+async function openModal(kind: ModalKind, groupIdValue?: string, existingDetail: CatalogDetail | null = null) {
+  modalKind.value = kind
+  modalLockGroup.value = Boolean(groupIdValue)
+  modalGroupId.value = groupIdValue || existingDetail?.entry.group_id || ''
+  modalExisting.value = existingDetail
+  modalNonce.value++
+  await nextTick()
+  if (modalDialog.value && !modalDialog.value.open) {
+    modalDialog.value.showModal()
+  }
+}
+
+function closeModal() {
+  if (modalDialog.value?.open) modalDialog.value.close()
+  modalKind.value = null
+  modalExisting.value = null
+}
+
+async function copyQueryKey(key: string) {
+  try {
+    await navigator.clipboard.writeText(`cat.${key}`)
+    copiedKey.value = true
+    clearTimeout(copyTimer)
+    copyTimer = setTimeout(() => { copiedKey.value = false }, 1600)
+  } catch { /* Ignore clipboard unavailability */ }
+}
+
+async function published(value: CatalogDetail) {
+  closeModal()
+  toast.value = `已发布，当前查看第 ${value.data.version} 版。`
+  void readDirectory()
+  void readCatalogIndex()
+  await openCatalog(value.entry.id, value.data.version)
+}
+
+function handleCollectionCreated(created: CatalogGroup) {
+  closeModal()
+  selectedProjectId.value = created.id
+  filterCategoryId.value = created.id
+  setProjectExpanded(created.id, true)
+  void readDirectory()
+}
+
+async function updateDetailView() {
+  if (detail.value) await readDetail(detail.value.entry.id, detail.value.data.version)
+  void readDirectory()
+  void readCatalogIndex()
+  toast.value = '已更新数据设置。'
+}
+
+async function archive() {
+  await router.push('/catalogs')
+  void readDirectory()
+  void readCatalogIndex()
+  toast.value = '已归档该天文数据。'
+}
+
+function bandLabel(band: string): string {
+  return BAND_LABELS[band] || band
+}
+</script>
+
+<template>
+  <div class="workbench workspace-panes catalog-workspace">
+    <WorkspaceHeader title="天文数据库" />
+    <div
+      class="catalog-layout"
+      :style="sidebarWidth === null ? undefined : { '--catalog-sidebar-width': `${sidebarWidth}px` }"
+      :data-resizing="resizingSidebar ? 'left' : undefined"
+    >
+      <aside ref="sidebarRef" class="catalog-directory" aria-label="天文数据库目录" :aria-busy="loading">
+        <div class="catalog-sidebar-body">
+          <div class="catalog-sidebar-head">
+            <button
+              type="button"
+              class="catalog-sidebar-title catalog-sidebar-home"
+              title="返回天文数据库检索首页"
+              @click="goOverview('')"
+            >
+              <span class="catalog-sidebar-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
+                  <path d="M4.5 5.5v6.5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V5.5" />
+                  <path d="M4.5 12v6.5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V12" />
+                </svg>
+              </span>
+              <h1>天文数据库</h1>
+            </button>
+          </div>
+
+          <div v-if="isAdmin" class="catalog-search-wrap">
+            <div class="catalog-sidebar-actions">
+              <button
+                type="button"
+                class="catalog-sidebar-action-btn is-accent"
+                @click="openModal('import')"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+                  <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                </svg>
+                <span>导入星表</span>
+              </button>
+              <button
+                type="button"
+                class="catalog-sidebar-action-btn"
+                @click="openModal('project')"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 7V5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+                  <path d="M12 10v6M9 13h6" />
+                </svg>
+                <span>新建分类</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="catalog-directory-scroll">
+            <div v-if="loading && !directory" class="catalog-skeleton-stack" aria-hidden="true">
+              <div class="catalog-skeleton-item" />
+              <div class="catalog-skeleton-item" />
+              <div class="catalog-skeleton-item" />
+            </div>
+
+            <template v-else-if="directory">
+              <div v-if="!projectTree.length && !loading" class="catalog-sidebar-empty">
+                <p class="ui-empty-inline">当前数据库暂无已发布星表。</p>
+              </div>
+
+              <div v-else class="catalog-tree" role="tree" aria-label="按分类组织的星表目录">
+                <section
+                  v-for="project in projectTree"
+                  :key="project.id"
+                  class="catalog-tree-group"
+                  :class="{ 'is-focused': !catalogId && mode === 'directory' && selectedProjectId === project.id }"
+                >
+                  <div
+                    class="catalog-tree-project-row"
+                    :class="{ 'catalog-category-drop-target': categoryDropTarget === project.id }"
+                    @dragover="allowCategoryDrop($event, project.id)"
+                    @dragleave="leaveDropTarget($event, () => { categoryDropTarget = '' })"
+                    @drop="moveToCategory($event, project)"
+                  >
+                    <button
+                      type="button"
+                      class="catalog-tree-toggle"
+                      :aria-expanded="isProjectExpanded(project.id)"
+                      :aria-label="`${isProjectExpanded(project.id) ? '收起' : '展开'} ${project.name}`"
+                      @click="toggleProjectCollapse(project.id)"
+                    >
+                      <svg :class="{ 'is-collapsed': !isProjectExpanded(project.id) }" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="m7 10 5 5 5-5" />
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      class="catalog-tree-project-btn"
+                      :aria-pressed="!catalogId && mode === 'directory' && selectedProjectId === project.id"
+                      @click="focusProject(project.id)"
+                    >
+                      <svg class="catalog-tree-folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 7V5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+                      </svg>
+                      <span class="catalog-tree-project-name">{{ project.name }}</span>
+                    </button>
+
+                    <button
+                      v-if="project.id !== uncategorizedId && (isAdmin || project.items.some(e => e.asset_type === 'catalog'))"
+                      type="button"
+                      class="catalog-tree-more"
+                      :aria-label="`分类操作：${project.name}`"
+                      aria-haspopup="menu"
+                      :aria-expanded="projectMenuId === project.id"
+                      @click.stop="openProjectMenu($event, project.id)"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="5" cy="12" r="1.6" />
+                        <circle cx="12" cy="12" r="1.6" />
+                        <circle cx="19" cy="12" r="1.6" />
+                      </svg>
+                    </button>
+                  </div>
+
+                  <div
+                    class="catalog-tree-disclosure"
+                    :class="{ 'is-open': isProjectExpanded(project.id) }"
+                    :inert="!isProjectExpanded(project.id)"
+                    :aria-hidden="!isProjectExpanded(project.id)"
+                  >
+                    <div class="catalog-tree-disclosure-inner">
+                      <ul class="catalog-tree-children">
+                        <li v-if="!project.items.length" class="catalog-tree-empty-leaf">暂无星表</li>
+                        <li
+                          v-for="entry in project.items" :key="entry.id"
+                          :class="entryDropTarget?.id === entry.id ? `catalog-drop-${entryDropTarget.placement}` : undefined"
+                          @dragover.stop="allowEntryDrop($event, entry)"
+                          @dragleave="leaveDropTarget($event, () => { entryDropTarget = null })"
+                          @drop.stop="moveToCategory($event, project, entry)"
+                        >
+                          <button
+                            type="button"
+                            class="catalog-directory-item"
+                            :aria-pressed="isSidebarCatalogActive(entry.id)"
+                            :draggable="entry.can_manage"
+                            @dragstart="startCategoryDrag($event, entry)"
+                            @dragend="stopCategoryDrag"
+                            @click="handleDirectoryClick(entry)"
+                          >
+                            <span class="catalog-dir-top">
+                              <strong>{{ entry.name }}</strong>
+                              <span class="ui-pill ui-pill-neutral catalog-ver-pill">v{{ entry.latest_version }}</span>
+                            </span>
+                            <span class="catalog-dir-sub">
+                              <code>cat.{{ entry.key }}</code>
+                              <template v-if="entry.facility"> · {{ entry.facility }}</template>
+                            </span>
+                          </button>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </template>
+          </div>
+
+          <div v-if="directory && (page > 1 || directory.has_more)" class="catalog-sidebar-footer">
+            <button type="button" :disabled="loading || page <= 1" @click="page--">上一页</button>
+            <small>第 {{ page }} 页</small>
+            <button type="button" :disabled="loading || !directory.has_more" @click="page++">下一页</button>
+          </div>
+        </div>
+        <footer class="workspace-account-footer"><WorkspaceAccountMenu /></footer>
+      </aside>
+
+      <div
+        class="workbench-resizer catalog-sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="拖拽调整左侧边栏宽度（双击恢复默认）"
+        title="拖拽调整左侧边栏宽度，双击恢复默认"
+        tabindex="0"
+        @pointerdown="startSidebarResize"
+        @dblclick="resetSidebarResize"
+        @keydown.left.prevent="stepSidebarResize(-20)"
+        @keydown.right.prevent="stepSidebarResize(20)"
+        @keydown.home.prevent="resetSidebarResize"
+      />
+
+      <main class="catalog-shell" :aria-busy="loadingDetail">
+        <header class="workspace-pane-header catalog-pane-header">
+          <div class="ui-segmented catalog-segmented" role="tablist" aria-label="数据库分析工具">
+            <button
+              v-for="item in toolModes"
+              :key="item.value"
+              type="button"
+              role="tab"
+              :aria-selected="mode === item.value"
+              :aria-pressed="mode === item.value"
+              @click="selectToolMode(item.value)"
+            >
+              <svg v-if="item.value === 'sql'" class="catalog-tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <polyline points="4 17 10 11 4 5" />
+                <line x1="12" y1="19" x2="20" y2="19" />
+              </svg>
+              <svg v-else-if="item.value === 'region'" class="catalog-tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="8" />
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+              </svg>
+              <svg v-else class="catalog-tab-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="8.5" cy="12" r="5.5" />
+                <circle cx="15.5" cy="12" r="5.5" />
+              </svg>
+              <span>{{ item.label }}</span>
+            </button>
+          </div>
+
+          <div class="catalog-pane-context">
+            <button type="button" class="button-secondary catalog-mini-btn catalog-task-btn" @click="openModal('tasks')">
+              <span>任务中心</span>
+              <span v-if="activeTaskCount" class="catalog-task-badge">{{ activeTaskCount }}</span>
+            </button>
+            <button type="button" class="button-secondary catalog-mini-btn" @click="openModal('resources')">资源下载</button>
+            <template v-if="mode === 'directory' && detail">
+              <button type="button" class="catalog-back-overview-btn" @click="goOverview('')">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+                <span>返回全库</span>
+              </button>
+              <button
+                type="button"
+                class="catalog-key-chip"
+                :title="'点击复制标识 ' + (detail.entry.asset_type === 'catalog' ? 'cat.' : '') + detail.entry.key"
+                @click="copyQueryKey(detail.entry.key)"
+              >
+                <code>{{ detail.entry.asset_type === 'catalog' ? `cat.${detail.entry.key}` : detail.entry.key }}</code>
+                <span>{{ copiedKey ? '已复制' : '复制' }}</span>
+              </button>
+            </template>
+            <button
+              v-else-if="mode !== 'directory' || selectedProjectId"
+              type="button"
+              class="catalog-back-overview-btn"
+              @click="goOverview('')"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+              <span>天文数据库</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="catalog-scroll" :class="{ 'is-tool-workbench': mode !== 'directory' }">
+          <template v-if="mode === 'directory'">
+            <div class="catalog-main">
+              <template v-if="detail">
+                <section class="ui-card catalog-card catalog-hero-card" aria-label="数据详情">
+                  <nav class="catalog-breadcrumb" aria-label="数据路径">
+                    <button type="button" class="catalog-crumb-link" @click="goOverview('')">天文数据库</button>
+                    <span aria-hidden="true">/</span>
+                    <button type="button" class="catalog-crumb-link" @click="focusProject(detail.entry.group_id)">
+                      {{ groupLabel(detail.entry.group_name) }}
+                    </button>
+                    <span aria-hidden="true">/</span>
+                    <span class="catalog-crumb-current">{{ detail.entry.name }}</span>
+                  </nav>
+
+                  <div class="catalog-heading">
+                    <div class="catalog-title-block">
+                      <div class="catalog-title-row">
+                        <h2>{{ detail.entry.name }}</h2>
+                        <span class="ui-pill ui-pill-accent">{{ groupLabel(detail.entry.group_name) }}</span>
+                      </div>
+                      <p class="catalog-desc">{{ detail.entry.description }}</p>
+                    </div>
+                    <div class="catalog-actions">
+                      <UiSelect
+                        :model-value="detail.data.version"
+                        :options="versionOptions"
+                        variant="compact"
+                        aria-label="星表版本"
+                        @update:model-value="version => openCatalog(catalogId, version)"
+                      />
+                    </div>
+                  </div>
+
+                  <div class="ui-kpi-grid catalog-kpi-grid">
+                    <article class="ui-kpi-card">
+                      <span class="ui-kpi-label">查询表名</span>
+                      <b class="ui-kpi-value catalog-kpi-mono">cat.{{ detail.entry.key }}</b>
+                      <span class="ui-kpi-sub">只读 SQL / ADQL 标识</span>
+                    </article>
+                    <article class="ui-kpi-card">
+                      <span class="ui-kpi-label">数据规模</span>
+                      <b class="ui-kpi-value">{{ detail.data.row_count.toLocaleString('zh-CN') }} 行</b>
+                      <span class="ui-kpi-sub">{{ detail.data.columns?.length ?? 0 }} 列 · {{ detail.data.format.toUpperCase() }}</span>
+                    </article>
+                    <article class="ui-kpi-card">
+                      <span class="ui-kpi-label">参考系与历元</span>
+                      <b class="ui-kpi-value">{{ detail.data.coordinate_frame || '未知' }}</b>
+                      <span class="ui-kpi-sub">参考历元 {{ detail.data.reference_epoch || '未知' }}</span>
+                    </article>
+                    <article class="ui-kpi-card">
+                      <span class="ui-kpi-label">源编号与坐标</span>
+                      <b class="ui-kpi-value catalog-kpi-mono">{{ detail.data.source_id_column }}</b>
+                      <span class="ui-kpi-sub">
+                        {{ detail.data.coordinates ? `${detail.data.coordinates.longitude} / ${detail.data.coordinates.latitude} (deg)` : '未登记天区坐标' }}
+                      </span>
+                    </article>
+                  </div>
+
+                  <div class="ui-pill-list catalog-meta-pills">
+                    <span class="ui-pill ui-pill-ads">{{ detail.data.institution }} · {{ detail.data.source_table }}</span>
+                    <span v-if="detail.entry.band" class="ui-pill ui-pill-neutral">{{ bandLabel(detail.entry.band) }}</span>
+                    <span v-if="detail.entry.facility" class="ui-pill ui-pill-neutral">{{ detail.entry.facility }}</span>
+                    <span v-if="detail.entry.icrs_ra !== null && detail.entry.icrs_ra !== undefined" class="ui-pill ui-pill-mono">
+                      中心 {{ detail.entry.icrs_ra.toFixed(2) }}°, {{ detail.entry.icrs_dec?.toFixed(2) }}°<template v-if="detail.entry.radius_deg"> · 半径 {{ formatSkyRadius(detail.entry.radius_deg) }}</template>
+                    </span>
+                    <span class="ui-pill ui-pill-neutral">日期 {{ detail.data.collected_on }}</span>
+                    <span v-if="detail.entry.policy.allow_download" class="ui-pill ui-pill-success">允许导出下载</span>
+                    <span v-if="detail.entry.policy.allow_copy" class="ui-pill ui-pill-gaia">允许送入个人项目</span>
+                    <span v-if="detail.entry.policy.allow_model_summary" class="ui-pill ui-pill-compute">允许 AI 读取摘要</span>
+                    <span v-for="tag in detail.entry.tags" :key="tag" class="ui-pill ui-pill-neutral"># {{ tag }}</span>
+                  </div>
+
+                  <ul v-if="detail.data.warnings?.length" class="catalog-warnings">
+                    <li v-for="warning in detail.data.warnings" :key="warning">{{ warning }}</li>
+                  </ul>
+
+                  <div class="catalog-disclosures">
+                    <details class="catalog-disclosure">
+                      <summary>来源引用、取数条件与文件校验</summary>
+                      <div class="catalog-disclosure-body">
+                        <dl class="catalog-provenance">
+                          <div><dt>引用</dt><dd>{{ detail.data.citation }}</dd></div>
+                          <div><dt>覆盖范围与观测条件</dt><dd>{{ detail.data.coverage }}</dd></div>
+                          <div><dt>原始文件 SHA-256</dt><dd><code>{{ detail.data.sha256 }}</code></dd></div>
+                        </dl>
+                        <a
+                          v-if="detail.data.source_url"
+                          class="catalog-inline-link"
+                          :href="detail.data.source_url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          打开原始档案说明 ↗
+                        </a>
+                      </div>
+                    </details>
+
+                    <details v-if="detail.data.columns?.length" class="catalog-disclosure">
+                      <summary>字段字典（{{ detail.data.columns.length }} 列）</summary>
+                      <div class="catalog-disclosure-body">
+                        <div class="catalog-table-wrap" tabindex="0" aria-label="字段字典">
+                          <table class="catalog-data-table">
+                            <thead>
+                              <tr>
+                                <th scope="col">字段</th>
+                                <th scope="col">类型</th>
+                                <th scope="col">单位</th>
+                                <th scope="col">说明</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr v-for="field in detail.data.columns" :key="field.name">
+                                <th scope="row"><code>{{ field.name }}</code></th>
+                                <td><span class="ui-pill ui-pill-mono">{{ field.dtype }}</span></td>
+                                <td>{{ field.unit || '—' }}</td>
+                                <td>{{ field.description || '—' }}</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </details>
+
+                    <details v-if="detail.entry.can_manage" class="catalog-disclosure">
+                      <summary>管理员维护 · 策略、元信息与版本管理</summary>
+                      <div class="catalog-disclosure-body">
+                        <CatalogPolicyActions
+                          :detail="detail"
+                          :groups="groups"
+                          @error="showError"
+                          @notice="toast = $event"
+                          @changed="updateDetailView"
+                          @publish="openModal('import', detail.entry.group_id, detail)"
+                          @archived="archive"
+                        />
+                      </div>
+                    </details>
+                  </div>
+                </section>
+
+                <CatalogQueryPane
+                  :key="`${detail.entry.id}:${detail.data.version}`"
+                  :detail="detail"
+                  @error="showError"
+                  @notice="toast = $event"
+                />
+              </template>
+
+              <!-- Unified Global Catalog Discovery Portal -->
+              <section v-else class="ui-card catalog-card catalog-overview-card" aria-label="天文星表目录">
+                <header class="catalog-dir-header">
+                  <div class="catalog-dir-header-left">
+                    <span class="catalog-section-icon is-accent" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <ellipse cx="12" cy="5.5" rx="7.5" ry="3" />
+                        <path d="M4.5 5.5v6.5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V5.5" />
+                        <path d="M4.5 12v6.5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V12" />
+                      </svg>
+                    </span>
+                    <div class="catalog-dir-title-wrap">
+                      <div class="catalog-dir-title-row">
+                        <h2>{{ activeSelectedCollection ? activeSelectedCollection.name : '天文数据库' }}</h2>
+                        <span class="ui-pill ui-pill-neutral">{{ groups.filter(group => group.id !== uncategorizedId).length }} 个分类</span>
+                        <span class="ui-pill ui-pill-accent">{{ totalCatalogCount }} 张星表</span>
+                      </div>
+                      <p class="catalog-section-sub">
+                        全库星表开放只读检索。支持输入天体名或天区坐标一键查找匹配星表，管理员统一负责星表入库与分类维护。
+                      </p>
+                    </div>
+                  </div>
+</header>
+
+                <!-- Sky-Cone + Target-Name Aggregated Search -->
+                <div class="catalog-sky-search-bar">
+                  <form class="catalog-target-resolver" @submit.prevent="resolveTargetName">
+                    <label class="catalog-sky-field catalog-sky-target">
+                      <span>天体名称</span>
+                      <input
+                        v-model="targetQuery"
+                        type="text"
+                        placeholder="如 M45、M67、NGC 752"
+                        maxlength="128"
+                      />
+                    </label>
+                    <button type="submit" class="button-secondary catalog-mini-btn" :disabled="resolvingTarget || !targetQuery.trim()">
+                      {{ resolvingTarget ? '解析中…' : '解析并搜索' }}
+                    </button>
+                  </form>
+
+                  <form class="catalog-sky-coords" novalidate @submit.prevent="applySkyCone()">
+                    <label class="catalog-sky-field">
+                      <span>RA (°)</span>
+                      <input v-model="skyRa" type="number" step="any" min="0" max="360" placeholder="0–360" />
+                    </label>
+                    <label class="catalog-sky-field">
+                      <span>Dec (°)</span>
+                      <input v-model="skyDec" type="number" step="any" min="-90" max="90" placeholder="-90–90" />
+                    </label>
+                    <label class="catalog-sky-field catalog-sky-radius">
+                      <span>半径 (′)</span>
+                      <input v-model="skyRadiusArcmin" type="number" step="any" min="0.01" max="10800" />
+                    </label>
+                    <button type="submit" class="button-primary catalog-mini-btn" :disabled="!canApplySkyCone">
+                      天区检索
+                    </button>
+                    <button v-if="activeCone" type="button" class="button-secondary catalog-mini-btn" @click="clearSkyCone">
+                      清除天区
+                    </button>
+                  </form>
+                </div>
+
+                <div v-if="resolvedTarget || activeCone" class="ui-pill-list">
+                  <span v-if="resolvedTarget" class="ui-pill ui-pill-ads">
+                    SIMBAD: {{ resolvedTarget.main_id }}
+                    <template v-if="resolvedTarget.otype"> · {{ resolvedTarget.otype }}</template>
+                    <template v-if="resolvedTarget.sp_type"> · {{ resolvedTarget.sp_type }}</template>
+                  </span>
+                  <span v-if="activeCone" class="ui-pill ui-pill-success">
+                    天区激活：({{ activeCone.ra_deg.toFixed(4) }}°, {{ activeCone.dec_deg.toFixed(4) }}°) · 半径 {{ (activeCone.radius_deg * 60).toFixed(1) }}′
+                  </span>
+                </div>
+
+                <!-- Faceted Filters: Collection + Band -->
+                <div class="catalog-facet-bar">
+                  <span class="ui-pill ui-pill-neutral">当前匹配 {{ displayedAssets.length }} 张星表</span>
+
+                  <div class="catalog-facet-selects">
+                    <UiSelect
+                      v-model="filterCategoryId"
+                      :options="groupFilterOptions"
+                      variant="compact"
+                      aria-label="按数据分类筛选"
+                    />
+                    <UiSelect
+                      v-model="filterBand"
+                      :options="BAND_OPTIONS"
+                      variant="compact"
+                      aria-label="按波段筛选"
+                    />
+                    <button
+                      v-if="filterBand || filterCategoryId || activeCone"
+                      type="button"
+                      class="button-secondary catalog-mini-btn"
+                      @click="clearAllFilters"
+                    >
+                      重置筛选
+                    </button>
+                  </div>
+                </div>
+
+                <p v-if="loadingDetail || (loading && !directory)" class="ui-empty-inline">正在检索天文数据库…</p>
+
+                <div v-else-if="displayedAssets.length" class="catalog-project-grid">
+                  <article
+                    v-for="entry in displayedAssets"
+                    :key="entry.id"
+                    class="catalog-project-card"
+                    :class="entryDropTarget?.id === entry.id ? `catalog-drop-${entryDropTarget.placement}` : undefined"
+                    :draggable="entry.can_manage"
+                    @dragstart="startCategoryDrag($event, entry)"
+                    @dragend="stopCategoryDrag"
+                    @dragover.stop="filterCategoryId && allowEntryDrop($event, entry)"
+                    @dragleave="leaveDropTarget($event, () => { entryDropTarget = null })"
+                    @drop.stop="filterCategoryId && moveBesideCard($event, entry)"
+                  >
+                    <button
+                      type="button"
+                      class="catalog-project-card-body"
+                      @click="openCatalog(entry.id)"
+                    >
+                      <div class="catalog-project-card-top">
+                        <strong class="catalog-project-card-name">{{ entry.name }}</strong>
+                        <span class="ui-pill ui-pill-neutral catalog-ver-pill">v{{ entry.latest_version }}</span>
+                      </div>
+
+                      <p class="catalog-asset-desc">{{ entry.description }}</p>
+
+                      <div class="ui-pill-list catalog-asset-meta-pills">
+                        <span class="ui-pill ui-pill-neutral">{{ groupLabel(entry.group_name) }}</span>
+                        <span v-if="entry.band" class="ui-pill ui-pill-neutral">{{ bandLabel(entry.band) }}</span>
+                        <span v-if="entry.facility" class="ui-pill ui-pill-ads">{{ entry.facility }}</span>
+                        <span v-if="entry.icrs_ra !== null && entry.icrs_ra !== undefined" class="ui-pill ui-pill-mono">
+                          {{ entry.icrs_ra.toFixed(2) }}°, {{ entry.icrs_dec?.toFixed(2) }}°
+                        </span>
+                        <span v-if="entry.radius_deg" class="ui-pill ui-pill-mono">
+                          半径 {{ formatSkyRadius(entry.radius_deg) }}
+                        </span>
+                      </div>
+                    </button>
+
+                    <footer class="catalog-project-card-foot">
+                      <code class="catalog-project-key-pill">cat.{{ entry.key }}</code>
+                    </footer>
+                  </article>
+                </div>
+
+                <div v-else class="catalog-overview-empty">
+                  <p class="ui-empty-inline">
+                    {{ filterBand || filterCategoryId || activeCone
+                      ? '当前组合筛选条件下没有匹配的星表，可尝试放大天区半径或重置筛选。'
+                      : `当前天文数据库尚无已发布星表。${isAdmin ? '可从侧栏导入星表。' : ''}` }}
+                  </p>
+                </div>
+              </section>
+            </div>
+          </template>
+
+          <CatalogSqlWorkbench
+            v-else-if="mode === 'sql'"
+            :entries="allCatalogEntries"
+            :active-catalog-id="sqlCatalogId || (detail?.entry.asset_type === 'catalog' ? catalogId : '')"
+            :active-version="sqlVersion"
+            :preferred-project-id="selectedProjectId || toolProjectId || detail?.entry.group_id || ''"
+            @error="showError"
+            @notice="toast = $event"
+            @select-catalog="handleSqlCatalogSelect"
+            @open-detail="(id, version) => openCatalog(id, version)"
+          />
+
+          <CatalogComparison
+            v-else
+            ref="comparisonRef"
+            workbench
+            :mode="mode"
+            :entries="allCatalogEntries"
+            :preferred-project-id="toolProjectId || selectedProjectId || detail?.entry.group_id || ''"
+            @error="showError"
+            @notice="toast = $event"
+            @selection-change="comparisonSelectedIds = $event"
+          />
+        </div>
+      </main>
+    </div>
+
+    <Teleport to="body">
+      <div
+        v-if="projectMenuTarget"
+        ref="projectMenuRef"
+        class="conversation-menu catalog-project-menu"
+        role="menu"
+        :aria-label="`分类操作：${projectMenuTarget.name}`"
+        :style="projectMenuPosition"
+        @keydown="handleProjectMenuKey"
+      >
+        <template v-if="isAdmin">
+          <button
+            type="button"
+            role="menuitem"
+            @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openModal('import', id) }"
+          >
+            <span aria-hidden="true">＋</span>导入星表到该分类
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            @click="openProjectAction('rename', projectMenuTarget)"
+          >
+            <span aria-hidden="true">✎</span>重命名分类
+          </button>
+          <div v-if="projectMenuTarget.items.some(e => e.asset_type === 'catalog')" class="conversation-menu-divider" role="separator" />
+        </template>
+        <template v-if="projectMenuTarget.items.some(e => e.asset_type === 'catalog')">
+          <button
+            type="button"
+            role="menuitem"
+            @click="() => { const first = projectMenuTarget!.items.find(e => e.asset_type === 'catalog')!; closeProjectMenu(false); openSqlFor(first.id) }"
+          >
+            <span aria-hidden="true">▸</span>SQL 查询分类星表
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openToolForProject('region', id) }"
+          >
+            <span aria-hidden="true">⊕</span>跨库天区查询
+          </button>
+          <button
+            v-if="projectMenuTarget.items.filter(e => e.asset_type === 'catalog').length >= 2"
+            type="button"
+            role="menuitem"
+            @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openToolForProject('match', id) }"
+          >
+            <span aria-hidden="true">∞</span>星表交叉匹配
+          </button>
+        </template>
+        <template v-if="isAdmin">
+          <div class="conversation-menu-divider" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            class="danger"
+            @click="openProjectAction('delete', projectMenuTarget)"
+          >
+            <span aria-hidden="true">×</span>删除分类
+          </button>
+        </template>
+      </div>
+
+      <dialog ref="projectActionDialog" class="catalog-modal-dialog" :aria-label="projectActionKind === 'rename' ? '重命名数据分类' : '删除数据分类'" @cancel.prevent="closeProjectAction">
+        <header class="catalog-modal-header">
+          <h2>{{ projectActionKind === 'rename' ? '重命名数据分类' : '删除数据分类' }}</h2>
+          <button type="button" class="catalog-modal-close" aria-label="关闭弹窗" :disabled="projectActionBusy" @click="closeProjectAction">×</button>
+        </header>
+        <form class="catalog-modal-body catalog-dialog-inner" @submit.prevent="submitProjectAction">
+          <template v-if="projectActionKind === 'rename'">
+            <label>
+              新分类名称
+              <input v-model.trim="renameDraft" maxlength="128" required autofocus :disabled="projectActionBusy" />
+            </label>
+            <small>重命名后该分类下的星表查询表名（cat.*）保持不变。</small>
+          </template>
+          <template v-else-if="projectActionTarget">
+            <p>确认删除数据分类 <strong>{{ projectActionTarget.name }}</strong>？</p>
+            <small>仅允许删除未包含星表或归档版本记录的空分类。</small>
+          </template>
+          <div class="catalog-actions catalog-dialog-actions">
+            <button type="button" :disabled="projectActionBusy" @click="closeProjectAction">取消</button>
+            <button
+              type="submit"
+              :class="projectActionKind === 'delete' ? 'button-danger' : 'button-primary'"
+              :disabled="projectActionBusy || (projectActionKind === 'rename' && !renameDraft.trim())"
+            >
+              {{ projectActionBusy ? '处理中…' : projectActionKind === 'rename' ? '保存名称' : '确认删除' }}
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog ref="modalDialog" class="catalog-modal-dialog" :class="{ 'is-wide': modalKind !== 'project' }" :aria-label="modalTitle" @cancel.prevent="closeModal">
+        <header class="catalog-modal-header">
+          <h2>{{ modalTitle }}</h2>
+          <button type="button" class="catalog-modal-close" aria-label="关闭弹窗" @click="closeModal">×</button>
+        </header>
+        <div class="catalog-modal-body">
+          <div v-if="modalKind === 'import' && !modalExisting" class="catalog-actions">
+            <button type="button" class="button-secondary" @click="modalKind = 'online'">从外部数据库导入</button>
+          </div>
+          <CatalogOnlineImport
+v-if="modalKind === 'online'" :groups="groups" @error="showError"
+            @submitted="modalKind = 'tasks'; toast = '已提交导入任务。'" />
+          <CatalogTaskCenter
+v-else-if="modalKind === 'tasks'" @error="showError"
+            @notice="toast = $event"
+            @count-change="activeTaskCount = $event"
+            @imported="() => { void readDirectory(); void readCatalogIndex() }" />
+          <CatalogResources v-else-if="modalKind === 'resources'" :can-manage="isAdmin" @error="showError" />
+          <CatalogManagement
+            v-else-if="modalKind === 'import' || modalKind === 'project'"
+            :key="`${modalKind}:${modalGroupId}:${modalExisting?.entry.id || ''}:${modalNonce}`"
+            embedded-dialog
+            :lock-group="modalLockGroup"
+            :only-section="modalKind"
+            :groups="groups"
+            :initial-group-id="modalGroupId"
+            :existing="modalExisting"
+            @error="showError"
+            @notice="toast = $event"
+            @changed="() => { void readDirectory(); void readCatalogIndex() }"
+            @project-created="handleCollectionCreated"
+            @published="published"
+          />
+        </div>
+      </dialog>
+    </Teleport>
+
+    <StatusNotice v-if="error" title="天文数据库操作未完成" :message="error" @dismiss="error = ''" />
+    <SuccessToast v-model:message="toast" />
+  </div>
+</template>

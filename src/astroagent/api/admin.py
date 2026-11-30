@@ -1,15 +1,17 @@
 """No public UI link; every operation also enforces server-side administrator rights."""
 
-from datetime import datetime
+import unicodedata
+from datetime import UTC, datetime, timedelta
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
 
 from astroagent.api.auth import Input, actor, runtime, source
 from astroagent.auth_access import administrator
 from astroagent.auth_mail_quota import MailQuotaUsage, mail_quota_usage
-from astroagent.auth_store import AUTH_LOCK
+from astroagent.auth_store import AUTH_LOCK, generate_invite_code, normalize_invite_code
 from astroagent.errors import ServiceError
 from astroagent.usage import AccountLimits, account_snapshot, limits_key
 
@@ -34,6 +36,54 @@ class ComputeCapacity(Input):
     worker_ready: bool
     queued: int
     active: int
+
+
+class InviteCreateInput(Input):
+    code: str = Field(default="", max_length=64)
+    max_uses: int | None = Field(default=1, ge=1, le=10000)
+    expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    note: str = Field(default="", max_length=120)
+
+
+class InviteCodeItem(BaseModel):
+    id: str
+    code: str
+    note: str
+    max_uses: int | None
+    used_count: int
+    status: Literal["active", "exhausted", "expired"]
+    expires_at: datetime | None
+    created_at: datetime
+    last_used_at: datetime | None
+
+
+def _clean_invite_note(raw: str) -> str:
+    cleaned = unicodedata.normalize("NFKC", raw or "").strip()
+    if any(unicodedata.category(c).startswith("C") for c in cleaned) or len(cleaned) > 120:
+        raise ServiceError(
+            400, "invalid_invite_note", "备注不能包含控制字符，且不超过 120 个字符。"
+        )
+    return cleaned
+
+
+def _serialize_invite(row: dict, now: datetime) -> dict:
+    if row["expires_at"] is not None and row["expires_at"] <= now:
+        status = "expired"
+    elif row["max_uses"] is not None and row["used_count"] >= row["max_uses"]:
+        status = "exhausted"
+    else:
+        status = "active"
+    return {
+        "id": row["id"],
+        "code": row["code_display"],
+        "note": row["note"],
+        "max_uses": row["max_uses"],
+        "used_count": row["used_count"],
+        "status": status,
+        "expires_at": row["expires_at"],
+        "created_at": row["created_at"],
+        "last_used_at": row["last_used_at"],
+    }
 
 
 def masked(address):
@@ -74,6 +124,11 @@ def overview(request: Request):
         mail = db.execute(
             "SELECT state,count(*) AS count FROM public.auth_outbox GROUP BY state"
         ).fetchall()
+        active_invites = db.execute(
+            "SELECT count(*) AS n FROM public.auth_invites "
+            "WHERE (expires_at IS NULL OR expires_at > now()) "
+            "AND (max_uses IS NULL OR used_count < max_uses)"
+        ).fetchone()["n"]
     return {
         "users": counts,
         "mail_configured": service.settings.mail_ready,
@@ -81,6 +136,7 @@ def overview(request: Request):
         "mail": mail,
         "mail_hour_limit": service.settings.mail_hour_limit,
         "registration_limit": service.settings.registration_limit,
+        "active_invites": active_invites,
     }
 
 
@@ -248,6 +304,121 @@ def retry(mail_id: UUID, request: Request):
             raise ServiceError(409, "mail_not_retryable", "该邮件不支持重试，请由用户重新申请。")
         service.store.audit(db, user["id"], "mail_retry", "queued", str(mail_id))
     return {"message": "已排入重试；不代表已送达。"}
+
+
+@router.get("/invites", response_model=list[InviteCodeItem])
+def list_invites(request: Request, page: int = Query(default=1, ge=1, le=10000)):
+    service, _ = runtime(request), admin(request)
+    with service.store.connect() as db:
+        rows = db.execute(
+            (
+                "SELECT id, code_display, note, max_uses, used_count, expires_at, "
+                "created_at, last_used_at "
+                "FROM public.auth_invites ORDER BY created_at DESC, id LIMIT 50 OFFSET %s"
+            ),
+            ((page - 1) * 50,),
+        ).fetchall()
+    now = datetime.now(UTC)
+    return [_serialize_invite(row, now) for row in rows]
+
+
+@router.post("/invites", response_model=InviteCodeItem)
+def create_invite(body: InviteCreateInput, request: Request):
+    service, user = runtime(request), admin(request)
+    service.store.rate("admin_change", source(request), user["id"], limit=20)
+    note = _clean_invite_note(body.note)
+    custom_raw = body.code.strip()
+    custom_key: str | None = None
+    if custom_raw:
+        try:
+            custom_key = normalize_invite_code(custom_raw)
+        except ValueError as exc:
+            raise ServiceError(
+                400,
+                "invalid_invite_code_format",
+                "邀请码仅支持 4 至 64 位字母、数字、短横线或下划线。",
+            ) from exc
+    with service.store.connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+        writable(db, user)
+        if custom_key is not None:
+            exists = db.execute(
+                "SELECT 1 FROM public.auth_invites WHERE code_key=%s", (custom_key,)
+            ).fetchone()
+            if exists:
+                raise ServiceError(409, "invite_code_exists", "该邀请码已存在，请更换后重试。")
+            code_display = custom_key
+            code_key = custom_key
+        else:
+            code_display = ""
+            code_key = ""
+            for _ in range(5):
+                candidate = generate_invite_code()
+                if not db.execute(
+                    "SELECT 1 FROM public.auth_invites WHERE code_key=%s", (candidate,)
+                ).fetchone():
+                    code_display = candidate
+                    code_key = candidate
+                    break
+            if not code_key:
+                raise ServiceError(500, "invite_generation_failed", "生成邀请码失败，请重试。")
+        now = datetime.now(UTC)
+        expires_at = (
+            now + timedelta(days=body.expires_in_days) if body.expires_in_days is not None else None
+        )
+        row = db.execute(
+            (
+                "INSERT INTO public.auth_invites "
+                "(id, code_key, code_display, note, max_uses, expires_at, created_by) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                "RETURNING id, code_display, note, max_uses, used_count, expires_at, "
+                "created_at, last_used_at"
+            ),
+            (
+                str(uuid4()),
+                code_key,
+                code_display,
+                note,
+                body.max_uses,
+                expires_at,
+                user["id"],
+            ),
+        ).fetchone()
+        service.store.audit(
+            db,
+            user["id"],
+            "invite_created",
+            "ok",
+            target=row["id"],
+            source=service.source_hash(source(request)),
+            reason=note[:64] or None,
+        )
+    return _serialize_invite(row, now)
+
+
+@router.delete("/invites/{invite_id}")
+def delete_invite(invite_id: UUID, request: Request):
+    service, user = runtime(request), admin(request)
+    service.store.rate("admin_change", source(request), user["id"], limit=20)
+    with service.store.connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+        writable(db, user)
+        deleted = db.execute(
+            "DELETE FROM public.auth_invites WHERE id=%s RETURNING id, code_display",
+            (str(invite_id),),
+        ).fetchone()
+        if not deleted:
+            raise ServiceError(404, "invite_not_found", "邀请码不存在或已被删除。")
+        service.store.audit(
+            db,
+            user["id"],
+            "invite_deleted",
+            "ok",
+            target=str(invite_id),
+            source=service.source_hash(source(request)),
+            reason=deleted["code_display"],
+        )
+    return {"message": "邀请码已删除，无法继续用于注册。"}
 
 
 @router.get("/audit")

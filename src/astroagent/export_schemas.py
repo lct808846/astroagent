@@ -32,6 +32,7 @@ def _strict_type(annotation):
                         "nbody_proposals",
                         "plot_proposals",
                         "table_analysis_proposals",
+                        "catalog_actions",
                         "literature_receipts",
                         "vizier_results",
                         "skill_resolution",

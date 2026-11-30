@@ -36,6 +36,7 @@ def _current_catalog_context(service):
     catalog = build_turn_tool_catalog(
         astronomy_transport=astro_transport,
         include_literature_save=getattr(service, "literature", None) is not None,
+        include_shared_catalogs=getattr(service, "catalog_agent", None) is not None,
         max_calls_per_turn=max_calls,
         external_entries=external_entries,
         external_max_calls_per_turn=local.external_mcp_max_calls_per_turn,

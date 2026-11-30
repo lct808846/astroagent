@@ -29,6 +29,8 @@ import UserMessage from '../components/UserMessage.vue'
 const WorkflowWorkspace = defineAsyncComponent(() => import('./WorkflowWorkspace.vue'))
 const KnowledgeWorkspace = defineAsyncComponent(() => import('./KnowledgeWorkspace.vue'))
 const LiteratureWorkspace = defineAsyncComponent(() => import('./LiteratureWorkspace.vue'))
+const CatalogWorkspace = defineAsyncComponent(() => import('./CatalogWorkspace.vue'))
+const ChatCatalogCard = defineAsyncComponent(() => import('../components/ChatCatalogCard.vue'))
 const ProjectOverview = defineAsyncComponent(() => import('./ProjectOverview.vue'))
 const RagWorkspace = defineAsyncComponent(() => import('./RagWorkspace.vue'))
 const ProfileWorkspace = defineAsyncComponent(() => import('./ProfileWorkspace.vue'))
@@ -37,7 +39,7 @@ import { api, safeLink } from '../api'
 import { computeApi, type ComputeStatus } from '../api/compute'
 import { projectsApi } from '../api/projects'
 import { tablesApi } from '../api/tables'
-import { readResultsPanelStates, saveResultsPanelStates } from '../conversation-panel-state'
+import { deleteConversationResultViews, readResultsPanelStates, saveResultsPanelStates } from '../conversation-panel-state'
 import type { ChatAttachment, ChatToolMode, ExternalMcpResult, LiteratureSaveReceipt, MemorySaveReceipt, Project, SkillResolution, Snapshot, Turn } from '../types'
 
 type Submission = {
@@ -548,7 +550,17 @@ async function closeResults() {
   await nextTick()
   if (route.params.id === id && store.panel === 'chat') resultsToggle.value?.focus({ preventScroll: true })
 }
-function toggleResults() { if (store.panel === 'results') void closeResults(); else void openResults() }
+async function reopenResults() {
+  const id = route.params.id
+  inspectedSnapshot.value = null
+  rememberResults(true)
+  store.panel = 'results'
+  await nextTick()
+  if (route.params.id === id && store.panel === 'results') {
+    document.getElementById('workbench-results')?.querySelector<HTMLButtonElement>('.result-close')?.focus({ preventScroll: true })
+  }
+}
+function toggleResults() { if (store.panel === 'results') void closeResults(); else void reopenResults() }
 function turnReceipts(turn: Turn): LiteratureSaveReceipt[] {
   const merged: LiteratureSaveReceipt[] = []
   const seen = new Set<string>()
@@ -687,7 +699,11 @@ function turnSourceSummary(items: TurnSourceItem[]): string {
   if (providers.length === 1) return `原始来源 · ${items.length} 条 ${providers[0]}`
   return `原始来源 · ${items.length} 条`
 }
-function handleTraceJump(turnId: string, target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string }) {
+function handleTraceJump(turnId: string, target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string }) {
+  if (target.type === 'catalog' && target.catalogId) {
+    void router.push({ path: `/catalogs/${encodeURIComponent(target.catalogId)}`, query: { version: target.catalogVersion } })
+    return
+  }
   if (target.type === 'literature') {
     void router.push('/literature')
     return
@@ -823,6 +839,7 @@ async function afterRemoval(ids: string[]) {
   models.forget(ids)
   for (const id of ids) resultsPanelStates.delete(id)
   saveResultsPanelStates(resultsPanelStates)
+  deleteConversationResultViews(ids)
   if (typeof route.params.id === 'string' && ids.includes(route.params.id)) await router.push('/')
 }
 function send() {
@@ -1161,6 +1178,7 @@ onBeforeUnmount(() => {
 <template>
   <InteractionHints />
   <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" />
+  <CatalogWorkspace v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" />
   <RagWorkspace v-else-if="route.path.endsWith('/rag')" />
   <ProjectOverview v-else-if="route.path.endsWith('/overview')" />
   <KnowledgeWorkspace v-else-if="route.path.includes('/knowledge')" />
@@ -1261,12 +1279,13 @@ onBeforeUnmount(() => {
               <div class="ui-pill-list" style="justify-content: center; margin-bottom: 14px;">
                 <span class="ui-pill ui-pill-simbad">SIMBAD · 天体目标</span>
                 <span class="ui-pill ui-pill-gaia">Gaia DR3 · 天体测量</span>
-                <span class="ui-pill ui-pill-accent">VizieR · 数据分析</span>
+                <span class="ui-pill ui-pill-accent">天文数据库 · SQL / 交叉匹配</span>
                 <span class="ui-pill ui-pill-ads">ADS · 学术文献</span>
+                <span class="ui-pill ui-pill-neutral">VizieR · 多波段星表</span>
                 <span class="ui-pill ui-pill-compute">绘图 · N 体模拟</span>
               </div>
               <h2>天文数据、星表分析与数值实验工作台</h2>
-              <p>在一个工作台内完成天体、VizieR 多波段星表与文献检索、FITS/VOTable 交叉匹配与拟合、科研绘图及 N 体模拟，自动保留来源与可复现产物。</p>
+              <p>在一个工作台内完成天体、VizieR 多波段星表与天文数据库检索（支持只读 SQL / ADQL 与跨库交叉匹配），以及文献查询、科研绘图与 N 体模拟，自动保留来源与可复现产物。</p>
             </div>
           </div>
           <div class="welcome-launch-grid">
@@ -1279,6 +1298,29 @@ onBeforeUnmount(() => {
               <p>{{ example.summary }}</p>
             </button>
           </div>
+          <section class="welcome-catalog-strip" aria-label="天文数据库入口">
+            <div class="welcome-catalog-top">
+              <div class="welcome-catalog-head">
+                <span class="ui-pill ui-pill-accent">天文数据库</span>
+                <b>星表检索 · 只读 SQL / ADQL · 跨库匹配</b>
+              </div>
+              <div class="welcome-catalog-actions">
+                <button
+                  type="button"
+                  class="welcome-catalog-action"
+                  @click="useExample('查询天文数据库中 M67 星表在赤经 132.83 度、赤纬 11.82 度附近 3 角分内的源，并准备 2MASS 与 Gaia DR3 交叉匹配。')"
+                >
+                  填入示例
+                </button>
+                <RouterLink class="welcome-catalog-action" :to="{ path: '/catalogs', query: { mode: 'sql' } }">SQL 查询</RouterLink>
+                <RouterLink class="welcome-catalog-action is-primary" to="/catalogs">
+                  <span>打开数据库</span>
+                  <span class="welcome-catalog-arrow" aria-hidden="true">→</span>
+                </RouterLink>
+              </div>
+            </div>
+            <p class="welcome-catalog-desc">支持按天体名或天区圆锥检索 CSV / ECSV / FITS 多版本星表，并提供跨库交叉匹配与一键复制到个人项目分析。</p>
+          </section>
           <p class="welcome-hint">点击上方任务卡片仅将示例填入输入框，由你核对后确认发送。</p>
         </div>
         <template v-for="{ turn, modelChange } in conversationTimeline" :key="turn.turn_id">
@@ -1339,6 +1381,15 @@ onBeforeUnmount(() => {
                 @refine="handleInlineRefine('auto', $event)"
                 @open-result="handleOpenToolResult"
               />
+              <ChatCatalogCard
+                v-for="(card, index) in turn.response?.catalog_actions || []"
+                :key="`${turn.turn_id}-catalog-${index}`"
+                :card="card"
+                :initial-open="turn.turn_id === store.turns.at(-1)?.turn_id"
+                :project-id="activeSpaceProjectId || projectsStore.defaultProjectId"
+                :turn-attachments="turn.attachments"
+                @copied="payload => handleOpenToolResult({ kind: 'tables', projectId: payload.projectId, datasetId: payload.datasetId })"
+              />
               <LiteratureReceiptCard
                 v-for="receipt in turnReceipts(turn)"
                 :key="receipt.receipt_id"
@@ -1368,7 +1419,7 @@ onBeforeUnmount(() => {
                     class="view-results"
                     @click="openResults(turn.turn_id)"
                   >
-                    {{ (turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length) ? '核查与导出查询结果' : '在右侧栏预览附件' }}
+                    {{ (turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length) ? '核查与导出查询结果' : '预览附件' }}
                     <span aria-hidden="true">→</span>
                   </button>
                   <template v-if="turnSourceItems(turn).length === 1">

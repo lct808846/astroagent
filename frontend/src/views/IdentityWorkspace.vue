@@ -5,24 +5,27 @@ import StatusNotice from '../components/StatusNotice.vue'
 import { identityError, identityRequest, refreshIdentity, safeReturn } from '../identity-state'
 
 const route = useRoute(), router = useRouter()
-const email = ref(''), username = ref(''), password = ref(''), confirmPassword = ref(''), code = ref('')
+const email = ref(''), inviteCode = ref(''), username = ref(''), password = ref(''), confirmPassword = ref(''), code = ref('')
 const showPassword = ref(false), showConfirmPassword = ref(false)
 const busy = ref(false), error = ref(''), message = ref(''), resentNotice = ref('')
-const errorField = ref<'email' | 'username' | 'password' | 'confirm' | 'code' | ''>('')
+const errorField = ref<'email' | 'invite' | 'username' | 'password' | 'confirm' | 'code' | ''>('')
 const setupToken = ref(''), linkToken = ref('')
-const loginStep = ref<'email' | 'password' | 'code'>('email')
+const loginStep = ref<'email' | 'invite' | 'password' | 'code'>('email')
 const totpRequired = ref(false)
 const resendCooldown = ref(0)
 let cooldownTimer: ReturnType<typeof setInterval> | null = null
 let authChannel: BroadcastChannel | null = null
+const inviteInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 const codeInput = ref<HTMLInputElement | null>(null)
 
 const mode = computed(() => ['activate', 'resend', 'forgot-password', 'reset-password'].includes(route.path.slice(1)) ? route.path.slice(1) : 'login')
+const inviteMode = computed(() => mode.value === 'login' && loginStep.value === 'invite')
 const titles: Record<string, string> = { activate: '确认邮箱', resend: '重发激活邮件', 'forgot-password': '找回密码', 'reset-password': '设置新密码' }
 const title = computed(() => {
   if (message.value) return ['activate', 'reset-password'].includes(mode.value) ? '密码已设置' : '检查收件箱'
   if (mode.value === 'activate' && setupToken.value) return '设置密码'
+  if (inviteMode.value) return '输入邀请码'
   return titles[mode.value] || '登录 Siderfolio'
 })
 const statusText = computed(() => {
@@ -52,7 +55,7 @@ async function enterPasswordStep(targetEmail: string, totp = false) {
   clearCooldown()
   if (route.path !== '/login') await router.replace('/login')
   error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''
-  password.value = ''; confirmPassword.value = ''; code.value = ''
+  inviteCode.value = ''; password.value = ''; confirmPassword.value = ''; code.value = ''
   showPassword.value = false; showConfirmPassword.value = false
   setupToken.value = ''; linkToken.value = ''
   if (targetEmail) email.value = targetEmail
@@ -94,7 +97,7 @@ onBeforeUnmount(() => {
   authChannel = null
 })
 function resetToEmail() {
-  error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; password.value = ''; confirmPassword.value = ''; code.value = ''
+  error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; inviteCode.value = ''; password.value = ''; confirmPassword.value = ''; code.value = ''
   showPassword.value = false; showConfirmPassword.value = false
   loginStep.value = 'email'; totpRequired.value = false; clearCooldown()
   if (route.path !== '/login') void router.push('/login')
@@ -114,7 +117,7 @@ async function resendInline() {
   }
 }
 watch(() => route.fullPath, () => {
-  error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; password.value = ''; confirmPassword.value = ''; code.value = ''; setupToken.value = ''
+  error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; inviteCode.value = ''; password.value = ''; confirmPassword.value = ''; code.value = ''; setupToken.value = ''
   showPassword.value = false; showConfirmPassword.value = false
   if (route.path !== '/login') { loginStep.value = 'email'; totpRequired.value = false }
   clearCooldown()
@@ -129,6 +132,15 @@ async function submit() {
     if (!trimmed) { error.value = '请输入邮箱地址'; errorField.value = 'email'; return }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) { error.value = '请输入有效的邮箱地址'; errorField.value = 'email'; return }
     email.value = trimmed
+  }
+  if (inviteMode.value) {
+    const trimmedInvite = inviteCode.value.trim()
+    if (!trimmedInvite) {
+      error.value = '请输入邀请码'
+      errorField.value = 'invite'
+      return
+    }
+    inviteCode.value = trimmedInvite
   }
   if (passwordMode.value) {
     if (mode.value === 'activate') {
@@ -182,10 +194,23 @@ async function submit() {
         totpRequired.value = Boolean(value.totp_enabled)
         await nextTick()
         passwordInput.value?.focus()
+      } else if (value.action === 'invite_required') {
+        error.value = ''; errorField.value = ''; inviteCode.value = ''
+        loginStep.value = 'invite'
+        await nextTick()
+        inviteInput.value?.focus()
       } else {
         message.value = value.message || '验证邮件已发送。'
         startCooldown(value.cooldown ?? 60)
       }
+    } else if (mode.value === 'login' && loginStep.value === 'invite') {
+      const value = await identityRequest<{ action?: string; message?: string; cooldown?: number }>('auth/register', 'POST', {
+        email: email.value,
+        request_id: crypto.randomUUID(),
+        invite_code: inviteCode.value.trim(),
+      })
+      message.value = value.message || '验证邮件已发送，请查收邮件并按提示继续操作。'
+      startCooldown(value.cooldown ?? 60)
     } else if (mode.value === 'login') {
       const value = await identityRequest<{ action?: string; message?: string }>('auth/login', 'POST', {
         email: email.value,
@@ -231,7 +256,8 @@ async function submit() {
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : '操作未完成。'
-    if (emailMode.value) errorField.value = 'email'
+    if (inviteMode.value) errorField.value = 'invite'
+    else if (emailMode.value) errorField.value = 'email'
     else if (codeMode.value) errorField.value = 'code'
     else if (passwordMode.value) errorField.value = 'password'
   }
@@ -296,6 +322,7 @@ async function submit() {
 
       <template v-else>
         <h1>{{ title }}</h1>
+        <p v-if="inviteMode" class="auth-step-hint">该邮箱尚未注册，请输入管理员提供的邀请码以发送激活邮件。</p>
 
         <StatusNotice
           v-if="identityError || (error && !errorField)"
@@ -305,7 +332,7 @@ async function submit() {
         />
 
         <form class="auth-form" novalidate @submit.prevent="submit">
-          <div v-if="mode === 'login' && (loginStep === 'password' || loginStep === 'code')" class="auth-account-chip">
+          <div v-if="mode === 'login' && (loginStep === 'invite' || loginStep === 'password' || loginStep === 'code')" class="auth-account-chip">
             <span class="auth-account-email">{{ email }}</span>
             <button type="button" class="auth-edit-btn" :disabled="busy" @click="resetToEmail">编辑</button>
           </div>
@@ -327,6 +354,28 @@ async function submit() {
               />
             </div>
             <p v-if="error && errorField === 'email'" class="auth-field-error" role="alert">{{ error }}</p>
+          </div>
+
+          <div v-if="inviteMode" class="auth-field" :class="{ 'has-error': errorField === 'invite' }">
+            <label for="identity-invite-code" class="auth-sr-only">邀请码</label>
+            <div class="auth-input-shell">
+              <input
+                id="identity-invite-code"
+                ref="inviteInput"
+                v-model="inviteCode"
+                type="text"
+                class="auth-code-input"
+                placeholder="请输入邀请码（如 SF-XXXX-XXXX）"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="64"
+                required
+                :aria-invalid="errorField === 'invite' ? 'true' : undefined"
+                :disabled="busy"
+                @input="if (errorField === 'invite') { error = ''; errorField = '' }"
+              />
+            </div>
+            <p v-if="error && errorField === 'invite'" class="auth-field-error" role="alert">{{ error }}</p>
           </div>
 
           <div v-if="passwordMode && mode === 'activate'" class="auth-field" :class="{ 'has-error': errorField === 'username' }">
@@ -435,11 +484,14 @@ async function submit() {
             :disabled="busy || ((mode === 'activate' || mode === 'reset-password') && !setupToken && !linkToken)"
           >
             <span v-if="busy" class="auth-spinner" aria-hidden="true" />
-            {{ busy ? '请稍候…' : mode === 'activate' && !setupToken ? '确认邮箱并继续' : mode === 'login' ? '继续' : passwordMode ? '保存密码' : '继续' }}
+            {{ busy ? '请稍候…' : mode === 'activate' && !setupToken ? '确认邮箱并继续' : inviteMode ? '验证并发送激活邮件' : mode === 'login' ? '继续' : passwordMode ? '保存密码' : '继续' }}
           </button>
 
           <div v-if="mode === 'login' && loginStep === 'password'" class="auth-alt-action">
             <RouterLink to="/forgot-password" class="auth-ghost-link">忘记密码？</RouterLink>
+          </div>
+          <div v-else-if="inviteMode" class="auth-alt-action">
+            <button type="button" class="auth-ghost-link" :disabled="busy" @click="resetToEmail">返回更换邮箱</button>
           </div>
           <div v-else-if="mode === 'forgot-password' || mode === 'resend'" class="auth-alt-action">
             <RouterLink to="/login" class="auth-ghost-link">返回登录</RouterLink>

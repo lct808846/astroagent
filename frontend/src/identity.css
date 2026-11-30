@@ -154,6 +154,14 @@
   overflow-wrap: anywhere;
 }
 
+.auth-step-hint {
+  margin: -10px 0 0;
+  color: var(--auth-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
+}
+
 .auth-sr-only {
   position: absolute;
   width: 1px;
@@ -2556,6 +2564,16 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
 }
 
 .admin-tab-icon {
@@ -2572,16 +2590,46 @@
 .admin-ops-controls {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.admin-count-pill {
+  white-space: nowrap;
+  flex: none;
+}
+
+.admin-invite-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  flex: none;
+}
+
+.admin-invite-add-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 
 .admin-search-box {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  width: min(260px, 100%);
-  min-height: 36px;
+  width: clamp(190px, 22vw, 240px);
+  min-height: 34px;
   padding: 0 11px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
@@ -2609,7 +2657,7 @@
 .admin-search-box input {
   width: 100%;
   min-width: 0;
-  min-height: 34px;
+  min-height: 32px;
   padding: 4px 0;
   border: 0;
   background: transparent;
@@ -2860,6 +2908,35 @@
 
 .admin-action-dialog .project-actions {
   margin-top: 4px;
+}
+
+.admin-invite-code-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-copy-btn {
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+}
+
+.admin-invite-note {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.admin-dialog-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .settings-back-btn {
@@ -3663,8 +3740,13 @@
   .admin-ops-card {
     padding: 14px;
   }
-  .admin-ops-controls,
+  .admin-ops-controls {
+    flex-wrap: wrap;
+    width: 100%;
+    margin-left: 0;
+  }
   .admin-search-box {
+    flex: 1 1 180px;
     width: 100%;
   }
   .profile-scroll {

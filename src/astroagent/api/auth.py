@@ -28,7 +28,7 @@ from astroagent.auth_security import (
     totp_step,
     verify_password,
 )
-from astroagent.auth_store import AUTH_LOCK, EMAIL_COOLDOWN_SECONDS
+from astroagent.auth_store import AUTH_LOCK, EMAIL_COOLDOWN_SECONDS, normalize_invite_code
 from astroagent.errors import ServiceError
 
 router = APIRouter(prefix="/api/v1/auth", tags=["identity"])
@@ -44,6 +44,10 @@ class Input(BaseModel):
 class EmailInput(Input):
     email: str = Field(max_length=254)
     request_id: UUID
+
+
+class RegisterInput(EmailInput):
+    invite_code: str = Field(min_length=1, max_length=64)
 
 
 class TokenInput(Input):
@@ -232,10 +236,65 @@ def session(request: Request, response: Response):
     }
 
 
-def issue_email(body, request, purpose):
+def _invite_rejection_reason(row: dict | None, now: datetime) -> str | None:
+    if not row:
+        return "not_found"
+    if row["expires_at"] is not None and row["expires_at"] <= now:
+        return "expired"
+    if row["max_uses"] is not None and row["used_count"] >= row["max_uses"]:
+        return "exhausted"
+    return None
+
+
+def issue_email(
+    body, request, purpose, *, allow_create: bool = False, invite_code: str | None = None
+):
     service = runtime(request)
     canonical, display = email_address(body.email)
     client = source(request)
+    code_key: str | None = None
+    if purpose == "activate" and allow_create:
+        if not service.email_ready:
+            raise ServiceError(
+                503,
+                "email_unavailable",
+                "邮件注册或找回服务暂不可用，请联系管理员；已有账号可登录。",
+            )
+        try:
+            code_key = normalize_invite_code(invite_code or "")
+        except ValueError:
+            code_key = None
+        precheck_rejected = False
+        with service.store.connect() as db:
+            existing = db.execute(
+                "SELECT id FROM public.auth_users WHERE email_key=%s", (canonical,)
+            ).fetchone()
+            if not existing:
+                if not service.settings.registration_enabled:
+                    raise ServiceError(403, "registration_closed", "站点暂未开放新账号注册。")
+                if code_key is None:
+                    reject_reason: str | None = "invalid_format"
+                else:
+                    row = db.execute(
+                        "SELECT max_uses, used_count, expires_at FROM public.auth_invites "
+                        "WHERE code_key=%s",
+                        (code_key,),
+                    ).fetchone()
+                    reject_reason = _invite_rejection_reason(row, datetime.now(UTC))
+                if reject_reason is not None:
+                    service.store.audit(
+                        db,
+                        None,
+                        "invite_rejected",
+                        "denied",
+                        source=service.source_hash(client),
+                        reason=reject_reason,
+                    )
+                    precheck_rejected = True
+        if precheck_rejected:
+            raise ServiceError(
+                422, "invalid_invite_code", "邀请码无效、已用完或已过期，请核对后重试。"
+            )
     service.store.rate("email", client, canonical, limit=5, seconds=3600)
     service.store.rate(
         "email-daily",
@@ -249,56 +308,94 @@ def issue_email(body, request, purpose):
         raise ServiceError(
             503, "email_unavailable", "邮件注册或找回服务暂不可用，请联系管理员；已有账号可登录。"
         )
+    invite_rejected = False
     with service.store.connect() as db:
         db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
         user = db.execute(
             "SELECT * FROM public.auth_users WHERE email_key=%s FOR UPDATE", (canonical,)
         ).fetchone()
-        if purpose == "activate" and not user:
+        if purpose == "activate" and not user and allow_create:
             if not service.settings.registration_enabled:
                 raise ServiceError(403, "registration_closed", "站点暂未开放新账号注册。")
             count = db.execute("SELECT count(*) AS n FROM public.auth_users").fetchone()["n"]
             if count >= service.settings.registration_limit:
                 raise ServiceError(503, "registration_capacity", "注册名额已满，请联系管理员。")
-            registrations = service.store.increment_rate(
-                db, "registration-daily", "source:" + client, 86400
-            )
-            if registrations > service.settings.registration_ip_day_limit:
-                raise ServiceError(
-                    429, "registration_rate_limit", "今日注册请求已达上限，请稍后再试。"
+            if code_key is None:
+                invite_row = None
+                reject_reason = "invalid_format"
+            else:
+                invite_row = db.execute(
+                    "SELECT * FROM public.auth_invites WHERE code_key=%s FOR UPDATE",
+                    (code_key,),
+                ).fetchone()
+                reject_reason = _invite_rejection_reason(invite_row, datetime.now(UTC))
+            if reject_reason is not None:
+                service.store.audit(
+                    db,
+                    None,
+                    "invite_rejected",
+                    "denied",
+                    source=service.source_hash(client),
+                    reason=reject_reason,
                 )
-            identifier = str(uuid4())
-            user = db.execute(
-                (
-                    "INSERT INTO public.auth_users(id,email_key,email_display,namespace) VALUES "
-                    "(%s,%s,%s,%s) RETURNING *"
-                ),
-                (identifier, canonical, display, "aa_" + UUID(identifier).hex),
-            ).fetchone()
-        eligible = (
-            user
-            and not user["disabled"]
-            and (
-                (purpose == "activate" and not user["active"])
-                or (purpose == "reset" and user["active"])
-            )
-        )
+                invite_rejected = True
+            else:
+                registrations = service.store.increment_rate(
+                    db, "registration-daily", "source:" + client, 86400
+                )
+                if registrations > service.settings.registration_ip_day_limit:
+                    raise ServiceError(
+                        429, "registration_rate_limit", "今日注册请求已达上限，请稍后再试。"
+                    )
+                identifier = str(uuid4())
+                user = db.execute(
+                    (
+                        "INSERT INTO public.auth_users(id,email_key,email_display,namespace) "
+                        "VALUES "
+                        "(%s,%s,%s,%s) RETURNING *"
+                    ),
+                    (identifier, canonical, display, "aa_" + UUID(identifier).hex),
+                ).fetchone()
+                db.execute(
+                    "UPDATE public.auth_invites SET used_count = used_count + 1, "
+                    "last_used_at = now() WHERE id = %s",
+                    (invite_row["id"],),
+                )
+                service.store.audit(
+                    db,
+                    None,
+                    "invite_redeemed",
+                    "ok",
+                    target=invite_row["id"],
+                    source=service.source_hash(client),
+                )
         cooldown = EMAIL_COOLDOWN_SECONDS
-        if eligible:
-            cooldown = db.execute(
-                """
-                SELECT COALESCE(GREATEST(0, ceil(extract(epoch FROM
-                    (max(created_at) + (%s * interval '1 second') - now())))), 0) AS seconds
-                FROM public.auth_outbox WHERE user_id=%s AND purpose=%s
-                """,
-                (EMAIL_COOLDOWN_SECONDS, user["id"], purpose),
-            ).fetchone()["seconds"]
-            if not cooldown:
-                service.store.token(db, user, purpose, str(body.request_id))
-                cooldown = EMAIL_COOLDOWN_SECONDS
-        service.store.audit(
-            db, None, "email_" + purpose, "accepted", source=service.source_hash(source(request))
-        )
+        if not invite_rejected:
+            eligible = (
+                user
+                and not user["disabled"]
+                and (
+                    (purpose == "activate" and not user["active"])
+                    or (purpose == "reset" and user["active"])
+                )
+            )
+            if eligible:
+                cooldown = db.execute(
+                    """
+                    SELECT COALESCE(GREATEST(0, ceil(extract(epoch FROM
+                        (max(created_at) + (%s * interval '1 second') - now())))), 0) AS seconds
+                    FROM public.auth_outbox WHERE user_id=%s AND purpose=%s
+                    """,
+                    (EMAIL_COOLDOWN_SECONDS, user["id"], purpose),
+                ).fetchone()["seconds"]
+                if not cooldown:
+                    service.store.token(db, user, purpose, str(body.request_id))
+                    cooldown = EMAIL_COOLDOWN_SECONDS
+            service.store.audit(
+                db, None, "email_" + purpose, "accepted", source=service.source_hash(client)
+            )
+    if invite_rejected:
+        raise ServiceError(422, "invalid_invite_code", "邀请码无效、已用完或已过期，请核对后重试。")
     return int(cooldown)
 
 
@@ -306,28 +403,48 @@ def issue_email(body, request, purpose):
 def continue_auth(body: EmailInput, request: Request):
     service = runtime(request)
     canonical, _ = email_address(body.email)
+    service.store.rate("continue", source(request), limit=30, seconds=600)
     with service.store.connect() as db:
         user = db.execute(
             "SELECT id, active, disabled, totp_secret FROM public.auth_users WHERE email_key=%s",
             (canonical,),
         ).fetchone()
-        if user and user["active"]:
+        if user:
             if user["disabled"]:
                 raise ServiceError(403, "account_disabled", "该账号已被禁用，请联系管理员。")
-            return {"action": "login", "totp_enabled": bool(user["totp_secret"])}
-    cooldown = issue_email(body, request, "activate")
+            if user["active"]:
+                return {"action": "login", "totp_enabled": bool(user["totp_secret"])}
+        else:
+            if not service.email_ready:
+                raise ServiceError(
+                    503,
+                    "email_unavailable",
+                    "邮件注册或找回服务暂不可用，请联系管理员；已有账号可登录。",
+                )
+            if not service.settings.registration_enabled:
+                raise ServiceError(403, "registration_closed", "站点暂未开放新账号注册。")
+            count = db.execute("SELECT count(*) AS n FROM public.auth_users").fetchone()["n"]
+            if count >= service.settings.registration_limit:
+                raise ServiceError(503, "registration_capacity", "注册名额已满，请联系管理员。")
+            return {"action": "invite_required"}
+    cooldown = issue_email(body, request, "activate", allow_create=False)
     return {**GENERIC, "action": "activate_sent", "cooldown": cooldown}
 
 
 @router.post("/register")
-def register(body: EmailInput, request: Request):
-    issue_email(body, request, "activate")
-    return GENERIC
+def register(body: RegisterInput, request: Request):
+    service = runtime(request)
+    canonical, _ = email_address(body.email)
+    service.store.rate("invite", source(request), canonical, limit=10, seconds=600)
+    cooldown = issue_email(
+        body, request, "activate", allow_create=True, invite_code=body.invite_code
+    )
+    return {**GENERIC, "action": "activate_sent", "cooldown": cooldown}
 
 
 @router.post("/resend")
 def resend(body: EmailInput, request: Request):
-    issue_email(body, request, "activate")
+    issue_email(body, request, "activate", allow_create=False)
     return GENERIC
 
 

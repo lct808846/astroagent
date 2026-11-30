@@ -31,7 +31,7 @@ async function parseError(response: Response, fallbackMessage: string): Promise<
   return new ApiError(code, message, response.status)
 }
 
-async function multipartRequest<T>(path: string, form: FormData, fallbackMessage: string): Promise<T> {
+export async function multipartRequest<T>(path: string, form: FormData, fallbackMessage: string): Promise<T> {
   assertApiConfiguration()
   let response: Response
   try {
@@ -43,11 +43,14 @@ async function multipartRequest<T>(path: string, form: FormData, fallbackMessage
   return response.json() as Promise<T>
 }
 
-async function downloadBinary(path: string, defaultFilename: string): Promise<void> {
+export async function downloadBinary(path: string, defaultFilename: string, payload?: unknown): Promise<void> {
   assertApiConfiguration()
   let response: Response
   try {
-    response = await sessionFetch(apiUrl(path), { cache: 'no-store' })
+    response = await sessionFetch(apiUrl(path), payload === undefined ? { cache: 'no-store' } : {
+      cache: 'no-store', method: 'POST', body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'application/json' },
+    })
   } catch {
     throw new ApiError('table_download_lost', '下载连接已断开，请重试。')
   }

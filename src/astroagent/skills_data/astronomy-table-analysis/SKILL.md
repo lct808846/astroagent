@@ -1,6 +1,6 @@
 ---
 name: astronomy-table-analysis
-description: 当用户需要导入/检查 FITS/VOTable/ECSV/CSV 天文数据表、检索 VizieR 多波段星表（2MASS/AllWISE/Pan-STARRS/LAMOST/Cantat-Gaudin+2020），或执行确定性筛选、坐标变换、天空交叉匹配与科学拟合时使用。
+description: 当用户需要导入/检查 FITS/VOTable/ECSV/CSV 天文数据表、检索全站天文数据库或 VizieR 多波段星表（2MASS/AllWISE/Pan-STARRS/LAMOST/Cantat-Gaudin+2020），或执行确定性筛选、坐标变换、天空交叉匹配与科学拟合时使用。
 metadata:
   title: 天文数据表分析与交叉匹配
   version: "1.0.0"
@@ -10,6 +10,8 @@ metadata:
     - query_gaia
     - query_vizier
     - list_project_tables
+    - find_shared_catalogs
+    - prepare_shared_catalog_action
     - prepare_table_analysis
     - prepare_scientific_plot
   intent_keywords:

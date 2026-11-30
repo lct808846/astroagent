@@ -5,11 +5,20 @@ import { ApiError, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
 import StatusNotice from '../components/StatusNotice.vue'
 import UiSelect, { type UiSelectOption } from '../components/UiSelect.vue'
+import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import type { LiteratureItem, LiteratureListResponse } from '../types'
+import { useSidebarResize } from '../utils/useSidebarResize'
 
 const route = useRoute()
 const router = useRouter()
+const sidebar = ref<HTMLElement | null>(null)
+const { width: sidebarWidth, resizing: resizingSidebar, start: startSidebarResize, step: stepSidebarResize, reset: resetSidebarResize } = useSidebarResize(sidebar, {
+  storageKey: 'astroagent.literature.sidebar_width.v1',
+  minWidth: 248,
+  maxWidth: 540,
+  defaultWidth: 320,
+})
 
 function isCompactViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(max-width: 980px)').matches
@@ -352,14 +361,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="workbench workspace-panes literature-workspace" :data-mobile-pane="mobilePane">
-    <WorkspaceHeader title="个人天文文献库" />
+    <WorkspaceHeader title="天文文献" />
 
-    <div class="lit-layout">
+    <div class="lit-layout" :style="sidebarWidth === null ? undefined : { '--literature-sidebar-width': `${sidebarWidth}px` }" :data-resizing="resizingSidebar || undefined">
       <!-- Left Frosted Rail -->
-      <aside class="lit-list-pane" aria-label="文献列表与筛选">
+      <aside ref="sidebar" class="lit-list-pane" aria-label="文献列表与筛选">
         <header class="lit-pane-header">
           <div class="lit-pane-title-group">
-            <h1>文献管理</h1>
+            <h1>天文文献</h1>
             <span class="lit-count-pill">{{ listing.total }} 篇</span>
           </div>
         </header>
@@ -496,7 +505,22 @@ onBeforeUnmount(() => {
           <span class="lit-page-num">{{ page }} / {{ totalPages }}</span>
           <button type="button" class="lit-page-btn" :disabled="page >= totalPages || listLoading" @click="page++; fetchList(false)">下一页</button>
         </footer>
+        <footer class="workspace-account-footer"><WorkspaceAccountMenu /></footer>
       </aside>
+
+      <div
+        class="workbench-resizer lit-sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整文献侧边栏宽度"
+        title="拖拽调整文献侧边栏宽度，双击恢复默认"
+        tabindex="0"
+        @pointerdown="startSidebarResize"
+        @dblclick="resetSidebarResize"
+        @keydown.left.prevent="stepSidebarResize(-20)"
+        @keydown.right.prevent="stepSidebarResize(20)"
+        @keydown.home.prevent="resetSidebarResize"
+      />
 
       <!-- Right Studio Reading Pane -->
       <main class="lit-detail-pane" aria-label="文献详情与个人笔记">
@@ -830,8 +854,17 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: clamp(296px, 24vw, 356px) minmax(0, 1fr);
-  gap: var(--workspace-gap);
+  grid-template-columns: var(--literature-sidebar-width, clamp(296px, 24vw, 356px)) var(--workspace-gap) minmax(0, 1fr);
+}
+
+.lit-sidebar-resizer {
+  width: var(--workspace-gap);
+}
+
+.lit-layout[data-resizing] .lit-sidebar-resizer::after {
+  opacity: 1;
+  height: 52px;
+  background: var(--accent);
 }
 
 /* Left Frosted Rail — matches ConversationSidebar */
@@ -2140,6 +2173,10 @@ onBeforeUnmount(() => {
 @media (max-width: 980px) {
   .lit-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lit-sidebar-resizer {
+    display: none;
   }
 
   .lit-doi-full {

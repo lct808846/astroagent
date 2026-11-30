@@ -2,7 +2,10 @@
 
 import json
 import queue
+import re
+import secrets
 import time
+import unicodedata
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -10,12 +13,51 @@ from uuid import uuid4
 from psycopg.rows import dict_row
 
 from astroagent.auth_security import cipher, digest, keyed, opaque
+from astroagent.catalog_store import ensure_catalog_schema
 from astroagent.errors import ServiceError
 from astroagent.feedback import install_feedback_schema
 from astroagent.mcp_registry_store import install_v21_mcp_schema
 
 AUTH_LOCK = 831049000
 EMAIL_COOLDOWN_SECONDS = 60
+INVITE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+INVITE_CODE_RE = re.compile(r"^[A-Z0-9_-]{4,64}$")
+
+
+def normalize_invite_code(raw: str) -> str:
+    """Normalize and validate an invite code format."""
+    cleaned = unicodedata.normalize("NFKC", raw or "").strip().upper()
+    if not INVITE_CODE_RE.fullmatch(cleaned):
+        raise ValueError("invalid_invite_code_format")
+    return cleaned
+
+
+def generate_invite_code() -> str:
+    """Generate a readable, high-entropy invite code."""
+
+    def _part(length: int) -> str:
+        return "".join(secrets.choice(INVITE_CODE_ALPHABET) for _ in range(length))
+
+    return f"SF-{_part(4)}-{_part(4)}"
+
+
+INVITES_DDL = (
+    (
+        "CREATE TABLE IF NOT EXISTS public.auth_invites ("
+        "id text PRIMARY KEY, "
+        "code_key text UNIQUE NOT NULL, "
+        "code_display text NOT NULL, "
+        "note text NOT NULL DEFAULT '', "
+        "max_uses integer CHECK(max_uses IS NULL OR max_uses >= 1), "
+        "used_count integer NOT NULL DEFAULT 0 CHECK(used_count >= 0), "
+        "expires_at timestamptz, "
+        "created_by text REFERENCES public.auth_users(id) ON DELETE SET NULL, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "last_used_at timestamptz)"
+    ),
+    "CREATE INDEX IF NOT EXISTS auth_invites_created ON public.auth_invites(created_at DESC, id)",
+)
+
 DDL = (
     "CREATE TABLE public.auth_meta (key text PRIMARY KEY, value text NOT NULL)",
     (
@@ -82,6 +124,7 @@ DDL = (
         "NULL, source text, reason text, created_at timestamptz NOT NULL DEFAULT "
         "now())"
     ),
+    *INVITES_DDL,
 )
 
 
@@ -197,6 +240,8 @@ class AuthStore:
                 "REFERENCES public.auth_users(id) ON DELETE CASCADE, content_type text NOT NULL, "
                 "content bytea NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())"
             )
+            for statement in INVITES_DDL:
+                db.execute(statement)
             db.execute("ALTER TABLE public.auth_sessions ADD COLUMN IF NOT EXISTS source_hash text")
             for column_ddl in (
                 "login_ip text NOT NULL DEFAULT ''",
@@ -216,6 +261,7 @@ class AuthStore:
                     f"ALTER TABLE public.auth_sessions ADD COLUMN IF NOT EXISTS {column_ddl}"
                 )
             install_v21_mcp_schema(db)
+            ensure_catalog_schema(db)
             db.execute(
                 (
                     "UPDATE public.auth_sessions SET "
@@ -249,6 +295,7 @@ class AuthStore:
             )
             install_feedback_schema(db)
             install_v21_mcp_schema(db)
+            ensure_catalog_schema(db)
             self.audit(db, None, "identity_initialized", "ok")
 
     def audit(self, db, actor, event, result, target=None, source=None, reason=None):

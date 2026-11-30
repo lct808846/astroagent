@@ -173,7 +173,7 @@ async function openDirectPlot() {
 }
 
 function onDirectPlotSubmitted(job: DirectPlotJob) {
-  toastMessage.value = `已提交后台绘图「${job.title}」，完成后将自动展示在右侧结果栏`
+  toastMessage.value = `已提交后台绘图「${job.title}」，完成后将自动展示`
 }
 
 async function openInResultPanel(useDerived = false) {
