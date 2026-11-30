@@ -940,10 +940,7 @@ function persistCurrentView() {
   const cid = persistScopeId.value
   if (!cid) return
   if (props.turn && props.turn.conversation_id !== cid) return
-  if (pendingTurnRestoreCid === cid) {
-    pendingTurnRestoreCid = ''
-    hydratedConversationId = cid
-  }
+  if (pendingTurnRestoreCid === cid) return
   if (hydratedConversationId !== cid) return
   setConversationResultView(cid, {
     view: view.value,
@@ -1120,7 +1117,8 @@ watch(
       persistCurrentView()
       return
     }
-    if (cid && pendingTurnRestoreCid === cid && props.turn?.conversation_id === cid) {
+    if (cid && pendingTurnRestoreCid === cid) {
+      if (props.turn?.conversation_id !== cid) return
       pendingTurnRestoreCid = ''
       suppressPersist = true
       const saved = getConversationResultView(cid)
