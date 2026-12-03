@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DEFAULT_COLLECTION_NAME } from '../domains'
 import { computed, reactive, ref } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogGroup, CatalogRemoteImport, CatalogTask } from '../api/catalogs'
@@ -19,7 +20,7 @@ const sources = [
 ] as const
 const categories = computed(() => [
   { value: '', label: '未分类' },
-  ...props.groups.filter(item => item.name !== '公共天文数据库').map(item => ({ value: item.name, label: item.name })),
+  ...props.groups.filter(item => item.name !== DEFAULT_COLLECTION_NAME).map(item => ({ value: item.name, label: item.name })),
 ])
 const form = reactive<CatalogRemoteImport>({
   source: 'gaia', query: '', source_table: '', key: '', name: '',

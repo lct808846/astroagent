@@ -1,3 +1,4 @@
+import { activeDomain } from '../domains'
 import { request } from './index'
 import { downloadBinary, multipartRequest } from './tables'
 import type { components, paths } from '../types/generated'
@@ -50,6 +51,16 @@ export type ImageStretch = NonNullable<ImagePreviewQuery['stretch']>
 export type ImageColormap = NonNullable<ImagePreviewQuery['cmap']>
 
 export interface CatalogListFilter {
+  tags?: string[]
+  facility?: string[]
+  target_name?: string
+  obs_mjd_min?: number
+  obs_mjd_max?: number
+  allow_download?: boolean
+  allow_copy?: boolean
+  allow_model_summary?: boolean
+  allow_model_rows?: boolean
+
   search?: string
   group_id?: string
   asset_type?: AssetType | ''
@@ -60,10 +71,10 @@ export interface CatalogListFilter {
   page?: number
 }
 
-const root = '/api/v1/catalogs'
-const item = (id: string) => `${root}/${encodeURIComponent(id)}`
+const root = () => `${activeDomain.api}`
+const item = (id: string) => `${root()}/${encodeURIComponent(id)}`
 const versioned = (id: string, version: number, action: string) => `${item(id)}/${action}?version=${version}`
-const group = (id: string) => `${root}/groups/${encodeURIComponent(id)}`
+const group = (id: string) => `${root()}/groups/${encodeURIComponent(id)}`
 
 export const BAND_OPTIONS: readonly { value: CatalogBand; label: string }[] = [
   { value: '', label: '全部波段' },
@@ -89,24 +100,26 @@ export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
 }
 
 export const catalogsApi = {
-  sql: (statement: string, offset = 0) => request<CatalogRows>(`${root}/sql`, 'POST', { statement, offset }),
+  sql: (statement: string, offset = 0) => request<CatalogRows>(`${root()}/sql`, 'POST', { statement, offset }),
   exportSql: (statement: string, format: CatalogFormat) =>
-    downloadBinary(`${root}/sql/export`, 'catalog-sql.zip', { statement, format }),
-  tasks: () => request<CatalogTask[]>(`${root}/tasks`),
-  task: (id: string) => request<CatalogTask>(`${root}/tasks/${encodeURIComponent(id)}`),
-  deleteTask: (id: string) => request<void>(`${root}/tasks/${encodeURIComponent(id)}`, 'DELETE'),
-  submitTask: (payload: CatalogTaskRequest) => request<CatalogTask>(`${root}/tasks`, 'POST', payload),
-  taskDownload: (id: string) => downloadBinary(`${root}/tasks/${encodeURIComponent(id)}/download`, 'catalog-result.zip'),
+    downloadBinary(`${root()}/sql/export`, 'catalog-sql.zip', { statement, format }),
+  tasks: () => request<CatalogTask[]>(`${root()}/tasks`),
+  task: (id: string) => request<CatalogTask>(`${root()}/tasks/${encodeURIComponent(id)}`),
+  deleteTask: (id: string) => request<void>(`${root()}/tasks/${encodeURIComponent(id)}`, 'DELETE'),
+  submitTask: (payload: CatalogTaskRequest) => request<CatalogTask>(`${root()}/tasks`, 'POST', payload),
+  taskDownload: (id: string) => downloadBinary(`${root()}/tasks/${encodeURIComponent(id)}/download`, 'catalog-result.zip'),
   statistics: (id: string, version: number, payload: CatalogPlotRequest) =>
     request<CatalogPlotResult>(versioned(id, version, 'statistics'), 'POST', payload),
-  positionMatch: (payload: CatalogPositionRequest) => request<CatalogRows>(`${root}/position-match`, 'POST', payload),
+  plotData: (id: string, version: number, payload: unknown) =>
+    request<any>(versioned(id, version, 'plot-data'), 'POST', payload),
+  positionMatch: (payload: CatalogPositionRequest) => request<CatalogRows>(`${root()}/position-match`, 'POST', payload),
   exportPositions: (payload: CatalogPositionRequest) =>
-    downloadBinary(`${root}/position-match/export`, 'position-match.zip', payload),
+    downloadBinary(`${root()}/position-match/export`, 'position-match.zip', payload),
   downloadCsv: (id: string, version: number) => downloadBinary(versioned(id, version, 'csv-archive'), 'catalog.csv.gz'),
-  resources: () => request<CatalogResource[]>(`${root}/resources`),
-  uploadResource: (form: FormData) => multipartRequest<CatalogResource>(`${root}/resources`, form, '资源发布失败。'),
-  downloadResource: (id: string) => downloadBinary(`${root}/resources/${encodeURIComponent(id)}/download`, 'resource'),
-  removeResource: (id: string) => request<void>(`${root}/resources/${encodeURIComponent(id)}`, 'DELETE'),
+  resources: () => request<CatalogResource[]>(`${root()}/resources`),
+  uploadResource: (form: FormData) => multipartRequest<CatalogResource>(`${root()}/resources`, form, '资源发布失败。'),
+  downloadResource: (id: string) => downloadBinary(`${root()}/resources/${encodeURIComponent(id)}/download`, 'resource'),
+  removeResource: (id: string) => request<void>(`${root()}/resources/${encodeURIComponent(id)}`, 'DELETE'),
   list: (filterOrSearch: CatalogListFilter | string = '', pageArg = 1) => {
     const params = typeof filterOrSearch === 'string'
       ? { search: filterOrSearch, page: pageArg }
@@ -121,10 +134,20 @@ export const catalogsApi = {
       qs.set('dec_deg', String(params.dec_deg))
       qs.set('radius_deg', String(params.radius_deg))
     }
+    if (params.tags?.length) params.tags.forEach(t => qs.append('tags', t))
+    if (params.facility?.length) params.facility.forEach(f => qs.append('facility', f))
+    if (params.target_name?.trim()) qs.set('target_name', params.target_name.trim())
+    if (params.obs_mjd_min !== undefined) qs.set('obs_mjd_min', String(params.obs_mjd_min))
+    if (params.obs_mjd_max !== undefined) qs.set('obs_mjd_max', String(params.obs_mjd_max))
+    if (params.allow_download) qs.set('allow_download', 'true')
+    if (params.allow_copy) qs.set('allow_copy', 'true')
+    if (params.allow_model_summary) qs.set('allow_model_summary', 'true')
+    if (params.allow_model_rows) qs.set('allow_model_rows', 'true')
     qs.set('page', String(params.page ?? 1))
-    return request<CatalogPage>(`${root}?${qs.toString()}`)
+    return request<CatalogPage>(`${root()}?${qs.toString()}`)
   },
-  resolveTarget: (target_name: string) => request<TargetResolveResult>(`${root}/resolve-target`, 'POST', { target_name }),
+  facets: () => request<{ tags: string[]; facilities: string[] }>(`${root()}/facets`),
+  resolveTarget: (target_name: string) => request<TargetResolveResult>(`${root()}/resolve-target`, 'POST', { target_name }),
   detail: (id: string, version?: number) => request<CatalogDetail>(item(id) + (version ? `?version=${version}` : '')),
   query: (id: string, version: number, query: CatalogQueryInput) => request<CatalogResult>(versioned(id, version, 'query'), 'POST', query),
   spectrum: (id: string, version: number) => request<SpectrumPreviewResponse>(versioned(id, version, 'spectrum')),
@@ -142,12 +165,21 @@ export const catalogsApi = {
     })
     return `${item(id)}/image-preview?${qs.toString()}`
   },
-  region: (payload: CatalogRegionSearch) => request<CatalogRegionItem[]>(`${root}/region`, 'POST', payload),
-  match: (payload: CatalogMatchRequest) => request<CatalogMatchResult>(`${root}/match`, 'POST', payload),
-  downloadMatch: (match: CatalogMatchRequest, format: CatalogFormat) => downloadBinary(`${root}/match/export`, 'crossmatch.zip', { match, format }),
-  copyMatch: (match: CatalogMatchRequest, project_id: string) => request<Schema['AnalysisDataset']>(`${root}/match/copy`, 'POST', { match, project_id }),
+  region: (payload: CatalogRegionSearch) => request<CatalogRegionItem[]>(`${root()}/region`, 'POST', payload),
+  regionColumns: (payload: any) => request<any[]>(`${root()}/region/columns`, 'POST', payload),
+  searchCompile: (payload: any) => request<any[]>(`${root()}/search/compile`, 'POST', payload),
+  regionExport: (payload: {
+    catalogs: { catalog_id: string; version: number; columns: string[] | null }[]
+    cone: CatalogRegionSearch['cone']
+    format: CatalogFormat
+  }) => downloadBinary(`${root()}/region/export`, 'region-search.zip', payload),
+  match: (payload: CatalogMatchRequest) => request<CatalogMatchResult>(`${root()}/match`, 'POST', payload),
+  matchMulti: (payload: any) => request<any>(`${root()}/match/multi`, 'POST', payload),
+  downloadMatch: (match: CatalogMatchRequest, format: CatalogFormat) => downloadBinary(`${root()}/match/export`, 'crossmatch.zip', { match, format }),
+  matchMultiExport: (match: any, format: CatalogFormat) => downloadBinary(`${root()}/match/multi/export`, 'crossmatch.zip', { match, format }),
+  copyMatch: (match: CatalogMatchRequest, project_id: string) => request<Schema['AnalysisDataset']>(`${root()}/match/copy`, 'POST', { match, project_id }),
   publishFromProjectTable: (payload: CatalogFromProjectTable) =>
-    request<CatalogDetail>(`${root}/from-project-table`, 'POST', payload),
+    request<CatalogDetail>(`${root()}/from-project-table`, 'POST', payload),
   downloadOriginal: (id: string, version: number) => downloadBinary(versioned(id, version, 'original'), 'original-file'),
   export: (id: string, version: number, query: CatalogQueryInput, format: CatalogFormat) => downloadBinary(versioned(id, version, 'export'), 'catalog-result.zip', { query, format }),
   copy: (id: string, version: number, query: CatalogQueryInput | null, project_id: string) =>
@@ -156,23 +188,23 @@ export const catalogsApi = {
   policy: (id: string, payload: CatalogPolicy) => request<CatalogDetail>(`${item(id)}/policy`, 'PUT', payload),
   updateMetadata: (id: string, payload: CatalogAssetUpdate) => request<CatalogDetail>(item(id), 'PATCH', payload),
   reorder: (id: string, payload: Schema['CatalogReorder']) => request<void>(`${item(id)}/order`, 'POST', payload),
-  createGroup: (name: string) => request<CatalogGroup>(`${root}/groups`, 'POST', { name }),
+  createGroup: (name: string) => request<CatalogGroup>(`${root()}/groups`, 'POST', { name }),
   renameGroup: (id: string, name: string) => request<CatalogGroup>(group(id), 'PATCH', { name }),
   deleteGroup: (id: string) => request<void>(group(id), 'DELETE'),
   inspectFile: (file: File) => {
     const form = new FormData()
     form.set('file', file)
-    return multipartRequest<CatalogInspectResponse>(`${root}/inspect`, form, '预检文件失败。')
+    return multipartRequest<CatalogInspectResponse>(`${root()}/inspect`, form, '预检文件失败。')
   },
   inspect: (_id: string, file: File) => {
     const form = new FormData()
     form.set('file', file)
-    return multipartRequest<CatalogInspectResponse>(`${root}/inspect`, form, '预检文件失败。')
+    return multipartRequest<CatalogInspectResponse>(`${root()}/inspect`, form, '预检文件失败。')
   },
   publish: (file: File, payload: CatalogPublish) => {
     const form = new FormData()
     form.set('file', file)
     form.set('metadata', JSON.stringify(payload))
-    return multipartRequest<CatalogDetail>(`${root}/publish`, form, '发布天文数据失败。')
+    return multipartRequest<CatalogDetail>(`${root()}/publish`, form, '发布天文数据失败。')
   },
 }

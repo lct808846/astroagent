@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activeDomain, isDefaultCollection } from '../domains'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BAND_LABELS, BAND_OPTIONS, catalogsApi } from '../api/catalogs'
@@ -60,6 +61,44 @@ function saveExpandedProjects(state: Record<string, boolean>) {
 const route = useRoute(), router = useRouter()
 const page = ref(1)
 const filterBand = ref<CatalogBand>('')
+// filters-v2
+const filterTags = ref<string[]>([])
+const filterFacility = ref<string[]>([])
+const filterTargetName = ref('')
+const obsDateFrom = ref('')
+const obsDateTo = ref('')
+const filterAllowDownload = ref(false)
+const filterAllowCopy = ref(false)
+const filterAllowModelSummary = ref(false)
+const filterAllowModelRows = ref(false)
+const facetTags = ref<string[]>([])
+const facetFacilities = ref<string[]>([])
+async function loadFilterFacets() {
+  const tagSet = new Set<string>()
+  const facSet = new Set<string>()
+  try {
+    for (let p = 1; p <= 20; p++) {
+      const res = await catalogsApi.list({ page: p })
+      for (const item of res.items as unknown as Array<{ tags?: string[]; facility?: string }>) {
+        for (const t of item.tags ?? []) tagSet.add(t)
+        if (item.facility) facSet.add(item.facility)
+      }
+      if (!res.has_more) break
+    }
+  } catch { /* 候选值加载失败不影响主流程 */ }
+  facetTags.value = Array.from(tagSet).sort()
+  facetFacilities.value = Array.from(facSet).sort()
+}
+loadFilterFacets()
+// filters-v2 watch
+watch([filterTags, filterFacility, filterTargetName, obsDateFrom, obsDateTo,
+  filterAllowDownload, filterAllowCopy, filterAllowModelSummary, filterAllowModelRows],
+  () => { page.value = 1; readDirectory() }, { deep: true })
+function dateToMjd(dateStr: string): number | undefined {
+  if (!dateStr) return undefined
+  const ms = Date.parse(dateStr + 'T00:00:00Z')
+  return Number.isNaN(ms) ? undefined : ms / 86400000 + 40587
+}
 const filterCategoryId = ref('')
 const selectedProjectId = ref('')
 
@@ -132,8 +171,12 @@ let projectMenuTrigger: HTMLButtonElement | null = null
 const catalogId = computed(() => typeof route.params.catalogId === 'string' ? route.params.catalogId : '')
 const isAdmin = computed(() => Boolean(identityUser.value?.admin))
 const groups = computed(() => directory.value?.groups || [])
-const uncategorizedId = computed(() => groups.value.find(group => group.name === '公共天文数据库')?.id)
-const groupLabel = (name: string) => name === '公共天文数据库' ? '未分类' : name
+// v77d2：领域文案与天文专用功能开关（天文下 isAstro 恒为 true，界面不变）
+const isAstro = computed(() => activeDomain.key === 'astronomy')
+const domainLabel = computed(() => (isAstro.value ? '天文' : activeDomain.label || activeDomain.key))
+const tableWord = computed(() => (isAstro.value ? '星表' : '数据表'))
+const uncategorizedId = computed(() => groups.value.find(group => isDefaultCollection(group.name))?.id)
+const groupLabel = (name: string) => isDefaultCollection(name) ? '未分类' : name
 const toolModes = [
   { value: 'sql', label: 'SQL 查询' },
   { value: 'region', label: '跨库查询' },
@@ -308,6 +351,15 @@ async function readDirectory() {
       ra_deg: activeCone.value?.ra_deg,
       dec_deg: activeCone.value?.dec_deg,
       radius_deg: activeCone.value?.radius_deg,
+      tags: filterTags.value.length ? filterTags.value : undefined,
+      facility: filterFacility.value.length ? filterFacility.value : undefined,
+      target_name: filterTargetName.value.trim() || undefined,
+      obs_mjd_min: dateToMjd(obsDateFrom.value),
+      obs_mjd_max: dateToMjd(obsDateTo.value),
+      allow_download: filterAllowDownload.value || undefined,
+      allow_copy: filterAllowCopy.value || undefined,
+      allow_model_summary: filterAllowModelSummary.value || undefined,
+      allow_model_rows: filterAllowModelRows.value || undefined,
       page: page.value,
     })
     if (revision === listRevision) {
@@ -708,7 +760,7 @@ async function archive() {
   await router.push('/catalogs')
   void readDirectory()
   void readCatalogIndex()
-  toast.value = '已归档该天文数据。'
+  toast.value = `已归档该${domainLabel.value}数据。`
 }
 
 function bandLabel(band: string): string {
@@ -718,19 +770,19 @@ function bandLabel(band: string): string {
 
 <template>
   <div class="workbench workspace-panes catalog-workspace">
-    <WorkspaceHeader title="天文数据库" />
+    <WorkspaceHeader :title="domainLabel + '数据库'" />
     <div
       class="catalog-layout"
       :style="sidebarWidth === null ? undefined : { '--catalog-sidebar-width': `${sidebarWidth}px` }"
       :data-resizing="resizingSidebar ? 'left' : undefined"
     >
-      <aside ref="sidebarRef" class="catalog-directory" aria-label="天文数据库目录" :aria-busy="loading">
+      <aside ref="sidebarRef" class="catalog-directory" :aria-label="domainLabel + '数据库目录'" :aria-busy="loading">
         <div class="catalog-sidebar-body">
           <div class="catalog-sidebar-head">
             <button
               type="button"
               class="catalog-sidebar-title catalog-sidebar-home"
-              title="返回天文数据库检索首页"
+              :title="'返回' + domainLabel + '数据库检索首页'"
               @click="goOverview('')"
             >
               <span class="catalog-sidebar-icon" aria-hidden="true">
@@ -740,7 +792,7 @@ function bandLabel(band: string): string {
                   <path d="M4.5 12v6.5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V12" />
                 </svg>
               </span>
-              <h1>天文数据库</h1>
+              <h1>{{ domainLabel }}数据库</h1>
             </button>
           </div>
 
@@ -755,7 +807,7 @@ function bandLabel(band: string): string {
                   <path d="M12 3v12m0 0-4-4m4 4 4-4" />
                   <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
                 </svg>
-                <span>导入星表</span>
+                <span>导入{{ tableWord }}</span>
               </button>
               <button
                 type="button"
@@ -780,7 +832,7 @@ function bandLabel(band: string): string {
 
             <template v-else-if="directory">
               <div v-if="!projectTree.length && !loading" class="catalog-sidebar-empty">
-                <p class="ui-empty-inline">当前数据库暂无已发布星表。</p>
+                <p class="ui-empty-inline">当前数据库暂无已发布{{ tableWord }}。</p>
               </div>
 
               <div v-else class="catalog-tree" role="tree" aria-label="按分类组织的星表目录">
@@ -846,7 +898,7 @@ function bandLabel(band: string): string {
                   >
                     <div class="catalog-tree-disclosure-inner">
                       <ul class="catalog-tree-children">
-                        <li v-if="!project.items.length" class="catalog-tree-empty-leaf">暂无星表</li>
+                        <li v-if="!project.items.length" class="catalog-tree-empty-leaf">暂无{{ tableWord }}</li>
                         <li
                           v-for="entry in project.items" :key="entry.id"
                           :class="entryDropTarget?.id === entry.id ? `catalog-drop-${entryDropTarget.placement}` : undefined"
@@ -906,7 +958,7 @@ function bandLabel(band: string): string {
 
       <main class="catalog-shell" :aria-busy="loadingDetail">
         <header class="workspace-pane-header catalog-pane-header">
-          <div class="ui-segmented catalog-segmented" role="tablist" aria-label="数据库分析工具">
+          <div v-if="isAstro" class="ui-segmented catalog-segmented" role="tablist" aria-label="数据库分析工具">
             <button
               v-for="item in toolModes"
               :key="item.value"
@@ -934,7 +986,7 @@ function bandLabel(band: string): string {
           </div>
 
           <div class="catalog-pane-context">
-            <button type="button" class="button-secondary catalog-mini-btn catalog-task-btn" @click="openModal('tasks')">
+            <button v-if="isAstro" type="button" class="button-secondary catalog-mini-btn catalog-task-btn" @click="openModal('tasks')">
               <span>任务中心</span>
               <span v-if="activeTaskCount" class="catalog-task-badge">{{ activeTaskCount }}</span>
             </button>
@@ -961,7 +1013,7 @@ function bandLabel(band: string): string {
               @click="goOverview('')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-              <span>天文数据库</span>
+              <span>{{ domainLabel }}数据库</span>
             </button>
           </div>
         </header>
@@ -972,7 +1024,7 @@ function bandLabel(band: string): string {
               <template v-if="detail">
                 <section class="ui-card catalog-card catalog-hero-card" aria-label="数据详情">
                   <nav class="catalog-breadcrumb" aria-label="数据路径">
-                    <button type="button" class="catalog-crumb-link" @click="goOverview('')">天文数据库</button>
+                    <button type="button" class="catalog-crumb-link" @click="goOverview('')">{{ domainLabel }}数据库</button>
                     <span aria-hidden="true">/</span>
                     <button type="button" class="catalog-crumb-link" @click="focusProject(detail.entry.group_id)">
                       {{ groupLabel(detail.entry.group_name) }}
@@ -1004,22 +1056,22 @@ function bandLabel(band: string): string {
                     <article class="ui-kpi-card">
                       <span class="ui-kpi-label">查询表名</span>
                       <b class="ui-kpi-value catalog-kpi-mono">cat.{{ detail.entry.key }}</b>
-                      <span class="ui-kpi-sub">只读 SQL / ADQL 标识</span>
+                      <span class="ui-kpi-sub">{{ isAstro ? '只读 SQL / ADQL 标识' : '数据表标识' }}</span>
                     </article>
                     <article class="ui-kpi-card">
                       <span class="ui-kpi-label">数据规模</span>
                       <b class="ui-kpi-value">{{ detail.data.row_count.toLocaleString('zh-CN') }} 行</b>
                       <span class="ui-kpi-sub">{{ detail.data.columns?.length ?? 0 }} 列 · {{ detail.data.format.toUpperCase() }}</span>
                     </article>
-                    <article class="ui-kpi-card">
+                    <article class="ui-kpi-card" v-if="isAstro">
                       <span class="ui-kpi-label">参考系与历元</span>
                       <b class="ui-kpi-value">{{ detail.data.coordinate_frame || '未知' }}</b>
                       <span class="ui-kpi-sub">参考历元 {{ detail.data.reference_epoch || '未知' }}</span>
                     </article>
                     <article class="ui-kpi-card">
-                      <span class="ui-kpi-label">源编号与坐标</span>
+                      <span class="ui-kpi-label">{{ isAstro ? '源编号与坐标' : '源编号' }}</span>
                       <b class="ui-kpi-value catalog-kpi-mono">{{ detail.data.source_id_column }}</b>
-                      <span class="ui-kpi-sub">
+                      <span class="ui-kpi-sub" v-if="isAstro">
                         {{ detail.data.coordinates ? `${detail.data.coordinates.longitude} / ${detail.data.coordinates.latitude} (deg)` : '未登记天区坐标' }}
                       </span>
                     </article>
@@ -1029,7 +1081,7 @@ function bandLabel(band: string): string {
                     <span class="ui-pill ui-pill-ads">{{ detail.data.institution }} · {{ detail.data.source_table }}</span>
                     <span v-if="detail.entry.band" class="ui-pill ui-pill-neutral">{{ bandLabel(detail.entry.band) }}</span>
                     <span v-if="detail.entry.facility" class="ui-pill ui-pill-neutral">{{ detail.entry.facility }}</span>
-                    <span v-if="detail.entry.icrs_ra !== null && detail.entry.icrs_ra !== undefined" class="ui-pill ui-pill-mono">
+                    <span v-if="isAstro && (detail.entry.icrs_ra !== null && detail.entry.icrs_ra !== undefined)" class="ui-pill ui-pill-mono">
                       中心 {{ detail.entry.icrs_ra.toFixed(2) }}°, {{ detail.entry.icrs_dec?.toFixed(2) }}°<template v-if="detail.entry.radius_deg"> · 半径 {{ formatSkyRadius(detail.entry.radius_deg) }}</template>
                     </span>
                     <span class="ui-pill ui-pill-neutral">日期 {{ detail.data.collected_on }}</span>
@@ -1116,7 +1168,7 @@ function bandLabel(band: string): string {
               </template>
 
               <!-- Unified Global Catalog Discovery Portal -->
-              <section v-else class="ui-card catalog-card catalog-overview-card" aria-label="天文星表目录">
+              <section v-else class="ui-card catalog-card catalog-overview-card" :aria-label="isAstro ? '天文星表目录' : domainLabel + '数据表目录'">
                 <header class="catalog-dir-header">
                   <div class="catalog-dir-header-left">
                     <span class="catalog-section-icon is-accent" aria-hidden="true">
@@ -1128,19 +1180,19 @@ function bandLabel(band: string): string {
                     </span>
                     <div class="catalog-dir-title-wrap">
                       <div class="catalog-dir-title-row">
-                        <h2>{{ activeSelectedCollection ? activeSelectedCollection.name : '天文数据库' }}</h2>
+                        <h2>{{ activeSelectedCollection ? activeSelectedCollection.name : domainLabel + '数据库' }}</h2>
                         <span class="ui-pill ui-pill-neutral">{{ groups.filter(group => group.id !== uncategorizedId).length }} 个分类</span>
-                        <span class="ui-pill ui-pill-accent">{{ totalCatalogCount }} 张星表</span>
+                        <span class="ui-pill ui-pill-accent">{{ totalCatalogCount }} 张{{ tableWord }}</span>
                       </div>
                       <p class="catalog-section-sub">
-                        全库星表开放只读检索。支持输入天体名或天区坐标一键查找匹配星表，管理员统一负责星表入库与分类维护。
+                        {{ isAstro ? '全库星表开放只读检索。支持输入天体名或天区坐标一键查找匹配星表，管理员统一负责星表入库与分类维护。' : '全库数据表开放只读检索，支持逐列筛选、统计与绘图；管理员统一负责数据入库与分类维护。' }}
                       </p>
                     </div>
                   </div>
 </header>
 
                 <!-- Sky-Cone + Target-Name Aggregated Search -->
-                <div class="catalog-sky-search-bar">
+                <div v-if="isAstro" class="catalog-sky-search-bar">
                   <form class="catalog-target-resolver" @submit.prevent="resolveTargetName">
                     <label class="catalog-sky-field catalog-sky-target">
                       <span>天体名称</span>
@@ -1156,7 +1208,7 @@ function bandLabel(band: string): string {
                     </button>
                   </form>
 
-                  <form class="catalog-sky-coords" novalidate @submit.prevent="applySkyCone()">
+                  <form v-if="isAstro" class="catalog-sky-coords" novalidate @submit.prevent="applySkyCone()">
                     <label class="catalog-sky-field">
                       <span>RA (°)</span>
                       <input v-model="skyRa" type="number" step="any" min="0" max="360" placeholder="0–360" />
@@ -1191,21 +1243,52 @@ function bandLabel(band: string): string {
 
                 <!-- Faceted Filters: Collection + Band -->
                 <div class="catalog-facet-bar">
-                  <span class="ui-pill ui-pill-neutral">当前匹配 {{ displayedAssets.length }} 张星表</span>
+                  <span class="ui-pill ui-pill-neutral">当前匹配 {{ displayedAssets.length }} 张{{ tableWord }}</span>
 
-                  <div class="catalog-facet-selects">
+                  <div class="catalog-facet-selects" :style="isAstro ? undefined : 'flex-basis:100%;width:100%'">
                     <UiSelect
                       v-model="filterCategoryId"
                       :options="groupFilterOptions"
                       variant="compact"
                       aria-label="按数据分类筛选"
                     />
-                    <UiSelect
+                    <UiSelect v-if="isAstro"
                       v-model="filterBand"
                       :options="BAND_OPTIONS"
                       variant="compact"
                       aria-label="按波段筛选"
                     />
+<!-- filters-v2 -->
+<div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;width:100%;margin:8px 0;font-size:12px">
+  <label style="display:flex;flex-direction:column">标签（Ctrl 多选）
+    <select v-model="filterTags" multiple size="3">
+      <option v-for="t in facetTags" :key="t" :value="t">{{ t }}</option>
+    </select>
+  </label>
+  <label v-if="isAstro" style="display:flex;flex-direction:column">观测设施（Ctrl 多选）
+    <select v-model="filterFacility" multiple size="3">
+      <option v-for="f in facetFacilities" :key="f" :value="f">{{ f }}</option>
+    </select>
+  </label>
+  <label v-if="isAstro" style="display:flex;flex-direction:column">目标天体名
+    <input v-model.trim="filterTargetName" placeholder="如 M45" />
+  </label>
+  <label v-if="isAstro" style="display:flex;flex-direction:column">观测时间
+    <span><input v-model="obsDateFrom" type="date" /> 至 <input v-model="obsDateTo" type="date" /></span>
+  </label>
+  <span style="display:flex;flex-direction:column">
+    <label><input type="checkbox" v-model="filterAllowDownload" /> 仅可下载</label>
+    <label><input type="checkbox" v-model="filterAllowCopy" /> 仅可复制到项目</label>
+  </span>
+  <span style="display:flex;flex-direction:column">
+    <label><input type="checkbox" v-model="filterAllowModelSummary" /> 仅支持模型摘要</label>
+    <label><input type="checkbox" v-model="filterAllowModelRows" /> 仅支持模型逐行读取</label>
+  </span>
+  <button type="button" class="button-secondary catalog-mini-btn"
+    @click="filterTags = []; filterFacility = []; filterTargetName = ''; obsDateFrom = ''; obsDateTo = ''; filterAllowDownload = false; filterAllowCopy = false; filterAllowModelSummary = false; filterAllowModelRows = false">
+    清空以上条件
+  </button>
+</div>
                     <button
                       v-if="filterBand || filterCategoryId || activeCone"
                       type="button"
@@ -1217,7 +1300,7 @@ function bandLabel(band: string): string {
                   </div>
                 </div>
 
-                <p v-if="loadingDetail || (loading && !directory)" class="ui-empty-inline">正在检索天文数据库…</p>
+                <p v-if="loadingDetail || (loading && !directory)" class="ui-empty-inline">正在检索{{ domainLabel }}数据库…</p>
 
                 <div v-else-if="displayedAssets.length" class="catalog-project-grid">
                   <article
@@ -1266,8 +1349,8 @@ function bandLabel(band: string): string {
                 <div v-else class="catalog-overview-empty">
                   <p class="ui-empty-inline">
                     {{ filterBand || filterCategoryId || activeCone
-                      ? '当前组合筛选条件下没有匹配的星表，可尝试放大天区半径或重置筛选。'
-                      : `当前天文数据库尚无已发布星表。${isAdmin ? '可从侧栏导入星表。' : ''}` }}
+                      ? (isAstro ? '当前组合筛选条件下没有匹配的星表，可尝试放大天区半径或重置筛选。' : '当前筛选条件下没有匹配的数据表，可尝试重置筛选。')
+                      : `当前${domainLabel}数据库尚无已发布${tableWord}。${isAdmin ? '可从侧栏导入' + tableWord + '。' : ''}` }}
                   </p>
                 </div>
               </section>
@@ -1329,14 +1412,14 @@ function bandLabel(band: string): string {
           <div v-if="projectMenuTarget.items.some(e => e.asset_type === 'catalog')" class="conversation-menu-divider" role="separator" />
         </template>
         <template v-if="projectMenuTarget.items.some(e => e.asset_type === 'catalog')">
-          <button
+          <button v-if="isAstro"
             type="button"
             role="menuitem"
             @click="() => { const first = projectMenuTarget!.items.find(e => e.asset_type === 'catalog')!; closeProjectMenu(false); openSqlFor(first.id) }"
           >
             <span aria-hidden="true">▸</span>SQL 查询分类星表
           </button>
-          <button
+          <button v-if="isAstro"
             type="button"
             role="menuitem"
             @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openToolForProject('region', id) }"
@@ -1344,7 +1427,7 @@ function bandLabel(band: string): string {
             <span aria-hidden="true">⊕</span>跨库天区查询
           </button>
           <button
-            v-if="projectMenuTarget.items.filter(e => e.asset_type === 'catalog').length >= 2"
+            v-if="isAstro && (projectMenuTarget.items.filter(e => e.asset_type === 'catalog').length >= 2)"
             type="button"
             role="menuitem"
             @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openToolForProject('match', id) }"
@@ -1432,7 +1515,7 @@ v-else-if="modalKind === 'tasks'" @error="showError"
       </dialog>
     </Teleport>
 
-    <StatusNotice v-if="error" title="天文数据库操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="domainLabel + '数据库操作未完成'" :message="error" @dismiss="error = ''" />
     <SuccessToast v-model:message="toast" />
   </div>
 </template>

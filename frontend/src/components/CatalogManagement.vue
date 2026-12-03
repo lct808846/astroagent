@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DEFAULT_COLLECTION_NAME } from '../domains'
 import { computed, reactive, ref, watch } from 'vue'
 import { BAND_OPTIONS, catalogsApi } from '../api/catalogs'
 import type {
@@ -33,10 +34,10 @@ const emit = defineEmits<{
 
 const groupOptions = computed(() => [
   { value: '', label: '未分类' },
-  ...props.groups.filter(group => group.name !== '公共天文数据库').map(group => ({ value: group.id, label: group.name })),
+  ...props.groups.filter(group => group.name !== DEFAULT_COLLECTION_NAME).map(group => ({ value: group.id, label: group.name })),
 ])
 const initialGroup = props.existing?.entry.group_id || props.initialGroupId || ''
-const groupId = ref(props.groups.some(group => group.id === initialGroup && group.name === '公共天文数据库') ? '' : initialGroup)
+const groupId = ref(props.groups.some(group => group.id === initialGroup && group.name === DEFAULT_COLLECTION_NAME) ? '' : initialGroup)
 const groupName = ref('')
 
 const report = ref<CatalogInspectResponse | null>(null)

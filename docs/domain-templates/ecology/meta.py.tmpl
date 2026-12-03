@@ -1,0 +1,36 @@
+"""生态领域元数据（模板）。字段名参照 Darwin Core 术语。
+
+这些模型存放在数据集版本的 domain_meta 中，通用字段（机构、引用、版本、文件）不重复定义。
+"""
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+ColumnName = str
+
+
+class EcologyGeo(BaseModel):
+    longitude: ColumnName            # 对应 decimalLongitude
+    latitude: ColumnName             # 对应 decimalLatitude
+    crs: Literal["EPSG:4326"] = "EPSG:4326"
+    uncertainty_m: ColumnName | None = None  # 对应 coordinateUncertaintyInMeters
+
+
+class EcologyTaxon(BaseModel):
+    scientific_name: ColumnName      # 对应 scientificName
+    rank: ColumnName | None = None   # 对应 taxonRank
+    higher: list[ColumnName] = Field(default_factory=list)  # kingdom / family / genus 等列
+    backbone: Literal["", "GBIF", "COL"] = ""  # 名称解析所用的分类主干
+
+
+class EcologyEvent(BaseModel):
+    event_date: ColumnName           # 对应 eventDate，ISO 8601
+    time_zone: str = "UTC"
+
+
+class EcologyDomainMeta(BaseModel):
+    geo: EcologyGeo | None = None
+    taxon: EcologyTaxon | None = None
+    event: EcologyEvent | None = None
+    basis_of_record: str = ""        # 对应 basisOfRecord，如 HumanObservation
+    sensitive_species: bool = False  # 为真时公开接口需对坐标做模糊化

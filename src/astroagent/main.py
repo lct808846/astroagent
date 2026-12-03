@@ -51,6 +51,7 @@ from astroagent.mcp_client import (
     initialize_mcp_runtime,
     load_persisted_astronomy_transport,
 )
+from astroagent.api.domains import router as domains_router
 
 
 @asynccontextmanager
@@ -129,6 +130,13 @@ app.include_router(profile_router)
 app.include_router(tables_router)
 app.include_router(catalogs_router)
 app.include_router(admin_catalogs_router)
+app.include_router(domains_router)
+from astroagent.api import catalogs as _catalogs_api  # v77 多领域挂载
+from astroagent.catalog_domain import mount_domain as _mount_domain
+from astroagent.domains import enabled_domains as _enabled_domains
+for _d in _enabled_domains():
+    if _d.key != "astronomy":
+        _mount_domain(app, _catalogs_api, _d)
 app.add_middleware(ExportBodyLimit)
 app.add_middleware(LocalAccess)
 app.add_middleware(IdentityAccess)
@@ -159,6 +167,10 @@ def export_openapi():
         app.openapi_schema = schema
     return app.openapi_schema
 
+
+from astroagent.api.images import router as images_router  # noqa: E402
+
+app.include_router(images_router)
 
 app.openapi = export_openapi
 

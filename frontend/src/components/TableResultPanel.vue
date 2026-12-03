@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DEFAULT_COLLECTION_NAME } from '../domains'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { catalogsApi, type CatalogDetail, type CatalogGroup } from '../api/catalogs'
@@ -36,7 +37,7 @@ const publishingCatalog = ref(false)
 const publishedByDataset = ref<Record<string, CatalogDetail>>({})
 const publishGroupOptions = computed<UiSelectOption<string>[]>(() => [
   { value: '', label: '未分类' },
-  ...catalogGroups.value.filter(g => g.name !== '公共天文数据库').map(g => ({ value: g.id, label: g.name })),
+  ...catalogGroups.value.filter(g => g.name !== DEFAULT_COLLECTION_NAME).map(g => ({ value: g.id, label: g.name })),
 ])
 
 const datasets = ref<AnalysisDataset[]>([])

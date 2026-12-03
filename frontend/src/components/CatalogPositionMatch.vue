@@ -15,6 +15,26 @@ const offset = ref(0)
 const active = ref<CatalogPositionRequest | null>(null)
 const options = [{ value: 'nearest', label: '最近邻' }, { value: 'all', label: '半径内全部' }] as const
 const reference = computed(() => ({ catalog_id: props.detail.entry.id, version: props.detail.data.version }))
+// colfilter-v1
+type PosFilter = { column: string; min_value: number | string | null; max_value: number | string | null; text_contains: string }
+const filters = ref<PosFilter[]>([])
+const filterColumns = computed(() => props.detail.data.columns ?? [])
+function isNumericColumn(name: string) {
+  const kind = String(filterColumns.value.find(c => c.name === name)?.kind ?? '')
+  return kind === 'number' || kind === 'integer'
+}
+function addFilter() {
+  if (filters.value.length < 10) filters.value.push({ column: filterColumns.value[0]?.name ?? '', min_value: null, max_value: null, text_contains: '' })
+}
+function toNum(v: unknown) { return v === null || v === undefined || v === '' ? null : Number(v) }
+function cleanFilters() {
+  return filters.value
+    .filter(f => f.column)
+    .map(f => isNumericColumn(f.column)
+      ? { column: f.column, min_value: toNum(f.min_value), max_value: toNum(f.max_value), text_contains: null }
+      : { column: f.column, min_value: null, max_value: null, text_contains: f.text_contains || null })
+    .filter(f => f.min_value !== null || f.max_value !== null || f.text_contains)
+}
 
 async function loadFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -36,7 +56,7 @@ async function run(next = 0, download = false) {
     else {
       const payload = next && active.value ? { ...active.value, offset: next } : {
         reference: reference.value, positions: positions.value, radius_arcsec: radius.value,
-        mode: mode.value, keep_unmatched: keep.value, offset: next,
+        mode: mode.value, keep_unmatched: keep.value, offset: next, column_filters: cleanFilters(),
       }
       result.value = await catalogsApi.positionMatch(payload)
       active.value = payload
@@ -57,6 +77,23 @@ async function run(next = 0, download = false) {
         <label>半径（角秒）<input v-model.number="radius" type="number" min="0.05" max="300" step="any" required /></label>
         <label>匹配模式<UiSelect v-model="mode" :options="options" aria-label="坐标匹配模式" /></label>
       </div>
+      <!-- colfilter-v1 -->
+      <fieldset style="border:1px solid #ccc;border-radius:6px;padding:8px;margin:4px 0">
+        <legend style="font-size:12px">匹配结果的列筛选（只保留满足全部条件的候选体，最多 10 条）</legend>
+        <div v-for="(f, i) in filters" :key="i" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px">
+          <select v-model="f.column">
+            <option v-for="c in filterColumns" :key="c.name" :value="c.name">{{ c.name }}{{ c.unit ? ' [' + c.unit + ']' : '' }}</option>
+          </select>
+          <template v-if="isNumericColumn(f.column)">
+            <input v-model.number="f.min_value" type="number" step="any" placeholder="最小值（可空）" style="width:120px" />
+            <span>≤ 值 ≤</span>
+            <input v-model.number="f.max_value" type="number" step="any" placeholder="最大值（可空）" style="width:120px" />
+          </template>
+          <input v-else v-model.trim="f.text_contains" placeholder="包含文本" style="width:160px" />
+          <button type="button" class="button-secondary" @click="filters.splice(i, 1)">删除</button>
+        </div>
+        <button type="button" class="button-secondary" :disabled="filters.length >= 10 || !filterColumns.length" @click="addFilter">+ 添加条件</button>
+      </fieldset>
       <div class="catalog-actions">
         <label><input v-model="keep" type="checkbox" />保留未匹配坐标</label>
         <button type="submit" class="button-primary" :disabled="loading">开始匹配</button>

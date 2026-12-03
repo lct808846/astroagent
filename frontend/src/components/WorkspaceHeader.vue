@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activeDomain, domainNav, extraDomains, loadDomains, switchDomain } from '../domains'
 import { computed, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { identityUser } from '../identity-state'
@@ -58,6 +59,7 @@ const workbenchTarget = computed(() => (isWorkbenchRoute.value ? '/' : lastWorkb
 function current(path: string, descendants = false) {
   return route.path === path || (descendants && route.path.startsWith(`${path}/`))
 }
+void loadDomains()
 </script>
 
 <template>
@@ -76,8 +78,10 @@ function current(path: string, descendants = false) {
       <span class="workspace-title">{{ title }}</span>
       <nav class="workspace-global-nav" aria-label="全局导航">
         <RouterLink :to="workbenchTarget" :aria-current="isWorkbenchRoute ? 'page' : undefined">查询工作台</RouterLink>
-        <RouterLink to="/catalogs" :aria-current="current('/catalogs', true) ? 'page' : undefined">天文数据库</RouterLink>
-        <RouterLink to="/literature" :aria-current="isLiteratureRoute ? 'page' : undefined">天文文献</RouterLink>
+        <RouterLink to="/catalogs" :aria-current="current('/catalogs', true) && activeDomain.key === 'astronomy' ? 'page' : undefined" @click="switchDomain('astronomy')">{{ domainNav.catalogs }}</RouterLink>
+        <RouterLink v-for="d in extraDomains" :key="d.key" to="/catalogs" :aria-current="current('/catalogs', true) && activeDomain.key === d.key ? 'page' : undefined" @click="switchDomain(d.key)">{{ d.nav_label }}</RouterLink>
+        <RouterLink to="/images" :aria-current="current('/images', true) ? 'page' : undefined">图像库</RouterLink>
+        <RouterLink to="/literature" :aria-current="isLiteratureRoute ? 'page' : undefined">{{ domainNav.literature }}</RouterLink>
         <RouterLink
           to="/settings"
           class="workspace-mobile-settings"

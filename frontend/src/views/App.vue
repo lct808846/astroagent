@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import DomainBanner from '../components/DomainBanner.vue'
+import { activeDomain } from '../domains'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
+import ImageLibrary from './ImageLibrary.vue'
 import InteractionHints from '../components/InteractionHints.vue'
 import ModelSelector from '../components/ModelSelector.vue'
 import ModelChangeNotice from '../components/ModelChangeNotice.vue'
@@ -1177,8 +1180,10 @@ onBeforeUnmount(() => {
 
 <template>
   <InteractionHints />
+  <DomainBanner v-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" />
   <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" />
-  <CatalogWorkspace v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" />
+  <ImageLibrary v-else-if="route.path === '/images' || route.path.startsWith('/images/')" />
+  <CatalogWorkspace v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" :key="activeDomain.key" />
   <RagWorkspace v-else-if="route.path.endsWith('/rag')" />
   <ProjectOverview v-else-if="route.path.endsWith('/overview')" />
   <KnowledgeWorkspace v-else-if="route.path.includes('/knowledge')" />

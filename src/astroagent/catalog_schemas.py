@@ -328,6 +328,30 @@ class CatalogCone(StrictRequestModel):
     radius_deg: Annotated[FiniteNumber, Field(gt=0, le=180)]
 
 
+class CatalogPosition(StrictRequestModel):
+    frame: Literal["icrs", "fk5", "fk4", "galactic", "ecliptic", "supergalactic"] = "icrs"
+    lon: Annotated[str, Field(min_length=1, max_length=64)] | FiniteNumber
+    lat: Annotated[str, Field(min_length=1, max_length=64)] | FiniteNumber
+    shape: Literal["cone", "box"] = "cone"
+    radius_arcmin: Annotated[FiniteNumber, Field(gt=0, le=10800)] | None = None
+    width_arcmin: Annotated[FiniteNumber, Field(gt=0, le=10800)] | None = None
+    height_arcmin: Annotated[FiniteNumber, Field(gt=0, le=10800)] | None = None
+
+    @model_validator(mode="after")
+    def size_matches_shape(self):
+        if self.shape == "cone" and self.radius_arcmin is None:
+            raise ValueError("圆锥检索需要提供半径。")
+        if self.shape == "box" and self.width_arcmin is None and self.radius_arcmin is None:
+            raise ValueError("矩形检索需要提供宽度。")
+        return self
+
+
+class CatalogSearch(StrictRequestModel):
+    position: CatalogPosition | None = None
+    constraints: dict[CatalogName, Annotated[str, Field(max_length=256)]] = Field(default_factory=dict, max_length=64)
+    computed: list[Literal["_r", "_Glon", "_Glat", "_ELON", "_ELAT"]] = Field(default_factory=list, max_length=5)
+
+
 class CatalogQuery(StrictRequestModel):
     columns: list[CatalogName] | None = Field(default=None, min_length=1, max_length=64)
     conditions: list[CatalogCondition] = Field(default_factory=list, max_length=12)
@@ -337,6 +361,7 @@ class CatalogQuery(StrictRequestModel):
     row_limit: int = Field(default=20_000, ge=1, le=MAX_CATALOG_ROWS)
     offset: int = Field(default=0, ge=0, le=MAX_CATALOG_ROWS)
     page_size: int = Field(default=50, ge=1, le=100)
+    search: CatalogSearch | None = None
 
 
 class CatalogQueryInput(StrictRequestModel):
@@ -361,10 +386,13 @@ class CatalogResult(BaseModel):
 
 
 class CatalogRegionSearch(StrictRequestModel):
-    catalogs: list[CatalogLocator] = Field(min_length=1, max_length=4)
+    catalogs: list[CatalogLocator] = Field(min_length=1, max_length=10)
     cone: CatalogCone
 
 
+    conditions: dict[str, Annotated[list[CatalogCondition], Field(max_length=12)]] = Field(default_factory=dict)
+    position: CatalogPosition | None = None
+    searches: dict[str, CatalogSearch] = Field(default_factory=dict, max_length=10)
 class CatalogRegionItem(BaseModel):
     reference: CatalogLocator
     result: CatalogResult | None = None
@@ -394,6 +422,16 @@ class CatalogFromProjectTable(StrictRequestModel):
 
 class CatalogExport(StrictRequestModel):
     query: CatalogQueryInput
+    format: CatalogFormat = "ecsv"
+
+
+class CatalogRegionExportItem(CatalogLocator):
+    columns: list[CatalogName] | None = Field(default=None, min_length=1, max_length=64)
+
+
+class CatalogRegionExport(StrictRequestModel):
+    catalogs: list[CatalogRegionExportItem] = Field(min_length=1, max_length=10)
+    cone: CatalogCone
     format: CatalogFormat = "ecsv"
 
 
@@ -521,12 +559,20 @@ class CatalogPlotResult(BaseModel):
     stats: dict[str, dict[str, float | int | None]] = Field(default_factory=dict)
 
 
+class CatalogColumnFilter(StrictRequestModel):
+    column: str = Field(min_length=1, max_length=128)
+    min_value: float | None = None
+    max_value: float | None = None
+    text_contains: str | None = Field(default=None, max_length=128)
+
+
 class CatalogPositionRequest(StrictRequestModel):
     reference: CatalogLocator
     positions: str = Field(min_length=3, max_length=180000)
     radius_arcsec: Annotated[FiniteNumber, Field(ge=0.05, le=300)] = 2.0
     mode: Literal["nearest", "all"] = "nearest"
     keep_unmatched: bool = True
+    column_filters: list[CatalogColumnFilter] = Field(default_factory=list, max_length=10)
     offset: int = Field(default=0, ge=0, le=MAX_CATALOG_ROWS)
 
 
@@ -573,3 +619,72 @@ class CatalogWorkbenchTool(StrictRequestModel):
 
 class CatalogWorkbenchCard(CatalogWorkbenchTool):
     action: Literal["directory", "query", "import", "region", "match", "manage"]
+
+
+# ===== multi-catalog crossmatch (primary-based) =====
+class CatalogMultiMatchSide(CatalogMatchSide):
+    radius_arcsec: Annotated[FiniteNumber, Field(ge=0.05, le=300)] | None = None
+    extra_columns: list[CatalogName] = Field(default_factory=list, max_length=20)
+    column_filters: list[CatalogColumnFilter] = Field(default_factory=list, max_length=10)
+
+
+class CatalogMultiMatchRequest(StrictRequestModel):
+    primary: CatalogMultiMatchSide
+    secondaries: list[CatalogMultiMatchSide] = Field(min_length=1, max_length=9)
+    radius_arcsec: Annotated[FiniteNumber, Field(ge=0.05, le=300)] = 2.0
+    offset: int = Field(default=0, ge=0, le=1000)
+
+
+class CatalogMultiMatchResult(CatalogMatchResult):
+    per_table: list[dict[str, str | int | float | None]] = Field(default_factory=list)
+
+
+class CatalogMultiMatchExport(StrictRequestModel):
+    match: CatalogMultiMatchRequest
+    format: CatalogFormat = "ecsv"
+
+
+class CatalogMultiMatchCopy(StrictRequestModel):
+    match: CatalogMultiMatchRequest
+    project_id: UUID
+
+
+class CatalogSearchCompile(StrictRequestModel):
+    catalog_id: UUID
+    version: int = Field(ge=1, le=2147483647)
+    query: CatalogQuery
+
+
+class CatalogPlotDataRequest(StrictRequestModel):
+    kind: Literal["sky", "space", "cmd", "kinematics", "variable", "scatter", "hist", "density", "stats"]
+    dim: Literal["2d", "3d"] = "3d"
+    selection: CatalogQuery = Field(default_factory=CatalogQuery)
+    x: CatalogName | None = None
+    y: CatalogName | None = None
+    z: CatalogName | None = None
+    color: CatalogName | None = None
+    size: CatalogName | None = None
+    color_minus: CatalogName | None = None
+    extinction: CatalogName | None = None
+    category: CatalogName | None = None
+    categories: list[Annotated[str, Field(max_length=128)]] = Field(default_factory=list, max_length=50)
+    frame: Literal["icrs", "galactic", "ecliptic"] = "galactic"
+    projection: Literal["aitoff", "mollweide", "hammer", "cartesian"] = "aitoff"
+    sky_density: bool = False
+    origin: Literal["sun", "galaxy"] = "sun"
+    absolute: bool = False
+    require_rv: bool = False
+    plx_zero_point: FiniteNumber = -0.017
+    plx_snr_min: Annotated[FiniteNumber, Field(ge=0, le=1000)] | None = None
+    max_dist_pc: Annotated[FiniteNumber, Field(gt=0, le=1000000)] | None = None
+    abs_b_min: Annotated[FiniteNumber, Field(ge=0, lt=90)] | None = None
+    rel_err_max: Annotated[FiniteNumber, Field(gt=0, le=10)] | None = None
+    sigma_clip: Annotated[FiniteNumber, Field(ge=1, le=10)] | None = None
+    keep_missing_color: bool = False
+    log_x: bool = False
+    log_y: bool = False
+    log_z: bool = False
+    bins: int = Field(default=40, ge=5, le=200)
+    cumulative: bool = False
+    normalize: bool = False
+    max_points: int = Field(default=50000, ge=100, le=50000)

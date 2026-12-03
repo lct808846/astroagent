@@ -1,187 +1,663 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { catalogsApi } from '../api/catalogs'
-import type { CatalogDetail, CatalogPlotRequest, CatalogPlotResult, CatalogQuery } from '../api/catalogs'
 import UiSelect from './UiSelect.vue'
 
-const props = defineProps<{ detail: CatalogDetail; selection?: CatalogQuery | null }>()
-const emit = defineEmits<{ error: [unknown] }>()
-const kinds = [
-  { value: 'stats', label: '列统计' }, { value: 'sky', label: '天区分布' },
-  { value: 'cmd', label: '色星等图' }, { value: 'scatter', label: '散点图' },
-  { value: 'hist', label: '直方图' }, { value: 'density', label: '二维密度' },
-] as const
-const fields = computed(() => (props.detail.data.columns || [])
-  .filter(col => col.kind === 'integer' || col.kind === 'number')
-  .map(col => ({ value: col.name, label: `${col.name}${col.unit ? ` (${col.unit})` : ''}` })))
-const kind = ref<CatalogPlotRequest['kind']>('stats')
-const x = ref(fields.value.find(field => field.value === 'bp_rp')?.value || fields.value[0]?.value || '')
-const y = ref(fields.value.find(field => field.value === 'phot_g_mean_mag')?.value || fields.value[1]?.value || '')
-const result = ref<CatalogPlotResult | null>(null)
-const current = ref<CatalogPlotRequest['kind']>('stats')
-const axisLabels = ref(['', ''])
-const busy = ref(false)
-const figure = ref<SVGSVGElement | null>(null)
-const saving = ref(false)
+// plot3d-v75b：统计与绘图（三维为主）
+const props = defineProps<{ detail: any; selection?: any }>()
+const api = catalogsApi as any
 
+const KINDS = [
+  { value: 'sky', label: '天区分布' },
+  { value: 'space', label: '三维空间分布' },
+  { value: 'cmd', label: '色星等图 / HR 图' },
+  { value: 'kinematics', label: '运动学' },
+  { value: 'variable', label: '变星（周期-振幅）' },
+  { value: 'scatter', label: '散点图' },
+  { value: 'hist', label: '直方图' },
+  { value: 'density', label: '二维密度 / 密度曲面' },
+  { value: 'stats', label: '列统计' },
+]
+const HINT: Record<string, string> = {
+  sky: '三维为可旋转天球；二维可选 Aitoff / Mollweide / Hammer 投影，或改为密度图。',
+  space: '由视差计算距离，画银河系直角坐标 X / Y / Z（等比例）。',
+  cmd: '颜色 × 星等，星等轴自动倒置；三维时可加第三个量。',
+  kinematics: '自行，或换算为切向速度；三维时加视向速度。',
+  variable: 'log 周期 × 振幅 × 星等，可按变星分类筛选。',
+  scatter: '任意列；颜色和点大小可对应其他列，自动匹配误差列画误差棒。',
+  hist: '一维分布，可累积、归一化。',
+  density: '二维为热图，三维为密度曲面（高度为计数）。',
+  stats: '分位数、缺失率、相关系数，可按分类分组。',
+}
+const SHOW: Record<string, string[]> = {
+  sky: ['frame', 'projection', 'skyDensity', 'absB', 'color', 'category', 'keep'],
+  space: ['origin', 'plx', 'absB', 'color', 'category', 'clip', 'keep'],
+  cmd: ['x', 'y', 'z', 'colorMinus', 'extinction', 'absolute', 'plx', 'absB', 'color', 'category', 'relErr', 'clip', 'keep'],
+  kinematics: ['absolute', 'requireRv', 'plx', 'absB', 'color', 'category', 'clip', 'keep'],
+  variable: ['x', 'y', 'z', 'absolute', 'plx', 'absB', 'color', 'category', 'relErr', 'clip', 'keep'],
+  scatter: ['x', 'y', 'z', 'color', 'size', 'log', 'absB', 'category', 'relErr', 'clip', 'keep'],
+  hist: ['x', 'log', 'bins', 'cumul', 'category', 'relErr', 'clip'],
+  density: ['x', 'y', 'log', 'bins', 'norm', 'category', 'relErr', 'clip'],
+  stats: ['x', 'y', 'z', 'color', 'category'],
+}
+const DIMS = new Set(['sky', 'space', 'cmd', 'kinematics', 'variable', 'scatter', 'density'])
+const AXN: Record<string, string[]> = {
+  cmd: ['颜色（X）', '星等（Y）', '第三个量（Z）'],
+  variable: ['周期（X，自动取对数）', '振幅（Y）', '星等（Z）'],
+  scatter: ['X 轴', 'Y 轴', 'Z 轴'],
+  hist: ['统计字段', '', ''],
+  density: ['X 轴', 'Y 轴', ''],
+  stats: ['字段 1', '字段 2', '字段 3'],
+}
+const FRAMES = [{ value: 'galactic', label: '银道坐标' }, { value: 'icrs', label: '赤道 ICRS' }, { value: 'ecliptic', label: '黄道坐标' }]
+const PROJ = [{ value: 'aitoff', label: 'Aitoff' }, { value: 'mollweide', label: 'Mollweide' }, { value: 'hammer', label: 'Hammer' }, { value: 'cartesian', label: '直角（经纬度）' }]
+const ORIGINS = [{ value: 'sun', label: '日心' }, { value: 'galaxy', label: '银心' }]
+const STAT_KEYS = ['count', 'missing_rate', 'mean', 'std', 'min', 'p05', 'p25', 'median', 'p75', 'p95', 'max']
+const VIR = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]]
+const CAT = ['#2f7d6d', '#d1495b', '#edae49', '#00798c', '#7b5ea7', '#8d6a3f', '#3d5a80', '#e07a5f', '#6a994e', '#bc4749']
+const PT = '#2f7d6d'
+const AX = '#8a9a9a'
+const TX = '#33403f'
+
+const f = reactive({
+  kind: 'sky', dim: '3d', x: '', y: '', z: '', color: '', size: '', colorMinus: '', extinction: '', category: '',
+  frame: 'galactic', projection: 'aitoff', skyDensity: false, origin: 'sun', absolute: false, requireRv: false,
+  plxZp: '-0.017', plxSnrMin: '', maxDist: '', absBMin: '', relErr: '', clip: '', keepMissing: false,
+  logX: false, logY: false, logZ: false, bins: 40, cumulative: false, normalize: false, maxPoints: 50000,
+})
+const picked = ref<string[]>([])
+const res = ref<any>(null)
+const busy = ref(false)
+const error = ref('')
+const constraintText = ref('')
+const selMask = ref<Uint8Array | null>(null)
+const view = reactive({ yaw: -0.7, pitch: 0.4, zoom: 1 })
+const canvas = ref<HTMLCanvasElement | null>(null)
+const wrap = ref<HTMLDivElement | null>(null)
+let lastReq: any = {}
+let SX = new Float32Array(0)
+let SY = new Float32Array(0)
+let drag: any = null
+let frameReq = 0
+let ro: ResizeObserver | null = null
+
+const cols = computed<any[]>(() => (props.detail?.data?.columns ?? []).filter((c: any) => c && c.name))
+function isNum(c: any) { return ['number', 'integer', 'float', 'int'].includes(String(c?.kind ?? '').toLowerCase()) }
+function opt(c: any) { return { value: c.name, label: c.unit ? `${c.name} (${c.unit})` : c.name } }
+const axisOpts = computed(() => [{ value: '', label: ['cmd', 'variable'].includes(f.kind) ? '（自动识别）' : '（不选）' }, ...cols.value.filter(isNum).map(opt)])
+const numOpts = computed(() => [{ value: '', label: '（不选）' }, ...cols.value.filter(isNum).map(opt)])
+const txtOpts = computed(() => [{ value: '', label: f.kind === 'variable' ? '（自动识别）' : '（不选）' }, ...cols.value.filter((c: any) => !isNum(c)).map(opt)])
+const has = (k: string) => (SHOW[f.kind] ?? []).includes(k)
+const dimOk = computed(() => DIMS.has(f.kind))
+const use3d = computed(() => dimOk.value && f.dim === '3d')
+const absLabel = computed(() => (f.kind === 'kinematics' ? '换算为切向速度 km/s（需要视差）' : '使用绝对星等（由视差计算）'))
+const is3d = computed(() => !!res.value && res.value.dim === '3d' && !!res.value.z && !res.value.grid && !res.value.hist)
+const selCount = computed(() => { const m = selMask.value; let n = 0; if (m) for (let i = 0; i < m.length; i++) n += m[i]; return n })
+const catVals = computed<any[]>(() => res.value?.categories?.values ?? [])
+const catColor = computed(() => { const m: Record<string, string> = {}; catVals.value.forEach((v: any, k: number) => { m[v[0]] = CAT[k % CAT.length] }); return m })
+
+function n(v: unknown) { const t = String(v ?? '').trim(); if (!t) return null; const x = Number(t); return Number.isFinite(x) ? x : null }
+function payload() {
+  const dim = DIMS.has(f.kind) ? f.dim : '2d'
+  const p: any = { kind: f.kind, dim, selection: { ...(props.selection ?? {}) }, max_points: f.maxPoints }
+  const put = (k: string, v: unknown) => { if (v !== null && v !== undefined && v !== '') p[k] = v }
+  if (has('x')) put('x', f.x)
+  if (has('y')) put('y', f.y)
+  if (has('z') && (dim === '3d' || f.kind === 'stats')) put('z', f.z)
+  if (has('color')) put('color', f.color)
+  if (has('size')) put('size', f.size)
+  if (has('colorMinus')) put('color_minus', f.colorMinus)
+  if (has('extinction')) put('extinction', f.extinction)
+  if (has('category')) { put('category', f.category); if (picked.value.length) p.categories = [...picked.value] }
+  if (has('frame')) put('frame', f.frame)
+  if (has('projection')) put('projection', f.projection)
+  if (has('skyDensity') && dim === '2d') p.sky_density = f.skyDensity
+  if (has('origin')) put('origin', f.origin)
+  if (has('absolute')) p.absolute = f.absolute
+  if (has('requireRv')) p.require_rv = f.requireRv
+  if (has('plx')) { put('plx_zero_point', n(f.plxZp)); put('plx_snr_min', n(f.plxSnrMin)); put('max_dist_pc', n(f.maxDist)) }
+  if (has('absB')) put('abs_b_min', n(f.absBMin))
+  if (has('relErr')) { const r = n(f.relErr); if (r !== null) p.rel_err_max = r / 100 }
+  if (has('clip')) put('sigma_clip', n(f.clip))
+  if (has('keep')) p.keep_missing_color = f.keepMissing
+  if (has('log')) { p.log_x = f.logX; p.log_y = f.logY; p.log_z = f.logZ && dim === '3d' }
+  if (has('bins')) p.bins = Math.min(200, Math.max(5, Math.round(Number(f.bins) || 40)))
+  if (has('cumul')) { p.cumulative = f.cumulative; p.normalize = f.normalize }
+  if (has('norm')) p.normalize = f.normalize
+  return p
+}
 async function run() {
-  if (busy.value) return
-  busy.value = true
+  if (typeof api?.plotData !== 'function') { error.value = '缺少 plotData 接口，请确认 75A 已完成。'; return }
+  busy.value = true; error.value = ''; selMask.value = null; constraintText.value = ''
   try {
-    const selection: CatalogQuery = {
-      descending: false, offset: 0, page_size: 50, ...props.selection,
-      row_limit: props.selection?.row_limit ?? props.detail.data.row_count ?? 20000,
-    }
-    const request: CatalogPlotRequest = { kind: kind.value, selection }
-    if (!['stats', 'sky'].includes(kind.value)) {
-      request.x = x.value
-      if (kind.value !== 'hist') request.y = y.value
-    }
-    result.value = await catalogsApi.statistics(props.detail.entry.id, props.detail.data.version, request)
-    current.value = request.kind
-    const frame = props.detail.data.coordinates?.frame.toUpperCase() || ''
-    axisLabels.value = request.kind === 'sky'
-      ? [`${frame} ${props.detail.data.coordinates?.longitude || ''} (°)`, `${props.detail.data.coordinates?.latitude || ''} (°)`]
-      : [fields.value.find(field => field.value === x.value)?.label || x.value,
-          request.kind === 'hist' ? '样本数' : fields.value.find(field => field.value === y.value)?.label || y.value]
-  } catch (failure) { emit('error', failure) } finally { busy.value = false }
+    lastReq = payload()
+    res.value = await api.plotData(String(props.detail?.entry?.id), Number(props.detail?.data?.version), lastReq)
+    await nextTick(); requestRender()
+  } catch (e: any) {
+    error.value = String(e?.message ?? e)
+  } finally {
+    busy.value = false
+  }
 }
 
-const graph = computed(() => {
-  const xs = result.value?.x || [], ys = result.value?.y || []
-  if (!xs.length) return null
-  const x0 = Math.min(...xs), x1 = Math.max(...xs)
-  const y0 = ys.length ? Math.min(...ys) : 0, y1 = ys.length ? Math.max(...ys) : 0
-  const scale = (value: number, min: number, max: number) => max === min ? 0.5 : (value - min) / (max - min)
-  const points = xs.map((value, i) => [scale(value, x0, x1), scale(ys[i] ?? 0, y0, y1)])
-  const counts = new Map<string, { x: number; y: number; count: number }>()
-  const bars = Array<number>(24).fill(0)
-  if (current.value === 'density' || current.value === 'hist') {
-    for (const [a, b] of points) {
-      const bx = Math.min(23, Math.floor(a * 24)), by = Math.min(23, Math.floor(b * 24))
-      bars[bx]++
-      const key = `${bx}:${by}`
-      counts.set(key, { x: bx, y: by, count: (counts.get(key)?.count || 0) + 1 })
+// ---------- 绘图工具 ----------
+function clamp(v: number, a: number, b: number) { return Math.min(b, Math.max(a, v)) }
+function cmap(t: number) {
+  const u = clamp(Number.isFinite(t) ? t : 0, 0, 1) * 4, i = Math.min(3, Math.floor(u)), w = u - i, a = VIR[i], b = VIR[i + 1]
+  return `rgb(${Math.round(a[0] + (b[0] - a[0]) * w)},${Math.round(a[1] + (b[1] - a[1]) * w)},${Math.round(a[2] + (b[2] - a[2]) * w)})`
+}
+function range(a: any[] | null, pad = true): number[] {
+  let lo = Infinity, hi = -Infinity
+  for (const v of a ?? []) if (v !== null && v !== undefined && Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v }
+  if (!Number.isFinite(lo)) { lo = 0; hi = 1 }
+  if (lo === hi) { lo -= 0.5; hi += 0.5 }
+  const p = pad ? (hi - lo) * 0.03 : 0
+  return [lo - p, hi + p]
+}
+function ticks(lo: number, hi: number, k = 5) {
+  const step0 = (hi - lo) / k, mag = Math.pow(10, Math.floor(Math.log10(step0))), e = step0 / mag
+  const step = (e >= 7.5 ? 10 : e >= 3.5 ? 5 : e >= 1.5 ? 2 : 1) * mag, out: number[] = []
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9 && out.length < 20; v += step) out.push(Number(v.toFixed(10)))
+  return out
+}
+function fmt(v: any) {
+  const x = Number(v); if (!Number.isFinite(x)) return ''
+  return Math.abs(x) >= 1e5 || (Math.abs(x) < 1e-3 && x !== 0) ? x.toExponential(1) : String(Number(x.toPrecision(4)))
+}
+function seg(g: CanvasRenderingContext2D, a: number[], b: number[]) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke() }
+function styler(r: any) {
+  const cnt = r.x.length
+  let col: (i: number) => string = () => PT
+  let bar: any[] | null = null
+  if (r.c) { const [lo, hi] = range(r.c, false); col = i => (r.c[i] === null ? '#b9bdbd' : cmap((r.c[i] - lo) / (hi - lo))); bar = [lo, hi, r.labels?.c ?? ''] }
+  else if (r.cat) { const m = catColor.value; col = i => m[r.cat[i]] ?? '#999' }
+  let size: (i: number) => number = () => (cnt > 20000 ? 1.5 : cnt > 3000 ? 2 : 3)
+  if (r.s) { const [lo, hi] = range(r.s, false); size = i => (r.s[i] === null ? 1.5 : 1.5 + 4.5 * (r.s[i] - lo) / (hi - lo)) }
+  return { col, size, bar }
+}
+function frame2d(W: number, H: number, rx: number[], ry: number[], invX: boolean, invY: boolean, bar: boolean, outline: boolean) {
+  const M = { l: 62, r: bar ? 82 : 18, t: 14, b: 44 }
+  const pw = W - M.l - M.r, ph = H - M.t - M.b
+  if (outline) {
+    const s = Math.min(pw / 5.8, ph / 2.9), ox = M.l + pw / 2, oy = M.t + ph / 2
+    return { M, pw, ph, rx: null as any, ry: null as any, X: (v: number) => ox + v * s, Y: (v: number) => oy - v * s }
+  }
+  return {
+    M, pw, ph, rx, ry,
+    X: (v: number) => M.l + (invX ? rx[1] - v : v - rx[0]) / (rx[1] - rx[0]) * pw,
+    Y: (v: number) => M.t + (invY ? v - ry[0] : ry[1] - v) / (ry[1] - ry[0]) * ph,
+  }
+}
+function axes2d(g: CanvasRenderingContext2D, fr: any, lx: string, ly: string, outline: any[] | null) {
+  g.strokeStyle = AX; g.fillStyle = TX; g.lineWidth = 1
+  if (outline) {
+    g.beginPath(); outline.forEach((q: any, k: number) => { const x = fr.X(q[0]), y = fr.Y(q[1]); k ? g.lineTo(x, y) : g.moveTo(x, y) }); g.closePath(); g.stroke()
+    g.strokeStyle = 'rgba(120,135,135,0.35)'
+    seg(g, [fr.X(-2.83), fr.Y(0)], [fr.X(2.83), fr.Y(0)]); seg(g, [fr.X(0), fr.Y(-1.42)], [fr.X(0), fr.Y(1.42)])
+    g.textAlign = 'center'; g.textBaseline = 'top'
+    g.fillText('0°', fr.X(0), fr.Y(0) + 4); g.fillText('+180°', fr.X(-2.6), fr.Y(0) + 4); g.fillText('−180°', fr.X(2.6), fr.Y(0) + 4)
+    g.fillText(lx + ' / ' + ly, fr.M.l + fr.pw / 2, fr.M.t + fr.ph + 24)
+    return
+  }
+  const { M, pw, ph } = fr
+  g.strokeRect(M.l, M.t, pw, ph)
+  g.textAlign = 'center'; g.textBaseline = 'top'
+  for (const v of ticks(Math.min(fr.rx[0], fr.rx[1]), Math.max(fr.rx[0], fr.rx[1]))) { const x = fr.X(v); seg(g, [x, M.t + ph], [x, M.t + ph + 4]); g.fillText(fmt(v), x, M.t + ph + 6) }
+  g.fillText(lx, M.l + pw / 2, M.t + ph + 24)
+  g.textAlign = 'right'; g.textBaseline = 'middle'
+  for (const v of ticks(Math.min(fr.ry[0], fr.ry[1]), Math.max(fr.ry[0], fr.ry[1]))) { const y = fr.Y(v); seg(g, [M.l - 4, y], [M.l, y]); g.fillText(fmt(v), M.l - 6, y) }
+  g.save(); g.translate(14, M.t + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(ly, 0, 0); g.restore()
+}
+function colorBar(g: CanvasRenderingContext2D, W: number, H: number, bar: any[]) {
+  const x = W - 62, top = 22, h = H - 90
+  for (let i = 0; i < h; i++) { g.fillStyle = cmap(1 - i / h); g.fillRect(x, top + i, 12, 1) }
+  g.fillStyle = TX; g.textAlign = 'left'; g.textBaseline = 'middle'
+  g.fillText(fmt(bar[1]), x + 16, top); g.fillText(fmt(bar[0]), x + 16, top + h)
+  g.textAlign = 'center'; g.textBaseline = 'top'; g.fillText(String(bar[2] ?? '').slice(0, 12), x + 6, top + h + 10)
+}
+function highlight(g: CanvasRenderingContext2D) {
+  const m = selMask.value
+  if (!m || m.length !== SX.length) return
+  g.strokeStyle = '#d1495b'; g.lineWidth = 1.2
+  for (let i = 0; i < m.length; i++) if (m[i]) g.strokeRect(SX[i] - 2.5, SY[i] - 2.5, 5, 5)
+  g.lineWidth = 1
+}
+function projector(W: number, H: number, bar: boolean) {
+  const cw = Math.cos(view.yaw), sw = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch)
+  const w = W - (bar ? 82 : 0), sc = Math.min(w, H) * 0.3 * view.zoom, cx = w / 2, cy = H / 2
+  return (x: number, y: number, z: number) => {
+    const x1 = x * cw - y * sw, y1 = x * sw + y * cw
+    return [cx + x1 * sc, cy - (z * cp - y1 * sp) * sc, y1 * cp + z * sp]
+  }
+}
+function axis3(g: CanvasRenderingContext2D, a: number[], b: number[], spec: any[]) {
+  seg(g, a, b)
+  g.fillStyle = TX; g.textAlign = 'center'; g.textBaseline = 'middle'
+  g.fillText(fmt(spec[1]), a[0], a[1] + 12); g.fillText(fmt(spec[2]), b[0], b[1] + 12)
+  g.font = 'bold 12px sans-serif'; g.fillText(String(spec[0] ?? ''), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 14); g.font = '12px sans-serif'
+}
+function cube(g: CanvasRenderingContext2D, P: any, ax: any[], ay: any[], az: any[]) {
+  g.strokeStyle = 'rgba(120,135,135,0.3)'; g.lineWidth = 1
+  for (const a of [-1, 1]) for (const b of [-1, 1]) { seg(g, P(-1, a, b), P(1, a, b)); seg(g, P(a, -1, b), P(a, 1, b)); seg(g, P(a, b, -1), P(a, b, 1)) }
+  g.strokeStyle = AX; g.lineWidth = 1.5
+  axis3(g, P(-1, -1, -1), P(1, -1, -1), ax)
+  axis3(g, P(1, -1, -1), P(1, 1, -1), ay)
+  axis3(g, P(-1, -1, -1), P(-1, -1, 1), az)
+  g.lineWidth = 1
+}
+function graticule(g: CanvasRenderingContext2D, P: any, label: string) {
+  const sph = (l: number, b: number) => { const L = l * Math.PI / 180, B = b * Math.PI / 180; return [Math.cos(B) * Math.cos(L), Math.cos(B) * Math.sin(L), Math.sin(B)] }
+  const ring = (pts: number[][], strong: boolean) => {
+    g.strokeStyle = strong ? 'rgba(80,100,100,0.6)' : 'rgba(90,110,110,0.22)'
+    g.beginPath(); pts.forEach((q, k) => { const p = P(q[0], q[1], q[2]); k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]) }); g.stroke()
+  }
+  for (const b of [-60, -30, 0, 30, 60]) ring(Array.from({ length: 61 }, (_, k) => sph(k * 6, b)), b === 0)
+  for (let l = 0; l < 360; l += 30) ring(Array.from({ length: 31 }, (_, k) => sph(l, -90 + k * 6)), l === 0)
+  g.fillStyle = TX; g.textAlign = 'center'; g.textBaseline = 'middle'
+  for (const l of [0, 90, 180, 270]) { const q = sph(l, 0); const p = P(q[0] * 1.12, q[1] * 1.12, q[2] * 1.12); g.fillText(l + '°', p[0], p[1]) }
+  const np = P(0, 0, 1.12), sp = P(0, 0, -1.12)
+  g.fillText('+90°', np[0], np[1]); g.fillText('−90°', sp[0], sp[1])
+  g.textAlign = 'left'; g.fillText(label, 10, 14)
+}
+
+// ---------- 各类图 ----------
+function drawPoints2d(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
+  const st = styler(r)
+  const fr = frame2d(W, H, range(r.x), range(r.y), !!r.invert_x, !!r.invert_y, !!st.bar, !!r.outline)
+  axes2d(g, fr, r.labels?.x ?? '', r.labels?.y ?? '', r.outline)
+  const cnt = r.x.length
+  SX = new Float32Array(cnt); SY = new Float32Array(cnt)
+  for (let i = 0; i < cnt; i++) { SX[i] = fr.X(r.x[i]); SY[i] = fr.Y(r.y[i]) }
+  if ((r.ex || r.ey) && cnt <= 5000) {
+    g.strokeStyle = 'rgba(80,90,90,0.35)'
+    for (let i = 0; i < cnt; i++) {
+      const ex = r.ex?.[i], ey = r.ey?.[i]
+      if (ex) seg(g, [fr.X(r.x[i] - ex), SY[i]], [fr.X(r.x[i] + ex), SY[i]])
+      if (ey) seg(g, [SX[i], fr.Y(r.y[i] - ey)], [SX[i], fr.Y(r.y[i] + ey)])
     }
   }
-  return { points, counts: [...counts.values()], bars, maxBin: Math.max(...bars, 1),
-    x0, x1, y0, y1, inverted: current.value === 'cmd' }
-})
-const num = (value: number | null | undefined) =>
-  value == null ? '—' : Number(value).toLocaleString('zh-CN', { maximumSignificantDigits: 6 })
-
-async function downloadPlot(format: 'png' | 'svg') {
-  const original = figure.value
-  if (!original || saving.value || !props.detail.entry.policy.allow_download) return
-  const filename = `${props.detail.entry.key}-v${props.detail.data.version}-${current.value}.${format}`
-  saving.value = true
-  try {
-    const copy = original.cloneNode(true) as SVGSVGElement
-    const { width, height } = original.viewBox.baseVal
-    const style = getComputedStyle(original)
-    const shape = original.querySelector('circle, rect')
-    copy.setAttribute('width', String(width))
-    copy.setAttribute('height', String(height))
-    copy.style.color = style.color
-    copy.style.fontFamily = style.fontFamily
-    const background = document.createElementNS(original.namespaceURI, 'rect')
-    background.setAttribute('width', '100%')
-    background.setAttribute('height', '100%')
-    background.setAttribute('fill', style.backgroundColor)
-    const embeddedStyle = document.createElementNS(original.namespaceURI, 'style')
-    embeddedStyle.textContent = `text { fill: currentColor; font-size: 13px; }
-      g circle, g rect { fill: ${shape ? getComputedStyle(shape).fill : style.color}; }`
-    copy.prepend(embeddedStyle, background)
-    let file = new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml;charset=utf-8' })
-    if (format === 'png') {
-      const imageUrl = URL.createObjectURL(file)
-      try {
-        const image = new Image()
-        image.src = imageUrl
-        await image.decode()
-        const canvas = document.createElement('canvas')
-        canvas.width = width * 2
-        canvas.height = height * 2
-        const context = canvas.getContext('2d')
-        if (!context) throw new Error('无法生成 PNG，请尝试下载 SVG。')
-        context.drawImage(image, 0, 0, canvas.width, canvas.height)
-        const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
-        if (!png) throw new Error('无法生成 PNG，请尝试下载 SVG。')
-        file = png
-      } finally { URL.revokeObjectURL(imageUrl) }
-    }
-    const url = URL.createObjectURL(file)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  } catch (failure) {
-    emit('error', failure instanceof Error && failure.message.includes('PNG')
-      ? failure
-      : new Error(`图表保存失败，请重试下载 ${format.toUpperCase()}。`))
-  } finally { saving.value = false }
+  for (let i = 0; i < cnt; i++) { const s = st.size(i); g.fillStyle = st.col(i); g.fillRect(SX[i] - s / 2, SY[i] - s / 2, s, s) }
+  highlight(g)
+  if (st.bar) colorBar(g, W, H, st.bar)
 }
+function drawPoints3d(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
+  const st = styler(r)
+  const sky = r.kind === 'sky', cmd = r.kind === 'cmd'
+  let rx = range(r.x), ry = range(r.y), rz = range(r.z)
+  if (sky) { rx = [-1.05, 1.05]; ry = [-1.05, 1.05]; rz = [-1.05, 1.05] }
+  if (r.kind === 'space') {
+    const half = Math.max(rx[1] - rx[0], ry[1] - ry[0], rz[1] - rz[0]) / 2
+    const cx = (rx[0] + rx[1]) / 2, cy = (ry[0] + ry[1]) / 2, cz = (rz[0] + rz[1]) / 2
+    rx = [cx - half, cx + half]; ry = [cy - half, cy + half]; rz = [cz - half, cz + half]
+  }
+  const N = (v: number, a: number[], inv = false) => { const t = ((v - a[0]) / (a[1] - a[0])) * 2 - 1; return inv ? -t : t }
+  const P = projector(W, H, !!st.bar)
+  if (sky) graticule(g, P, r.labels?.frame ?? '')
+  else if (cmd) cube(g, P, [r.labels?.x, rx[0], rx[1]], [r.labels?.z, rz[0], rz[1]], [r.labels?.y, ry[1], ry[0]])
+  else cube(g, P, [r.labels?.x, rx[0], rx[1]], [r.labels?.y, r.invert_y ? ry[1] : ry[0], r.invert_y ? ry[0] : ry[1]], [r.labels?.z, rz[0], rz[1]])
+  const cnt = r.x.length
+  SX = new Float32Array(cnt); SY = new Float32Array(cnt)
+  const D = new Float32Array(cnt)
+  for (let i = 0; i < cnt; i++) {
+    const p = cmd ? P(N(r.x[i], rx), N(r.z[i], rz), N(r.y[i], ry, true)) : P(N(r.x[i], rx), N(r.y[i], ry, !!r.invert_y), N(r.z[i], rz))
+    SX[i] = p[0]; SY[i] = p[1]; D[i] = p[2]
+  }
+  const order = Array.from({ length: cnt }, (_, i) => i)
+  if (cnt <= 30000) order.sort((a, b) => D[a] - D[b])
+  for (const i of order) { const s = st.size(i); g.fillStyle = st.col(i); g.fillRect(SX[i] - s / 2, SY[i] - s / 2, s, s) }
+  highlight(g)
+  if (st.bar) colorBar(g, W, H, st.bar)
+}
+function gridMax(C: any[][]) { let m = 0; for (const row of C) for (const v of row) if (v > m) m = v; return m }
+function drawHeat(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
+  const G = r.grid, xe = G.x_edges, ye = G.y_edges, C = G.counts, mx = gridMax(C)
+  const fr = frame2d(W, H, [xe[0], xe[xe.length - 1]], [ye[0], ye[ye.length - 1]], !!r.invert_x, !!r.invert_y, true, !!r.outline)
+  for (let i = 0; i < C.length; i++) for (let j = 0; j < C[i].length; j++) {
+    const v = C[i][j]; if (!v || !mx) continue
+    const x0 = fr.X(xe[i]), x1 = fr.X(xe[i + 1]), y0 = fr.Y(ye[j]), y1 = fr.Y(ye[j + 1])
+    g.fillStyle = cmap(Math.log1p(v / mx * 100) / Math.log1p(100))
+    g.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0) + 0.5, Math.abs(y1 - y0) + 0.5)
+  }
+  axes2d(g, fr, r.labels?.x ?? '', r.labels?.y ?? '', r.outline)
+  colorBar(g, W, H, [0, mx, lastReq.normalize ? '比例(对数色阶)' : '计数(对数色阶)'])
+  SX = new Float32Array(0); SY = new Float32Array(0)
+}
+function drawSurface(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
+  const G = r.grid, xe = G.x_edges, ye = G.y_edges, C = G.counts, nx = C.length, ny = C[0]?.length ?? 0, mx = gridMax(C)
+  const P = projector(W, H, true)
+  cube(g, P, [r.labels?.x, xe[0], xe[nx]], [r.labels?.y, ye[0], ye[ny]], [lastReq.normalize ? '比例' : '计数', 0, mx])
+  if (nx < 2 || ny < 2 || !mx) { SX = new Float32Array(0); SY = new Float32Array(0); return }
+  const t = (v: number) => Math.log1p((v || 0) / mx * 100) / Math.log1p(100)
+  const cx = (i: number) => -1 + (2 * i + 1) / nx, cy = (j: number) => -1 + (2 * j + 1) / ny
+  const quads: any[] = []
+  for (let i = 0; i < nx - 1; i++) for (let j = 0; j < ny - 1; j++) {
+    const h = [t(C[i][j]), t(C[i + 1][j]), t(C[i + 1][j + 1]), t(C[i][j + 1])]
+    const pts = [P(cx(i), cy(j), h[0] * 2 - 1), P(cx(i + 1), cy(j), h[1] * 2 - 1), P(cx(i + 1), cy(j + 1), h[2] * 2 - 1), P(cx(i), cy(j + 1), h[3] * 2 - 1)]
+    quads.push({ pts, d: (pts[0][2] + pts[1][2] + pts[2][2] + pts[3][2]) / 4, c: (h[0] + h[1] + h[2] + h[3]) / 4 })
+  }
+  quads.sort((a, b) => a.d - b.d)
+  g.strokeStyle = 'rgba(255,255,255,0.18)'
+  for (const q of quads) {
+    g.fillStyle = cmap(q.c); g.beginPath(); g.moveTo(q.pts[0][0], q.pts[0][1])
+    for (let k = 1; k < 4; k++) g.lineTo(q.pts[k][0], q.pts[k][1])
+    g.closePath(); g.fill(); g.stroke()
+  }
+  colorBar(g, W, H, [0, mx, '计数(对数色阶)'])
+  SX = new Float32Array(0); SY = new Float32Array(0)
+}
+function drawHist(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
+  const e = r.hist.edges, c = r.hist.counts
+  let mx = 1e-12; for (const v of c) if ((v ?? 0) > mx) mx = v
+  const fr = frame2d(W, H, [e[0], e[e.length - 1]], [0, mx * 1.05], false, false, false, false)
+  g.fillStyle = 'rgba(47,125,109,0.75)'
+  for (let i = 0; i < c.length; i++) {
+    const x0 = fr.X(e[i]), x1 = fr.X(e[i + 1]), y = fr.Y(c[i] ?? 0)
+    g.fillRect(x0, y, Math.max(1, x1 - x0 - 1), fr.M.t + fr.ph - y)
+  }
+  axes2d(g, fr, r.labels?.x ?? '', (lastReq.cumulative ? '累积' : '') + (lastReq.normalize ? '比例' : '计数'), null)
+  SX = new Float32Array(0); SY = new Float32Array(0)
+}
+function render() {
+  frameReq = 0
+  const cv = canvas.value, r = res.value
+  if (!cv || !r || r.stats) return
+  const W = Math.max(320, wrap.value?.clientWidth ?? 640), H = 520, dpr = window.devicePixelRatio || 1
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px'
+  const g = cv.getContext('2d'); if (!g) return
+  g.setTransform(dpr, 0, 0, dpr, 0, 0)
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.font = '12px sans-serif'; g.lineWidth = 1
+  if (r.hist) drawHist(g, W, H, r)
+  else if (r.grid) { if (r.dim === '3d' && r.kind !== 'sky') drawSurface(g, W, H, r); else drawHeat(g, W, H, r) }
+  else if (r.x && r.x.length) { if (is3d.value) drawPoints3d(g, W, H, r); else drawPoints2d(g, W, H, r) }
+  else { g.fillStyle = TX; g.textAlign = 'center'; g.fillText('没有可绘制的点，请放宽条件。', W / 2, H / 2); SX = new Float32Array(0); SY = new Float32Array(0) }
+  if (drag?.mode === 'box') {
+    g.setLineDash([4, 3]); g.strokeStyle = '#d1495b'
+    g.strokeRect(Math.min(drag.x0, drag.x1), Math.min(drag.y0, drag.y1), Math.abs(drag.x1 - drag.x0), Math.abs(drag.y1 - drag.y0))
+    g.setLineDash([])
+  }
+}
+function requestRender() { if (!frameReq) frameReq = requestAnimationFrame(render) }
+
+// ---------- 交互 ----------
+function pt(e: MouseEvent) { const b = canvas.value!.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top } }
+function onDown(e: MouseEvent) {
+  if (!res.value || e.button !== 0) return
+  const p = pt(e)
+  drag = { mode: is3d.value || (res.value.grid && res.value.dim === '3d') ? (e.shiftKey ? 'box' : 'rotate') : 'box', x0: p.x, y0: p.y, x1: p.x, y1: p.y, yaw: view.yaw, pitch: view.pitch }
+}
+function onMove(e: MouseEvent) {
+  if (!drag || !canvas.value) return
+  const p = pt(e); drag.x1 = p.x; drag.y1 = p.y
+  if (drag.mode === 'rotate') { view.yaw = drag.yaw + (p.x - drag.x0) * 0.01; view.pitch = clamp(drag.pitch + (p.y - drag.y0) * 0.01, -1.5, 1.5) }
+  requestRender()
+}
+function onUp() {
+  if (!drag) return
+  const d = drag; drag = null
+  if (d.mode === 'box' && SX.length && Math.abs(d.x1 - d.x0) + Math.abs(d.y1 - d.y0) > 6) {
+    const x0 = Math.min(d.x0, d.x1), x1 = Math.max(d.x0, d.x1), y0 = Math.min(d.y0, d.y1), y1 = Math.max(d.y0, d.y1)
+    const m = new Uint8Array(SX.length)
+    for (let i = 0; i < SX.length; i++) if (SX[i] >= x0 && SX[i] <= x1 && SY[i] >= y0 && SY[i] <= y1) m[i] = 1
+    selMask.value = m; constraintText.value = ''
+  }
+  requestRender()
+}
+function onWheel(e: WheelEvent) {
+  if (!res.value || res.value.dim !== '3d') return
+  view.zoom = clamp(view.zoom * Math.exp(-e.deltaY * 0.001), 0.3, 6); requestRender()
+}
+function clearSel() { selMask.value = null; constraintText.value = ''; requestRender() }
+function resetView() { view.yaw = -0.7; view.pitch = 0.4; view.zoom = 1; requestRender() }
+
+// ---------- 框选结果与导出 ----------
+function rawAxes() {
+  const r = res.value, q = lastReq, o: Record<string, any> = {}
+  if (!r) return o
+  if (r.kind === 'scatter') { if (!q.log_x) o.x = { col: r.axes.x }; if (!q.log_y) o.y = { col: r.axes.y }; if (r.z && !q.log_z) o.z = { col: r.axes.z } }
+  if (r.kind === 'cmd') { if (!q.color_minus) o.x = { col: r.axes.x }; if (!q.absolute && !q.extinction) o.y = { col: r.axes.y }; if (r.z) o.z = { col: r.axes.z } }
+  if (r.kind === 'variable') { o.x = { col: r.axes.x, pow10: true }; o.y = { col: r.axes.y }; if (r.z && !q.absolute) o.z = { col: r.axes.z } }
+  return o
+}
+function selToConstraints() {
+  const r = res.value, m = selMask.value
+  if (!r || !m) return
+  const map = rawAxes(), lines: string[] = []
+  for (const key of ['x', 'y', 'z']) {
+    const spec = map[key]
+    if (!spec || !spec.col || !r[key]) continue
+    let lo = Infinity, hi = -Infinity
+    for (let i = 0; i < m.length; i++) if (m[i]) { const v = r[key][i]; if (v !== null && v < lo) lo = v; if (v !== null && v > hi) hi = v }
+    if (!Number.isFinite(lo)) continue
+    if (spec.pow10) { lo = Math.pow(10, lo); hi = Math.pow(10, hi) }
+    lines.push(`${spec.col}: ${Number(lo.toPrecision(7))}..${Number(hi.toPrecision(7))}`)
+  }
+  constraintText.value = lines.length ? lines.join('\n') : '当前坐标轴是计算得到的量（对数、绝对星等、坐标投影等），不能直接转成原始列的条件。'
+  if (lines.length) navigator.clipboard?.writeText(constraintText.value).catch(() => {})
+}
+function download(name: string, href: string) { const a = document.createElement('a'); a.href = href; a.download = name; a.click() }
+function exportPng() { if (canvas.value) download(`${props.detail?.entry?.key ?? 'catalog'}-${res.value?.kind ?? 'plot'}.png`, canvas.value.toDataURL('image/png')) }
+function exportCsv(onlySel = false) {
+  const r = res.value
+  if (!r) return
+  const lines: string[] = []
+  if (r.hist) {
+    lines.push('bin_low,bin_high,count')
+    r.hist.counts.forEach((c: any, i: number) => lines.push(`${r.hist.edges[i]},${r.hist.edges[i + 1]},${c ?? ''}`))
+  } else if (r.grid) {
+    const G = r.grid
+    lines.push('x_low,x_high,y_low,y_high,count')
+    G.counts.forEach((row: any[], i: number) => row.forEach((c: any, j: number) => lines.push(`${G.x_edges[i]},${G.x_edges[i + 1]},${G.y_edges[j]},${G.y_edges[j + 1]},${c ?? ''}`)))
+  } else if (r.x) {
+    const keys = ['x', 'y', 'z', 'c', 's', 'cat'].filter(k => Array.isArray(r[k]))
+    lines.push(keys.map(k => JSON.stringify(r.labels?.[k] || k)).join(','))
+    const m = selMask.value
+    for (let i = 0; i < r.x.length; i++) {
+      if (onlySel && !(m && m[i])) continue
+      lines.push(keys.map(k => { const v = r[k][i]; return v === null || v === undefined ? '' : k === 'cat' ? JSON.stringify(String(v)) : String(v) }).join(','))
+    }
+  } else return
+  const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }))
+  download(`${props.detail?.entry?.key ?? 'catalog'}-${r.kind}${onlySel ? '-selected' : ''}.csv`, url)
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+function showStat(v: any, k: string) {
+  if (v === null || v === undefined) return '—'
+  return k === 'missing_rate' ? (v * 100).toFixed(1) + '%' : k === 'count' ? String(v) : fmt(v)
+}
+function corrBg(v: any) { return v === null ? '' : `background: rgba(${v > 0 ? '47,125,109' : '209,73,91'},${Math.abs(v) * 0.45})` }
+
+watch(() => f.kind, k => {
+  picked.value = []; selMask.value = null; constraintText.value = ''
+  const nums = cols.value.filter(isNum).map((c: any) => c.name)
+  if (k === 'cmd' || k === 'variable') { f.x = ''; f.y = ''; f.z = '' }
+  if ((k === 'scatter' || k === 'density') && !f.x) f.x = nums[0] ?? ''
+  if ((k === 'scatter' || k === 'density') && !f.y) f.y = nums[1] ?? ''
+  if (k === 'hist' && !f.x) f.x = nums[0] ?? ''
+})
+watch(() => f.category, () => { picked.value = [] })
+onMounted(() => {
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+  if (wrap.value && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(() => requestRender()); ro.observe(wrap.value) }
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('mousemove', onMove)
+  window.removeEventListener('mouseup', onUp)
+  ro?.disconnect()
+  if (frameReq) cancelAnimationFrame(frameReq)
+})
 </script>
 
 <template>
-  <div class="catalog-form">
-    <form class="catalog-form" @submit.prevent="run">
-      <div class="catalog-input-row">
-        <label>分析类型<UiSelect v-model="kind" :options="kinds" aria-label="分析类型" /></label>
-        <label v-if="kind !== 'stats' && kind !== 'sky'">X 轴<UiSelect v-model="x" :options="fields" aria-label="X 轴字段" /></label>
-        <label v-if="kind !== 'stats' && kind !== 'sky' && kind !== 'hist'">Y 轴<UiSelect v-model="y" :options="fields" aria-label="Y 轴字段" /></label>
+  <div class="p3">
+    <aside class="p3-side">
+      <label class="p3-f">图表类型<UiSelect v-model="f.kind" :options="KINDS" aria-label="图表类型" /></label>
+      <p class="p3-hint">{{ HINT[f.kind] }}</p>
+      <div v-if="dimOk" class="p3-seg">
+        <button type="button" class="sql-wb-page-btn" :class="{ on: f.dim === '3d' }" @click="f.dim = '3d'">三维</button>
+        <button type="button" class="sql-wb-page-btn" :class="{ on: f.dim === '2d' }" @click="f.dim = '2d'">二维</button>
       </div>
-      <div class="catalog-actions">
-        <button type="submit" class="button-primary" :disabled="busy">
-          {{ busy ? '正在处理…' : kind === 'stats' ? '计算统计' : '开始绘图' }}
-        </button>
+
+      <div v-if="has('frame') || has('origin')" class="p3-group">
+        <h4>坐标</h4>
+        <label v-if="has('frame')" class="p3-f">坐标系<UiSelect v-model="f.frame" :options="FRAMES" aria-label="坐标系" /></label>
+        <label v-if="has('projection') && !use3d" class="p3-f">投影<UiSelect v-model="f.projection" :options="PROJ" aria-label="投影" /></label>
+        <label v-if="has('skyDensity') && !use3d" class="p3-chk"><input v-model="f.skyDensity" type="checkbox" />改为密度图</label>
+        <label v-if="has('origin')" class="p3-f">原点<UiSelect v-model="f.origin" :options="ORIGINS" aria-label="原点" /></label>
       </div>
-    </form>
-    <template v-if="result">
-      <p>{{ num(result.samples) }} 条记录参与分析 · 筛选命中 {{ num(result.total_rows) }} 条</p>
-      <div v-if="current === 'stats'" class="catalog-result-scroll">
-        <table class="catalog-plot-stat-table">
-          <thead><tr><th>字段</th><th>有效</th><th>缺失</th><th>均值</th><th>标准差</th><th>最小值</th><th>25%</th><th>中位数</th><th>75%</th><th>最大值</th></tr></thead>
+
+      <div v-if="has('x') || has('y') || has('z')" class="p3-group">
+        <h4>坐标轴</h4>
+        <label v-if="has('x')" class="p3-f">{{ AXN[f.kind]?.[0] }}<UiSelect v-model="f.x" :options="axisOpts" aria-label="X" /></label>
+        <label v-if="has('colorMinus')" class="p3-f">减去（颜色 = X − 此列，可不选）<UiSelect v-model="f.colorMinus" :options="numOpts" aria-label="颜色相减" /></label>
+        <label v-if="has('y')" class="p3-f">{{ AXN[f.kind]?.[1] }}<UiSelect v-model="f.y" :options="axisOpts" aria-label="Y" /></label>
+        <label v-if="has('z') && (use3d || f.kind === 'stats')" class="p3-f">{{ AXN[f.kind]?.[2] }}<UiSelect v-model="f.z" :options="axisOpts" aria-label="Z" /></label>
+        <label v-if="has('extinction')" class="p3-f">消光改正列（从星等中减去）<UiSelect v-model="f.extinction" :options="numOpts" aria-label="消光" /></label>
+        <div v-if="has('log')" class="p3-row">
+          <label class="p3-chk"><input v-model="f.logX" type="checkbox" />X 取对数</label>
+          <label v-if="f.kind !== 'hist'" class="p3-chk"><input v-model="f.logY" type="checkbox" />Y 取对数</label>
+          <label v-if="use3d && f.kind === 'scatter'" class="p3-chk"><input v-model="f.logZ" type="checkbox" />Z 取对数</label>
+        </div>
+      </div>
+
+      <div v-if="has('color') || has('size')" class="p3-group">
+        <h4>颜色与大小</h4>
+        <label v-if="has('color')" class="p3-f">按列着色<UiSelect v-model="f.color" :options="numOpts" aria-label="着色" /></label>
+        <label v-if="has('size')" class="p3-f">按列定点大小<UiSelect v-model="f.size" :options="numOpts" aria-label="点大小" /></label>
+        <label v-if="has('keep') && f.color" class="p3-chk"><input v-model="f.keepMissing" type="checkbox" />着色列缺失时保留（灰色）</label>
+      </div>
+
+      <div v-if="has('absolute') || has('plx') || has('requireRv') || has('absB')" class="p3-group">
+        <h4>天体物理条件</h4>
+        <label v-if="has('absolute')" class="p3-chk"><input v-model="f.absolute" type="checkbox" />{{ absLabel }}</label>
+        <label v-if="has('requireRv')" class="p3-chk"><input v-model="f.requireRv" type="checkbox" />必须有视向速度</label>
+        <div v-if="has('plx')" class="p3-grid">
+          <label class="p3-f">视差零点 (mas)<input v-model="f.plxZp" /></label>
+          <label class="p3-f">视差信噪比 ≥<input v-model="f.plxSnrMin" placeholder="如 5" /></label>
+          <label class="p3-f">最大距离 (pc)<input v-model="f.maxDist" placeholder="不限" /></label>
+        </div>
+        <label v-if="has('absB')" class="p3-f">银纬 |b| ≥ (°)<input v-model="f.absBMin" placeholder="不限，如 20 可排除银盘" /></label>
+      </div>
+
+      <div v-if="has('relErr') || has('clip') || has('bins')" class="p3-group">
+        <h4>质量与统计</h4>
+        <div class="p3-grid">
+          <label v-if="has('relErr')" class="p3-f">相对误差 ≤ (%)<input v-model="f.relErr" placeholder="不限" /></label>
+          <label v-if="has('clip')" class="p3-f">离群剔除 (倍 σ)<input v-model="f.clip" placeholder="不剔除，如 3" /></label>
+          <label v-if="has('bins')" class="p3-f">分箱数<input v-model.number="f.bins" type="number" min="5" max="200" /></label>
+        </div>
+        <div class="p3-row">
+          <label v-if="has('cumul')" class="p3-chk"><input v-model="f.cumulative" type="checkbox" />累积</label>
+          <label v-if="has('cumul') || has('norm')" class="p3-chk"><input v-model="f.normalize" type="checkbox" />归一化</label>
+        </div>
+      </div>
+
+      <div v-if="has('category')" class="p3-group">
+        <h4>分类筛选</h4>
+        <label class="p3-f">分类列<UiSelect v-model="f.category" :options="txtOpts" aria-label="分类列" /></label>
+        <template v-if="catVals.length">
+          <p class="p3-hint">勾选后点「开始绘图」生效；都不勾选表示全部。</p>
+          <div class="p3-cats">
+            <label v-for="v in catVals" :key="v[0]" class="p3-chk">
+              <input v-model="picked" type="checkbox" :value="v[0]" />
+              <span class="p3-dot" :style="{ background: catColor[v[0]] }" />{{ v[0] }}（{{ v[1] }}）
+            </label>
+          </div>
+        </template>
+      </div>
+
+      <label class="p3-f">最多读取点数
+        <select v-model.number="f.maxPoints"><option :value="5000">5000</option><option :value="20000">20000</option><option :value="50000">50000</option></select>
+      </label>
+      <p class="p3-hint">样本沿用当前查询条件（位置、逐列条件、快捷条件）。</p>
+      <button type="button" class="sql-wb-page-btn p3-go" :disabled="busy" @click="run">{{ busy ? '正在处理…' : f.kind === 'stats' ? '计算统计' : '开始绘图' }}</button>
+    </aside>
+
+    <section class="p3-main">
+      <p v-if="error" class="p3-err">{{ error }}</p>
+      <template v-if="res">
+        <p class="p3-hint">符合条件 {{ res.total_rows }} 行，读取 {{ res.read_rows }} 行，参与绘图 {{ res.plotted }} 行。</p>
+        <p v-for="w in res.warnings" :key="w" class="p3-warn">{{ w }}</p>
+      </template>
+      <p v-else class="p3-hint">在左侧选好图表类型和条件后，点「开始绘图」。</p>
+
+      <div v-show="res && !res.stats" ref="wrap" class="p3-canvas">
+        <canvas ref="canvas" @mousedown="onDown" @wheel.prevent="onWheel" @dblclick="clearSel" />
+      </div>
+      <div v-if="res && !res.stats" class="p3-bar">
+        <span class="p3-hint">{{ is3d || (res.grid && res.dim === '3d') ? '拖动旋转 · 滚轮缩放 · Shift + 拖动框选 · 双击清除选择' : '拖动框选 · 双击清除选择' }}</span>
+        <button v-if="res.dim === '3d'" type="button" class="sql-wb-page-btn" @click="resetView">重置视角</button>
+        <button type="button" class="sql-wb-page-btn" @click="exportPng">导出 PNG</button>
+        <button type="button" class="sql-wb-page-btn" @click="exportCsv(false)">导出 CSV</button>
+      </div>
+      <div v-if="res && res.cat && !res.c" class="p3-legend">
+        <span v-for="v in catVals" :key="v[0]"><span class="p3-dot" :style="{ background: catColor[v[0]] }" />{{ v[0] }}</span>
+      </div>
+      <div v-if="selCount" class="p3-bar">
+        <strong>已选 {{ selCount }} 个点</strong>
+        <button type="button" class="sql-wb-page-btn" @click="selToConstraints">复制为检索条件</button>
+        <button type="button" class="sql-wb-page-btn" @click="exportCsv(true)">导出选中 CSV</button>
+        <button type="button" class="sql-wb-page-btn" @click="clearSel">清除选择</button>
+      </div>
+      <pre v-if="constraintText" class="p3-pre">{{ constraintText }}</pre>
+
+      <div v-if="res && res.stats" class="p3-stats">
+        <table>
+          <thead><tr><th>列</th><th>有效</th><th>缺失率</th><th>均值</th><th>标准差</th><th>最小</th><th>P5</th><th>P25</th><th>中位数</th><th>P75</th><th>P95</th><th>最大</th></tr></thead>
           <tbody>
-            <tr v-for="(stats, field) in result.stats" :key="field">
-              <th>{{ field }}</th>
-              <td v-for="stat in ['count', 'missing', 'mean', 'std', 'min', 'q1', 'median', 'q3', 'max']" :key="stat">{{ num(stats[stat]) }}</td>
-            </tr>
+            <tr v-for="c in res.stats.columns" :key="c"><td><code>{{ c }}</code></td><td v-for="k in STAT_KEYS" :key="k">{{ showStat(res.stats.summary[c]?.[k], k) }}</td></tr>
           </tbody>
         </table>
+        <template v-if="res.stats.columns.length > 1">
+          <h4>相关系数（Pearson）</h4>
+          <table>
+            <thead><tr><th /><th v-for="c in res.stats.columns" :key="c">{{ c }}</th></tr></thead>
+            <tbody>
+              <tr v-for="(row, i) in res.stats.corr" :key="i">
+                <th>{{ res.stats.columns[i] }}</th>
+                <td v-for="(v, j) in row" :key="j" :style="corrBg(v)">{{ v === null ? '—' : v.toFixed(3) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </template>
+        <template v-if="res.stats.groups.length">
+          <h4>按 {{ res.categories?.column }} 分组（{{ res.stats.columns[0] }}）</h4>
+          <table>
+            <thead><tr><th>分类</th><th>数量</th><th>中位数</th><th>均值</th></tr></thead>
+            <tbody><tr v-for="gp in res.stats.groups" :key="gp.value"><td>{{ gp.value }}</td><td>{{ gp.count }}</td><td>{{ showStat(gp.median, '') }}</td><td>{{ showStat(gp.mean, '') }}</td></tr></tbody>
+          </table>
+        </template>
       </div>
-      <svg v-else-if="graph" ref="figure" class="catalog-data-plot" viewBox="0 0 660 380" role="img" :aria-label="`${axisLabels[0]} × ${axisLabels[1]}`">
-        <path d="M64 24V319H625" fill="none" stroke="currentColor" />
-        <text x="55" y="328" text-anchor="end">{{ num(current === 'hist' ? 0 : graph.inverted ? graph.y1 : graph.y0) }}</text>
-        <text x="55" y="30" text-anchor="end">{{ num(current === 'hist' ? graph.maxBin : graph.inverted ? graph.y0 : graph.y1) }}</text>
-        <text x="64" y="340">{{ num(graph.x0) }}</text>
-        <text x="625" y="340" text-anchor="end">{{ num(graph.x1) }}</text>
-        <text x="350" y="366" text-anchor="middle">{{ axisLabels[0] }}</text>
-        <text x="15" y="177" text-anchor="middle" transform="rotate(-90 15 177)">{{ axisLabels[1] }}</text>
-        <g v-if="current === 'hist'">
-          <rect
-v-for="(count, index) in graph.bars" :key="index" :x="64 + index * 23.3" :y="319 - 294 * count / graph.maxBin"
-            width="22" :height="294 * count / graph.maxBin"><title>{{ count }} 个样本</title></rect>
-        </g>
-        <g v-else-if="current === 'density'">
-          <rect
-v-for="tile in graph.counts" :key="`${tile.x}:${tile.y}`" :x="64 + tile.x * 23.3" :y="319 - (tile.y + 1) * 12.25"
-            width="23.3" height="12.25" :opacity="Math.min(1, .25 + Math.sqrt(tile.count / graph.maxBin))"><title>{{ tile.count }} 个样本</title></rect>
-        </g>
-        <g v-else>
-          <circle
-v-for="([px, py], index) in graph.points" :key="index" :cx="64 + px * 560"
-            :cy="graph.inverted ? 25 + py * 294 : 319 - py * 294" r="2" opacity=".54">
-            <title>{{ num(result.x?.[index]) }}, {{ num(result.y?.[index]) }}</title>
-          </circle>
-        </g>
-      </svg>
-      <p v-else class="ui-empty-inline">没有可绘制的有效数值。</p>
-      <div v-if="graph && detail.entry.policy.allow_download" class="catalog-actions">
-        <button type="button" class="button-secondary" :disabled="saving" @click="downloadPlot('png')">下载 PNG</button>
-        <button type="button" class="button-secondary" :disabled="saving" @click="downloadPlot('svg')">下载 SVG</button>
-      </div>
-    </template>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.p3 { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.p3-side { flex: 1 1 250px; max-width: 330px; display: flex; flex-direction: column; gap: 10px; max-height: 74vh; overflow: auto; padding-right: 4px; }
+.p3-main { flex: 3 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.p3-f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.p3-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.p3-row, .p3-cats { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.p3-chk { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 6px; width: auto !important; font-size: 12px; white-space: nowrap; }
+.p3-chk input { width: auto !important; margin: 0; flex: 0 0 auto; }
+.p3 input:not([type="checkbox"]), .p3 select { min-width: 0; padding: 5px 8px; border: 1px solid var(--line, #d5dcdc); border-radius: 8px; background: transparent; font: inherit; }
+.p3-group { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line, #d5dcdc); border-radius: 10px; }
+.p3-group h4, .p3-stats h4 { margin: 0; font-size: 12px; }
+.p3-hint { margin: 0; font-size: 12px; opacity: 0.7; }
+.p3-warn { margin: 0; font-size: 12px; color: #9a6a00; }
+.p3-err { margin: 0; font-size: 12px; color: #b3261e; }
+.p3-seg { display: inline-flex; gap: 6px; }
+.p3-seg .on { font-weight: 600; box-shadow: inset 0 0 0 1px currentColor; }
+.p3-go { align-self: flex-start; }
+.p3-canvas { width: 100%; overflow: hidden; border: 1px solid var(--line, #d5dcdc); border-radius: 10px; background: #fff; }
+.p3-canvas canvas { display: block; cursor: crosshair; }
+.p3-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+.p3-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; }
+.p3-dot { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 50%; vertical-align: -1px; }
+.p3-pre { margin: 0; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.04); font-size: 12px; white-space: pre-wrap; }
+.p3-stats { max-height: 66vh; overflow: auto; }
+.p3-stats table { margin-bottom: 12px; border-collapse: collapse; font-size: 12px; }
+.p3-stats th, .p3-stats td { padding: 4px 8px; border-bottom: 1px solid var(--line, #d5dcdc); text-align: right; white-space: nowrap; }
+.p3-stats td:first-child, .p3-stats th:first-child { text-align: left; }
+</style>

@@ -47,6 +47,7 @@ from astroagent.catalog_schemas import (
     CatalogPositionRequest,
     CatalogPublish,
     CatalogQueryInput,
+    CatalogRegionExport,
     CatalogRegionItem,
     CatalogRegionSearch,
     CatalogReorder,
@@ -68,6 +69,7 @@ from astroagent.catalog_service import (
     copy_to_project,
     crossmatch,
     export_bundle,
+    export_region,
     prepare_version,
     provenance,
     publish_project_table,
@@ -78,10 +80,19 @@ from astroagent.catalog_service import (
     result_table,
 )
 from astroagent.catalog_store import CatalogStore
+from astroagent.catalog_domain import domain_store_for
 from astroagent.errors import ServiceError
 from astroagent.simbad import SimbadService
 from astroagent.table_io import ParsedTable, sha256_hex
 from astroagent.table_schemas import AnalysisDataset
+from astroagent.catalog_schemas import CatalogMultiMatchCopy, CatalogMultiMatchExport, CatalogMultiMatchRequest, CatalogMultiMatchResult
+from astroagent.catalog_service import crossmatch_multi
+from astroagent.catalog_schemas import CatalogLocator
+from astroagent.catalog_service import catalog_columns
+from astroagent.catalog_schemas import CatalogSearchCompile
+from astroagent.catalog_service import compile_search_sql
+from astroagent.catalog_schemas import CatalogPlotDataRequest
+from astroagent.catalog_plot3d import catalog_plot_data
 
 router = APIRouter(prefix="/api/v1/catalogs", tags=["catalogs"])
 admin_router = APIRouter(prefix="/api/v1/admin/catalogs", tags=["administration"])
@@ -89,7 +100,7 @@ Version = Annotated[int, Query(ge=1, le=2147483647)]
 
 
 def _context(request: Request):
-    return runtime(request).catalogs, actor(request)
+    return domain_store_for(request, runtime(request).catalogs), actor(request)
 
 
 Context = Annotated[tuple[CatalogStore, dict], Depends(_context)]
@@ -284,6 +295,15 @@ def run_catalog_statistics(
         return catalog_plot(db, store.detail(db, user, catalog_id, version), payload)
 
 
+@router.post("/{catalog_id}/plot-data")
+def run_catalog_plot_data(
+    catalog_id: UUID, version: Version, payload: CatalogPlotDataRequest, context: Context
+):
+    store, user = context
+    with store.access(user, "catalog_statistics", catalog_id, version) as db:
+        return catalog_plot_data(db, store.detail(db, user, catalog_id, version), payload)
+
+
 @router.get("/{catalog_id}/csv-archive")
 def download_csv_archive(catalog_id: UUID, version: Version, context: Context):
     from astroagent.catalog_schemas import MAX_CATALOG_ROWS, CatalogQuery
@@ -311,6 +331,15 @@ def list_catalogs(
     ra_deg: Annotated[float | None, Query(ge=0, lt=360)] = None,
     dec_deg: Annotated[float | None, Query(ge=-90, le=90)] = None,
     radius_deg: Annotated[float | None, Query(gt=0, le=180)] = None,
+    tags: list[str] | None = Query(default=None),
+    facility: list[str] | None = Query(default=None),
+    target_name: str | None = None,
+    obs_mjd_min: float | None = None,
+    obs_mjd_max: float | None = None,
+    allow_download: bool = False,
+    allow_copy: bool = False,
+    allow_model_summary: bool = False,
+    allow_model_rows: bool = False,
     page: Annotated[int, Query(ge=1, le=1000)] = 1,
 ):
     if any(val is not None for val in (ra_deg, dec_deg, radius_deg)) and not all(
@@ -329,7 +358,7 @@ def list_catalogs(
             band=band or None,
             ra_deg=ra_deg,
             dec_deg=dec_deg,
-            radius_deg=radius_deg,
+            radius_deg=radius_deg, tags=tags, facility=facility, target_name=target_name, obs_mjd_min=obs_mjd_min, obs_mjd_max=obs_mjd_max, allow_download=allow_download, allow_copy=allow_copy, allow_model_summary=allow_model_summary, allow_model_rows=allow_model_rows,
         )
 
 
@@ -443,6 +472,16 @@ def publish(
         )
 
 
+@router.post("/search/compile")
+def search_compile(payload: CatalogSearchCompile, context: Context):
+    return compile_search_sql(*context, payload)
+
+
+@router.post("/region/columns")
+def region_columns(payload: CatalogLocator, context: Context):
+    return catalog_columns(*context, payload)
+
+
 @router.post("/region", response_model=list[CatalogRegionItem])
 def regional_search(payload: CatalogRegionSearch, context: Context):
     return region_search(*context, payload)
@@ -506,6 +545,58 @@ def match_copy(payload: CatalogMatchCopy, context: Context, tenant: Service):
             "ok",
         )
         return copy_to_project(tenant, payload.project_id, "天文数据库交叉匹配", table, metadata)
+
+
+def _multi_match_details(store, db, user, match):
+    return [
+        store.detail(db, user, side.catalog_id, side.version)
+        for side in (match.primary, *match.secondaries)
+    ]
+
+
+def _audit_multi_secondaries(store, db, user, match, action):
+    for side in match.secondaries:
+        store.audit(db, user, side.catalog_id, side.version, action, "ok")
+
+
+@router.post("/match/multi", response_model=CatalogMultiMatchResult)
+def match_multi(payload: CatalogMultiMatchRequest, context: Context):
+    store, user = context
+    with store.access(
+        user, "crossmatch_left", payload.primary.catalog_id, payload.primary.version
+    ) as db:
+        details = _multi_match_details(store, db, user, payload)
+        _, page, _ = crossmatch_multi(db, details, payload)
+        _audit_multi_secondaries(store, db, user, payload, "crossmatch_right")
+        return page
+
+
+@router.post("/match/multi/export")
+def match_multi_export(payload: CatalogMultiMatchExport, context: Context):
+    store, user = context
+    req = payload.match
+    with store.access(
+        user, "crossmatch_export_left", req.primary.catalog_id, req.primary.version
+    ) as db:
+        details = _multi_match_details(store, db, user, req)
+        require_permission(details, "allow_download")
+        table, _, metadata = crossmatch_multi(db, details, req)
+        _audit_multi_secondaries(store, db, user, req, "crossmatch_export_right")
+        return _attachment(export_bundle(table, payload.format, metadata), "crossmatch_multi.zip")
+
+
+@router.post("/match/multi/copy", response_model=AnalysisDataset)
+def match_multi_copy(payload: CatalogMultiMatchCopy, context: Context, tenant: Service):
+    store, user = context
+    req = payload.match
+    with store.access(
+        user, "crossmatch_copy_left", req.primary.catalog_id, req.primary.version
+    ) as db:
+        details = _multi_match_details(store, db, user, req)
+        require_permission(details, "allow_copy")
+        table, _, metadata = crossmatch_multi(db, details, req)
+        _audit_multi_secondaries(store, db, user, req, "crossmatch_copy_right")
+        return copy_to_project(tenant, payload.project_id, "天文数据库多表交叉匹配", table, metadata)
 
 
 @router.post("/from-project-table", response_model=CatalogDetail)
@@ -654,6 +745,12 @@ def original(catalog_id: UUID, version: Version, context: Context):
         return _attachment(
             store.original(detail.data.sha256), detail.data.filename, "application/octet-stream"
         )
+
+
+@router.post("/region/export")
+def region_export(payload: CatalogRegionExport, context: Context):
+    store, user = context
+    return _attachment(export_region(store, user, payload), "region-search.zip")
 
 
 @router.post("/{catalog_id}/export")

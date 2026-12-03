@@ -9,6 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from astroagent.catalog_schemas import MAX_CATALOG_ROWS, CatalogPlotResult, CatalogRows
+from astroagent.catalog_schemas import CatalogColumnFilter
 from astroagent.catalog_service import read_selection
 from astroagent.errors import ServiceError
 from astroagent.table_schemas import TableColumnMeta
@@ -158,14 +159,41 @@ def match_positions(db, detail, options, *, export=False):
         column.model_copy(update={"name": ("catalog_" + column.name)[:128]})
         for column in detail.data.columns
     ]
+
+    filter_indexes: list[tuple[int, CatalogColumnFilter]] = []
+    column_names = {col.name: i for i, col in enumerate(detail.data.columns)}
+    for spec in options.column_filters:
+        idx = column_names.get(spec.column)
+        if idx is None:
+            raise _invalid(f"筛选列不存在：{spec.column}")
+        filter_indexes.append((idx, spec))
+
+    def _passes_filters(cells: list) -> bool:
+        for idx, spec in filter_indexes:
+            raw = cells[idx] if idx < len(cells) else None
+            if raw is None:
+                return False
+            if spec.min_value is not None or spec.max_value is not None:
+                try:
+                    value = float(raw)
+                except (TypeError, ValueError):
+                    return False
+                if spec.min_value is not None and value < spec.min_value:
+                    return False
+                if spec.max_value is not None and value > spec.max_value:
+                    return False
+            if spec.text_contains and spec.text_contains.lower() not in str(raw).lower():
+                return False
+        return True
     rows = []
     for index, candidates in enumerate(candidate_lists):
         identifier, ra, dec = positions[index]
         prefix = [identifier, str(ra), str(dec)]
         distances = [(float(np.linalg.norm(left[index] - right[i])), i) for i in candidates]
-        if not distances and options.keep_unmatched:
+        kept = [(d, i) for d, i in sorted(distances) if _passes_filters(points[i]["cells"])]
+        if not kept and options.keep_unmatched:
             rows.append([*prefix, None, *([None] * len(detail.data.columns))])
-        for distance, i in sorted(distances):
+        for distance, i in kept:
             rows.append([*prefix, str(float(arcsec(distance))), *points[i]["cells"]])
     selected = rows if export else rows[options.offset : options.offset + 50]
     return CatalogRows(

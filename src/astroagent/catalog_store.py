@@ -323,6 +323,15 @@ class CatalogStore:
         ra_deg=None,
         dec_deg=None,
         radius_deg=None,
+        tags=None,
+        facility=None,
+        target_name=None,
+        obs_mjd_min=None,
+        obs_mjd_max=None,
+        allow_download=False,
+        allow_copy=False,
+        allow_model_summary=False,
+        allow_model_rows=False,
         model_only=False,
     ):
         is_admin = bool(user.get("admin"))
@@ -394,6 +403,30 @@ class CatalogStore:
                     radius_deg,
                 ]
             )
+        # filters-v2: 新增筛选条件
+        if tags:
+            base_clauses.append("d.tags && %s::text[]")
+            base_params.append(list(tags))
+        if facility:
+            base_clauses.append("d.facility = ANY(%s)")
+            base_params.append(list(facility))
+        if target_name:
+            base_clauses.append("d.target_name ILIKE %s")
+            base_params.append(f"%{target_name}%")
+        if obs_mjd_min is not None:
+            base_clauses.append("d.obs_mjd >= %s")
+            base_params.append(obs_mjd_min)
+        if obs_mjd_max is not None:
+            base_clauses.append("d.obs_mjd <= %s")
+            base_params.append(obs_mjd_max)
+        if allow_download:
+            base_clauses.append("d.policy->>'allow_download'='true'")
+        if allow_copy:
+            base_clauses.append("d.policy->>'allow_copy'='true'")
+        if allow_model_summary:
+            base_clauses.append("d.policy->>'allow_model_summary'='true'")
+        if allow_model_rows:
+            base_clauses.append("d.policy->>'allow_model_rows'='true'")
         tokens = list(
             dict.fromkeys(
                 part for part in re.split(r"[\s,，、/|()（）]+", (search or "").strip()) if part
@@ -445,6 +478,21 @@ class CatalogStore:
         )
 
     @staticmethod
+    def facets(db):
+        tag_rows = db.execute(
+            "SELECT DISTINCT unnest(tags) AS tag FROM astronomy_catalog.datasets "
+            "WHERE NOT archived AND latest_version > 0 ORDER BY tag"
+        ).fetchall()
+        facility_rows = db.execute(
+            "SELECT DISTINCT facility FROM astronomy_catalog.datasets "
+            "WHERE NOT archived AND latest_version > 0 AND facility <> '' "
+            "ORDER BY facility"
+        ).fetchall()
+        return {
+            "tags": [r["tag"] for r in tag_rows],
+            "facilities": [r["facility"] for r in facility_rows],
+        }
+
     def require_admin(db, user):
         row = db.execute(
             "SELECT admin FROM public.auth_users WHERE id=%s AND generation=%s "
