@@ -1,0 +1,21 @@
+-- 生态领域附加表（模板，不执行）。
+-- 通用表（groups、members、datasets、versions、rows、audit、metadata）
+-- 在通用层参数化后，由同一套建表语句以 ecology_catalog 生成，不在此重复。
+
+CREATE SCHEMA IF NOT EXISTS ecology_catalog;
+REVOKE ALL ON SCHEMA ecology_catalog FROM PUBLIC;
+
+-- 记录点索引：从 rows 中抽取经纬度、物种和时间，供地图检索使用
+CREATE TABLE IF NOT EXISTS ecology_catalog.occurrence_index (
+    dataset_id uuid NOT NULL,
+    version integer NOT NULL,
+    row_no bigint NOT NULL,
+    longitude double precision,
+    latitude double precision,
+    scientific_name text,
+    event_date date,
+    PRIMARY KEY (dataset_id, version, row_no)
+);
+CREATE INDEX IF NOT EXISTS eco_occ_lonlat ON ecology_catalog.occurrence_index (latitude, longitude);
+CREATE INDEX IF NOT EXISTS eco_occ_taxon ON ecology_catalog.occurrence_index (scientific_name);
+CREATE INDEX IF NOT EXISTS eco_occ_date ON ecology_catalog.occurrence_index (event_date);

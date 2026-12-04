@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import CatalogSearchPanel from './CatalogSearchPanel.vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogFormat, CatalogQuery, CatalogQueryInput, CatalogResult } from '../api/catalogs'
@@ -46,6 +47,43 @@ const rules = ref<Rule[]>((startingQuery?.conditions || []).map((rule, index) =>
   ...rule, id: index + 1, value: String(rule.value ?? ''), value_max: String(rule.value_max ?? ''),
 })))
 let nextRule = rules.value.length
+// search-panel-v74
+const searchState = ref<any>(null)
+const searchColumns = computed(() => (((props.detail as any)?.data?.columns ?? []) as any[]))
+const searchCatalogId = computed(() => String((props.detail as any)?.entry?.id ?? ''))
+const searchVersion = computed(() => Number((props.detail as any)?.data?.version ?? (props.detail as any)?.version ?? (props.detail as any)?.entry?.latest_version ?? 1))
+function onSearchChange(value: any) {
+  searchState.value = value
+}
+async function searchToSql(value: any) {
+  const api = catalogsApi as any
+  if (typeof api.searchCompile !== 'function') {
+    emit('error', new Error('缺少 searchCompile 接口'))
+    return
+  }
+  try {
+    const res = await api.searchCompile({
+      catalog_id: searchCatalogId.value,
+      version: searchVersion.value,
+      query: {
+        columns: selected.value.length ? [...selected.value] : null,
+        conditions: rules.value.map(rule => ({ column: rule.column, operator: rule.operator,
+          value: usesValue(rule.operator) ? rule.value : null,
+          value_max: rule.operator === 'between' ? rule.value_max : null })),
+        order_by: form.orderBy || null,
+        descending: form.direction === 'desc',
+        row_limit: form.limit,
+        search: value,
+      },
+    })
+    statement.value = res.sql
+    mode.value = 'sql' as any
+    if (res.notes?.length) emit('notice', '已生成 SQL。' + res.notes.join('；') + '。')
+  } catch (e) {
+    emit('error', e)
+  }
+}
+
 function addRule() {
   rules.value.push({ id: ++nextRule, column: columns.value[0]?.value || '', operator: '=', value: '', value_max: '' })
 }
@@ -113,6 +151,7 @@ function currentQuery(): CatalogQueryInput {
     order_by: form.orderBy || null,
     descending: form.direction === 'desc',
     row_limit: form.limit,
+    ...({ search: searchState.value } as {}),
     offset: 0,
     page_size: 50,
     cone: form.useCone ? { ra_deg: Number(form.ra), dec_deg: Number(form.dec), radius_deg: Number(form.radius) / 60 } : null,
@@ -217,6 +256,7 @@ onMounted(() => {
 
     <form class="catalog-form" @submit.prevent="run()">
       <template v-if="mode === 'form'">
+        <CatalogSearchPanel class="cmp-sp-in-pane" :columns="searchColumns" :catalog-id="searchCatalogId" :version="searchVersion" allow-sql @change="onSearchChange" @to-sql="searchToSql" />
         <div class="catalog-input-row">
           <label>{{ bi('排序字段', 'Sort Column') }}<UiSelect v-model="form.orderBy" :options="sortOptions" :aria-label="bi('排序字段', 'Sort Column')" /></label>
           <label>{{ bi('排序方向', 'Sort Order') }}<UiSelect v-model="form.direction" :options="orderOptions" :disabled="!form.orderBy" :aria-label="bi('排序方向', 'Sort Order')" /></label>

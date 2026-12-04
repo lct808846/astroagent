@@ -47,3 +47,12 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 本地编辑备份
+*.bak
+*.bak-*
+*.bak[0-9]*
+*.orig
+vue-tsc
+vue-tsc
+*tronomy_catalog*

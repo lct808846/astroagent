@@ -8,6 +8,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from astroagent import __version__
+from astroagent.api import catalogs as catalog_api
 from astroagent.api.admin import router as admin_router
 from astroagent.api.artifacts import router as artifacts_router
 from astroagent.api.attachments import router as attachments_router
@@ -18,12 +19,14 @@ from astroagent.api.chat import router as chat_router
 from astroagent.api.compute import router as compute_router
 from astroagent.api.compute import status_router as compute_status_router
 from astroagent.api.conversations import router as conversations_router
+from astroagent.api.domains import router as domains_router
 from astroagent.api.exports import ExportBodyLimit
 from astroagent.api.exports import router as exports_router
 from astroagent.api.external_mcp import router as external_mcp_admin_router
 from astroagent.api.feedback import admin_router as admin_feedback_router
 from astroagent.api.feedback import router as feedback_router
 from astroagent.api.health import router as health_router
+from astroagent.api.images import router as images_router
 from astroagent.api.knowledge import router as knowledge_router
 from astroagent.api.links import router as links_router
 from astroagent.api.literature import router as literature_router
@@ -41,7 +44,9 @@ from astroagent.api.skills import router as skills_router
 from astroagent.api.tables import router as tables_router
 from astroagent.api.workflows import router as workflows_router
 from astroagent.auth_access import IdentityAccess
+from astroagent.catalog_domain import mount_domain
 from astroagent.config import LocalSettings, Settings
+from astroagent.domains import enabled_domains
 from astroagent.errors import ServiceError
 from astroagent.export_schemas import ExportRequest
 from astroagent.knowledge_schemas import DocumentUpload
@@ -131,6 +136,11 @@ app.include_router(tables_router)
 app.include_router(catalogs_router)
 app.include_router(admin_catalogs_router)
 app.include_router(papers_router)
+app.include_router(domains_router)
+app.include_router(images_router)
+for domain in enabled_domains():
+    if domain.key != "astronomy":
+        mount_domain(app, catalog_api, domain)
 app.add_middleware(ExportBodyLimit)
 app.add_middleware(LocalAccess)
 app.add_middleware(IdentityAccess)

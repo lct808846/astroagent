@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activeDomain, isDefaultCollection } from '../domains'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { bandLabel as localizeBandLabel, bandOptions, catalogsApi } from '../api/catalogs'
@@ -23,6 +24,7 @@ import CatalogResources from '../components/CatalogResources.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
 import UiSelect from '../components/UiSelect.vue'
+import CatalogFilterChoices from '../components/CatalogFilterChoices.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { useSidebarResize } from '../utils/useSidebarResize'
@@ -64,6 +66,44 @@ function saveExpandedProjects(state: Record<string, boolean>) {
 const route = useRoute(), router = useRouter()
 const page = ref(1)
 const filterBand = ref<CatalogBand>('')
+// filters-v2
+const filterTags = ref<string[]>([])
+const filterFacility = ref<string[]>([])
+const filterTargetName = ref('')
+const obsDateFrom = ref('')
+const obsDateTo = ref('')
+const filterAllowDownload = ref(false)
+const filterAllowCopy = ref(false)
+const filterAllowModelSummary = ref(false)
+const filterAllowModelRows = ref(false)
+const facetTags = ref<string[]>([])
+const facetFacilities = ref<string[]>([])
+async function loadFilterFacets() {
+  const tagSet = new Set<string>()
+  const facSet = new Set<string>()
+  try {
+    for (let p = 1; p <= 20; p++) {
+      const res = await catalogsApi.list({ page: p })
+      for (const item of res.items as unknown as Array<{ tags?: string[]; facility?: string }>) {
+        for (const t of item.tags ?? []) tagSet.add(t)
+        if (item.facility) facSet.add(item.facility)
+      }
+      if (!res.has_more) break
+    }
+  } catch { /* 候选值加载失败不影响主流程 */ }
+  facetTags.value = Array.from(tagSet).sort()
+  facetFacilities.value = Array.from(facSet).sort()
+}
+loadFilterFacets()
+// filters-v2 watch
+watch([filterTags, filterFacility, filterTargetName, obsDateFrom, obsDateTo,
+  filterAllowDownload, filterAllowCopy, filterAllowModelSummary, filterAllowModelRows],
+  () => { page.value = 1; readDirectory() }, { deep: true })
+function dateToMjd(dateStr: string): number | undefined {
+  if (!dateStr) return undefined
+  const ms = Date.parse(dateStr + 'T00:00:00Z')
+  return Number.isNaN(ms) ? undefined : ms / 86400000 + 40587
+}
 const filterCategoryId = ref('')
 const selectedProjectId = ref('')
 
@@ -136,8 +176,11 @@ let projectMenuTrigger: HTMLButtonElement | null = null
 const catalogId = computed(() => typeof route.params.catalogId === 'string' ? route.params.catalogId : '')
 const isAdmin = computed(() => Boolean(identityUser.value?.admin))
 const groups = computed(() => directory.value?.groups || [])
-const uncategorizedId = computed(() => groups.value.find(group => group.name === '公共天文数据库')?.id)
-const groupLabel = (name: string) => name === '公共天文数据库' ? bi('未分类', 'Uncategorized') : name
+const isAstro = computed(() => activeDomain.key === 'astronomy')
+const domainLabel = computed(() => (isAstro.value ? '天文' : activeDomain.label || activeDomain.key))
+const tableWord = computed(() => (isAstro.value ? '星表' : '数据表'))
+const uncategorizedId = computed(() => groups.value.find(group => isDefaultCollection(group.name))?.id)
+const groupLabel = (name: string) => isDefaultCollection(name) ? bi('未分类', 'Uncategorized') : name
 const toolModes = computed(() => [
   { value: 'sql', label: bi('SQL 查询', 'SQL Query') },
   { value: 'region', label: bi('跨库查询', 'Sky Query') },
@@ -312,6 +355,15 @@ async function readDirectory() {
       ra_deg: activeCone.value?.ra_deg,
       dec_deg: activeCone.value?.dec_deg,
       radius_deg: activeCone.value?.radius_deg,
+      tags: filterTags.value.length ? filterTags.value : undefined,
+      facility: filterFacility.value.length ? filterFacility.value : undefined,
+      target_name: filterTargetName.value.trim() || undefined,
+      obs_mjd_min: dateToMjd(obsDateFrom.value),
+      obs_mjd_max: dateToMjd(obsDateTo.value),
+      allow_download: filterAllowDownload.value || undefined,
+      allow_copy: filterAllowCopy.value || undefined,
+      allow_model_summary: filterAllowModelSummary.value || undefined,
+      allow_model_rows: filterAllowModelRows.value || undefined,
       page: page.value,
     })
     if (revision === listRevision) {
@@ -712,7 +764,7 @@ async function archive() {
   await router.push('/catalogs')
   void readDirectory()
   void readCatalogIndex()
-  toast.value = bi('已归档该天文数据。', 'Astronomical asset archived.')
+  toast.value = isAstro.value ? bi('已归档该天文数据。', 'Astronomical asset archived.') : `已归档该${domainLabel.value}数据。`
 }
 
 function bandLabel(band: string): string {
@@ -722,19 +774,19 @@ function bandLabel(band: string): string {
 
 <template>
   <div class="workbench workspace-panes catalog-workspace">
-    <WorkspaceHeader :title="bi('天文数据库', 'Astronomical Catalogs')" />
+    <WorkspaceHeader :title="isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库'" />
     <div
       class="catalog-layout"
       :style="sidebarWidth === null ? undefined : { '--catalog-sidebar-width': `${sidebarWidth}px` }"
       :data-resizing="resizingSidebar ? 'left' : undefined"
     >
-      <aside ref="sidebarRef" class="catalog-directory" :aria-label="bi('天文数据库目录', 'Catalog archive directory')" :aria-busy="loading">
+      <aside ref="sidebarRef" class="catalog-directory" :aria-label="isAstro ? bi('天文数据库目录', 'Catalog archive directory') : domainLabel + '数据库目录'" :aria-busy="loading">
         <div class="catalog-sidebar-body">
           <div class="catalog-sidebar-head">
             <button
               type="button"
               class="catalog-sidebar-title catalog-sidebar-home"
-              :title="bi('返回天文数据库检索首页', 'Back to Catalog Archive Home')"
+              :title="isAstro ? bi('返回天文数据库检索首页', 'Back to Catalog Archive Home') : '返回' + domainLabel + '数据库检索首页'"
               @click="goOverview('')"
             >
               <span class="catalog-sidebar-icon" aria-hidden="true">
@@ -744,7 +796,7 @@ function bandLabel(band: string): string {
                   <path d="M4.5 12v6.5c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V12" />
                 </svg>
               </span>
-              <h1>{{ bi('天文数据库', 'Catalog Archive') }}</h1>
+              <h1>{{ isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库' }}</h1>
             </button>
           </div>
 
@@ -759,7 +811,7 @@ function bandLabel(band: string): string {
                   <path d="M12 3v12m0 0-4-4m4 4 4-4" />
                   <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
                 </svg>
-                <span>{{ bi('导入星表', 'Import') }}</span>
+                <span>{{ bi('导入' + tableWord, 'Import') }}</span>
               </button>
               <button
                 type="button"
@@ -784,7 +836,7 @@ function bandLabel(band: string): string {
 
             <template v-else-if="directory">
               <div v-if="!projectTree.length && !loading" class="catalog-sidebar-empty">
-                <p class="ui-empty-inline">{{ bi('当前数据库暂无已发布星表。', 'No published catalogs in archive yet.') }}</p>
+                <p class="ui-empty-inline">{{ bi('当前数据库暂无已发布' + tableWord + '。', 'No published catalogs in archive yet.') }}</p>
               </div>
 
               <div v-else class="catalog-tree" role="tree" :aria-label="bi('按分类组织的星表目录', 'Catalogs grouped by collection')">
@@ -850,7 +902,7 @@ function bandLabel(band: string): string {
                   >
                     <div class="catalog-tree-disclosure-inner">
                       <ul class="catalog-tree-children">
-                        <li v-if="!project.items.length" class="catalog-tree-empty-leaf">{{ bi('暂无星表', 'Empty') }}</li>
+                        <li v-if="!project.items.length" class="catalog-tree-empty-leaf">{{ bi('暂无' + tableWord, 'Empty') }}</li>
                         <li
                           v-for="entry in project.items" :key="entry.id"
                           :class="entryDropTarget?.id === entry.id ? `catalog-drop-${entryDropTarget.placement}` : undefined"
@@ -910,7 +962,7 @@ function bandLabel(band: string): string {
 
       <main class="catalog-shell" :aria-busy="loadingDetail">
         <header class="workspace-pane-header catalog-pane-header">
-          <div class="ui-segmented catalog-segmented" role="tablist" :aria-label="bi('数据库分析工具', 'Catalog analysis tools')">
+          <div v-if="isAstro" class="ui-segmented catalog-segmented" role="tablist" :aria-label="bi('数据库分析工具', 'Catalog analysis tools')">
             <button
               v-for="item in toolModes"
               :key="item.value"
@@ -938,7 +990,7 @@ function bandLabel(band: string): string {
           </div>
 
           <div class="catalog-pane-context">
-            <button type="button" class="button-secondary catalog-mini-btn catalog-task-btn" @click="openModal('tasks')">
+            <button v-if="isAstro" type="button" class="button-secondary catalog-mini-btn catalog-task-btn" @click="openModal('tasks')">
               <span>{{ bi('任务中心', 'Tasks') }}</span>
               <span v-if="activeTaskCount" class="catalog-task-badge">{{ activeTaskCount }}</span>
             </button>
@@ -965,7 +1017,7 @@ function bandLabel(band: string): string {
               @click="goOverview('')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-              <span>{{ bi('天文数据库', 'Catalog Archive') }}</span>
+              <span>{{ isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库' }}</span>
             </button>
           </div>
         </header>
@@ -976,7 +1028,7 @@ function bandLabel(band: string): string {
               <template v-if="detail">
                 <section :key="`${detail.entry.id}:${detail.data.version}`" class="ui-card catalog-card catalog-hero-card" :aria-label="bi('数据详情', 'Catalog Detail')">
                   <nav class="catalog-breadcrumb" :aria-label="bi('数据路径', 'Breadcrumb')">
-                    <button type="button" class="catalog-crumb-link" @click="goOverview('')">{{ bi('天文数据库', 'Catalog Archive') }}</button>
+                    <button type="button" class="catalog-crumb-link" @click="goOverview('')">{{ isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库' }}</button>
                     <span aria-hidden="true">/</span>
                     <button type="button" class="catalog-crumb-link" @click="focusProject(detail.entry.group_id)">
                       {{ groupLabel(detail.entry.group_name) }}
@@ -1008,22 +1060,22 @@ function bandLabel(band: string): string {
                     <article class="ui-kpi-card">
                       <span class="ui-kpi-label">{{ bi('查询表名', 'SQL Table Key') }}</span>
                       <b class="ui-kpi-value catalog-kpi-mono">cat.{{ detail.entry.key }}</b>
-                      <span class="ui-kpi-sub">{{ bi('只读 SQL / ADQL 标识', 'Read-only SQL / ADQL table') }}</span>
+                      <span class="ui-kpi-sub">{{ isAstro ? bi('只读 SQL / ADQL 标识', 'Read-only SQL / ADQL table') : bi('数据表标识', 'Table key') }}</span>
                     </article>
                     <article class="ui-kpi-card">
                       <span class="ui-kpi-label">{{ bi('数据规模', 'Table Size') }}</span>
                       <b class="ui-kpi-value">{{ detail.data.row_count.toLocaleString(intlLocale) }} {{ bi('行', 'rows') }}</b>
                       <span class="ui-kpi-sub">{{ bi(`${detail.data.columns?.length ?? 0} 列`, `${detail.data.columns?.length ?? 0} cols`) }} · {{ detail.data.format.toUpperCase() }}</span>
                     </article>
-                    <article class="ui-kpi-card">
+                    <article v-if="isAstro" class="ui-kpi-card">
                       <span class="ui-kpi-label">{{ bi('参考系与历元', 'Frame & Epoch') }}</span>
                       <b class="ui-kpi-value">{{ detail.data.coordinate_frame || bi('未知', 'Unknown') }}</b>
                       <span class="ui-kpi-sub">{{ bi('参考历元', 'Epoch') }} {{ detail.data.reference_epoch || bi('未知', 'Unknown') }}</span>
                     </article>
                     <article class="ui-kpi-card">
-                      <span class="ui-kpi-label">{{ bi('源编号与坐标', 'Source ID & Coords') }}</span>
+                      <span class="ui-kpi-label">{{ isAstro ? bi('源编号与坐标', 'Source ID & Coords') : bi('源编号', 'Source ID') }}</span>
                       <b class="ui-kpi-value catalog-kpi-mono">{{ detail.data.source_id_column }}</b>
-                      <span class="ui-kpi-sub">
+                      <span v-if="isAstro" class="ui-kpi-sub">
                         {{ detail.data.coordinates ? `${detail.data.coordinates.longitude} / ${detail.data.coordinates.latitude} (deg)` : bi('未登记天区坐标', 'No sky coordinates') }}
                       </span>
                     </article>
@@ -1033,7 +1085,7 @@ function bandLabel(band: string): string {
                     <span class="ui-pill ui-pill-ads">{{ detail.data.institution }} · {{ detail.data.source_table }}</span>
                     <span v-if="detail.entry.band" class="ui-pill ui-pill-neutral">{{ bandLabel(detail.entry.band) }}</span>
                     <span v-if="detail.entry.facility" class="ui-pill ui-pill-neutral">{{ detail.entry.facility }}</span>
-                    <span v-if="detail.entry.icrs_ra !== null && detail.entry.icrs_ra !== undefined" class="ui-pill ui-pill-mono">
+                    <span v-if="isAstro && detail.entry.icrs_ra !== null && detail.entry.icrs_ra !== undefined" class="ui-pill ui-pill-mono">
                       {{ bi('中心', 'Center') }} {{ detail.entry.icrs_ra.toFixed(2) }}°, {{ detail.entry.icrs_dec?.toFixed(2) }}°<template v-if="detail.entry.radius_deg"> · {{ bi('半径', 'Radius') }} {{ formatSkyRadius(detail.entry.radius_deg) }}</template>
                     </span>
                     <span class="ui-pill ui-pill-neutral">{{ bi('日期', 'Date') }} {{ detail.data.collected_on }}</span>
@@ -1120,7 +1172,7 @@ function bandLabel(band: string): string {
               </template>
 
               <!-- Unified Global Catalog Discovery Portal -->
-              <section v-else class="ui-card catalog-card catalog-overview-card" :aria-label="bi('天文星表目录', 'Catalog Directory')">
+              <section v-else class="ui-card catalog-card catalog-overview-card" :aria-label="bi(isAstro ? '天文星表目录' : domainLabel + '数据表目录', 'Catalog Directory')">
                 <header class="catalog-dir-header">
                   <div class="catalog-dir-header-left">
                     <span class="catalog-section-icon is-accent" aria-hidden="true">
@@ -1132,19 +1184,19 @@ function bandLabel(band: string): string {
                     </span>
                     <div class="catalog-dir-title-wrap">
                       <div class="catalog-dir-title-row">
-                        <h2>{{ activeSelectedCollection ? activeSelectedCollection.name : bi('天文数据库', 'Astronomical Catalog Archive') }}</h2>
+                        <h2>{{ activeSelectedCollection ? activeSelectedCollection.name : (isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库') }}</h2>
                         <span class="ui-pill ui-pill-neutral">{{ bi(`${groups.filter(group => group.id !== uncategorizedId).length} 个分类`, `${groups.filter(group => group.id !== uncategorizedId).length} groups`) }}</span>
-                        <span class="ui-pill ui-pill-accent">{{ bi(`${totalCatalogCount} 张星表`, `${totalCatalogCount} catalogs`) }}</span>
+                        <span class="ui-pill ui-pill-accent">{{ bi(`${totalCatalogCount} 张${tableWord}`, `${totalCatalogCount} catalogs`) }}</span>
                       </div>
                       <p class="catalog-section-sub">
-                        {{ bi('全库星表开放只读检索。支持输入天体名或天区坐标一键查找匹配星表，管理员统一负责星表入库与分类维护。', 'All archived catalogs support read-only querying. Search by object name or ICRS cone; administrators manage ingestion and collections.') }}
+                        {{ isAstro ? bi('全库星表开放只读检索。支持输入天体名或天区坐标一键查找匹配星表，管理员统一负责星表入库与分类维护。', 'All archived catalogs support read-only querying. Search by object name or ICRS cone; administrators manage ingestion and collections.') : bi('全库数据表开放只读检索，支持逐列筛选、统计与绘图。', 'Browse and filter published tables, calculate statistics, and plot results.') }}
                       </p>
                     </div>
                   </div>
 </header>
 
                 <!-- Sky-Cone + Target-Name Aggregated Search -->
-                <div class="catalog-sky-search-bar">
+                <div v-if="isAstro" class="catalog-sky-search-bar">
                   <form class="catalog-target-resolver" @submit.prevent="resolveTargetName">
                     <label class="catalog-sky-field catalog-sky-target">
                       <span>{{ bi('天体名称', 'Object Name') }}</span>
@@ -1160,7 +1212,7 @@ function bandLabel(band: string): string {
                     </button>
                   </form>
 
-                  <form class="catalog-sky-coords" novalidate @submit.prevent="applySkyCone()">
+                  <form v-if="isAstro" class="catalog-sky-coords" novalidate @submit.prevent="applySkyCone()">
                     <label class="catalog-sky-field">
                       <span>RA (°)</span>
                       <input v-model="skyRa" type="number" step="any" min="0" max="360" placeholder="0–360" />
@@ -1195,21 +1247,44 @@ function bandLabel(band: string): string {
 
                 <!-- Faceted Filters: Collection + Band -->
                 <div class="catalog-facet-bar">
-                  <span class="ui-pill ui-pill-neutral">{{ bi(`当前匹配 ${displayedAssets.length} 张星表`, `${displayedAssets.length} matching catalogs`) }}</span>
+                  <span class="ui-pill ui-pill-neutral">{{ bi(`当前匹配 ${displayedAssets.length} 张${tableWord}`, `${displayedAssets.length} matching catalogs`) }}</span>
 
-                  <div class="catalog-facet-selects">
+                  <div class="catalog-facet-selects" :style="isAstro ? undefined : 'flex-basis:100%;width:100%'">
                     <UiSelect
                       v-model="filterCategoryId"
                       :options="groupFilterOptions"
                       variant="compact"
                       :aria-label="bi('按数据分类筛选', 'Filter by group')"
                     />
-                    <UiSelect
+                    <UiSelect v-if="isAstro"
                       v-model="filterBand"
                       :options="bandOptionItems"
                       variant="compact"
                       :aria-label="bi('按波段筛选', 'Filter by band')"
                     />
+<!-- filters-v2 -->
+<div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;width:100%;margin:8px 0;font-size:12px">
+  <CatalogFilterChoices v-model="filterTags" :values="facetTags" :label="bi('标签', 'Tags')" />
+  <CatalogFilterChoices v-if="isAstro" v-model="filterFacility" :values="facetFacilities" :label="bi('观测设施', 'Facilities')" />
+  <label v-if="isAstro" style="display:flex;flex-direction:column">目标天体名
+    <input v-model.trim="filterTargetName" placeholder="如 M45" />
+  </label>
+  <label v-if="isAstro" style="display:flex;flex-direction:column">观测时间
+    <span><input v-model="obsDateFrom" type="date" /> 至 <input v-model="obsDateTo" type="date" /></span>
+  </label>
+  <span style="display:flex;flex-direction:column">
+    <label><input type="checkbox" v-model="filterAllowDownload" /> 仅可下载</label>
+    <label><input type="checkbox" v-model="filterAllowCopy" /> 仅可复制到项目</label>
+  </span>
+  <span style="display:flex;flex-direction:column">
+    <label><input type="checkbox" v-model="filterAllowModelSummary" /> 仅支持模型摘要</label>
+    <label><input type="checkbox" v-model="filterAllowModelRows" /> 仅支持模型逐行读取</label>
+  </span>
+  <button type="button" class="button-secondary catalog-mini-btn"
+    @click="filterTags = []; filterFacility = []; filterTargetName = ''; obsDateFrom = ''; obsDateTo = ''; filterAllowDownload = false; filterAllowCopy = false; filterAllowModelSummary = false; filterAllowModelRows = false">
+    清空以上条件
+  </button>
+</div>
                     <button
                       v-if="filterBand || filterCategoryId || activeCone"
                       type="button"
@@ -1221,7 +1296,7 @@ function bandLabel(band: string): string {
                   </div>
                 </div>
 
-                <p v-if="loadingDetail || (loading && !directory)" class="ui-empty-inline">{{ bi('正在检索天文数据库…', 'Searching catalog archive…') }}</p>
+                <p v-if="loadingDetail || (loading && !directory)" class="ui-empty-inline">{{ bi('正在检索' + domainLabel + '数据库…', 'Searching catalog archive…') }}</p>
 
                 <div v-else-if="displayedAssets.length" class="catalog-project-grid">
                   <article
@@ -1270,8 +1345,8 @@ function bandLabel(band: string): string {
                 <div v-else class="catalog-overview-empty">
                   <p class="ui-empty-inline">
                     {{ filterBand || filterCategoryId || activeCone
-                      ? bi('当前组合筛选条件下没有匹配的星表，可尝试放大天区半径或重置筛选。', 'No catalogs match the active filters. Try widening the cone radius or resetting filters.')
-                      : `${bi('当前天文数据库尚无已发布星表。', 'No published catalogs in archive yet.')}${isAdmin ? bi('可从侧栏导入星表。', 'Import a catalog from the sidebar.') : ''}` }}
+                      ? (isAstro ? bi('当前组合筛选条件下没有匹配的星表，可尝试放大天区半径或重置筛选。', 'No catalogs match the active filters. Try widening the cone radius or resetting filters.') : bi('当前条件下没有匹配的数据表。', 'No tables match the active filters.'))
+                      : `${bi('' + domainLabel + '数据库尚无已发布' + tableWord + '。', 'No published catalogs in archive yet.')}${isAdmin ? bi('可从侧栏导入' + tableWord + '。', 'Import a catalog from the sidebar.') : ''}` }}
                   </p>
                 </div>
               </section>
@@ -1333,14 +1408,14 @@ function bandLabel(band: string): string {
           <div v-if="projectMenuTarget.items.some(e => e.asset_type === 'catalog')" class="conversation-menu-divider" role="separator" />
         </template>
         <template v-if="projectMenuTarget.items.some(e => e.asset_type === 'catalog')">
-          <button
+          <button v-if="isAstro"
             type="button"
             role="menuitem"
             @click="() => { const first = projectMenuTarget!.items.find(e => e.asset_type === 'catalog')!; closeProjectMenu(false); openSqlFor(first.id) }"
           >
             <span aria-hidden="true">▸</span>{{ bi('SQL 查询分类星表', 'SQL Query Group Catalogs') }}
           </button>
-          <button
+          <button v-if="isAstro"
             type="button"
             role="menuitem"
             @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openToolForProject('region', id) }"
@@ -1348,7 +1423,7 @@ function bandLabel(band: string): string {
             <span aria-hidden="true">⊕</span>{{ bi('跨库天区查询', 'Cross-Catalog Sky Query') }}
           </button>
           <button
-            v-if="projectMenuTarget.items.filter(e => e.asset_type === 'catalog').length >= 2"
+            v-if="isAstro && (projectMenuTarget.items.filter(e => e.asset_type === 'catalog').length >= 2)"
             type="button"
             role="menuitem"
             @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openToolForProject('match', id) }"
@@ -1436,7 +1511,7 @@ v-else-if="modalKind === 'tasks'" @error="showError"
       </dialog>
     </Teleport>
 
-    <StatusNotice v-if="error" :title="bi('天文数据库操作未完成', 'Catalog Operation Failed')" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi(domainLabel + '数据库操作未完成', 'Catalog Operation Failed')" :message="error" @dismiss="error = ''" />
     <SuccessToast v-model:message="toast" />
   </div>
 </template>

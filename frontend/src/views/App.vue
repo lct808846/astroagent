@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import DomainBanner from '../components/DomainBanner.vue'
+import { activeDomain } from '../domains'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
+import ImageLibrary from './ImageLibrary.vue'
 import InteractionHints from '../components/InteractionHints.vue'
 import ModelSelector from '../components/ModelSelector.vue'
 import ModelChangeNotice from '../components/ModelChangeNotice.vue'
@@ -50,6 +53,7 @@ type Submission = {
 }
 
 const store = useWorkbench(), route = useRoute(), router = useRouter()
+const catalogRevision = ref(0)
 const models = useModels()
 const attachments = useAttachments()
 const projectsStore = useProjects()
@@ -1236,9 +1240,14 @@ onBeforeUnmount(() => {
 <template>
   <div class="workbench-shell-root">
     <InteractionHints />
+    <DomainBanner v-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" @installed="catalogRevision++" />
     <Transition :name="innerTransitionName" mode="out-in">
       <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" key="literature" />
-      <CatalogWorkspace v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" key="catalogs" />
+      <CatalogWorkspace
+        v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')"
+        :key="'catalogs-' + activeDomain.key + '-' + catalogRevision"
+      />
+      <ImageLibrary v-else-if="route.path === '/images' || route.path.startsWith('/images/')" key="images" />
       <PapersWorkspace v-else-if="route.path === '/papers' || route.path.startsWith('/papers/')" key="papers" />
       <div v-else key="workbench" class="workbench workspace-panes primary-workspace conversation-layout" :style="workbenchResizeStyle" :data-panel="profileMode ? (store.panel === 'history' ? 'history' : 'chat') : store.panel" :data-sidebar-collapsed="sidebarCollapsed" :data-results-open="!profileMode && store.panel==='results'" :data-results-restoring="restoringResults" :data-resizing="resizingSide || undefined">
     <WorkspaceHeader :title="bi('本地科研工作台', 'Research Workbench')" />

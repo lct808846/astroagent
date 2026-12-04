@@ -1,0 +1,23 @@
+"""生态领域注册项（模板，未启用）。
+
+接入时：复制为 src/astroagent/domains_ecology.py，在 domains.py 末尾 import 它，
+确认 schema 已建好后再把 enabled 改为 True。
+"""
+from astroagent.domains import COMMON_FEATURES, COMMON_PLOT_KINDS, DataDomain, register
+
+ECOLOGY = register(DataDomain(
+    key="ecology",
+    label="生态",
+    nav_label="生态数据库",
+    literature_label="生态文献",
+    db_schema="ecology_catalog",
+    api_prefix="/api/v1/ecology",
+    route="/ecology",
+    default_collection_name="公共生态数据库",
+    permission_prefix="eco_",
+    asset_types=("occurrence", "survey", "trait"),
+    plot_kinds=("map", "timeseries", "taxon_tree") + COMMON_PLOT_KINDS,
+    special_actions=("eco_map_query", "eco_taxon_resolve"),
+    features=COMMON_FEATURES + ("geo_wgs84", "taxonomy", "darwin_core"),
+    enabled=False,
+))

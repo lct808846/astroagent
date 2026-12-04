@@ -1,0 +1,30 @@
+"""生态领域专用接口（模板，只定义约定，未实现）。
+
+通用功能（列表、版本、逐列筛选、任务、资源、通用图表）复用通用数据层，不在此重复。
+"""
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+router = APIRouter(prefix="/api/v1/ecology", tags=["ecology"])
+
+
+class MapQuery(BaseModel):
+    west: float = Field(ge=-180, le=180)
+    south: float = Field(ge=-90, le=90)
+    east: float = Field(ge=-180, le=180)
+    north: float = Field(ge=-90, le=90)
+    taxon: str | None = Field(default=None, max_length=200)
+    date_from: str | None = None
+    date_to: str | None = None
+
+
+@router.post("/{dataset_id}/map-query")
+def map_query(dataset_id: str, req: MapQuery):
+    # 权限动作：eco_map_query；跨 180° 经线时 west > east，需拆成两段查询
+    raise HTTPException(status_code=501, detail="生态领域尚未启用")
+
+
+@router.post("/taxon-resolve")
+def taxon_resolve(name: str):
+    # 权限动作：eco_taxon_resolve；把俗名或异名解析为接受名
+    raise HTTPException(status_code=501, detail="生态领域尚未启用")

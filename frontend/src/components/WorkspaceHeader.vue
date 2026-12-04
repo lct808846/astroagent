@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { activeDomain, extraDomains, loadDomains, switchDomain } from '../domains'
 import { computed, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from './BrandMark.vue'
@@ -7,7 +8,7 @@ import { useI18n } from '../stores/locale'
 
 defineProps<{ title: string }>()
 const route = useRoute(), router = useRouter()
-const { t } = useI18n()
+const { t, bi } = useI18n()
 const createConversation = inject<() => Promise<string | undefined>>('astroagent.create-conversation')
 function openNewConversation() {
   if (createConversation) void createConversation()
@@ -40,6 +41,7 @@ const workbenchTarget = computed(() => (isWorkbenchRoute.value ? '/workbench' : 
 function current(path: string, descendants = false) {
   return route.path === path || (descendants && route.path.startsWith(`${path}/`))
 }
+void loadDomains()
 </script>
 
 <template>
@@ -55,7 +57,9 @@ function current(path: string, descendants = false) {
       <span class="workspace-title">{{ title }}</span>
       <nav class="workspace-global-nav" :aria-label="t('nav.globalAria')">
         <RouterLink :to="workbenchTarget" :aria-current="isWorkbenchRoute ? 'page' : undefined">{{ t('nav.workbench') }}</RouterLink>
-        <RouterLink to="/catalogs" :aria-current="current('/catalogs', true) ? 'page' : undefined">{{ t('nav.catalogs') }}</RouterLink>
+        <RouterLink to="/catalogs" :aria-current="current('/catalogs', true) && activeDomain.key === 'astronomy' ? 'page' : undefined" @click="switchDomain('astronomy')">{{ t('nav.catalogs') }}</RouterLink>
+        <RouterLink v-for="d in extraDomains" :key="d.key" to="/catalogs" :aria-current="current('/catalogs', true) && activeDomain.key === d.key ? 'page' : undefined" @click="switchDomain(d.key)">{{ d.nav_label }}</RouterLink>
+        <RouterLink to="/images" :aria-current="current('/images', true) ? 'page' : undefined">{{ bi('图像库', 'Image Library') }}</RouterLink>
         <RouterLink to="/literature" :aria-current="isLiteratureRoute ? 'page' : undefined">{{ t('nav.literature') }}</RouterLink>
         <RouterLink to="/papers" :aria-current="isPapersRoute ? 'page' : undefined">{{ t('nav.papers') }}</RouterLink>
         <RouterLink

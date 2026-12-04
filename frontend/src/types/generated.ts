@@ -1048,6 +1048,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalogs/match/multi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Match Multi */
+        post: operations["match_multi_api_v1_catalogs_match_multi_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/match/multi/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Match Multi Copy */
+        post: operations["match_multi_copy_api_v1_catalogs_match_multi_copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/match/multi/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Match Multi Export */
+        post: operations["match_multi_export_api_v1_catalogs_match_multi_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalogs/position-match": {
         parameters: {
             query?: never;
@@ -1110,6 +1161,40 @@ export interface paths {
         put?: never;
         /** Regional Search */
         post: operations["regional_search_api_v1_catalogs_region_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/region/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Region Columns */
+        post: operations["region_columns_api_v1_catalogs_region_columns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/region/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Region Export */
+        post: operations["region_export_api_v1_catalogs_region_export_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1179,6 +1264,23 @@ export interface paths {
         get: operations["download_catalog_resource_api_v1_catalogs_resources__resource_id__download_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/search/compile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Search Compile */
+        post: operations["search_compile_api_v1_catalogs_search_compile_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1403,6 +1505,23 @@ export interface paths {
         get: operations["original_api_v1_catalogs__catalog_id__original_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/{catalog_id}/plot-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Catalog Plot Data */
+        post: operations["run_catalog_plot_data_api_v1_catalogs__catalog_id__plot_data_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1756,6 +1875,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Domains */
+        get: operations["list_domains_api_v1_domains_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exports": {
         parameters: {
             query?: never;
@@ -1817,6 +1953,128 @@ export interface paths {
         };
         /** Feedback Screenshot */
         get: operations["feedback_screenshot_api_v1_feedback__feedback_id__screenshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Facets */
+        get: operations["facets_api_v1_images_facets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search */
+        get: operations["search_api_v1_images_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/{image_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Detail */
+        get: operations["detail_api_v1_images__image_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/{image_id}/cutout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cutout
+         * @description 按像素框或天球框裁切原始 FITS，返回 FITS 或 PNG。权限等同下载。
+         */
+        get: operations["cutout_api_v1_images__image_id__cutout_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/{image_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download */
+        get: operations["download_api_v1_images__image_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/{image_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview */
+        get: operations["preview_api_v1_images__image_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/{image_id}/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Thumb */
+        get: operations["thumb_api_v1_images__image_id__thumb_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4570,6 +4828,17 @@ export interface components {
             /** Target Name */
             target_name?: string | null;
         };
+        /** CatalogColumnFilter */
+        CatalogColumnFilter: {
+            /** Column */
+            column: string;
+            /** Max Value */
+            max_value?: number | null;
+            /** Min Value */
+            min_value?: number | null;
+            /** Text Contains */
+            text_contains?: string | null;
+        };
         /** CatalogCondition */
         CatalogCondition: {
             /** Column */
@@ -4933,6 +5202,81 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** CatalogMultiMatchCopy */
+        CatalogMultiMatchCopy: {
+            match: components["schemas"]["CatalogMultiMatchRequest"];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /** CatalogMultiMatchExport */
+        CatalogMultiMatchExport: {
+            /**
+             * Format
+             * @default ecsv
+             * @enum {string}
+             */
+            format: "csv" | "ecsv" | "tsv" | "fits" | "votable" | "json" | "parquet" | "hdf5";
+            match: components["schemas"]["CatalogMultiMatchRequest"];
+        };
+        /** CatalogMultiMatchRequest */
+        CatalogMultiMatchRequest: {
+            /**
+             * Offset
+             * @default 0
+             */
+            offset: number;
+            primary: components["schemas"]["CatalogMultiMatchSide"];
+            /**
+             * Radius Arcsec
+             * @default 2
+             */
+            radius_arcsec: number;
+            /** Secondaries */
+            secondaries: components["schemas"]["CatalogMultiMatchSide"][];
+        };
+        /** CatalogMultiMatchResult */
+        CatalogMultiMatchResult: {
+            /** Columns */
+            columns: components["schemas"]["TableColumnMeta"][];
+            /** Matched */
+            matched: number;
+            /** Per Table */
+            per_table?: {
+                [key: string]: string | number | null;
+            }[];
+            /** Rows */
+            rows: (string | null)[][];
+            /** Total Rows */
+            total_rows: number;
+            /** Unmatched */
+            unmatched: number;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** CatalogMultiMatchSide */
+        CatalogMultiMatchSide: {
+            /**
+             * Catalog Id
+             * Format: uuid
+             */
+            catalog_id: string;
+            /** Column Filters */
+            column_filters?: components["schemas"]["CatalogColumnFilter"][];
+            /** Extra Columns */
+            extra_columns?: string[];
+            /** Latitude */
+            latitude?: string | null;
+            /** Longitude */
+            longitude?: string | null;
+            /** Radius Arcsec */
+            radius_arcsec?: number | null;
+            selection?: components["schemas"]["CatalogQuery"];
+            /** Version */
+            version: number;
+        };
         /** CatalogPage */
         CatalogPage: {
             /** Counts By Type */
@@ -4950,6 +5294,127 @@ export interface components {
              * @default 0
              */
             total_items: number;
+        };
+        /** CatalogPlotDataRequest */
+        CatalogPlotDataRequest: {
+            /** Abs B Min */
+            abs_b_min?: number | null;
+            /**
+             * Absolute
+             * @default false
+             */
+            absolute: boolean;
+            /**
+             * Bins
+             * @default 40
+             */
+            bins: number;
+            /** Categories */
+            categories?: string[];
+            /** Category */
+            category?: string | null;
+            /** Color */
+            color?: string | null;
+            /** Color Minus */
+            color_minus?: string | null;
+            /**
+             * Cumulative
+             * @default false
+             */
+            cumulative: boolean;
+            /**
+             * Dim
+             * @default 3d
+             * @enum {string}
+             */
+            dim: "2d" | "3d";
+            /** Extinction */
+            extinction?: string | null;
+            /**
+             * Frame
+             * @default galactic
+             * @enum {string}
+             */
+            frame: "icrs" | "galactic" | "ecliptic";
+            /**
+             * Keep Missing Color
+             * @default false
+             */
+            keep_missing_color: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sky" | "space" | "cmd" | "kinematics" | "variable" | "scatter" | "hist" | "density" | "stats";
+            /**
+             * Log X
+             * @default false
+             */
+            log_x: boolean;
+            /**
+             * Log Y
+             * @default false
+             */
+            log_y: boolean;
+            /**
+             * Log Z
+             * @default false
+             */
+            log_z: boolean;
+            /** Max Dist Pc */
+            max_dist_pc?: number | null;
+            /**
+             * Max Points
+             * @default 50000
+             */
+            max_points: number;
+            /**
+             * Normalize
+             * @default false
+             */
+            normalize: boolean;
+            /**
+             * Origin
+             * @default sun
+             * @enum {string}
+             */
+            origin: "sun" | "galaxy";
+            /** Plx Snr Min */
+            plx_snr_min?: number | null;
+            /**
+             * Plx Zero Point
+             * @default -0.017
+             */
+            plx_zero_point: number;
+            /**
+             * Projection
+             * @default aitoff
+             * @enum {string}
+             */
+            projection: "aitoff" | "mollweide" | "hammer" | "cartesian";
+            /** Rel Err Max */
+            rel_err_max?: number | null;
+            /**
+             * Require Rv
+             * @default false
+             */
+            require_rv: boolean;
+            selection?: components["schemas"]["CatalogQuery"];
+            /** Sigma Clip */
+            sigma_clip?: number | null;
+            /** Size */
+            size?: string | null;
+            /**
+             * Sky Density
+             * @default false
+             */
+            sky_density: boolean;
+            /** X */
+            x?: string | null;
+            /** Y */
+            y?: string | null;
+            /** Z */
+            z?: string | null;
         };
         /** CatalogPlotRequest */
         CatalogPlotRequest: {
@@ -5004,8 +5469,35 @@ export interface components {
              */
             allow_model_summary: boolean;
         };
+        /** CatalogPosition */
+        CatalogPosition: {
+            /**
+             * Frame
+             * @default icrs
+             * @enum {string}
+             */
+            frame: "icrs" | "fk5" | "fk4" | "galactic" | "ecliptic" | "supergalactic";
+            /** Height Arcmin */
+            height_arcmin?: number | null;
+            /** Lat */
+            lat: string | number;
+            /** Lon */
+            lon: string | number;
+            /** Radius Arcmin */
+            radius_arcmin?: number | null;
+            /**
+             * Shape
+             * @default cone
+             * @enum {string}
+             */
+            shape: "cone" | "box";
+            /** Width Arcmin */
+            width_arcmin?: number | null;
+        };
         /** CatalogPositionRequest */
         CatalogPositionRequest: {
+            /** Column Filters */
+            column_filters?: components["schemas"]["CatalogColumnFilter"][];
             /**
              * Keep Unmatched
              * @default true
@@ -5134,6 +5626,7 @@ export interface components {
              * @default 20000
              */
             row_limit: number;
+            search?: components["schemas"]["CatalogSearch"] | null;
         };
         /** CatalogQueryInput */
         CatalogQueryInput: {
@@ -5145,6 +5638,30 @@ export interface components {
             query?: components["schemas"]["CatalogQuery"] | null;
             /** Statement */
             statement?: string | null;
+        };
+        /** CatalogRegionExport */
+        CatalogRegionExport: {
+            /** Catalogs */
+            catalogs: components["schemas"]["CatalogRegionExportItem"][];
+            cone: components["schemas"]["CatalogCone"];
+            /**
+             * Format
+             * @default ecsv
+             * @enum {string}
+             */
+            format: "csv" | "ecsv" | "tsv" | "fits" | "votable" | "json" | "parquet" | "hdf5";
+        };
+        /** CatalogRegionExportItem */
+        CatalogRegionExportItem: {
+            /**
+             * Catalog Id
+             * Format: uuid
+             */
+            catalog_id: string;
+            /** Columns */
+            columns?: string[] | null;
+            /** Version */
+            version: number;
         };
         /** CatalogRegionItem */
         CatalogRegionItem: {
@@ -5160,7 +5677,16 @@ export interface components {
         CatalogRegionSearch: {
             /** Catalogs */
             catalogs: components["schemas"]["CatalogLocator"][];
+            /** Conditions */
+            conditions?: {
+                [key: string]: components["schemas"]["CatalogCondition"][];
+            };
             cone: components["schemas"]["CatalogCone"];
+            position?: components["schemas"]["CatalogPosition"] | null;
+            /** Searches */
+            searches?: {
+                [key: string]: components["schemas"]["CatalogSearch"];
+            };
         };
         /** CatalogRemoteImport */
         CatalogRemoteImport: {
@@ -5263,6 +5789,27 @@ export interface components {
             has_more: boolean;
             /** Rows */
             rows: (string | null)[][];
+        };
+        /** CatalogSearch */
+        CatalogSearch: {
+            /** Computed */
+            computed?: ("_r" | "_Glon" | "_Glat" | "_ELON" | "_ELAT")[];
+            /** Constraints */
+            constraints?: {
+                [key: string]: string;
+            };
+            position?: components["schemas"]["CatalogPosition"] | null;
+        };
+        /** CatalogSearchCompile */
+        CatalogSearchCompile: {
+            /**
+             * Catalog Id
+             * Format: uuid
+             */
+            catalog_id: string;
+            query: components["schemas"]["CatalogQuery"];
+            /** Version */
+            version: number;
         };
         /** CatalogSpectrumHduInfo */
         CatalogSpectrumHduInfo: {
@@ -6568,6 +7115,29 @@ export interface components {
             /** Y */
             y: string | null;
         };
+        /** ExportCatalogPosition */
+        ExportCatalogPosition: {
+            /**
+             * Frame
+             * @enum {string}
+             */
+            frame: "icrs" | "fk5" | "fk4" | "galactic" | "ecliptic" | "supergalactic";
+            /** Height Arcmin */
+            height_arcmin: number | null;
+            /** Lat */
+            lat: string | number;
+            /** Lon */
+            lon: string | number;
+            /** Radius Arcmin */
+            radius_arcmin: number | null;
+            /**
+             * Shape
+             * @enum {string}
+             */
+            shape: "cone" | "box";
+            /** Width Arcmin */
+            width_arcmin: number | null;
+        };
         /** ExportCatalogQuery */
         ExportCatalogQuery: {
             /** Columns */
@@ -6585,12 +7155,22 @@ export interface components {
             page_size: number;
             /** Row Limit */
             row_limit: number;
+            search: components["schemas"]["ExportCatalogSearch"] | null;
         };
         /** ExportCatalogRegionSearch */
         ExportCatalogRegionSearch: {
             /** Catalogs */
             catalogs: components["schemas"]["ExportCatalogLocator"][];
+            /** Conditions */
+            conditions: {
+                [key: string]: components["schemas"]["ExportCatalogCondition"][];
+            };
             cone: components["schemas"]["ExportCatalogCone"];
+            position: components["schemas"]["ExportCatalogPosition"] | null;
+            /** Searches */
+            searches: {
+                [key: string]: components["schemas"]["ExportCatalogSearch"];
+            };
         };
         /** ExportCatalogRemoteImport */
         ExportCatalogRemoteImport: {
@@ -6621,6 +7201,16 @@ export interface components {
             source: "gaia" | "vizier" | "sdss" | "tap";
             /** Source Table */
             source_table: string;
+        };
+        /** ExportCatalogSearch */
+        ExportCatalogSearch: {
+            /** Computed */
+            computed: ("_r" | "_Glon" | "_Glat" | "_ELON" | "_ELAT")[];
+            /** Constraints */
+            constraints: {
+                [key: string]: string;
+            };
+            position: components["schemas"]["ExportCatalogPosition"] | null;
         };
         /** ExportCatalogWorkbenchCard */
         ExportCatalogWorkbenchCard: {
@@ -15962,6 +16552,15 @@ export interface operations {
                 ra_deg?: number | null;
                 dec_deg?: number | null;
                 radius_deg?: number | null;
+                tags?: string[] | null;
+                facility?: string[] | null;
+                target_name?: string | null;
+                obs_mjd_min?: number | null;
+                obs_mjd_max?: number | null;
+                allow_download?: boolean;
+                allow_copy?: boolean;
+                allow_model_summary?: boolean;
+                allow_model_rows?: boolean;
                 page?: number;
             };
             header?: never;
@@ -16289,6 +16888,105 @@ export interface operations {
             };
         };
     };
+    match_multi_api_v1_catalogs_match_multi_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogMultiMatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogMultiMatchResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_multi_copy_api_v1_catalogs_match_multi_copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogMultiMatchCopy"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    match_multi_export_api_v1_catalogs_match_multi_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogMultiMatchExport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     position_match_api_v1_catalogs_position_match_post: {
         parameters: {
             query?: never;
@@ -16408,6 +17106,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogRegionItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    region_columns_api_v1_catalogs_region_columns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogLocator"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    region_export_api_v1_catalogs_region_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogRegionExport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -16546,6 +17310,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_compile_api_v1_catalogs_search_compile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogSearchCompile"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -17063,6 +17860,43 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_catalog_plot_data_api_v1_catalogs__catalog_id__plot_data_post: {
+        parameters: {
+            query: {
+                version: number;
+            };
+            header?: never;
+            path: {
+                catalog_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogPlotDataRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -18687,6 +19521,26 @@ export interface operations {
             };
         };
     };
+    list_domains_api_v1_domains_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
     export_api_v1_exports_post: {
         parameters: {
             query?: never;
@@ -18869,6 +19723,210 @@ export interface operations {
                 };
                 content: {
                     "image/png": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    facets_api_v1_images_facets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    search_api_v1_images_search_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    detail_api_v1_images__image_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cutout_api_v1_images__image_id__cutout_get: {
+        parameters: {
+            query?: {
+                x_min?: number | null;
+                y_min?: number | null;
+                x_max?: number | null;
+                y_max?: number | null;
+                ra?: number | null;
+                dec?: number | null;
+                fov_deg?: number | null;
+                format?: "fits" | "png";
+            };
+            header?: never;
+            path: {
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_api_v1_images__image_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_v1_images__image_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    thumb_api_v1_images__image_id__thumb_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

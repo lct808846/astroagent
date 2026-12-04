@@ -24,6 +24,7 @@ import './identity.css'
 import './catalog-workspace.css'
 import './papers-workspace.css'
 import './page-transitions.css'
+import './image-library.css'
 
 function plottingRedirect(to: Pick<RouteLocationNormalized, 'query' | 'params'>) {
   const conversation = typeof to.query.conversation === 'string' ? to.query.conversation : ''
@@ -113,6 +114,7 @@ router.addRoute({
     query: typeof to.params.projectId === 'string' ? { project: to.params.projectId } : {},
   }),
 })
+router.addRoute({ path: '/images/:imageId?', component: { render: () => null } })
 router.addRoute({ path: '/account', redirect: { path: '/settings', query: { section: 'account' } } })
 for (const path of ['/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/application-status', '/admin', '/feedback']) router.addRoute({ path, component: { render: () => null } })
 initAppearance()

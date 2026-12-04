@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CatalogSearchPanel from './CatalogSearchPanel.vue'
+import CatalogMultiMatch from './CatalogMultiMatch.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
 import type {
@@ -61,6 +63,8 @@ const selectedEntries = ref<CatalogEntry[]>([])
 const sky = reactive({ ra: '', dec: '', radius: '10' })
 const regionEntries = reactive<Record<string, CatalogEntry>>({})
 const regional = ref<CatalogRegionItem[]>([])
+const regionFormat = ref<CatalogFormat>('ecsv')
+const regionColumns = reactive<Record<string, string[]>>({})
 const statusLabels = computed(() => ({
   success: bi('查询完成', 'Done'),
   unavailable: bi('星表版本不可用', 'Catalog version unavailable'),
@@ -232,8 +236,8 @@ function selectRegion(id: string) {
   const entry = allEntries.value.find(item => item.id === id)
   if (!entry) return
   if (regionEntries[id]) return
-  if (Object.keys(regionEntries).length >= 4) {
-    emit('notice', bi('单次跨库天区查询最多选择 4 张星表。', 'Cross-catalog sky search supports up to 4 catalogs at once.'))
+  if (Object.keys(regionEntries).length >= 10) {
+    emit('notice', bi('单次跨库天区查询最多选择 10 张星表。', 'Cross-catalog sky search supports up to 10 catalogs at once.'))
     return
   }
   regionEntries[id] = entry
@@ -248,7 +252,7 @@ function clearRegionEntries() {
 }
 
 function isProjectRegionActive(bucket: ProjectBucket): boolean {
-  const target = bucket.items.slice(0, 4)
+  const target = bucket.items.slice(0, 10)
   if (!target.length || selectedRegionCount.value !== target.length) return false
   return target.every(item => Boolean(regionEntries[item.id]))
 }
@@ -257,7 +261,7 @@ function selectProjectForRegion(bucket: ProjectBucket) {
   for (const key of Object.keys(regionEntries)) {
     delete regionEntries[key]
   }
-  const picked = bucket.items.slice(0, 4)
+  const picked = bucket.items.slice(0, 10)
   for (const entry of picked) {
     regionEntries[entry.id] = entry
   }
@@ -275,11 +279,159 @@ function pairProjectById(projectId: string) {
   if (bucket) void pairProject(bucket)
 }
 
+function regionColumnNames(entry: CatalogRegionItem): string[] {
+  return (entry.result?.columns ?? []).map((column: any) =>
+    typeof column === 'string' ? column : column?.name,
+  ).filter(Boolean)
+}
+
+function toggleRegionColumn(catalogId: string, column: string) {
+  const picked = regionColumns[catalogId] ?? []
+  regionColumns[catalogId] = picked.includes(column)
+    ? picked.filter(name => name !== column)
+    : [...picked, column]
+}
+
+function regionExportable() {
+  return regional.value.filter(entry => entry.status === 'success')
+}
+
+// region-filter-v73
+type RegionOperator = '=' | '!=' | '<' | '<=' | '>' | '>=' | 'between' | 'contains' | 'is_null' | 'is_not_null'
+type RegionRule = { id: number; column: string; operator: RegionOperator; value: string; value_max: string }
+const regionOperators: Array<{ value: RegionOperator; label: string }> = [
+  { value: '=', label: '等于' }, { value: '!=', label: '不等于' },
+  { value: '<', label: '小于' }, { value: '<=', label: '小于等于' },
+  { value: '>', label: '大于' }, { value: '>=', label: '大于等于' },
+  { value: 'between', label: '介于' }, { value: 'contains', label: '包含文本' },
+  { value: 'is_null', label: '为空' }, { value: 'is_not_null', label: '不为空' },
+]
+const regionFilters = ref<Record<string, RegionRule[]>>({})
+const regionColumnCache = ref<Record<string, string[]>>({})
+const matchView = ref<'pair' | 'multi'>('pair')
+let regionRuleSeq = 0
+const regionFilterEntries = computed(() => Object.values(regionEntries) as any[])
+function regionEntryLabel(entry: any): string {
+  return String(entry?.name ?? entry?.title ?? entry?.key ?? entry?.id ?? '')
+}
+function regionUsesValue(op: RegionOperator) {
+  return op !== 'is_null' && op !== 'is_not_null'
+}
+function regionFilterColumns(id: string): string[] {
+  const cached = regionColumnCache.value[id]
+  if (cached && cached.length) return cached
+  const hit = (regional.value as any[]).find(item => String(item?.reference?.catalog_id) === id)
+  return hit ? regionColumnNames(hit) : []
+}
+async function loadRegionColumns(entry: any) {
+  const id = String(entry.id)
+  if (regionColumnCache.value[id]?.length) return
+  const api = catalogsApi as any
+  if (typeof api.regionColumns !== 'function') return
+  try {
+    const res = await api.regionColumns({ catalog_id: id, version: entry.latest_version })
+    const names = (res?.columns ?? []).map((c: any) => String(c?.name ?? c)).filter(Boolean)
+    regionColumnCache.value[id] = names
+    for (const rule of regionFilters.value[id] ?? []) {
+      if (!rule.column && names.length) rule.column = names[0]
+    }
+  } catch {
+    // 列清单读取失败时，仍可手动输入列名
+  }
+}
+function addRegionRule(entry: any) {
+  const id = String(entry.id)
+  if (!regionFilters.value[id]) regionFilters.value[id] = []
+  const list = regionFilters.value[id]
+  if (list.length >= 12) return
+  list.push({ id: ++regionRuleSeq, column: regionFilterColumns(id)[0] ?? '', operator: '=', value: '', value_max: '' })
+  void loadRegionColumns(entry)
+}
+function removeRegionRule(id: string, ruleId: number) {
+  const list = regionFilters.value[id]
+  if (list) regionFilters.value[id] = list.filter(rule => rule.id !== ruleId)
+}
+function regionConditionsPayload(): Record<string, unknown[]> {
+  const out: Record<string, unknown[]> = {}
+  for (const [id, rules] of Object.entries(regionFilters.value)) {
+    if (!(regionEntries as any)[id]) continue
+    const list = rules
+      .filter(rule => rule.column
+        && (!regionUsesValue(rule.operator) || rule.value !== '')
+        && (rule.operator !== 'between' || rule.value_max !== ''))
+      .map(rule => ({
+        column: rule.column,
+        operator: rule.operator,
+        value: regionUsesValue(rule.operator) ? rule.value : null,
+        value_max: rule.operator === 'between' ? rule.value_max : null,
+      }))
+    if (list.length) out[id] = list
+  }
+  return out
+}
+function regionFilterActive(): boolean {
+  return Object.keys(regionConditionsPayload()).length > 0 || Object.keys(regionSearchesPayload()).length > 0 || regionFrame.value !== 'icrs'
+}
+
+// search-panel-v74
+type RegionFrame = 'icrs' | 'fk5' | 'fk4' | 'galactic' | 'ecliptic' | 'supergalactic'
+const regionFrame = ref<RegionFrame>('icrs')
+const regionSearches = ref<Record<string, any>>({})
+const regionFrameOptions: Array<{ value: RegionFrame; label: string; hint: string }> = [
+  { value: 'icrs', label: '赤道 ICRS', hint: '赤经 / 赤纬' },
+  { value: 'fk5', label: '赤道 FK5 (J2000)', hint: '赤经 / 赤纬' },
+  { value: 'fk4', label: '赤道 FK4 (B1950)', hint: '赤经 / 赤纬（B1950）' },
+  { value: 'galactic', label: '银道坐标', hint: '银经 l / 银纬 b' },
+  { value: 'ecliptic', label: '黄道坐标 (J2000)', hint: '黄经 λ / 黄纬 β' },
+  { value: 'supergalactic', label: '超银道坐标', hint: '超银经 SGL / 超银纬 SGB' },
+]
+const regionFrameHint = computed(() => regionFrameOptions.find(f => f.value === regionFrame.value)?.hint ?? '')
+function setRegionSearch(id: string, value: any) {
+  if (value) regionSearches.value[id] = value
+  else delete regionSearches.value[id]
+}
+function regionSearchesPayload(): Record<string, any> {
+  const out: Record<string, any> = {}
+  for (const [id, value] of Object.entries(regionSearches.value)) {
+    if ((regionEntries as any)[id] && value) out[id] = value
+  }
+  return out
+}
+function regionPositionPayload() {
+  if (regionFrame.value === 'icrs') return null
+  const c: any = cone()
+  return { frame: regionFrame.value, lon: c.ra_deg, lat: c.dec_deg, shape: 'cone', radius_arcmin: c.radius_deg * 60 }
+}
+
+function deliverRegion() {
+  if (regionFilterActive()) {
+    emit('notice', '已设置检索条件或使用了非 ICRS 坐标系：导出暂不支持，请清除条件并切回 ICRS 后再导出。')
+    return
+  }
+  return perform(async () => {
+    const usable = regionExportable()
+    if (!usable.length) return
+    await catalogsApi.regionExport({
+      catalogs: usable.map(entry => {
+        const picked = regionColumns[entry.reference.catalog_id] ?? []
+        return {
+          catalog_id: entry.reference.catalog_id,
+          version: entry.reference.version,
+          columns: picked.length ? picked : null,
+        }
+      }),
+      cone: cone(),
+      format: regionFormat.value,
+    })
+  })
+}
+
 function runRegion(initial?: CatalogRegionSearch) {
   return perform(async () => {
     regional.value = []
     regional.value = await catalogsApi.region(initial || {
       cone: cone(),
+      ...({ conditions: regionConditionsPayload(), searches: regionSearchesPayload(), position: regionPositionPayload() } as {}),
       catalogs: Object.values(regionEntries).map(entry => ({
         catalog_id: entry.id,
         version: entry.latest_version,
@@ -526,7 +678,7 @@ onMounted(async () => {
           <div class="cmp-config-head">
             <h3>{{ bi('选择查询星表', 'Select Catalogs') }}</h3>
             <div class="cmp-config-head-right">
-              <span class="ui-pill ui-pill-neutral">{{ selectedRegionCount }} / 4</span>
+              <span class="ui-pill ui-pill-neutral">{{ selectedRegionCount }} / 10</span>
               <button
                 v-if="selectedRegionCount"
                 type="button"
@@ -559,10 +711,10 @@ onMounted(async () => {
             :prefer-project-id="preferredProjectId"
             :selected-ids="selectedRegionIds"
             :disabled-ids="selectedRegionIds"
-            :disabled="busy || selectedRegionCount >= 4"
+            :disabled="busy || selectedRegionCount >= 10"
             keep-open-on-select
             :aria-label="bi('添加查询星表', 'Add catalog to search')"
-            :placeholder="selectedRegionCount >= 4 ? bi('已达到单次 4 张星表上限', 'Max 4 catalogs per query reached') : bi('从全部分类中添加单张星表…', 'Add a catalog from any group…')"
+            :placeholder="selectedRegionCount >= 10 ? bi('已达到单次 10 张星表上限', 'Max 10 catalogs per query reached') : bi('从全部分类中添加单张星表…', 'Add a catalog from any group…')"
             @update:model-value="selectRegion"
           />
 
@@ -594,10 +746,33 @@ onMounted(async () => {
           </p>
         </div>
 
+        <!-- search-panel-v74 -->
         <div class="cmp-config-section">
           <div class="cmp-config-head">
-            <h3>{{ bi('统一天区圆锥（ICRS）', 'Unified Sky Cone (ICRS)') }}</h3>
+            <h3>{{ bi('检索条件（每张星表单独设置）', 'Search Conditions by Catalog') }}</h3>
           </div>
+          <p v-if="!selectedRegionCount" class="cmp-rf-hint">选好星表后，可在这里为每张星表设置逐列条件、快捷条件和计算列，规则与单星表筛选查询完全一致。</p>
+          <details v-for="entry in regionFilterEntries" :key="entry.id" class="cmp-rf-table">
+            <summary>
+              <strong>{{ regionEntryLabel(entry) }}</strong>
+              <span v-if="regionSearches[String(entry.id)]" class="ui-pill ui-pill-neutral">已设条件</span>
+            </summary>
+            <CatalogSearchPanel :catalog-id="String(entry.id)" :version="entry.latest_version" :show-position="false" @change="setRegionSearch(String(entry.id), $event)" />
+          </details>
+        </div>
+        <div class="cmp-config-section">
+          <div class="cmp-config-head">
+            <h3>统一天区圆锥</h3>
+          </div>
+          <!-- region-frame-v74 -->
+          <div class="cmp-sp-row">
+            <label>中心坐标所用坐标系
+              <select v-model="regionFrame" aria-label="中心坐标所用坐标系">
+                <option v-for="f in regionFrameOptions" :key="f.value" :value="f.value">{{ f.label }}</option>
+              </select>
+            </label>
+          </div>
+          <p v-if="regionFrame !== 'icrs'" class="cmp-rf-hint">下方两栏请分别填写{{ regionFrameHint }}（度）。后台会换算到各星表的坐标系；导出暂只支持 ICRS。</p>
 
           <div v-if="detectedCenters.length" class="cmp-center-presets">
             <span class="cmp-helper-label">{{ bi('识别中心', 'Detected Centers') }}</span>
@@ -674,7 +849,37 @@ onMounted(async () => {
           </div>
 
           <template v-else-if="regional.length">
+            <div class="sql-wb-delivery-bar">
+              <div class="sql-wb-delivery-group">
+                <UiSelect v-model="regionFormat" :options="formatOptions" variant="compact" aria-label="天区导出格式" />
+                <button
+                  type="button"
+                  class="sql-wb-page-btn"
+                  :disabled="busy || !regionExportable().length"
+                  @click="deliverRegion()"
+                >
+                  导出全部结果
+                </button>
+              </div>
+            </div>
             <article v-for="entry in regional" :key="entry.reference.catalog_id" class="cmp-region-result-block">
+              <details v-if="regionColumnNames(entry).length" class="cmp-region-columns">
+                <summary>
+                  导出字段（{{ regionColumns[entry.reference.catalog_id]?.length || '全部' }}）
+                </summary>
+                <label
+                  v-for="column in regionColumnNames(entry)"
+                  :key="column"
+                  class="cmp-region-column"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="regionColumns[entry.reference.catalog_id]?.includes(column) ?? false"
+                    @change="toggleRegionColumn(entry.reference.catalog_id, column)"
+                  />
+                  {{ column }}
+                </label>
+              </details>
               <div class="cmp-region-result-head">
                 <div class="cmp-region-result-title">
                   <span v-if="regionEntries[entry.reference.catalog_id]" class="ui-pill ui-pill-accent">
@@ -700,7 +905,7 @@ onMounted(async () => {
 
           <div v-else class="sql-wb-ready-state">
             <p class="ui-empty-inline">
-              {{ bi('在左侧按数据分类选入 1–4 张星表并设置 ICRS 中心坐标，点击「查询天区」即可并行比对各星表的天区覆盖结果。', 'Pick 1–4 catalogs on the left, set an ICRS cone, and click "Search Sky" to compare sky coverage across tables.') }}
+              {{ bi('在左侧按数据分类选入 1–10 张星表并设置 ICRS 中心坐标，点击「查询天区」即可并行比对各星表的天区覆盖结果。', 'Pick 1–10 catalogs on the left, set an ICRS cone, and click "Search Sky" to compare sky coverage across tables.') }}
             </p>
           </div>
         </div>
@@ -709,6 +914,12 @@ onMounted(async () => {
 
     <!-- Mode 2: Two-Catalog Crossmatch -->
     <div v-else class="cmp-match-layout">
+      <!-- multi-switch-v73 -->
+      <div class="cmp-match-switch" role="tablist" aria-label="交叉匹配方式">
+        <button type="button" role="tab" class="sql-wb-page-btn" :class="{ 'is-active': matchView === 'pair' }" :aria-selected="matchView === 'pair'" @click="matchView = 'pair'">两表匹配</button>
+        <button type="button" role="tab" class="sql-wb-page-btn" :class="{ 'is-active': matchView === 'multi' }" :aria-selected="matchView === 'multi'" @click="matchView = 'multi'">多表匹配（最多 10 张）</button>
+      </div>
+      <template v-if="matchView === 'pair'">
       <form class="cmp-match-deck" @submit.prevent="runMatch()">
         <div v-if="pairProjectOptions.length" class="cmp-pair-bar">
           <span class="cmp-helper-label">{{ bi('同分类一键配对', 'Pair within group') }}</span>
@@ -977,6 +1188,8 @@ onMounted(async () => {
           </div>
         </footer>
       </section>
+      </template>
+      <CatalogMultiMatch v-else :entries="allEntries" class="cmp-multi-pane" />
     </div>
   </section>
 </template>
