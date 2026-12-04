@@ -5,6 +5,7 @@ import hmac
 import secrets
 import unicodedata
 from datetime import UTC, datetime, timedelta, timezone
+from typing import Literal
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -28,8 +29,14 @@ from astroagent.auth_security import (
     totp_step,
     verify_password,
 )
-from astroagent.auth_store import AUTH_LOCK, EMAIL_COOLDOWN_SECONDS, normalize_invite_code
+from astroagent.auth_store import (
+    AUTH_LOCK,
+    EMAIL_COOLDOWN_SECONDS,
+    is_approved_user,
+    normalize_invite_code,
+)
 from astroagent.errors import ServiceError
+from astroagent.identity import purge_user_account
 
 router = APIRouter(prefix="/api/v1/auth", tags=["identity"])
 COOKIE = "astroagent_session"
@@ -48,6 +55,39 @@ class EmailInput(Input):
 
 class RegisterInput(EmailInput):
     invite_code: str = Field(min_length=1, max_length=64)
+    note: str = Field(default="", max_length=300)
+
+
+class ApplicationStatusLookupInput(Input):
+    email: str = Field(max_length=254)
+    password: SecretStr
+
+
+class ApplicationStatusResponse(BaseModel):
+    application_id: str | None = None
+    email: str
+    username: str
+    status: Literal["pending_email", "pending_review", "approved", "rejected"]
+    invite_code: str = ""
+    applicant_note: str = ""
+    submitted_at: datetime
+    email_verified_at: datetime | None = None
+    reviewed_at: datetime | None = None
+    review_note: str = ""
+
+
+def _clean_applicant_note(raw: str) -> str:
+    cleaned = unicodedata.normalize("NFKC", raw or "").strip()
+    if (
+        any(
+            unicodedata.category(c).startswith("C") and c not in ("\n", "\r", "\t") for c in cleaned
+        )
+        or len(cleaned) > 300
+    ):
+        raise ServiceError(
+            400, "invalid_application_note", "申请说明不能包含控制字符，且不超过 300 个字符。"
+        )
+    return " ".join(cleaned.split())
 
 
 class TokenInput(Input):
@@ -87,7 +127,11 @@ class ChangePasswordInput(ProofInput):
     new_password: SecretStr
 
 
-class SessionRevokeInput(ProofInput):
+class DeleteAccountInput(Input):
+    confirm_email: str = Field(min_length=1, max_length=254)
+
+
+class SessionRevokeInput(Input):
     session_id: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -221,6 +265,7 @@ def session(request: Request, response: Response):
     token = request.cookies.get(COOKIE, "")
     if token:
         set_session(response, service.settings, token)
+    response.headers["X-AstroAgent-Approval-Status"] = user.get("approval_status", "approved")
     service.store.refresh_session_client(
         user["session_hash"],
         extract_client_context(request, source(request)),
@@ -247,7 +292,13 @@ def _invite_rejection_reason(row: dict | None, now: datetime) -> str | None:
 
 
 def issue_email(
-    body, request, purpose, *, allow_create: bool = False, invite_code: str | None = None
+    body,
+    request,
+    purpose,
+    *,
+    allow_create: bool = False,
+    invite_code: str | None = None,
+    applicant_note: str = "",
 ):
     service = runtime(request)
     canonical, display = email_address(body.email)
@@ -350,12 +401,26 @@ def issue_email(
                 identifier = str(uuid4())
                 user = db.execute(
                     (
-                        "INSERT INTO public.auth_users(id,email_key,email_display,namespace) "
-                        "VALUES "
-                        "(%s,%s,%s,%s) RETURNING *"
+                        "INSERT INTO public.auth_users"
+                        "(id,email_key,email_display,approval_status,namespace) "
+                        "VALUES (%s,%s,%s,'pending_email',%s) RETURNING *"
                     ),
                     (identifier, canonical, display, "aa_" + UUID(identifier).hex),
                 ).fetchone()
+                db.execute(
+                    (
+                        "INSERT INTO public.auth_registration_applications"
+                        "(id,user_id,invite_id,invite_code,applicant_note,status) "
+                        "VALUES (%s,%s,%s,%s,%s,'pending_email')"
+                    ),
+                    (
+                        str(uuid4()),
+                        identifier,
+                        invite_row["id"],
+                        invite_row["code_display"],
+                        applicant_note,
+                    ),
+                )
                 db.execute(
                     "UPDATE public.auth_invites SET used_count = used_count + 1, "
                     "last_used_at = now() WHERE id = %s",
@@ -371,12 +436,17 @@ def issue_email(
                 )
         cooldown = EMAIL_COOLDOWN_SECONDS
         if not invite_rejected:
+            approval_status = user.get("approval_status", "approved") if user else "approved"
             eligible = (
                 user
                 and not user["disabled"]
                 and (
-                    (purpose == "activate" and not user["active"])
-                    or (purpose == "reset" and user["active"])
+                    (
+                        purpose == "activate"
+                        and not user["active"]
+                        and approval_status in ("pending_email", "approved")
+                    )
+                    or (purpose == "reset" and user["active"] and approval_status == "approved")
                 )
             )
             if eligible:
@@ -406,14 +476,18 @@ def continue_auth(body: EmailInput, request: Request):
     service.store.rate("continue", source(request), limit=30, seconds=600)
     with service.store.connect() as db:
         user = db.execute(
-            "SELECT id, active, disabled, totp_secret FROM public.auth_users WHERE email_key=%s",
+            "SELECT id, active, disabled, approval_status, totp_secret "
+            "FROM public.auth_users WHERE email_key=%s",
             (canonical,),
         ).fetchone()
         if user:
             if user["disabled"]:
                 raise ServiceError(403, "account_disabled", "该账号已被禁用，请联系管理员。")
-            if user["active"]:
+            approval = user.get("approval_status", "approved")
+            if user["active"] and approval == "approved":
                 return {"action": "login", "totp_enabled": bool(user["totp_secret"])}
+            if approval in ("pending_review", "rejected"):
+                return {"action": "login", "totp_enabled": False}
         else:
             if not service.email_ready:
                 raise ServiceError(
@@ -435,9 +509,15 @@ def continue_auth(body: EmailInput, request: Request):
 def register(body: RegisterInput, request: Request):
     service = runtime(request)
     canonical, _ = email_address(body.email)
+    cleaned_note = _clean_applicant_note(body.note)
     service.store.rate("invite", source(request), canonical, limit=10, seconds=600)
     cooldown = issue_email(
-        body, request, "activate", allow_create=True, invite_code=body.invite_code
+        body,
+        request,
+        "activate",
+        allow_create=True,
+        invite_code=body.invite_code,
+        applicant_note=cleaned_note,
     )
     return {**GENERIC, "action": "activate_sent", "cooldown": cooldown}
 
@@ -463,7 +543,11 @@ def confirm(body: TokenInput, request: Request):
         user = db.execute(
             "SELECT * FROM public.auth_users WHERE id=%s FOR UPDATE", (user_id,)
         ).fetchone()
-        if user["active"] or user["disabled"]:
+        if (
+            user["active"]
+            or user["disabled"]
+            or user.get("approval_status", "approved") not in ("pending_email", "approved")
+        ):
             raise invalid_link()
         token = opaque()
         db.execute(
@@ -482,12 +566,17 @@ def finish_password(body, request, purpose):
         user = db.execute(
             "SELECT * FROM public.auth_users WHERE id=%s FOR UPDATE", (user_id,)
         ).fetchone()
+        approval_status = user.get("approval_status", "approved")
         if (
             user["disabled"]
-            or (purpose == "activate_setup" and user["active"])
-            or (purpose == "reset" and not user["active"])
+            or (
+                purpose == "activate_setup"
+                and (user["active"] or approval_status not in ("pending_email", "approved"))
+            )
+            or (purpose == "reset" and (not user["active"] or approval_status != "approved"))
         ):
             raise invalid_link()
+        result_approval = approval_status
         if purpose == "activate_setup":
             uname = (
                 clean_username(body.username)
@@ -496,13 +585,62 @@ def finish_password(body, request, purpose):
                     (user.get("username") or "").strip() or user["email_display"].split("@")[0][:32]
                 )
             )
-            db.execute(
-                (
-                    "UPDATE public.auth_users SET "
-                    "active=true,username=%s,password_hash=%s,generation=generation+1 WHERE id=%s"
-                ),
-                (uname, encoded, user_id),
-            )
+            if approval_status == "pending_email":
+                result_approval = "pending_review"
+                db.execute(
+                    (
+                        "UPDATE public.auth_users SET "
+                        "active=false,approval_status='pending_review',username=%s,"
+                        "password_hash=%s,generation=generation+1 WHERE id=%s"
+                    ),
+                    (uname, encoded, user_id),
+                )
+                app_row = db.execute(
+                    (
+                        "UPDATE public.auth_registration_applications SET "
+                        "status='pending_review',email_verified_at=now(),updated_at=now() "
+                        "WHERE user_id=%s RETURNING id"
+                    ),
+                    (user_id,),
+                ).fetchone()
+                if not app_row:
+                    app_id = str(uuid4())
+                    db.execute(
+                        (
+                            "INSERT INTO public.auth_registration_applications"
+                            "(id,user_id,status,email_verified_at) "
+                            "VALUES (%s,%s,'pending_review',now())"
+                        ),
+                        (app_id, user_id),
+                    )
+                else:
+                    app_id = app_row["id"]
+                if service.settings.mail_ready:
+                    status_url = f"{service.settings.origin}/application-status"
+                    service.store.enqueue_mail_once(
+                        db,
+                        user_id,
+                        f"reg-submitted:{app_id}",
+                        {
+                            "email": user["email_key"],
+                            "purpose": "registration_submitted",
+                            "message": (
+                                f"您好，{uname}：\n\n"
+                                "您的邮箱已完成验证，注册申请已进入管理员审核队列。\n\n"
+                                "审核通过后系统将发送邮件通知并开放科研工作台访问；"
+                                f"您也可以随时前往 {status_url} 登录查询最新审核进度。"
+                            ),
+                        },
+                    )
+            else:
+                db.execute(
+                    (
+                        "UPDATE public.auth_users SET "
+                        "active=true,username=%s,password_hash=%s,generation=generation+1 "
+                        "WHERE id=%s"
+                    ),
+                    (uname, encoded, user_id),
+                )
         else:
             db.execute(
                 (
@@ -519,15 +657,25 @@ def finish_password(body, request, purpose):
             (user_id,),
         )
         service.store.revoke(db, user_id)
-        service.store.audit(
-            db, user_id, "activated" if purpose == "activate_setup" else "password_reset", "ok"
+        audit_event = (
+            "registration_pending_review"
+            if (purpose == "activate_setup" and result_approval == "pending_review")
+            else "activated"
+            if purpose == "activate_setup"
+            else "password_reset"
         )
+        service.store.audit(db, user_id, audit_event, "ok")
         if purpose == "reset":
             service.store.security_mail(db, user, "密码已重置；所有旧会话已退出。")
     return {
-        "message": "密码已设置，请返回登录。",
+        "message": (
+            "邮箱已验证，注册申请已提交，正在等待管理员审核。审核结果将通过邮件通知。"
+            if (purpose == "activate_setup" and result_approval == "pending_review")
+            else "密码已设置，请返回登录。"
+        ),
         "email": user["email_display"],
         "totp_enabled": bool(user["totp_secret"]),
+        "approval_status": result_approval,
     }
 
 
@@ -580,104 +728,224 @@ def login(body: LoginInput, request: Request, response: Response):
     service.store.rate("login", source(request), canonical, limit=10)
     service.store.login_backoff(canonical, source(request))
     password = body.password.get_secret_value()
+    status_only_login = False
+    status_only_state = "approved"
     with service.store.connect() as db:
         user = db.execute(
             "SELECT * FROM public.auth_users WHERE email_key=%s FOR UPDATE", (canonical,)
         ).fetchone()
-        valid = verify_password(
+        password_ok = verify_password(
             user["password_hash"] if user and user["password_hash"] else service.dummy_hash,
             password,
         )
-        valid = valid and user and user["active"] and not user["disabled"]
-        if valid and user["totp_secret"] and not body.code.strip():
-            return {"action": "totp_required", "message": "请输入双因素验证码。"}
-        mfa = (
-            check_otp(service.store, db, user, body.code)
-            if valid and user["totp_secret"]
-            else False
-        )
-        if valid and user["totp_secret"] and not mfa:
-            valid = False
+        approval = user.get("approval_status", "approved") if user else "approved"
         current_ip = source(request)
         current_source = service.source_hash(current_ip)
         client_ctx = extract_client_context(request, current_ip)
-        if not valid:
-            service.store.audit(db, None, "login", "denied", source=current_source)
-        else:
-            recent_sessions = db.execute(
-                (
-                    "SELECT source_hash,network_prefix,country_code,login_location,"
-                    "last_location,device_type,device_name,os,browser "
-                    "FROM public.auth_sessions WHERE user_id=%s "
-                    "AND created_at>now()-interval '30 days' "
-                    "ORDER BY created_at DESC LIMIT 50"
-                ),
-                (user["id"],),
-            ).fetchall()
-            # Rotate only the current browser's prior session; other devices stay logged in.
+        if (
+            password_ok
+            and user
+            and not user["disabled"]
+            and approval in ("pending_review", "rejected")
+        ):
+            status_only_login = True
+            status_only_state = approval
             old = getattr(request.state, "principal", None)
             if old:
                 db.execute(
                     "UPDATE public.auth_sessions SET revoked=true WHERE hash=%s",
                     (old["session_hash"],),
                 )
-            anomalies = detect_login_anomalies(
-                current=client_ctx,
-                current_source_hash=current_source,
-                recent_sessions=recent_sessions,
-            )
-            anomaly_reason = ",".join(anomalies)
-            if anomalies:
-                recently_notified = db.execute(
-                    (
-                        "SELECT 1 FROM public.auth_audit WHERE actor=%s "
-                        "AND event='anomalous_login' AND source=%s AND reason=%s "
-                        "AND created_at>now()-interval '10 minutes' LIMIT 1"
-                    ),
-                    (user["id"], current_source, anomaly_reason),
-                ).fetchone()
-                service.store.audit(
-                    db,
-                    user["id"],
-                    "anomalous_login",
-                    "observed",
-                    source=current_source,
-                    reason=anomaly_reason,
-                )
-                if not recently_notified:
-                    when_beijing = datetime.now(BEIJING_TZ).strftime("%Y-%m-%d %H:%M:%S")
-                    service.store.security_mail(
-                        db,
-                        user,
-                        build_anomalous_login_email(
-                            current=client_ctx,
-                            reasons=anomalies,
-                            mfa_used=mfa,
-                            when_beijing=when_beijing,
-                        ),
-                        subject="Siderfolio 异常登录提醒",
-                    )
-            if PASSWORDS.check_needs_rehash(user["password_hash"]):
-                db.execute(
-                    "UPDATE public.auth_users SET password_hash=%s WHERE id=%s",
-                    (PASSWORDS.hash(unicodedata.normalize("NFC", password)), user["id"]),
-                )
             token = service.store.session(
                 db,
                 user["id"],
-                mfa,
+                False,
                 source_hash=current_source,
                 client=client_ctx,
-                anomaly_reason=anomaly_reason,
+                anomaly_reason="",
             )
-            db.execute("UPDATE public.auth_users SET last_login=now() WHERE id=%s", (user["id"],))
-            service.store.audit(db, user["id"], "login", "ok", source=current_source)
+            service.store.audit(
+                db,
+                user["id"],
+                "login_status_only",
+                "ok",
+                source=current_source,
+                reason=approval,
+            )
+            valid = True
+        else:
+            valid = bool(
+                password_ok
+                and user
+                and user["active"]
+                and not user["disabled"]
+                and approval == "approved"
+            )
+            if valid and user["totp_secret"] and not body.code.strip():
+                return {"action": "totp_required", "message": "请输入双因素验证码。"}
+            mfa = (
+                check_otp(service.store, db, user, body.code)
+                if valid and user["totp_secret"]
+                else False
+            )
+            if valid and user["totp_secret"] and not mfa:
+                valid = False
+            if not valid:
+                service.store.audit(db, None, "login", "denied", source=current_source)
+            else:
+                recent_sessions = db.execute(
+                    (
+                        "SELECT source_hash,network_prefix,country_code,login_location,"
+                        "last_location,device_type,device_name,os,browser "
+                        "FROM public.auth_sessions WHERE user_id=%s "
+                        "AND created_at>now()-interval '30 days' "
+                        "ORDER BY created_at DESC LIMIT 50"
+                    ),
+                    (user["id"],),
+                ).fetchall()
+                # Rotate only the current browser's prior session; other devices stay logged in.
+                old = getattr(request.state, "principal", None)
+                if old:
+                    db.execute(
+                        "UPDATE public.auth_sessions SET revoked=true WHERE hash=%s",
+                        (old["session_hash"],),
+                    )
+                anomalies = detect_login_anomalies(
+                    current=client_ctx,
+                    current_source_hash=current_source,
+                    recent_sessions=recent_sessions,
+                )
+                anomaly_reason = ",".join(anomalies)
+                if anomalies:
+                    recently_notified = db.execute(
+                        (
+                            "SELECT 1 FROM public.auth_audit WHERE actor=%s "
+                            "AND event='anomalous_login' AND source=%s AND reason=%s "
+                            "AND created_at>now()-interval '10 minutes' LIMIT 1"
+                        ),
+                        (user["id"], current_source, anomaly_reason),
+                    ).fetchone()
+                    service.store.audit(
+                        db,
+                        user["id"],
+                        "anomalous_login",
+                        "observed",
+                        source=current_source,
+                        reason=anomaly_reason,
+                    )
+                    if not recently_notified:
+                        when_beijing = datetime.now(BEIJING_TZ).strftime("%Y-%m-%d %H:%M:%S")
+                        service.store.security_mail(
+                            db,
+                            user,
+                            build_anomalous_login_email(
+                                current=client_ctx,
+                                reasons=anomalies,
+                                mfa_used=mfa,
+                                when_beijing=when_beijing,
+                            ),
+                            subject="Siderfolio 异常登录提醒",
+                        )
+                if PASSWORDS.check_needs_rehash(user["password_hash"]):
+                    db.execute(
+                        "UPDATE public.auth_users SET password_hash=%s WHERE id=%s",
+                        (PASSWORDS.hash(unicodedata.normalize("NFC", password)), user["id"]),
+                    )
+                token = service.store.session(
+                    db,
+                    user["id"],
+                    mfa,
+                    source_hash=current_source,
+                    client=client_ctx,
+                    anomaly_reason=anomaly_reason,
+                )
+                db.execute(
+                    "UPDATE public.auth_users SET last_login=now() WHERE id=%s", (user["id"],)
+                )
+                service.store.audit(db, user["id"], "login", "ok", source=current_source)
     if not valid:
         service.store.login_backoff(canonical, source(request), failed=True)
         raise ServiceError(401, "login_failed", "邮箱、密码或验证码不正确，或账号暂不可用。")
     service.store.clear_login_backoff(canonical)
     set_session(response, service.settings, token)
+    if status_only_login:
+        return {
+            "message": "当前账号尚未开放业务访问，正在跳转至申请状态页。",
+            "action": "application_status",
+            "approval_status": status_only_state,
+        }
     return {"message": "登录成功。"}
+
+
+def _build_application_status(db, user: dict) -> ApplicationStatusResponse:
+    app_row = db.execute(
+        (
+            "SELECT id, invite_code, applicant_note, status, email_verified_at, "
+            "reviewed_at, review_note, created_at "
+            "FROM public.auth_registration_applications WHERE user_id=%s"
+        ),
+        (user["id"],),
+    ).fetchone()
+    status = app_row["status"] if app_row else user.get("approval_status", "approved")
+    return ApplicationStatusResponse(
+        application_id=app_row["id"] if app_row else None,
+        email=user["email_display"],
+        username=(user.get("username") or "").strip() or user["email_display"].split("@")[0],
+        status=status,
+        invite_code=app_row["invite_code"] if app_row else "",
+        applicant_note=app_row["applicant_note"] if app_row else "",
+        submitted_at=app_row["created_at"] if app_row else user["created_at"],
+        email_verified_at=app_row["email_verified_at"] if app_row else None,
+        reviewed_at=app_row["reviewed_at"] if app_row else None,
+        review_note=app_row["review_note"] if app_row else "",
+    )
+
+
+@router.get("/application-status", response_model=ApplicationStatusResponse)
+def get_application_status(request: Request):
+    service, user = runtime(request), actor(request)
+    with service.store.connect() as db:
+        fresh = db.execute("SELECT * FROM public.auth_users WHERE id=%s", (user["id"],)).fetchone()
+        if not fresh:
+            raise ServiceError(404, "user_not_found", "账号不存在。")
+        return _build_application_status(db, fresh)
+
+
+@router.post("/application-status", response_model=ApplicationStatusResponse)
+def lookup_application_status(body: ApplicationStatusLookupInput, request: Request):
+    service = runtime(request)
+    try:
+        canonical, _ = email_address(body.email)
+    except ServiceError:
+        canonical = "invalid"
+    service.store.rate("application_status", source(request), canonical, limit=10)
+    service.store.login_backoff(canonical, source(request))
+    password = body.password.get_secret_value()
+    with service.store.connect() as db:
+        user = db.execute(
+            "SELECT * FROM public.auth_users WHERE email_key=%s", (canonical,)
+        ).fetchone()
+        password_ok = verify_password(
+            user["password_hash"] if user and user["password_hash"] else service.dummy_hash,
+            password,
+        )
+        if not password_ok or not user or user["disabled"] or not user["password_hash"]:
+            service.store.audit(
+                db,
+                None,
+                "application_status_lookup",
+                "denied",
+                source=service.source_hash(source(request)),
+            )
+            valid = False
+        else:
+            valid = True
+            result = _build_application_status(db, user)
+    if not valid:
+        service.store.login_backoff(canonical, source(request), failed=True)
+        raise ServiceError(401, "login_failed", "邮箱或密码不正确，或账号暂不可用。")
+    service.store.clear_login_backoff(canonical)
+    return result
 
 
 @router.post("/logout")
@@ -694,38 +962,23 @@ def logout(request: Request, response: Response):
     return {"message": "已退出。"}
 
 
-def proof(service, request, body, db):
+def authenticated_user(request, db):
     user = actor(request)
     current = db.execute(
         "SELECT * FROM public.auth_users WHERE id=%s FOR UPDATE", (user["id"],)
     ).fetchone()
-    if (
-        not current
-        or not current["active"]
-        or current["disabled"]
-        or not verify_password(current["password_hash"], body.password.get_secret_value())
-    ):
-        raise ServiceError(403, "reauth_failed", "重新认证失败。")
-    if current["totp_secret"] and not check_otp(service.store, db, current, body.code):
-        raise ServiceError(403, "reauth_failed", "重新认证失败。")
+    if not is_approved_user(current):
+        raise ServiceError(403, "account_unavailable", "当前账号状态不可用，请重新登录。")
     return current
 
 
-@router.post("/reauthenticate")
-def reauthenticate(body: ProofInput, request: Request):
-    service, user = runtime(request), actor(request)
-    service.store.rate("reauth", source(request), user["id"], limit=8)
-    with service.store.connect() as db:
-        current = proof(service, request, body, db)
-        db.execute(
-            (
-                "UPDATE public.auth_sessions SET reauth_at=now(),mfa_at=CASE WHEN %s THEN "
-                "now() ELSE mfa_at END WHERE hash=%s"
-            ),
-            (bool(current["totp_secret"]), user["session_hash"]),
-        )
-        service.store.audit(db, user["id"], "reauthenticated", "ok")
-    return {"message": "重新认证有效期5分钟。"}
+def proof(service, request, body, db):
+    current = authenticated_user(request, db)
+    if not verify_password(current["password_hash"], body.password.get_secret_value()):
+        raise ServiceError(403, "reauth_failed", "当前密码不正确。")
+    if current["totp_secret"] and not check_otp(service.store, db, current, body.code):
+        raise ServiceError(403, "reauth_failed", "验证码或恢复码不正确。")
+    return current
 
 
 @router.post("/change-password")
@@ -746,6 +999,42 @@ def change_password(body: ChangePasswordInput, request: Request, response: Respo
         COOKIE, secure=service.settings.secure, httponly=True, samesite="lax", path="/"
     )
     return {"message": "密码已修改，请重新登录。"}
+
+
+@router.post("/delete-account")
+def delete_account(body: DeleteAccountInput, request: Request, response: Response):
+    service, user = runtime(request), actor(request)
+    service.store.rate("delete_account", source(request), user["id"], limit=5)
+    try:
+        confirm_key, _ = email_address(body.confirm_email)
+    except ServiceError as exc:
+        raise ServiceError(
+            400, "confirm_email_mismatch", "输入的确认邮箱与当前账号邮箱不一致。"
+        ) from exc
+    with service.store.connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+        current = authenticated_user(request, db)
+        if confirm_key != current["email_key"]:
+            raise ServiceError(
+                400, "confirm_email_mismatch", "输入的确认邮箱与当前账号邮箱不一致。"
+            )
+        purged_id = purge_user_account(
+            service,
+            db,
+            current,
+            actor_id=current["id"],
+            event="account_self_deleted",
+            reason="user_self_delete",
+            source_hash=service.source_hash(source(request)),
+        )
+    service.finish_account_purge(purged_id)
+    response.delete_cookie(
+        COOKIE, secure=service.settings.secure, httponly=True, samesite="lax", path="/"
+    )
+    response.delete_cookie(
+        PREAUTH, secure=service.settings.secure, httponly=True, samesite="lax", path="/"
+    )
+    return {"message": "账号及全部关联数据已永久注销。"}
 
 
 @router.get("/sessions", response_model=list[SessionInfo])
@@ -810,7 +1099,7 @@ def revoke_session(body: SessionRevokeInput, request: Request):
     service, user = runtime(request), actor(request)
     service.store.rate("revoke_session", source(request), user["id"], limit=8)
     with service.store.connect() as db:
-        proof(service, request, body, db)
+        authenticated_user(request, db)
         rows = db.execute(
             (
                 "SELECT hash FROM public.auth_sessions WHERE user_id=%s AND NOT revoked "
@@ -845,11 +1134,11 @@ def revoke_session(body: SessionRevokeInput, request: Request):
 
 
 @router.post("/sessions/revoke-others", response_model=RevokeOthersResponse)
-def revoke_other_sessions(body: ProofInput, request: Request):
+def revoke_other_sessions(request: Request):
     service, user = runtime(request), actor(request)
     service.store.rate("revoke_other_sessions", source(request), user["id"], limit=8)
     with service.store.connect() as db:
-        proof(service, request, body, db)
+        authenticated_user(request, db)
         revoked_count = service.store.revoke_others(db, user["id"], user["session_hash"])
         service.store.audit(
             db,
@@ -867,11 +1156,11 @@ def revoke_other_sessions(body: ProofInput, request: Request):
 
 
 @router.post("/sessions/revoke-all")
-def revoke_all(body: ProofInput, request: Request, response: Response):
+def revoke_all(request: Request, response: Response):
     service, user = runtime(request), actor(request)
     service.store.rate("revoke_sessions", source(request), user["id"], limit=5)
     with service.store.connect() as db:
-        proof(service, request, body, db)
+        authenticated_user(request, db)
         service.store.revoke(db, user["id"])
         service.store.audit(db, user["id"], "sessions_revoked", "ok")
     response.delete_cookie(
@@ -881,11 +1170,11 @@ def revoke_all(body: ProofInput, request: Request, response: Response):
 
 
 @router.post("/totp/enroll")
-def enroll(body: ProofInput, request: Request):
+def enroll(request: Request):
     service, user = runtime(request), actor(request)
     service.store.rate("totp_enroll", source(request), user["id"], limit=5)
     with service.store.connect() as db:
-        proof(service, request, body, db)
+        authenticated_user(request, db)
         secret = base64.b32encode(secrets.token_bytes(20)).decode()
         db.execute(
             (
@@ -913,11 +1202,11 @@ def enroll(body: ProofInput, request: Request):
 
 
 @router.post("/totp/disable")
-def disable_totp(body: ProofInput, request: Request, response: Response):
+def disable_totp(request: Request, response: Response):
     service, user = runtime(request), actor(request)
     service.store.rate("totp_disable", source(request), user["id"], limit=5)
     with service.store.connect() as db:
-        current = proof(service, request, body, db)
+        current = authenticated_user(request, db)
         if not current["totp_secret"]:
             raise ServiceError(409, "totp_not_enabled", "身份验证器尚未启用，请刷新账号状态。")
         db.execute(

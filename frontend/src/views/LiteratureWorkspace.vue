@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
+import LiteratureImportDialog from '../components/LiteratureImportDialog.vue'
 import StatusNotice from '../components/StatusNotice.vue'
+import SuccessToast from '../components/SuccessToast.vue'
 import UiSelect, { type UiSelectOption } from '../components/UiSelect.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
-import type { LiteratureItem, LiteratureListResponse } from '../types'
+import type { LiteratureItem, LiteratureListResponse, LiteratureSaveReceipt } from '../types'
 import { useSidebarResize } from '../utils/useSidebarResize'
 
 const route = useRoute()
@@ -65,6 +67,8 @@ const bibcodeCopied = ref(false)
 const deleteDialog = ref<HTMLDialogElement | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
+const importDialog = ref<InstanceType<typeof LiteratureImportDialog> | null>(null)
+const importToast = ref('')
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let copyTimer: ReturnType<typeof setTimeout> | undefined
@@ -166,7 +170,7 @@ function originConversationTarget(item: LiteratureItem) {
   }
   if (origin.project_id && origin.snapshot_id) {
     return {
-      path: '/',
+      path: '/workbench',
       query: { project: origin.project_id, snapshot: origin.snapshot_id },
     }
   }
@@ -235,11 +239,48 @@ function backToList() {
   }
 }
 
+function isSyntheticBibcode(code?: string | null): boolean {
+  return Boolean(code && code.startsWith('MANUAL-'))
+}
+
+function importOriginLabel(item: LiteratureItem): string {
+  const src = item.origin?.import_source
+  if (src === 'manual_bibcode') return '手动导入 · ADS Bibcode'
+  if (src === 'manual_doi') return '手动导入 · DOI 检索（ADS）'
+  if (src === 'manual_form') return '手动导入 · 手工录入'
+  if (src === 'conversation_agent' || item.origin?.added_via === 'agent') return '对话直接入库'
+  if (src === 'project_snapshot' || item.origin?.snapshot_id) return '项目快照加入'
+  if (src === 'conversation_manual' || item.origin?.conversation_id) return '对话检索加入'
+  return '手动加入'
+}
+
+async function openImportDialog(initialMode: 'identifier' | 'manual' = 'identifier') {
+  await importDialog.value?.open(initialMode)
+}
+
+async function onImported(receipt: LiteratureSaveReceipt) {
+  const first = receipt.items?.[0]
+  if (first?.status === 'updated') {
+    importToast.value = '已更新书目信息，原有标签与笔记已保留'
+  } else if (first?.status === 'already_saved') {
+    importToast.value = '文献已在库中，已保留原有标签与笔记'
+  } else {
+    importToast.value = '文献已导入个人文献库'
+  }
+  searchText.value = ''
+  selectedYear.value = ''
+  selectedTag.value = ''
+  await fetchList(true)
+  if (first?.item_id) {
+    await openItem(first.item_id)
+  }
+}
+
 function addTag(explicit?: string) {
   const cleaned = (explicit ?? newTagInput.value).trim()
   if (!cleaned) return
-  if (cleaned.length > 32) {
-    saveError.value = '单个标签长度不能超过 32 个字符。'
+  if (cleaned.length > 40) {
+    saveError.value = '单个标签长度不能超过 40 个字符。'
     return
   }
   if (draftTags.value.length >= 20) {
@@ -371,6 +412,13 @@ onBeforeUnmount(() => {
             <h1>天文文献</h1>
             <span class="lit-count-pill">{{ listing.total }} 篇</span>
           </div>
+          <button
+            type="button"
+            class="button-primary lit-header-import-btn"
+            @click="openImportDialog('identifier')"
+          >
+            + 手动导入
+          </button>
         </header>
 
         <div class="lit-filters">
@@ -467,10 +515,15 @@ onBeforeUnmount(() => {
             <button v-if="hasActiveFilter" type="button" class="lit-quiet-action" @click="clearFilters">
               清空筛选条件
             </button>
-            <RouterLink v-else class="button-primary lit-mobile-empty-cta" to="/">
-              前往查询工作台检索 ADS
-              <span aria-hidden="true">→</span>
-            </RouterLink>
+            <div v-else class="lit-empty-cta-stack">
+              <button type="button" class="button-primary lit-mobile-empty-cta" @click="openImportDialog('identifier')">
+                + 手动导入文献
+              </button>
+              <RouterLink class="button-secondary lit-mobile-empty-cta" to="/workbench">
+                前往查询工作台检索 ADS
+                <span aria-hidden="true">→</span>
+              </RouterLink>
+            </div>
           </div>
 
           <ul v-else class="lit-items">
@@ -546,7 +599,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="lit-detail-bar-actions">
               <a
-                v-if="safeLink(activeItem.source.url)"
+                v-if="activeItem.source?.url && safeLink(activeItem.source.url)"
                 :href="safeLink(activeItem.source.url)!"
                 class="lit-bar-link is-ads"
                 target="_blank"
@@ -572,7 +625,12 @@ onBeforeUnmount(() => {
               <span class="lit-bar-heading">个人私有文献库</span>
               <span class="lit-bar-sub">当前账号独立保存 · 来源可追溯</span>
             </div>
-            <RouterLink class="lit-bar-link is-ads" to="/">前往查询工作台 ↗</RouterLink>
+            <div class="lit-detail-bar-actions">
+              <button type="button" class="button-primary lit-bar-import-btn" @click="openImportDialog('identifier')">
+                + 手动导入
+              </button>
+              <RouterLink class="lit-bar-link is-ads" to="/workbench">前往查询工作台 ↗</RouterLink>
+            </div>
           </template>
         </header>
 
@@ -611,7 +669,10 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="lit-welcome-cta-wrap">
-              <RouterLink class="button-primary lit-welcome-cta" to="/">
+              <button type="button" class="button-primary lit-welcome-cta" @click="openImportDialog('identifier')">
+                + 手动导入文献（Bibcode / DOI / 手工录入）
+              </button>
+              <RouterLink class="button-secondary lit-welcome-cta" to="/workbench">
                 前往查询工作台检索 ADS
                 <span aria-hidden="true">→</span>
               </RouterLink>
@@ -640,11 +701,13 @@ onBeforeUnmount(() => {
             <!-- Section 1: ADS Original Snapshot -->
             <section class="lit-glass-card lit-monograph" aria-labelledby="lit-sec-ads">
               <div class="lit-monograph-kicker">
-                <span class="ui-pill ui-pill-ads">ADS 原始书目</span>
+                <span class="ui-pill" :class="activeItem.provider === 'manual' ? 'ui-pill-neutral' : 'ui-pill-ads'">
+                  {{ activeItem.provider === 'manual' ? '手工录入书目' : 'ADS 原始书目' }}
+                </span>
                 <span class="ui-pill ui-pill-neutral lit-mobile-only-pill">{{ activeItem.year || '年份未知' }}</span>
                 <span v-if="activeItem.citation_count != null" class="ui-pill ui-pill-neutral lit-mobile-only-pill">被引 {{ activeItem.citation_count }}</span>
                 <span v-if="activeItem.publication" class="lit-pub-name">{{ activeItem.publication }}</span>
-                <span class="lit-snapshot-time">快照 {{ formatUtc(activeItem.source.retrieved_at) }}</span>
+                <span v-if="activeItem.source?.retrieved_at" class="lit-snapshot-time">快照 {{ formatUtc(activeItem.source.retrieved_at) }}</span>
               </div>
 
               <h1 id="lit-sec-ads" class="lit-paper-heading">{{ activeItem.title || '未提供标题' }}</h1>
@@ -656,11 +719,11 @@ onBeforeUnmount(() => {
               <dl class="lit-meta-strip">
                 <div class="lit-meta-tile">
                   <dt class="lit-meta-tile-head">
-                    <span>Bibcode</span>
+                    <span>{{ isSyntheticBibcode(activeItem.bibcode) ? '条目编号' : 'Bibcode' }}</span>
                     <button
                       type="button"
                       class="lit-inline-copy"
-                      :title="bibcodeCopied ? '已复制 Bibcode' : '点击复制 Bibcode'"
+                      :title="bibcodeCopied ? '已复制编号' : '点击复制编号'"
                       @click="copyBibcode(activeItem.bibcode)"
                     >
                       {{ bibcodeCopied ? '已复制 ✓' : '复制' }}
@@ -685,10 +748,12 @@ onBeforeUnmount(() => {
 
               <div class="lit-abstract-block">
                 <div class="lit-subhead">
-                  <h2>ADS 摘要快照</h2>
+                  <h2>{{ activeItem.provider === 'manual' ? '文献摘要' : 'ADS 摘要快照' }}</h2>
                 </div>
                 <p v-if="activeItem.abstract" class="lit-abstract-text">{{ activeItem.abstract }}</p>
-                <p v-else class="small muted">ADS 原始记录未提供摘要，不推测结论。</p>
+                <p v-else class="small muted">
+                  {{ activeItem.provider === 'manual' ? '未录入摘要。' : 'ADS 原始记录未提供摘要，不推测结论。' }}
+                </p>
               </div>
             </section>
 
@@ -698,7 +763,7 @@ onBeforeUnmount(() => {
                 <div class="lit-section-title-row">
                   <h2 id="lit-sec-origin">入库来源与模型说明</h2>
                   <span class="ui-pill ui-pill-neutral">
-                    {{ activeItem.origin?.added_via === 'agent' ? '对话直接入库' : '手动加入' }}
+                    {{ importOriginLabel(activeItem) }}
                   </span>
                 </div>
                 <RouterLink
@@ -712,6 +777,7 @@ onBeforeUnmount(() => {
 
               <div class="lit-origin-meta">
                 <span><em>入库时间</em>{{ formatUtc(activeItem.created_at) }}</span>
+                <span v-if="activeItem.origin?.import_identifier"><em>导入标识</em><code>{{ activeItem.origin.import_identifier }}</code></span>
                 <span v-if="activeItem.origin?.query"><em>检索语句</em><code>{{ activeItem.origin.query }}</code></span>
                 <span v-if="activeItem.origin?.paper_index"><em>原批次</em>#{{ activeItem.origin.paper_index }}</span>
               </div>
@@ -749,7 +815,7 @@ onBeforeUnmount(() => {
                   <input
                     v-model="newTagInput"
                     type="text"
-                    maxlength="32"
+                    maxlength="40"
                     placeholder="输入标签后回车添加（如：系外行星、M45、重点精读）"
                     @keydown.enter.prevent="addTag()"
                   />
@@ -817,6 +883,9 @@ onBeforeUnmount(() => {
         </div>
       </main>
     </div>
+
+    <SuccessToast v-model:message="importToast" />
+    <LiteratureImportDialog ref="importDialog" @saved="onImported" />
 
     <dialog ref="deleteDialog" class="lit-dialog" aria-labelledby="lit-delete-title" @click.self="closeDeleteDialog">
       <h2 id="lit-delete-title">确认移除该文献？</h2>
@@ -933,6 +1002,28 @@ onBeforeUnmount(() => {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.lit-header-import-btn,
+.lit-bar-import-btn {
+  min-height: 30px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.lit-empty-cta-stack {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 240px;
+}
+
+.lit-welcome-cta-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 
 /* Search & Filter Dock */

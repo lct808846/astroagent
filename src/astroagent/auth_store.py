@@ -17,6 +17,7 @@ from astroagent.catalog_store import ensure_catalog_schema
 from astroagent.errors import ServiceError
 from astroagent.feedback import install_feedback_schema
 from astroagent.mcp_registry_store import install_v21_mcp_schema
+from astroagent.paper_store import ensure_paper_schema, install_paper_schema
 
 AUTH_LOCK = 831049000
 EMAIL_COOLDOWN_SECONDS = 60
@@ -58,14 +59,53 @@ INVITES_DDL = (
     "CREATE INDEX IF NOT EXISTS auth_invites_created ON public.auth_invites(created_at DESC, id)",
 )
 
+APPLICATIONS_DDL = (
+    (
+        "CREATE TABLE IF NOT EXISTS public.auth_registration_applications ("
+        "id text PRIMARY KEY, "
+        "user_id text UNIQUE NOT NULL REFERENCES public.auth_users(id) ON DELETE CASCADE, "
+        "invite_id text REFERENCES public.auth_invites(id) ON DELETE SET NULL, "
+        "invite_code text NOT NULL DEFAULT '', "
+        "applicant_note text NOT NULL DEFAULT '', "
+        "status text NOT NULL DEFAULT 'pending_email' "
+        "CHECK(status IN ('pending_email','pending_review','approved','rejected')), "
+        "email_verified_at timestamptz, "
+        "reviewed_by text REFERENCES public.auth_users(id) ON DELETE SET NULL, "
+        "reviewed_at timestamptz, "
+        "review_note text NOT NULL DEFAULT '', "
+        "decision_request_id text, "
+        "created_at timestamptz NOT NULL DEFAULT now(), "
+        "updated_at timestamptz NOT NULL DEFAULT now())"
+    ),
+    (
+        "CREATE INDEX IF NOT EXISTS auth_reg_apps_status_updated "
+        "ON public.auth_registration_applications(status, updated_at DESC, id)"
+    ),
+)
+
+
+def is_approved_user(user: dict | None) -> bool:
+    """Return True only for active, enabled, and admin-approved users."""
+    return bool(
+        user
+        and user.get("active")
+        and not user.get("disabled")
+        and user.get("approval_status", "approved") == "approved"
+    )
+
+
 DDL = (
     "CREATE TABLE public.auth_meta (key text PRIMARY KEY, value text NOT NULL)",
     (
         "CREATE TABLE public.auth_users (id text PRIMARY KEY, email_key text UNIQUE "
         "NOT NULL, email_display text NOT NULL, username text NOT NULL DEFAULT '', "
-        "password_hash text, active boolean "
-        "NOT NULL DEFAULT false, disabled boolean NOT NULL DEFAULT false, admin "
-        "boolean NOT NULL DEFAULT false, namespace text UNIQUE NOT NULL "
+        "password_hash text, "
+        "active boolean NOT NULL DEFAULT false, "
+        "disabled boolean NOT NULL DEFAULT false, admin "
+        "boolean NOT NULL DEFAULT false, "
+        "approval_status text NOT NULL DEFAULT 'approved' "
+        "CHECK(approval_status IN ('pending_email','pending_review','approved','rejected')), "
+        "namespace text UNIQUE NOT NULL "
         "CHECK(namespace ~ '^aa_[0-9a-f]{32}$'), generation "
         "integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), "
         "last_login timestamptz, avatar_updated_at timestamptz, "
@@ -125,6 +165,7 @@ DDL = (
         "now())"
     ),
     *INVITES_DDL,
+    *APPLICATIONS_DDL,
 )
 
 
@@ -242,6 +283,13 @@ class AuthStore:
             )
             for statement in INVITES_DDL:
                 db.execute(statement)
+            db.execute(
+                "ALTER TABLE public.auth_users "
+                "ADD COLUMN IF NOT EXISTS approval_status text NOT NULL DEFAULT 'approved' "
+                "CHECK(approval_status IN ('pending_email','pending_review','approved','rejected'))"
+            )
+            for statement in APPLICATIONS_DDL:
+                db.execute(statement)
             db.execute("ALTER TABLE public.auth_sessions ADD COLUMN IF NOT EXISTS source_hash text")
             for column_ddl in (
                 "login_ip text NOT NULL DEFAULT ''",
@@ -262,6 +310,7 @@ class AuthStore:
                 )
             install_v21_mcp_schema(db)
             ensure_catalog_schema(db)
+            ensure_paper_schema(db)
             db.execute(
                 (
                     "UPDATE public.auth_sessions SET "
@@ -296,6 +345,7 @@ class AuthStore:
             install_feedback_schema(db)
             install_v21_mcp_schema(db)
             ensure_catalog_schema(db)
+            install_paper_schema(db)
             self.audit(db, None, "identity_initialized", "ok")
 
     def audit(self, db, actor, event, result, target=None, source=None, reason=None):
@@ -341,6 +391,20 @@ class AuthStore:
                 self.crypto.encrypt(json.dumps(payload).encode()).decode(),
             ),
         )
+
+    def enqueue_mail_once(self, db, user_id, request_id, payload) -> bool:
+        row = db.execute(
+            "INSERT INTO public.auth_outbox(id,user_id,request_id,purpose,payload) "
+            "VALUES (%s,%s,%s,%s,%s) ON CONFLICT (request_id) DO NOTHING RETURNING id",
+            (
+                str(uuid4()),
+                user_id,
+                request_id,
+                payload["purpose"],
+                self.crypto.encrypt(json.dumps(payload).encode()).decode(),
+            ),
+        ).fetchone()
+        return bool(row)
 
     def token(self, db, user, purpose, request_id):
         if db.execute(
@@ -433,7 +497,10 @@ class AuthStore:
                     "s.last_location AS session_last_location FROM public.auth_sessions s "
                     "JOIN public.auth_users u ON u.id=s.user_id WHERE s.hash=%s AND NOT s.revoked "
                     "AND s.expires_at>now() AND s.last_seen>now()-(%s * interval '1 second') "
-                    "AND u.active AND NOT u.disabled"
+                    "AND NOT u.disabled AND ("
+                    "(u.active AND u.approval_status='approved') "
+                    "OR u.approval_status IN ('pending_review','rejected')"
+                    ")"
                 ),
                 (digest(token), self.settings.idle_seconds),
             ).fetchone()
@@ -546,7 +613,7 @@ class AuthStore:
                 db.execute(
                     (
                         "SELECT 1 FROM public.auth_users WHERE id=%s AND generation=%s "
-                        "AND active AND NOT disabled"
+                        "AND active AND NOT disabled AND approval_status='approved'"
                     ),
                     (user_id, generation),
                 ).fetchone()
@@ -611,6 +678,7 @@ class AuthStore:
             "username": (user.get("username") or "").strip() or user["email_display"].split("@")[0],
             "avatar_url": avatar_url,
             "admin": user["admin"],
+            "approval_status": user.get("approval_status", "approved"),
             "totp_enabled": bool(user["totp_secret"]),
             "mfa_verified": bool(user.get("mfa_at")),
         }

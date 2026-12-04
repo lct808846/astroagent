@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import BrandMark from './BrandMark.vue'
 import SettingsSelect from './SettingsSelect.vue'
+import { useI18n } from '../stores/locale'
 import {
   THEME_PRESETS,
   useAppearance,
@@ -14,55 +16,99 @@ import {
 } from '../stores/appearance'
 
 const appearance = useAppearance()
+const { bi } = useI18n()
+
+const localizedPresetMeta: Record<string, { nameEn: string; badgeEn: string; descEn: string }> = {
+  emerald: {
+    nameEn: 'Editorial Observatory',
+    badgeEn: 'Default · Light',
+    descEn: 'Frosted white navigation with crisp alabaster surfaces and obsidian-emerald accents matching the homepage.',
+  },
+  celestial: {
+    nameEn: 'Celestial Slate',
+    badgeEn: 'Catalog · Crisp',
+    descEn: 'Deep ocean-blue topbar and glacier-white panels tuned for astronomical data tables.',
+  },
+  parchment: {
+    nameEn: 'Warm Parchment',
+    badgeEn: 'Low Blue · Reading',
+    descEn: 'Warm sepia topbar with ivory paper surfaces to reduce eye fatigue during literature review.',
+  },
+  nebula: {
+    nameEn: 'Nebula Dusk',
+    badgeEn: 'Nebula · Editorial',
+    descEn: 'Dusk-violet topbar paired with soft lavender-white surfaces for charts and presentations.',
+  },
+  obsidian: {
+    nameEn: 'Deep Space Dark',
+    badgeEn: 'Deep Space · Dark',
+    descEn: 'Dark slate observatory console with luminous emerald accents to minimize night glare.',
+  },
+  dome: {
+    nameEn: 'Observatory Red Night',
+    badgeEn: 'Dark Adaptation',
+    descEn: 'Inspired by dome night-shift red illumination to preserve dark adaptation.',
+  },
+}
+
+function presetName(preset: (typeof THEME_PRESETS)[number]) {
+  return bi(preset.name, localizedPresetMeta[preset.id]?.nameEn || preset.englishName)
+}
+function presetBadge(preset: (typeof THEME_PRESETS)[number]) {
+  return bi(preset.badge, localizedPresetMeta[preset.id]?.badgeEn || preset.badge)
+}
+function presetDesc(preset: (typeof THEME_PRESETS)[number]) {
+  return bi(preset.description, localizedPresetMeta[preset.id]?.descEn || preset.description)
+}
 
 const lightThemes = computed(() => THEME_PRESETS.filter(item => item.mode === 'light'))
 const darkThemes = computed(() => THEME_PRESETS.filter(item => item.mode === 'dark'))
 const lightThemeOptions = computed(() =>
   lightThemes.value.map(item => ({
     value: item.id as LightThemeId,
-    label: item.name,
-    description: item.badge,
+    label: presetName(item),
+    description: presetBadge(item),
     swatch: [item.swatch.topbar, item.swatch.accent] as const,
   })),
 )
 const darkThemeOptions = computed(() =>
   darkThemes.value.map(item => ({
     value: item.id as DarkThemeId,
-    label: item.name,
-    description: item.badge,
+    label: presetName(item),
+    description: presetBadge(item),
     swatch: [item.swatch.topbar, item.swatch.accent] as const,
   })),
 )
 
-const densityOptions: readonly { value: DensityMode; label: string }[] = [
-  { value: 'compact', label: '紧凑' },
-  { value: 'comfortable', label: '标准' },
-  { value: 'spacious', label: '舒展' },
-]
+const densityOptions = computed<{ value: DensityMode; label: string }[]>(() => [
+  { value: 'compact', label: bi('紧凑', 'Compact') },
+  { value: 'comfortable', label: bi('标准', 'Standard') },
+  { value: 'spacious', label: bi('舒展', 'Spacious') },
+])
 
-const fontScaleOptions: readonly { value: FontScale; label: string }[] = [
-  { value: 'sm', label: '小 92%' },
-  { value: 'md', label: '标准' },
-  { value: 'lg', label: '大 108%' },
-  { value: 'xl', label: '特大 115%' },
-]
+const fontScaleOptions = computed<{ value: FontScale; label: string }[]>(() => [
+  { value: 'sm', label: bi('小 92%', 'Small 92%') },
+  { value: 'md', label: bi('标准', 'Default') },
+  { value: 'lg', label: bi('大 108%', 'Large 108%') },
+  { value: 'xl', label: bi('特大 115%', 'XL 115%') },
+])
 
-const cornerOptions: readonly { value: CornerStyle; label: string }[] = [
-  { value: 'sharp', label: '利落' },
-  { value: 'rounded', label: '圆润' },
-  { value: 'soft', label: '柔和' },
-]
+const cornerOptions = computed<{ value: CornerStyle; label: string }[]>(() => [
+  { value: 'sharp', label: bi('利落', 'Sharp') },
+  { value: 'rounded', label: bi('圆润', 'Rounded') },
+  { value: 'soft', label: bi('柔和', 'Soft') },
+])
 
-const readingWidthOptions: readonly { value: ReadingWidth; label: string }[] = [
-  { value: 'narrow', label: '聚焦 760px' },
-  { value: 'standard', label: '标准 880px' },
-  { value: 'wide', label: '宽幅 1120px' },
-]
+const readingWidthOptions = computed<{ value: ReadingWidth; label: string }[]>(() => [
+  { value: 'narrow', label: bi('聚焦 760px', 'Narrow 760px') },
+  { value: 'standard', label: bi('标准 880px', 'Standard 880px') },
+  { value: 'wide', label: bi('宽幅 1120px', 'Wide 1120px') },
+])
 
-const readingFontOptions: readonly { value: ReadingFont; label: string }[] = [
-  { value: 'sans', label: '现代无衬线' },
-  { value: 'serif', label: '学术衬线' },
-]
+const readingFontOptions = computed<{ value: ReadingFont; label: string }[]>(() => [
+  { value: 'sans', label: bi('现代无衬线', 'Modern Sans') },
+  { value: 'serif', label: bi('学术衬线', 'Academic Serif') },
+])
 
 onMounted(() => {
   appearance.syncSystem()
@@ -71,34 +117,34 @@ onMounted(() => {
 
 <template>
   <div class="appearance-settings">
-    <section class="settings-group appearance-preview-card" aria-label="当前外观实时预览">
+    <section class="settings-group appearance-preview-card" :aria-label="bi('当前外观实时预览', 'Live appearance preview')">
       <div class="appearance-preview-head">
         <div class="appearance-preview-title">
           <div class="ui-pill-list">
-            <span class="ui-pill ui-pill-accent">实时预览</span>
+            <span class="ui-pill ui-pill-accent">{{ bi('实时预览', 'Live Preview') }}</span>
             <span class="ui-pill" :class="appearance.resolvedPreset.mode === 'dark' ? 'ui-pill-compute' : 'ui-pill-gaia'">
               <span class="ui-dot" aria-hidden="true" />
-              {{ appearance.resolvedPreset.name }} · {{ appearance.resolvedPreset.mode === 'dark' ? '暗夜模式' : '日间模式' }}
+              {{ presetName(appearance.resolvedPreset) }} · {{ appearance.resolvedPreset.mode === 'dark' ? bi('暗夜模式', 'Dark Mode') : bi('日间模式', 'Light Mode') }}
             </span>
           </div>
-          <p class="small muted">以下卡片直接呈现当前配色、字号、圆角、阅读字体与界面密度的实际效果。</p>
+          <p class="small muted">{{ bi('以下卡片直接呈现当前配色、字号、圆角、阅读字体与界面密度的实际效果。', 'Preview current palette, scale, corner radius, reading font, and density live.') }}</p>
         </div>
         <button
           type="button"
           :disabled="appearance.isDefault"
           @click="appearance.resetDefaults()"
         >
-          恢复默认外观
+          {{ bi('恢复默认外观', 'Reset Defaults') }}
         </button>
       </div>
 
       <div class="appearance-live-stage">
         <div class="appearance-live-topbar" aria-hidden="true">
-          <span class="appearance-live-brand"><i />Siderfolio</span>
+          <span class="appearance-live-brand"><BrandMark variant="mono" :size="14" />Siderfolio</span>
           <div class="appearance-live-nav">
-            <span class="is-active">查询工作台</span>
-            <span>知识库</span>
-            <span>科研流程</span>
+            <span class="is-active">{{ bi('查询工作台', 'Workbench') }}</span>
+            <span>{{ bi('天文数据库', 'Catalogs') }}</span>
+            <span>{{ bi('天文文献', 'Literature') }}</span>
           </div>
         </div>
         <div class="appearance-live-body" :class="{ 'has-astro-preview': appearance.astroBackdrop }">
@@ -142,16 +188,16 @@ onMounted(() => {
               <span class="ui-pill ui-pill-compute">REBOUND · IAS15</span>
             </div>
             <p class="appearance-live-reading">
-              昴星团（M45）核心区域 Gaia DR3 视差中位数约 7.36 mas，自行分布高度集中；可结合视差信噪比与 RUWE 筛选候选源，并在隔离环境中绘制观测色—星等图。
+              {{ bi('昴星团（M45）核心区域 Gaia DR3 视差中位数约 7.36 mas，自行分布高度集中；可结合视差信噪比与 RUWE 筛选候选源，并在隔离环境中绘制观测色—星等图。', 'The Pleiades (M45) core shows a median Gaia DR3 parallax near 7.36 mas with tight proper motions; filter candidates by SNR and RUWE before plotting an observed CMD.') }}
             </p>
             <div class="appearance-live-footer">
               <div class="appearance-live-metric">
-                <span>样本能量精度 ΔE/|E₀|</span>
+                <span>{{ bi('样本能量精度 ΔE/|E₀|', 'Sample Energy Drift ΔE/|E₀|') }}</span>
                 <b>1.42 × 10⁻¹⁴</b>
               </div>
               <div class="appearance-live-actions">
-                <span class="appearance-demo-btn-secondary">次要操作</span>
-                <span class="appearance-demo-btn-primary">主要操作</span>
+                <span class="appearance-demo-btn-secondary">{{ bi('次要操作', 'Secondary') }}</span>
+                <span class="appearance-demo-btn-primary">{{ bi('主要操作', 'Primary') }}</span>
               </div>
             </div>
           </div>
@@ -162,13 +208,13 @@ onMounted(() => {
     <section class="settings-group" aria-labelledby="appearance-themes-heading">
       <div class="settings-group-head">
         <div>
-          <h3 id="appearance-themes-heading">主题配色</h3>
-          <p class="small muted">精选 6 套天文台科研主题，覆盖日间阅读、低蓝光护眼与夜间圆顶暗适应场景。</p>
+          <h3 id="appearance-themes-heading">{{ bi('主题配色', 'Color Themes') }}</h3>
+          <p class="small muted">{{ bi('精选 6 套天文台科研主题，覆盖日间阅读、低蓝光护眼与夜间圆顶暗适应场景。', 'Six observatory palettes tailored for daytime analysis, warm reading, and dark adaptation.') }}</p>
         </div>
-        <span class="ui-pill ui-pill-neutral">共 {{ THEME_PRESETS.length }} 套</span>
+        <span class="ui-pill ui-pill-neutral">{{ bi(`共 ${THEME_PRESETS.length} 套`, `${THEME_PRESETS.length} Themes`) }}</span>
       </div>
 
-      <div class="appearance-theme-grid" role="radiogroup" aria-label="选择主题配色">
+      <div class="appearance-theme-grid" role="radiogroup" :aria-label="bi('选择主题配色', 'Select color theme')">
         <button
           v-for="preset in THEME_PRESETS"
           :key="preset.id"
@@ -210,10 +256,10 @@ onMounted(() => {
 
           <div class="theme-card-meta">
             <div class="theme-card-top">
-              <strong>{{ preset.name }}</strong>
-              <span class="ui-pill" :class="preset.mode === 'dark' ? 'ui-pill-compute' : 'ui-pill-neutral'">{{ preset.badge }}</span>
+              <strong>{{ presetName(preset) }}</strong>
+              <span class="ui-pill" :class="preset.mode === 'dark' ? 'ui-pill-compute' : 'ui-pill-neutral'">{{ presetBadge(preset) }}</span>
             </div>
-            <small>{{ preset.description }}</small>
+            <small>{{ presetDesc(preset) }}</small>
           </div>
           <span v-if="appearance.resolvedTheme === preset.id" class="theme-check-badge" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
@@ -223,9 +269,9 @@ onMounted(() => {
 
       <label class="settings-row settings-switch-row appearance-system-row">
         <div>
-          <h4>跟随操作系统自动切换明暗</h4>
+          <h4>{{ bi('跟随操作系统自动切换明暗', 'Follow System Light/Dark Mode') }}</h4>
           <p>
-            根据系统浅色 / 深色模式自动切换下方配对的日间与暗夜主题（当前系统偏好：{{ appearance.systemDark ? '深色' : '浅色' }}）。
+            {{ bi(`根据系统浅色 / 深色模式自动切换下方配对的日间与暗夜主题（当前系统偏好：${appearance.systemDark ? '深色' : '浅色'}）。`, `Automatically switch between paired light and dark presets (system preference: ${appearance.systemDark ? 'Dark' : 'Light'}).`) }}
           </p>
         </div>
         <input
@@ -241,11 +287,11 @@ onMounted(() => {
         <div class="appearance-pair-field">
           <span class="appearance-pair-label">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
-            日间自动使用
+            {{ bi('日间自动使用', 'Daytime Theme') }}
           </span>
           <SettingsSelect
             :model-value="appearance.lightTheme"
-            label="日间自动使用的主题"
+            :label="bi('日间自动使用的主题', 'Daytime theme')"
             :options="lightThemeOptions"
             @update:model-value="appearance.setLightTheme($event)"
           />
@@ -253,11 +299,11 @@ onMounted(() => {
         <div class="appearance-pair-field">
           <span class="appearance-pair-label">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>
-            夜间自动使用
+            {{ bi('夜间自动使用', 'Night Theme') }}
           </span>
           <SettingsSelect
             :model-value="appearance.darkTheme"
-            label="夜间自动使用的主题"
+            :label="bi('夜间自动使用的主题', 'Night theme')"
             :options="darkThemeOptions"
             @update:model-value="appearance.setDarkTheme($event)"
           />
@@ -266,14 +312,14 @@ onMounted(() => {
     </section>
 
     <section class="settings-group" aria-labelledby="appearance-layout-heading">
-      <h3 id="appearance-layout-heading">版面密度与阅读排版</h3>
+      <h3 id="appearance-layout-heading">{{ bi('版面密度与阅读排版', 'Layout Density & Typography') }}</h3>
 
       <div class="settings-row appearance-control-row">
         <div>
-          <h4>界面密度</h4>
-          <p>紧凑模式适合查看高密度 Gaia 星表与粒子表；舒展模式增加呼吸留白。</p>
+          <h4>{{ bi('界面密度', 'Interface Density') }}</h4>
+          <p>{{ bi('紧凑模式适合查看高密度 Gaia 星表与粒子表；舒展模式增加呼吸留白。', 'Compact fits dense catalogs and particle tables; Spacious adds breathing room.') }}</p>
         </div>
-        <div class="ui-segmented" role="group" aria-label="界面密度">
+        <div class="ui-segmented" role="group" :aria-label="bi('界面密度', 'Interface density')">
           <button
             v-for="opt in densityOptions"
             :key="opt.value"
@@ -288,10 +334,10 @@ onMounted(() => {
 
       <div class="settings-row appearance-control-row">
         <div>
-          <h4>阅读字号缩放</h4>
-          <p>等比调整全局文字与公式阅读字号，兼顾小屏笔记本与 4K 显示器。</p>
+          <h4>{{ bi('阅读字号缩放', 'Font Scale') }}</h4>
+          <p>{{ bi('等比调整全局文字与公式阅读字号，兼顾小屏笔记本与 4K 显示器。', 'Scale text and math formulas proportionally across laptops and 4K monitors.') }}</p>
         </div>
-        <div class="ui-segmented" role="group" aria-label="阅读字号缩放">
+        <div class="ui-segmented" role="group" :aria-label="bi('阅读字号缩放', 'Font scale')">
           <button
             v-for="opt in fontScaleOptions"
             :key="opt.value"
@@ -306,10 +352,10 @@ onMounted(() => {
 
       <div class="settings-row appearance-control-row">
         <div>
-          <h4>边角风格</h4>
-          <p>调整面板、卡片、输入框与按钮的圆角气质。</p>
+          <h4>{{ bi('边角风格', 'Corner Style') }}</h4>
+          <p>{{ bi('调整面板、卡片、输入框与按钮的圆角气质。', 'Customize border radius across panels, cards, inputs, and buttons.') }}</p>
         </div>
-        <div class="ui-segmented" role="group" aria-label="边角风格">
+        <div class="ui-segmented" role="group" :aria-label="bi('边角风格', 'Corner style')">
           <button
             v-for="opt in cornerOptions"
             :key="opt.value"
@@ -324,10 +370,10 @@ onMounted(() => {
 
       <div class="settings-row appearance-control-row">
         <div>
-          <h4>对话与正文阅读列宽</h4>
-          <p>宽幅模式便于阅读包含宽表格、长公式和脚本的模型回答。</p>
+          <h4>{{ bi('对话与正文阅读列宽', 'Reading Column Width') }}</h4>
+          <p>{{ bi('宽幅模式便于阅读包含宽表格、长公式和脚本的模型回答。', 'Wide layout helps when reading wide tables, equations, and scripts.') }}</p>
         </div>
-        <div class="ui-segmented" role="group" aria-label="正文阅读列宽">
+        <div class="ui-segmented" role="group" :aria-label="bi('正文阅读列宽', 'Reading column width')">
           <button
             v-for="opt in readingWidthOptions"
             :key="opt.value"
@@ -342,10 +388,10 @@ onMounted(() => {
 
       <div class="settings-row appearance-control-row">
         <div>
-          <h4>长文阅读字体</h4>
-          <p>使用本机已安装字体，在现代无衬线与传统学术衬线间切换，不请求外部字体服务。</p>
+          <h4>{{ bi('长文阅读字体', 'Reading Font') }}</h4>
+          <p>{{ bi('使用本机已安装字体，在现代无衬线与传统学术衬线间切换，不请求外部字体服务。', 'Switch between local sans-serif and academic serif fonts without remote font requests.') }}</p>
         </div>
-        <div class="ui-segmented" role="group" aria-label="长文阅读字体">
+        <div class="ui-segmented" role="group" :aria-label="bi('长文阅读字体', 'Reading font')">
           <button
             v-for="opt in readingFontOptions"
             :key="opt.value"
@@ -362,8 +408,8 @@ onMounted(() => {
     <section class="settings-group" aria-labelledby="appearance-surface-heading">
       <div class="settings-group-head">
         <div>
-          <h3 id="appearance-surface-heading">视觉质感与性能控制</h3>
-          <p class="small muted">所有可能影响 GPU 渲染、合成层或电量消耗的视觉特效均支持独立开关，也可一键切换轻量性能模式。</p>
+          <h3 id="appearance-surface-heading">{{ bi('视觉质感与性能控制', 'Visual Effects & Performance') }}</h3>
+          <p class="small muted">{{ bi('所有可能影响 GPU 渲染、合成层或电量消耗的视觉特效均支持独立开关，也可一键切换轻量性能模式。', 'Toggle GPU-intensive visual layers independently or enable one-click Performance Mode.') }}</p>
         </div>
         <div class="appearance-perf-actions">
           <button
@@ -371,15 +417,15 @@ onMounted(() => {
             class="appearance-perf-btn"
             @click="appearance.setPerformanceMode(!appearance.isPerformanceMode)"
           >
-            {{ appearance.isPerformanceMode ? '恢复全部视觉质感' : '一键性能模式' }}
+            {{ appearance.isPerformanceMode ? bi('恢复全部视觉质感', 'Restore All Effects') : bi('一键性能模式', 'Performance Mode') }}
           </button>
         </div>
       </div>
 
       <label class="settings-row settings-switch-row">
         <div>
-          <h4 class="appearance-effect-title">天文背景元素 <span class="appearance-perf-tag">SVG 渲染</span></h4>
-          <p>在页面整体背景呈现天球轨道、星座连线与星点，自动适配当前主题；关闭后直接卸载矢量背景层并恢复纯面板底面。</p>
+          <h4 class="appearance-effect-title">{{ bi('天文背景元素', 'Celestial Backdrop') }} <span class="appearance-perf-tag">SVG</span></h4>
+          <p>{{ bi('在页面整体背景呈现天球轨道、星座连线与星点，自动适配当前主题；关闭后直接卸载矢量背景层并恢复纯面板底面。', 'Render theme-adaptive orbits, constellations, and stars behind workspaces.') }}</p>
         </div>
         <input
           class="settings-switch"
@@ -392,10 +438,10 @@ onMounted(() => {
 
       <label class="settings-row settings-switch-row appearance-sub-switch" :class="{ 'is-muted': !appearance.astroBackdrop || appearance.reducedMotion }">
         <div>
-          <h4 class="appearance-effect-title">背景动态效果 <span class="appearance-perf-tag">持续动画</span></h4>
+          <h4 class="appearance-effect-title">{{ bi('背景动态效果', 'Backdrop Motion') }} <span class="appearance-perf-tag">{{ bi('持续动画', 'Motion') }}</span></h4>
           <p>
-            开启轨道公转、星点呼吸与流星微光；关闭后保留静止星图并释放合成层。
-            <template v-if="appearance.astroBackdrop && appearance.reducedMotion">（已开启“减少界面动效”，当前已暂停）</template>
+            {{ bi('开启轨道公转、星点呼吸与流星微光；关闭后保留静止星图并释放合成层。', 'Enable orbital motion and starlight breathing; turn off for a static sky.') }}
+            <template v-if="appearance.astroBackdrop && appearance.reducedMotion">{{ bi('（已开启“减少界面动效”，当前已暂停）', ' (Paused while Reduced Motion is on)') }}</template>
           </p>
         </div>
         <input
@@ -410,8 +456,8 @@ onMounted(() => {
 
       <label class="settings-row settings-switch-row">
         <div>
-          <h4 class="appearance-effect-title">柔和背景氛围 <span class="appearance-perf-tag">渐变绘制</span></h4>
-          <p>工作区外层画布与银河光晕呈现多点径向色彩过渡；关闭后切换为纯净单色底，减少大面积渐变重绘。</p>
+          <h4 class="appearance-effect-title">{{ bi('柔和背景氛围', 'Ambient Gradients') }} <span class="appearance-perf-tag">{{ bi('渐变绘制', 'Gradients') }}</span></h4>
+          <p>{{ bi('工作区外层画布与银河光晕呈现多点径向色彩过渡；关闭后切换为纯净单色底，减少大面积渐变重绘。', 'Multi-point radial gradients across the outer canvas; disable for solid backgrounds.') }}</p>
         </div>
         <input
           class="settings-switch"
@@ -424,8 +470,8 @@ onMounted(() => {
 
       <label class="settings-row settings-switch-row">
         <div>
-          <h4 class="appearance-effect-title">毛玻璃模糊效果 <span class="appearance-perf-tag">GPU 模糊</span></h4>
-          <p>为顶栏、侧栏、悬浮输入舱、下拉菜单、提示气泡与弹窗遮罩启用实时背景模糊；关闭后全局零 backdrop-filter 开销。</p>
+          <h4 class="appearance-effect-title">{{ bi('毛玻璃模糊效果', 'Frosted Glass Blur') }} <span class="appearance-perf-tag">backdrop-filter</span></h4>
+          <p>{{ bi('为顶栏、侧栏、悬浮输入舱、下拉菜单、提示气泡与弹窗遮罩启用实时背景模糊；关闭后全局零 backdrop-filter 开销。', 'Enable real-time blur on topbars, sidebars, menus, and dialogs.') }}</p>
         </div>
         <input
           class="settings-switch"
@@ -438,8 +484,8 @@ onMounted(() => {
 
       <label class="settings-row settings-switch-row">
         <div>
-          <h4 class="appearance-effect-title">物理光影与扩散阴影 <span class="appearance-perf-tag">阴影光栅</span></h4>
-          <p>为卡片、导航栏、输入舱与弹窗呈现多层扩散阴影、顶部 1px 物理内高光及微光扫线；关闭后切换为极简平面边框以降低绘制开销。</p>
+          <h4 class="appearance-effect-title">{{ bi('物理光影与扩散阴影', 'Physical Shadows & Sheen') }} <span class="appearance-perf-tag">{{ bi('阴影光栅', 'Shadows') }}</span></h4>
+          <p>{{ bi('为卡片、导航栏、输入舱与弹窗呈现多层扩散阴影、顶部 1px 物理内高光及微光扫线；关闭后切换为极简平面边框以降低绘制开销。', 'Multi-layered diffused shadows and 1px specular highlights; disable for flat borders.') }}</p>
         </div>
         <input
           class="settings-switch"
@@ -452,8 +498,8 @@ onMounted(() => {
 
       <label class="settings-row settings-switch-row">
         <div>
-          <h4 class="appearance-effect-title">减少界面动效 <span class="appearance-perf-tag">过渡动画</span></h4>
-          <p>关闭全部界面过渡、微光骨架屏、进度闪光、悬停与按压缩放动画，同时始终尊重系统级减弱动态设置。</p>
+          <h4 class="appearance-effect-title">{{ bi('减少界面动效', 'Reduce Motion') }} <span class="appearance-perf-tag">{{ bi('过渡动画', 'Transitions') }}</span></h4>
+          <p>{{ bi('关闭全部界面过渡、微光骨架屏、进度闪光、悬停与按压缩放动画，同时始终尊重系统级减弱动态设置。', 'Disable UI transitions, shimmer skeletons, and hover scaling while respecting OS settings.') }}</p>
         </div>
         <input
           class="settings-switch"
@@ -464,7 +510,7 @@ onMounted(() => {
         />
       </label>
 
-      <p class="settings-footnote">外观与性能偏好仅保存在当前浏览器本机存储中，即刻生效，不会上传或影响任何科研数据。</p>
+      <p class="settings-footnote">{{ bi('外观与性能偏好仅保存在当前浏览器本机存储中，即刻生效，不会上传或影响任何科研数据。', 'Appearance preferences are stored locally in this browser only and take effect immediately.') }}</p>
     </section>
   </div>
 </template>

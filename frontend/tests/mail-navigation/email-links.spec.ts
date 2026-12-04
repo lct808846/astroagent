@@ -114,29 +114,29 @@ test('real email navigation opens reset page without changing a password', async
   expect(posts).toEqual([])
 })
 
-test('cross-site link to homepage opens the login page', async ({ page, request }) => {
+test('cross-site link to homepage opens the public homepage while workbench stays protected', async ({ page, request }) => {
   const navigation = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
   for (const method of ['GET', 'HEAD']) {
-    const response = await request.fetch('/', { method, headers: navigation, maxRedirects: 0 })
-    expect(response.status()).toBe(302)
-    expect(response.headers().location).toBe('/login')
+    const homeResponse = await request.fetch('/', { method, headers: navigation, maxRedirects: 0 })
+    expect(homeResponse.status()).toBe(200)
+    const workbenchResponse = await request.fetch('/workbench', { method, headers: navigation, maxRedirects: 0 })
+    expect(workbenchResponse.status()).toBe(403)
   }
 
   await page.goto('http://localhost:5290/')
   const rootRequest = page.waitForRequest(req => req.isNavigationRequest() && req.url() === origin + '/')
   await page.getByRole('link', { name: 'Siderfolio home' }).click()
   expect((await (await rootRequest).allHeaders())['sec-fetch-site']).toBe('cross-site')
-  await expect(page).toHaveURL(origin + '/login')
-  await expect(page.getByLabel('邮箱', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(origin + '/')
 })
 
 test('cross-site APIs, writes, embeds and private pages stay rejected', async ({ request }) => {
   const navigation = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
-  for (const path of ['/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password']) {
+  for (const path of ['/', '/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password']) {
     expect((await request.get(path, { headers: navigation })).status()).toBe(200)
     expect((await request.head(path, { headers: navigation })).status()).toBe(200)
   }
-  for (const path of ['/api/v1/auth/csrf', '/api/v1/auth/session', '/api/v1/conversations', '/projects', '/admin', '/openapi.json']) {
+  for (const path of ['/api/v1/auth/csrf', '/api/v1/auth/session', '/api/v1/conversations', '/workbench', '/projects', '/admin', '/openapi.json']) {
     expect((await request.get(path, { headers: navigation })).status()).toBe(403)
   }
   for (const [mode, destination] of [['cors', 'empty'], ['navigate', 'iframe'], ['no-cors', 'image']]) {
@@ -211,10 +211,10 @@ test('unregistered email requires invite code before sending activation email', 
   await page.getByRole('button', { name: '继续', exact: true }).click()
   await expect(page.getByRole('heading', { name: '输入邀请码', exact: true })).toBeVisible()
   await page.getByLabel('邀请码', { exact: true }).fill('WRONG-CODE')
-  await page.getByRole('button', { name: '验证并发送激活邮件', exact: true }).click()
+  await page.getByRole('button', { name: '提交申请并发送验证邮件', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('邀请码无效')
   await page.getByLabel('邀请码', { exact: true }).fill('SF-TEST-2026')
-  await page.getByRole('button', { name: '验证并发送激活邮件', exact: true }).click()
+  await page.getByRole('button', { name: '提交申请并发送验证邮件', exact: true }).click()
   await expect(page.getByRole('heading', { name: '检查收件箱', exact: true })).toBeVisible()
   await expect(page.getByRole('status')).toContainText('invited@example.org')
 })

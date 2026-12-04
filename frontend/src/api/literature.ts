@@ -1,5 +1,8 @@
 import { request } from './index'
 import type {
+  LiteratureImportConfirmRequest,
+  LiteratureImportPreviewRequest,
+  LiteratureImportPreviewResponse,
   LiteratureItem,
   LiteratureListResponse,
   LiteratureManualAddRequest,
@@ -32,16 +35,13 @@ export const literatureApi = {
   },
 
   status(bibcodes: string[]): Promise<LiteratureStatusResponse> {
-    const query = new URLSearchParams()
-    const unique = Array.from(new Set(bibcodes.map(code => code.trim()).filter(Boolean)))
-    for (const code of unique.slice(0, 50)) {
-      query.append('bibcode', code)
-    }
-    const suffix = query.toString()
-    if (!suffix) {
+    const unique = Array.from(new Set(bibcodes.map(code => code.trim()).filter(Boolean))).slice(0, 50)
+    if (!unique.length) {
       return Promise.resolve({ saved: {} })
     }
-    return request<LiteratureStatusResponse>(`${prefix}/items/status?${suffix}`)
+    return request<LiteratureStatusResponse>(
+      `${prefix}/items/status?bibcodes=${encodeURIComponent(unique.join(','))}`,
+    )
   },
 
   detail(itemId: string): Promise<LiteratureItem> {
@@ -50,6 +50,14 @@ export const literatureApi = {
 
   add(payload: LiteratureManualAddRequest): Promise<LiteratureSaveReceipt> {
     return request<LiteratureSaveReceipt>(`${prefix}/items`, 'POST', payload)
+  },
+
+  previewImport(payload: LiteratureImportPreviewRequest): Promise<LiteratureImportPreviewResponse> {
+    return request<LiteratureImportPreviewResponse>(`${prefix}/import/preview`, 'POST', payload)
+  },
+
+  confirmImport(payload: LiteratureImportConfirmRequest): Promise<LiteratureSaveReceipt> {
+    return request<LiteratureSaveReceipt>(`${prefix}/import/confirm`, 'POST', payload)
   },
 
   update(itemId: string, payload: LiteratureUpdateRequest): Promise<LiteratureItem> {

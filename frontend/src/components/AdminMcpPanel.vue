@@ -4,10 +4,9 @@ import { adminMcpApi } from '../api/skills'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
 import type { DiscoveredExternalTool, ExternalMcpServerStatus } from '../types'
+import { useI18n } from '../stores/locale'
 
-const props = defineProps<{
-  canHandle: boolean
-}>()
+const { bi, intlLocale } = useI18n()
 
 const featureEnabled = ref(false)
 const servers = ref<ExternalMcpServerStatus[]>([])
@@ -36,7 +35,7 @@ async function loadServers() {
     featureEnabled.value = Boolean(res.feature_enabled)
     servers.value = res.servers || []
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '外部 MCP 服务状态读取失败。'
+    error.value = e instanceof Error ? e.message : bi('外部 MCP 服务状态读取失败。', 'Failed to load external MCP status.')
   } finally {
     loading.value = false
   }
@@ -78,55 +77,46 @@ function onReviewBackdropClick(event: MouseEvent) {
   if (outside) closeReview()
 }
 
-async function toggleServer(server: ExternalMcpServerStatus, event: Event) {
-  const input = event.target as HTMLInputElement
-  const next = input.checked
-  if (!props.canHandle) {
-    input.checked = server.enabled
-    error.value = '请先展开上方「敏感操作重新认证」确认管理员身份后再修改外部 MCP 状态。'
-    return
-  }
+async function applyToggleServer(server: ExternalMcpServerStatus, next: boolean, input?: HTMLInputElement) {
   busyKey.value = `toggle:${server.server_id}`
   error.value = ''
   try {
     const updated = await adminMcpApi.toggleServer(server.server_id, next)
     replaceServer(updated)
     notice.value = next
-      ? `已启用外部 MCP 服务「${server.title}」并完成协议与工具核验。`
-      : `已停用外部 MCP 服务「${server.title}」。`
+      ? bi(`已启用外部 MCP 服务「${server.title}」并完成协议与工具核验。`, `Enabled external MCP server "${server.title}" and verified protocol & tools.`)
+      : bi(`已停用外部 MCP 服务「${server.title}」。`, `Disabled external MCP server "${server.title}".`)
   } catch (e) {
-    input.checked = server.enabled
-    error.value = e instanceof Error ? e.message : '外部 MCP 服务切换失败。'
+    if (input) input.checked = server.enabled
+    error.value = e instanceof Error ? e.message : bi('外部 MCP 服务切换失败。', 'Failed to toggle external MCP server.')
   } finally {
     busyKey.value = ''
   }
 }
 
+async function toggleServer(server: ExternalMcpServerStatus, event: Event) {
+  const input = event.target as HTMLInputElement
+  const next = input.checked
+  await applyToggleServer(server, next, input)
+}
+
 async function syncChangedServer(server: ExternalMcpServerStatus) {
-  if (!props.canHandle) {
-    error.value = '请先完成上方管理员重新认证。'
-    return
-  }
   busyKey.value = `discover:${server.server_id}`
   error.value = ''
   try {
     const updated = await adminMcpApi.discoverServer(server.server_id)
     replaceServer(updated)
     notice.value = updated.last_sync_status === 'ok'
-      ? `已完成「${server.title}」工具清单核验（发现 ${(updated.tools ?? []).length} 项）。`
-      : `「${server.title}」核验未通过：${updated.last_error_message || updated.last_error_code}`
+      ? bi(`已完成「${server.title}」工具清单核验（发现 ${(updated.tools ?? []).length} 项）。`, `Verified tool list for "${server.title}" (${(updated.tools ?? []).length} found).`)
+      : bi(`「${server.title}」核验未通过：${updated.last_error_message || updated.last_error_code}`, `"${server.title}" verification failed: ${updated.last_error_message || updated.last_error_code}`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '外部 MCP 工具发现失败。'
+    error.value = e instanceof Error ? e.message : bi('外部 MCP 工具发现失败。', 'External MCP tool discovery failed.')
   } finally {
     busyKey.value = ''
   }
 }
 
 async function approveTool(server: ExternalMcpServerStatus, tool: DiscoveredExternalTool) {
-  if (!props.canHandle) {
-    error.value = '请先完成上方管理员重新认证后再批准外部工具。'
-    return
-  }
   busyKey.value = `approve:${server.server_id}:${tool.remote_name}`
   error.value = ''
   try {
@@ -136,27 +126,23 @@ async function approveTool(server: ExternalMcpServerStatus, tool: DiscoveredExte
       tool.definition_sha256,
     )
     replaceServer(updated)
-    notice.value = `已批准外部只读工具「${tool.title}」（摘要 ${tool.definition_sha256.slice(0, 8)}）。`
+    notice.value = bi(`已批准外部只读工具「${tool.title}」（摘要 ${tool.definition_sha256.slice(0, 8)}）。`, `Approved read-only external tool "${tool.title}" (SHA ${tool.definition_sha256.slice(0, 8)}).`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '批准外部工具失败。'
+    error.value = e instanceof Error ? e.message : bi('批准外部工具失败。', 'Failed to approve external tool.')
   } finally {
     busyKey.value = ''
   }
 }
 
 async function revokeTool(server: ExternalMcpServerStatus, tool: DiscoveredExternalTool) {
-  if (!props.canHandle) {
-    error.value = '请先完成上方管理员重新认证后再停用授权。'
-    return
-  }
   busyKey.value = `revoke:${server.server_id}:${tool.remote_name}`
   error.value = ''
   try {
     const updated = await adminMcpApi.revokeTool(server.server_id, tool.remote_name)
     replaceServer(updated)
-    notice.value = `已停用外部工具「${tool.title}」的调用授权。`
+    notice.value = bi(`已停用外部工具「${tool.title}」的调用授权。`, `Revoked authorization for external tool "${tool.title}".`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '停用外部工具授权失败。'
+    error.value = e instanceof Error ? e.message : bi('停用外部工具授权失败。', 'Failed to revoke external tool authorization.')
   } finally {
     busyKey.value = ''
   }
@@ -171,10 +157,10 @@ function changedCount(server: ExternalMcpServerStatus) {
 }
 
 function syncStatusLabel(status: ExternalMcpServerStatus['last_sync_status']) {
-  if (status === 'ok') return '已核验'
-  if (status === 'incompatible') return '协议不兼容'
-  if (status === 'error') return '发现异常'
-  return '尚未发现'
+  if (status === 'ok') return bi('已核验', 'Verified')
+  if (status === 'incompatible') return bi('协议不兼容', 'Incompatible')
+  if (status === 'error') return bi('发现异常', 'Error')
+  return bi('尚未发现', 'Not Synced')
 }
 
 function syncStatusClass(status: ExternalMcpServerStatus['last_sync_status']) {
@@ -184,10 +170,10 @@ function syncStatusClass(status: ExternalMcpServerStatus['last_sync_status']) {
 }
 
 function formatTime(value?: string | null) {
-  if (!value) return '尚未同步'
+  if (!value) return bi('尚未同步', 'Never synced')
   const dt = new Date(value)
   if (Number.isNaN(dt.getTime())) return value
-  return dt.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
+  return dt.toLocaleString(intlLocale.value, { timeZone: 'Asia/Shanghai', hour12: false })
 }
 
 function formatJson(value: unknown) {
@@ -206,26 +192,22 @@ onMounted(() => {
 <template>
   <div class="admin-mcp-panel">
     <SuccessToast v-model:message="notice" />
-    <StatusNotice v-if="error" title="外部 MCP 管理操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('外部 MCP 管理操作未完成', 'External MCP Operation Failed')" :message="error" @dismiss="error = ''" />
 
-    <p v-if="!canHandle" class="notice warning admin-mcp-reauth-tip">
-      当前为只读视图。启用/停用外部服务及批准或撤销工具授权前，请先展开上方「敏感操作重新认证」。
-    </p>
-
-    <p v-if="loading && !servers.length" class="small muted" role="status">正在同步外部 MCP 服务状态…</p>
+    <p v-if="loading && !servers.length" class="small muted" role="status">{{ bi('正在同步外部 MCP 服务状态…', 'Syncing external MCP server status…') }}</p>
 
     <div v-else-if="!featureEnabled" class="ui-empty-inline">
-      <h3>外部 MCP 接入默认关闭</h3>
+      <h3>{{ bi('外部 MCP 接入默认关闭', 'External MCP Disabled by Default') }}</h3>
       <p>
-        如需接入运营者预配的只读 Streamable HTTP 科研 MCP 服务，请在服务端私有配置中启用
-        <code>ASTROAGENT_EXTERNAL_MCP_ENABLED=true</code> 并配置固定白名单端点
-        <code>ASTROAGENT_EXTERNAL_MCP_SERVERS_JSON</code>。浏览器不允许注册任意外部地址或本地命令。
+        {{ bi('如需接入运营者预配的只读 Streamable HTTP 科研 MCP 服务，请在服务端私有配置中启用', 'To connect operator-configured read-only Streamable HTTP scientific MCP servers, set') }}
+        <code>ASTROAGENT_EXTERNAL_MCP_ENABLED=true</code> {{ bi('并配置固定白名单端点', 'and whitelist endpoints in server private config') }}
+        <code>ASTROAGENT_EXTERNAL_MCP_SERVERS_JSON</code>{{ bi('。浏览器不允许注册任意外部地址或本地命令。', '. Arbitrary URLs or local commands cannot be added from the browser.') }}
       </p>
     </div>
 
     <div v-else-if="!servers.length" class="ui-empty-inline">
-      <h3>尚未配置外部 MCP 服务</h3>
-      <p>已开启外部 MCP 开关，但 <code>ASTROAGENT_EXTERNAL_MCP_SERVERS_JSON</code> 中暂无预配服务。</p>
+      <h3>{{ bi('尚未配置外部 MCP 服务', 'No External MCP Servers Configured') }}</h3>
+      <p>{{ bi('已开启外部 MCP 开关，但 ', 'External MCP is enabled, but ') }}<code>ASTROAGENT_EXTERNAL_MCP_SERVERS_JSON</code>{{ bi(' 中暂无预配服务。', ' contains no preconfigured servers.') }}</p>
     </div>
 
     <div v-else class="admin-mcp-server-list">
@@ -236,30 +218,30 @@ onMounted(() => {
               <h3>{{ server.title }}</h3>
               <span class="ui-pill ui-pill-mono">{{ server.server_id }}</span>
               <span class="ui-pill" :class="server.enabled ? 'ui-pill-success' : 'ui-pill-neutral'">
-                {{ server.enabled ? '已启用' : '已停用' }}
+                {{ server.enabled ? bi('已启用', 'Enabled') : bi('已停用', 'Disabled') }}
               </span>
               <span class="ui-pill" :class="syncStatusClass(server.last_sync_status)">
                 {{ syncStatusLabel(server.last_sync_status) }}
               </span>
             </div>
             <p class="small muted">
-              固定端点 <code>{{ server.endpoint_display }}</code> · 协议
+              {{ bi('固定端点', 'Endpoint') }} <code>{{ server.endpoint_display }}</code> · {{ bi('协议', 'Protocol') }}
               <code>{{ server.protocol_version }}</code>
               <template v-if="server.tools?.length">
-                · 已批准 {{ approvedCount(server) }} / {{ server.tools.length }} 项
+                · {{ bi(`已批准 ${approvedCount(server)} / ${server.tools.length} 项`, `${approvedCount(server)} / ${server.tools.length} approved`) }}
               </template>
               <template v-if="changedCount(server)">
-                · {{ changedCount(server) }} 项定义已变更
+                · {{ bi(`${changedCount(server)} 项定义已变更`, `${changedCount(server)} definitions changed`) }}
               </template>
             </p>
             <p class="small muted">
-              最近发现：{{ formatTime(server.last_discovered_at) }}
+              {{ bi('最近发现：', 'Last discovery: ') }}{{ formatTime(server.last_discovered_at) }}
               <template v-if="server.auth_env_ref">
-                · 凭据 <code>{{ server.auth_env_ref }}</code>（{{ server.auth_configured ? '已配置' : '未配置' }}）
+                · {{ bi('凭据', 'Credential') }} <code>{{ server.auth_env_ref }}</code>（{{ server.auth_configured ? bi('已配置', 'Configured') : bi('未配置', 'Missing') }}）
               </template>
             </p>
             <p v-if="server.last_error_message" class="admin-mcp-error-record">
-              最近失败：{{ server.last_error_message }}
+              {{ bi('最近失败：', 'Last error: ') }}{{ server.last_error_message }}
               <code v-if="server.last_error_code">{{ server.last_error_code }}</code>
             </p>
           </div>
@@ -268,18 +250,18 @@ onMounted(() => {
             <button
               v-if="server.enabled && (server.last_sync_status !== 'ok' || changedCount(server) > 0)"
               type="button"
-              :disabled="!!busyKey || !canHandle"
+              :disabled="!!busyKey"
               @click="syncChangedServer(server)"
             >
-              {{ busyKey === `discover:${server.server_id}` ? '正在核验…' : '重新核验定义' }}
+              {{ busyKey === `discover:${server.server_id}` ? bi('正在核验…', 'Verifying…') : bi('重新核验定义', 'Re-verify Definitions') }}
             </button>
             <label class="admin-mcp-toggle">
-              <span>{{ server.enabled ? '启用' : '停用' }}</span>
+              <span>{{ server.enabled ? bi('启用', 'Enabled') : bi('停用', 'Disabled') }}</span>
               <input
                 class="settings-switch"
                 type="checkbox"
                 role="switch"
-                :aria-label="`切换外部 MCP 服务 ${server.title}`"
+                :aria-label="bi(`切换外部 MCP 服务 ${server.title}`, `Toggle external MCP server ${server.title}`)"
                 :checked="server.enabled"
                 :disabled="!!busyKey"
                 @change="toggleServer(server, $event)"
@@ -303,11 +285,11 @@ onMounted(() => {
               <span class="admin-mcp-title-row">
                 <strong>{{ tool.title }}</strong>
                 <span class="ui-pill" :class="tool.eligible_readonly ? 'ui-pill-accent' : 'ui-pill-danger'">
-                  {{ tool.eligible_readonly ? '只读' : '非只读' }}
+                  {{ tool.eligible_readonly ? bi('只读', 'Read-only') : bi('非只读', 'Non-readonly') }}
                 </span>
-                <span v-if="tool.definition_changed" class="ui-pill ui-pill-warning">定义变更</span>
-                <span v-else-if="tool.approved" class="ui-pill ui-pill-success">已批准</span>
-                <span v-else class="ui-pill ui-pill-neutral">未批准</span>
+                <span v-if="tool.definition_changed" class="ui-pill ui-pill-warning">{{ bi('定义变更', 'Changed') }}</span>
+                <span v-else-if="tool.approved" class="ui-pill ui-pill-success">{{ bi('已批准', 'Approved') }}</span>
+                <span v-else class="ui-pill ui-pill-neutral">{{ bi('未批准', 'Pending') }}</span>
               </span>
               <span class="admin-mcp-tool-summary">
                 {{ tool.description || tool.tool_id }}
@@ -320,28 +302,28 @@ onMounted(() => {
                 class="admin-mcp-review-btn"
                 @click="openToolReview(server, tool)"
               >
-                <span>审查</span>
+                <span>{{ bi('审查', 'Inspect') }}</span>
                 <span aria-hidden="true">›</span>
               </button>
               <button
                 v-if="tool.approved || tool.definition_changed"
                 type="button"
                 class="button-danger"
-                :disabled="!!busyKey || !canHandle"
+                :disabled="!!busyKey"
                 @click="revokeTool(server, tool)"
               >
-                停用授权
+                {{ bi('停用授权', 'Revoke') }}
               </button>
             </div>
           </div>
         </div>
         <p v-else class="small muted admin-mcp-empty-tools">
-          {{ server.enabled ? '尚未发现可审查的工具，或远端连接尚未就绪。' : '启用服务后将自动校验协议版本并分页发现工具清单。' }}
+          {{ server.enabled ? bi('尚未发现可审查的工具，或远端连接尚未就绪。', 'No tools discovered yet, or remote connection not ready.') : bi('启用服务后将自动校验协议版本并分页发现工具清单。', 'Enabling the server verifies protocol compatibility and discovers tools.') }}
         </p>
       </article>
     </div>
 
-    <!-- 模糊背景工具审查弹窗 -->
+    <!-- Frosted tool review dialog -->
     <dialog
       ref="reviewDialog"
       class="project-dialog admin-mcp-dialog"
@@ -350,22 +332,22 @@ onMounted(() => {
       @click="onReviewBackdropClick"
     >
       <header class="admin-mcp-dialog-head">
-        <h2 id="admin-mcp-review-title">{{ reviewedTool?.title || '外部工具审查' }}</h2>
-        <button type="button" class="admin-mcp-dialog-close" aria-label="关闭" @click="closeReview">×</button>
+        <h2 id="admin-mcp-review-title">{{ reviewedTool?.title || bi('外部工具审查', 'External Tool Review') }}</h2>
+        <button type="button" class="admin-mcp-dialog-close" :aria-label="bi('关闭', 'Close')" @click="closeReview">×</button>
       </header>
 
       <div v-if="reviewedServer && reviewedTool" class="admin-mcp-dialog-body">
         <div class="admin-mcp-dialog-bar">
           <div class="ui-pill-list">
             <span class="ui-pill" :class="reviewedTool.eligible_readonly ? 'ui-pill-accent' : 'ui-pill-danger'">
-              {{ reviewedTool.eligible_readonly ? '声明为只读 · 可审核' : '非只读 / 具破坏性（禁止批准）' }}
+              {{ reviewedTool.eligible_readonly ? bi('声明为只读 · 可审核', 'Declared read-only · Eligible') : bi('非只读 / 具破坏性（禁止批准）', 'Non-readonly / Destructive (Blocked)') }}
             </span>
             <span v-if="reviewedTool.definition_changed" class="ui-pill ui-pill-warning">
-              定义已变更 · 已自动暂停调用
+              {{ bi('定义已变更 · 已自动暂停调用', 'Definition Changed · Suspended') }}
             </span>
-            <span v-else-if="reviewedTool.approved" class="ui-pill ui-pill-success">已批准</span>
-            <span v-else class="ui-pill ui-pill-neutral">未批准</span>
-            <span class="ui-pill ui-pill-mono">协议 {{ reviewedServer.negotiated_protocol_version || reviewedServer.protocol_version }}</span>
+            <span v-else-if="reviewedTool.approved" class="ui-pill ui-pill-success">{{ bi('已批准', 'Approved') }}</span>
+            <span v-else class="ui-pill ui-pill-neutral">{{ bi('未批准', 'Unapproved') }}</span>
+            <span class="ui-pill ui-pill-mono">{{ bi('协议', 'Protocol') }} {{ reviewedServer.negotiated_protocol_version || reviewedServer.protocol_version }}</span>
           </div>
         </div>
 
@@ -373,29 +355,29 @@ onMounted(() => {
 
         <dl class="admin-mcp-dialog-dl">
           <div class="admin-mcp-dialog-card">
-            <dt>工具标识与归属</dt>
+            <dt>{{ bi('工具标识与归属', 'Tool Identity & Host') }}</dt>
             <dd>
-              目录 ID：<code>{{ reviewedTool.tool_id }}</code> · 远端名称：<code>{{ reviewedTool.remote_name }}</code>
-              · 服务：{{ reviewedServer.title }}（<code>{{ reviewedServer.endpoint_display }}</code>）
+              {{ bi('目录 ID：', 'Catalog ID: ') }}<code>{{ reviewedTool.tool_id }}</code> · {{ bi('远端名称：', 'Remote: ') }}<code>{{ reviewedTool.remote_name }}</code>
+              · {{ bi('服务：', 'Server: ') }}{{ reviewedServer.title }}（<code>{{ reviewedServer.endpoint_display }}</code>）
             </dd>
           </div>
           <div class="admin-mcp-dialog-card">
-            <dt>定义摘要与审批记录</dt>
+            <dt>{{ bi('定义摘要与审批记录', 'Schema Digest & Approval Log') }}</dt>
             <dd>
-              <div>当前定义 SHA-256：<code>{{ reviewedTool.definition_sha256 }}</code></div>
+              <div>{{ bi('当前定义 SHA-256：', 'Current SHA-256: ') }}<code>{{ reviewedTool.definition_sha256 }}</code></div>
               <div v-if="reviewedTool.approved_definition_sha256">
-                已批定义 SHA-256：<code>{{ reviewedTool.approved_definition_sha256 }}</code>
+                {{ bi('已批定义 SHA-256：', 'Approved SHA-256: ') }}<code>{{ reviewedTool.approved_definition_sha256 }}</code>
               </div>
               <div v-if="reviewedTool.approved_at" class="small muted">
-                最近批准：{{ formatTime(reviewedTool.approved_at) }}
+                {{ bi('最近批准：', 'Approved at: ') }}{{ formatTime(reviewedTool.approved_at) }}
               </div>
               <div v-if="reviewedTool.revoked_at" class="small muted">
-                最近撤销：{{ formatTime(reviewedTool.revoked_at) }}
+                {{ bi('最近撤销：', 'Revoked at: ') }}{{ formatTime(reviewedTool.revoked_at) }}
               </div>
             </dd>
           </div>
           <div class="admin-mcp-dialog-card">
-            <dt>只读声明与允许外发字段</dt>
+            <dt>{{ bi('只读声明与允许外发字段', 'Read-only Hints & Outbound Fields') }}</dt>
             <dd>
               <div>
                 readOnlyHint：<code>{{ String(reviewedTool.read_only_hint) }}</code> ·
@@ -406,17 +388,17 @@ onMounted(() => {
                   {{ field }}
                 </span>
               </div>
-              <div v-else class="small muted" style="margin-top: 4px;">无入参字段（空对象）。</div>
+              <div v-else class="small muted" style="margin-top: 4px;">{{ bi('无入参字段（空对象）。', 'No input parameters.') }}</div>
             </dd>
           </div>
           <div class="admin-mcp-dialog-card">
-            <dt>完整输入契约（inputSchema）</dt>
+            <dt>{{ bi('完整输入契约（inputSchema）', 'Full Input Schema (inputSchema)') }}</dt>
             <dd>
               <pre class="admin-mcp-schema-pre">{{ formatJson(reviewedTool.input_schema) }}</pre>
             </dd>
           </div>
           <div v-if="reviewedTool.output_schema" class="admin-mcp-dialog-card">
-            <dt>输出契约（outputSchema）</dt>
+            <dt>{{ bi('输出契约（outputSchema）', 'Output Schema (outputSchema)') }}</dt>
             <dd>
               <pre class="admin-mcp-schema-pre">{{ formatJson(reviewedTool.output_schema) }}</pre>
             </dd>
@@ -424,24 +406,24 @@ onMounted(() => {
         </dl>
 
         <footer class="admin-mcp-dialog-actions">
-          <button type="button" @click="closeReview">关闭</button>
+          <button type="button" @click="closeReview">{{ bi('关闭', 'Close') }}</button>
           <button
             v-if="reviewedTool.approved || reviewedTool.definition_changed"
             type="button"
             class="button-danger"
-            :disabled="!!busyKey || !canHandle"
+            :disabled="!!busyKey"
             @click="revokeTool(reviewedServer, reviewedTool)"
           >
-            停用授权
+            {{ bi('停用授权', 'Revoke') }}
           </button>
           <button
             v-if="!reviewedTool.approved && reviewedTool.eligible_readonly"
             type="button"
             class="button-primary"
-            :disabled="!!busyKey || !canHandle || !reviewedServer.enabled"
+            :disabled="!!busyKey || !reviewedServer.enabled"
             @click="approveTool(reviewedServer, reviewedTool)"
           >
-            {{ reviewedTool.definition_changed ? '核对无误，重新批准' : '核对无误，批准只读调用' }}
+            {{ reviewedTool.definition_changed ? bi('核对无误，重新批准', 'Re-approve Tool') : bi('核对无误，批准只读调用', 'Approve Read-only Tool') }}
           </button>
         </footer>
       </div>
@@ -453,10 +435,6 @@ onMounted(() => {
 .admin-mcp-panel {
   display: grid;
   gap: 14px;
-}
-
-.admin-mcp-reauth-tip {
-  margin: 0;
 }
 
 .admin-mcp-server-list {

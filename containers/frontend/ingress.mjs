@@ -34,4 +34,34 @@ const server = http.createServer((request, response) => {
   response.on('close', () => { if (!response.writableEnded) upstream.destroy() })
   request.pipe(upstream)
 })
+const paperWsPattern = /^\/api\/v1\/papers\/[0-9a-fA-F-]{36}\/ws$/
+server.on('upgrade', (request, socket, head) => {
+  const host = request.headers.host?.split(':')[0]
+  if (!['127.0.0.1', 'localhost', site.hostname].includes(host)) { socket.destroy(); return }
+  const pathname = (request.url || '/').split('?')[0]
+  if (!paperWsPattern.test(pathname)) { socket.destroy(); return }
+  const headers = { ...request.headers, 'x-astroagent-edge-client': request.socket.remoteAddress || '' }
+  for (const name of ['x-astroagent-client-address', 'x-astroagent-client-country', 'x-astroagent-client-region', 'x-astroagent-client-city', 'x-astroagent-edge-country', 'x-astroagent-edge-region', 'x-astroagent-edge-city']) delete headers[name]
+  const upstream = http.request({ hostname: 'frontend', port: 5173, method: 'GET', path: request.url, headers })
+  upstream.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
+    const rawHeaders = [`HTTP/1.1 ${upstreamRes.statusCode || 101} ${upstreamRes.statusMessage || 'Switching Protocols'}`]
+    for (let i = 0; i < upstreamRes.rawHeaders.length; i += 2) {
+      rawHeaders.push(`${upstreamRes.rawHeaders[i]}: ${upstreamRes.rawHeaders[i + 1]}`)
+    }
+    rawHeaders.push('', '')
+    socket.write(rawHeaders.join('\r\n'))
+    if (upstreamHead?.length) socket.write(upstreamHead)
+    if (head?.length) upstreamSocket.write(head)
+    upstreamSocket.pipe(socket)
+    socket.pipe(upstreamSocket)
+    upstreamSocket.on('error', () => socket.destroy())
+    socket.on('error', () => upstreamSocket.destroy())
+  })
+  upstream.on('response', upstreamRes => {
+    socket.write(`HTTP/1.1 ${upstreamRes.statusCode || 403} ${upstreamRes.statusMessage || 'Forbidden'}\r\nConnection: close\r\n\r\n`)
+    socket.destroy()
+  })
+  upstream.on('error', () => socket.destroy())
+  upstream.end()
+})
 server.listen(5173, '0.0.0.0')

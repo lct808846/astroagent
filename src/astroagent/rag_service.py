@@ -814,6 +814,7 @@ class RagService:
             from langchain_core.messages import HumanMessage, SystemMessage
 
             from astroagent.model_client import chat_model, invoke_model
+            from astroagent.trace_runtime import extract_message_usage
 
             payload = {
                 "question": preview.question,
@@ -836,6 +837,13 @@ class RagService:
                     HumanMessage(content=encode(payload)),
                 ],
             )
+            rag_usage = extract_message_usage(result)
+            if rag_usage.usage_source == "reported":
+                record.model_usage = {
+                    "input_tokens": rag_usage.input_tokens,
+                    "output_tokens": rag_usage.output_tokens,
+                    "total_tokens": rag_usage.total_tokens,
+                }
             raw = result.content
             if (
                 not isinstance(raw, str)

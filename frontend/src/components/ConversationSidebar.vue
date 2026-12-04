@@ -5,8 +5,10 @@ import { api } from '../api'
 import { projectsApi } from '../api/projects'
 import { conversationExport, orderedConversations, readPinnedConversations, saveConversationExport, savePinnedConversations } from '../conversation-tools'
 import { useProjects } from '../stores/projects'
+import { useI18n } from '../stores/locale'
 import { useWorkbench } from '../stores/workbench'
 import type { Conversation, Project } from '../types'
+import BrandMark from './BrandMark.vue'
 import CreateProjectDialog from './CreateProjectDialog.vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   'manage-project': [projectId: string, tab: 'context' | 'snapshots' | 'manage', promptDelete?: boolean]
 }>()
 const store = useWorkbench(), projectsStore = useProjects(), router = useRouter(), route = useRoute()
+const { bi, intlLocale } = useI18n()
 const projectsOpen = ref(true), recentOpen = ref(true)
 const expandedProjects = ref<Record<string, boolean>>({})
 const expandedAllProjects = ref<Record<string, boolean>>({})
@@ -185,7 +188,7 @@ function projectMenuBlur(event: FocusEvent) {
 }
 function persistPins(value: string[]) {
   pins.value = value
-  if (!savePinnedConversations(value)) message.value = '浏览器无法保存置顶偏好，本次页面内仍有效。'
+  if (!savePinnedConversations(value)) message.value = bi('浏览器无法保存置顶偏好，本次页面内仍有效。', 'Unable to save pinned preferences in browser storage; kept for this session.')
 }
 function togglePin() {
   const id = menuId.value
@@ -218,8 +221,10 @@ async function openCreateProject() {
 }
 async function onProjectCreated(payload: { project: Project; uploadedCount: number; startChat: boolean }) {
   projectsOpen.value = true
-  const sourceNote = payload.uploadedCount ? `，已解析 ${payload.uploadedCount} 份参考来源` : ''
-  message.value = `已创建科研项目「${payload.project.name}」${sourceNote}。`
+  const sourceNote = payload.uploadedCount
+    ? bi(`，已解析 ${payload.uploadedCount} 份参考来源`, ` (${payload.uploadedCount} source(s) parsed)`)
+    : ''
+  message.value = bi(`已创建科研项目「${payload.project.name}」${sourceNote}。`, `Created project "${payload.project.name}"${sourceNote}.`)
   if (payload.startChat) {
     try {
       const created = await projectsStore.startConversationDetail(payload.project.id)
@@ -228,7 +233,7 @@ async function onProjectCreated(payload: { project: Project; uploadedCount: numb
       await router.push(`/conversations/${created.id}`)
       return
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : '项目已创建，但开启新对话失败。'
+      error.value = reason instanceof Error ? reason.message : bi('项目已创建，但开启新对话失败。', 'Project created, but failed to start a new chat.')
     }
   }
   emit('select-project', payload.project.id)
@@ -271,7 +276,7 @@ async function startProjectChat(projectId: string) {
     emit('close')
     await router.push(`/conversations/${created.id}`)
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '在项目中新建对话失败，请稍后重试。'
+    error.value = reason instanceof Error ? reason.message : bi('在项目中新建对话失败，请稍后重试。', 'Failed to start chat in project. Please try again.')
   } finally {
     startingProjectId.value = ''
   }
@@ -286,9 +291,9 @@ async function archiveOne(id = menuId.value) {
     const wasOpen = route.params.id === id
     await store.archiveConversation(id)
     persistPins(pins.value.filter(value => value !== id))
-    message.value = '会话已归档，可在「设置 → 数据管理」中恢复。'
-    if (wasOpen) await router.push('/')
-  } catch (e) { error.value = e instanceof Error ? e.message : '归档会话失败，请稍后重试。' }
+    message.value = bi('会话已归档，可在「设置 → 数据管理」中恢复。', 'Conversation archived. Restore in Settings → Data.')
+    if (wasOpen) await router.push('/workbench')
+  } catch (e) { error.value = e instanceof Error ? e.message : bi('归档会话失败，请稍后重试。', 'Failed to archive conversation.') }
   finally { busy.value = false }
 }
 async function archiveSelected() {
@@ -302,14 +307,14 @@ async function archiveSelected() {
       try {
         await store.archiveConversation(id)
         archivedIds.push(id)
-      } catch (e) { failures.push(`${item?.title || id}：${e instanceof Error ? e.message : '归档失败'}`) }
+      } catch (e) { failures.push(`${item?.title || id}: ${e instanceof Error ? e.message : bi('归档失败', 'Archive failed')}`) }
     }
     persistPins(pins.value.filter(id => !archivedIds.includes(id)))
     selected.value = ids.filter(id => !archivedIds.includes(id))
     if (!selected.value.length) selecting.value = false
-    if (archivedIds.length) message.value = `已归档 ${archivedIds.length} 个会话，可在「设置 → 数据管理」中恢复。`
+    if (archivedIds.length) message.value = bi(`已归档 ${archivedIds.length} 个会话，可在「设置 → 数据管理」中恢复。`, `Archived ${archivedIds.length} conversation(s). Restore in Settings → Data.`)
     error.value = failures.join('\n')
-    if (typeof route.params.id === 'string' && archivedIds.includes(route.params.id)) await router.push('/')
+    if (typeof route.params.id === 'string' && archivedIds.includes(route.params.id)) await router.push('/workbench')
   } finally { busy.value = false }
 }
 async function enterSelection(ids: string[] = []) {
@@ -352,7 +357,7 @@ async function execute() {
       const value = await api.rename(target.id, title.value.trim(), target.metadata_revision)
       store.conversations = store.conversations.map(item => item.id === value.id ? value : item)
       if (store.current?.id === value.id) { store.current.title = value.title; store.current.metadata_revision = value.metadata_revision }
-      message.value = '会话已重命名。'
+      message.value = bi('会话已重命名。', 'Conversation renamed.')
     } else if (action.value === 'assign-project') {
       const sourceId = projectsStore.memberships[target.id] || null
       const destinationId = assignProjectId.value || null
@@ -367,7 +372,7 @@ async function execute() {
             expected_source_project_id: sourceId,
             expected_source_revision: sourceProject.revision,
           }, true)
-          message.value = '已将会话移出科研项目。'
+          message.value = bi('已将会话移出科研项目。', 'Removed conversation from project.')
         } else if (destinationId) {
           const [destProject, sourceProject] = await Promise.all([
             projectsApi.detail(destinationId),
@@ -380,14 +385,14 @@ async function execute() {
             expected_source_project_id: sourceId,
             expected_source_revision: sourceProject?.revision ?? null,
           }, false)
-          message.value = `已移入项目「${destProject.name}」。`
+          message.value = bi(`已移入项目「${destProject.name}」。`, `Moved to project "${destProject.name}".`)
         }
         await projectsStore.load(true)
       }
     } else if (action.value === 'export') {
       const value = await conversationExport(target.id)
       saveConversationExport(target.id, value)
-      message.value = '已导出会话 JSON，请核对内容后自行分享。'
+      message.value = bi('已导出会话 JSON，请核对内容后自行分享。', 'Conversation JSON exported. Review contents before sharing.')
     } else if (action.value === 'delete') {
       const removed: string[] = [], failures: string[] = []
       // Each server-confirmed deletion is reflected immediately; failed items stay selected.
@@ -398,18 +403,18 @@ async function execute() {
           store.conversations = store.conversations.filter(value => value.id !== item.id)
           if (store.current?.id === item.id) { store.loadToken++; store.current = null; store.turns = []; store.selectedTurnId = '' }
           if (store.disconnectedRequest?.id === item.id) store.disconnectedRequest = null
-        } catch (e) { failures.push(`${item.title}：${e instanceof Error ? e.message : '删除状态未确认，请重新进入页面核对'}`) }
+        } catch (e) { failures.push(`${item.title}: ${e instanceof Error ? e.message : bi('删除状态未确认，请重新进入页面核对', 'Delete status unverified. Refresh to check.')}`) }
       }
       persistPins(pins.value.filter(id => !removed.includes(id)))
       selected.value = targets.value.filter(value => !removed.includes(value.id)).map(value => value.id)
       if (!selected.value.length) selecting.value = false
-      if (removed.length) deletionMessage.value = `已删除 ${removed.length} 个会话。`
+      if (removed.length) deletionMessage.value = bi(`已删除 ${removed.length} 个会话。`, `Deleted ${removed.length} conversation(s).`)
       error.value = failures.join('\n')
       emit('removed', removed)
     }
     dialog.value?.close()
-    try { await store.refreshList() } catch (e) { error.value = `${error.value ? error.value + '\n' : ''}${e instanceof Error ? e.message : '会话列表同步失败，请稍后重试'}` }
-  } catch (e) { error.value = e instanceof Error ? e.message : '操作未确认，请稍后重试或重新进入页面核对。' }
+    try { await store.refreshList() } catch (e) { error.value = `${error.value ? error.value + '\n' : ''}${e instanceof Error ? e.message : bi('会话列表同步失败，请稍后重试', 'Failed to refresh conversation list.')}` }
+  } catch (e) { error.value = e instanceof Error ? e.message : bi('操作未确认，请稍后重试或重新进入页面核对。', 'Action unverified. Please reload and check.') }
   finally { busy.value = false }
 }
 watch(() => route.fullPath, () => { closeMenu(false); closeProjectMenu(false); if (!busy.value) dialog.value?.close() })
@@ -442,41 +447,38 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="history-panel" :class="{ 'is-selecting': selecting, 'is-scrolling': scrolling, 'is-dragging-scrollbar': draggingScrollbar }" aria-label="会话列表" @keydown.esc="selecting ? stopSelection() : emit('close')">
+  <aside class="history-panel" :class="{ 'is-selecting': selecting, 'is-scrolling': scrolling, 'is-dragging-scrollbar': draggingScrollbar }" :aria-label="bi('会话列表', 'Conversations')" @keydown.esc="selecting ? stopSelection() : emit('close')">
     <div class="mobile-drawer-head">
       <div class="mobile-drawer-brand">
         <span class="mobile-drawer-emblem" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none">
-            <ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-28 12 12)" stroke="currentColor" stroke-opacity="0.48" stroke-width="1.4" />
-            <path d="M12 3.2L13.85 10.15L20.8 12L13.85 13.85L12 20.8L10.15 13.85L3.2 12L10.15 10.15L12 3.2Z" fill="currentColor" />
-          </svg>
+          <BrandMark variant="mono" :size="16" />
         </span>
         <b>Siderfolio</b>
-        <span class="mobile-drawer-sub">项目与会话</span>
+        <span class="mobile-drawer-sub">{{ bi('项目与会话', 'Projects & Chats') }}</span>
       </div>
-      <button type="button" class="history-icon-button mobile-drawer-close" aria-label="关闭会话列表" @click="emit('close')">
+      <button type="button" class="history-icon-button mobile-drawer-close" :aria-label="bi('关闭会话列表', 'Close sidebar')" @click="emit('close')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
       </button>
     </div>
     <div class="history-top">
       <Transition name="history-mode">
-        <button v-if="!selecting" key="create" class="new-conversation" :inert="selecting" :disabled="locked || store.loading || store.running || !!store.disconnectedRequest" @click="emit('create')"><span aria-hidden="true">＋</span>{{ store.creating ? '正在准备…' : '新建会话' }}</button>
-        <div v-else key="selection" class="history-selection-heading" :inert="!selecting"><span>选择会话 <small>{{ selected.length ? `已选 ${selected.length} 个` : '' }}</small></span><button ref="selectionExit" class="history-icon-button" :disabled="locked" aria-label="退出多选" data-tooltip="退出多选" @click="stopSelection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button></div>
+        <button v-if="!selecting" key="create" class="new-conversation" :inert="selecting" :disabled="locked || store.loading || store.running || !!store.disconnectedRequest" @click="emit('create')"><span aria-hidden="true">＋</span>{{ store.creating ? bi('正在准备…', 'Preparing…') : bi('新建会话', 'New Chat') }}</button>
+        <div v-else key="selection" class="history-selection-heading" :inert="!selecting"><span>{{ bi('选择会话', 'Select Chats') }} <small>{{ selected.length ? bi(`已选 ${selected.length} 个`, `${selected.length} selected`) : '' }}</small></span><button ref="selectionExit" class="history-icon-button" :disabled="locked" :aria-label="bi('退出多选', 'Exit selection')" :data-tooltip="bi('退出多选', 'Exit selection')" @click="stopSelection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button></div>
       </Transition>
     </div>
     <div class="history-scroll-shell">
-      <div ref="listScroller" class="history-scroll" tabindex="0" aria-label="滚动浏览会话" @scroll.passive="revealScrollbar">
+      <div ref="listScroller" class="history-scroll" tabindex="0" :aria-label="bi('滚动浏览会话', 'Scroll conversations')" @scroll.passive="revealScrollbar">
         <div ref="listContent" class="history-scroll-content">
-          <section v-if="!selecting" class="sidebar-projects" aria-label="科研项目">
+          <section v-if="!selecting" class="sidebar-projects" :aria-label="bi('科研项目', 'Research Projects')">
             <div class="history-list-heading sidebar-projects-head">
               <button type="button" class="sidebar-section-toggle" :aria-expanded="projectsOpen" aria-controls="sidebar-project-list" @click="toggleProjects">
                 <span class="sidebar-section-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></svg>
                 </span>
-                <span class="history-label">项目</span>
+                <span class="history-label">{{ bi('项目', 'Projects') }}</span>
                 <svg class="sidebar-chevron sidebar-section-chevron" :class="{ open: projectsOpen }" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
               </button>
-              <button type="button" class="history-icon-button sidebar-projects-add" :disabled="locked || projectsStore.customProjects.length >= 20" aria-label="新建科研项目" data-tooltip="新建科研项目" @click="openCreateProject">
+              <button type="button" class="history-icon-button sidebar-projects-add" :disabled="locked || projectsStore.customProjects.length >= 20" :aria-label="bi('新建科研项目', 'New project')" :data-tooltip="bi('新建科研项目', 'New research project')" @click="openCreateProject">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
               </button>
             </div>
@@ -497,7 +499,7 @@ onBeforeUnmount(() => {
                         class="sidebar-project-expand"
                         :aria-expanded="!!expandedProjects[project.id]"
                         :aria-controls="`sidebar-project-conversations-${project.id}`"
-                        :aria-label="expandedProjects[project.id] ? `收起「${project.name}」的对话` : `展开「${project.name}」的对话`"
+                        :aria-label="expandedProjects[project.id] ? bi(`收起「${project.name}」的对话`, `Collapse ${project.name}`) : bi(`展开「${project.name}」的对话`, `Expand ${project.name}`)"
                         @click="toggleProjectExpand(project.id)"
                       >
                         <svg class="sidebar-chevron" :class="{ open: !!expandedProjects[project.id] }" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
@@ -518,8 +520,8 @@ onBeforeUnmount(() => {
                         type="button"
                         class="sidebar-project-quick-add"
                         :disabled="locked || store.running || store.loading || !!store.disconnectedRequest || !!startingProjectId"
-                        :aria-label="`在「${project.name}」中新建对话`"
-                        :data-tooltip="`在「${project.name}」中新建对话`"
+                        :aria-label="bi(`在「${project.name}」中新建对话`, `New chat in ${project.name}`)"
+                        :data-tooltip="bi(`在「${project.name}」中新建对话`, `New chat in ${project.name}`)"
                         @click="startProjectChat(project.id)"
                       >
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -528,10 +530,10 @@ onBeforeUnmount(() => {
                         type="button"
                         class="sidebar-project-quick-add"
                         :disabled="locked"
-                        :aria-label="`项目操作：${project.name}`"
+                        :aria-label="bi(`项目操作：${project.name}`, `Project options: ${project.name}`)"
                         aria-haspopup="menu"
                         :aria-expanded="projectMenuId === project.id"
-                        data-tooltip="项目指令、知识、快照与管理"
+                        :data-tooltip="bi('项目指令、知识、快照与管理', 'Instructions, knowledge, snapshots & settings')"
                         @click="openProjectMenu($event, project.id)"
                       >
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
@@ -562,42 +564,42 @@ onBeforeUnmount(() => {
                             class="sidebar-project-chat-more"
                             @click="expandedAllProjects = { ...expandedAllProjects, [project.id]: true }"
                           >
-                            展开全部 {{ projectConversations(project.id).length }} 个对话
+                            {{ bi(`展开全部 ${projectConversations(project.id).length} 个对话`, `Show all ${projectConversations(project.id).length} chats`) }}
                           </button>
                         </div>
                       </div>
                     </div>
                   </div>
-                  <p v-if="!projectsStore.customProjects.length" class="sidebar-project-hint">按课题归类指令、知识与对话</p>
+                  <p v-if="!projectsStore.customProjects.length" class="sidebar-project-hint">{{ bi('按课题归类指令、知识与对话', 'Organize instructions, knowledge & chats') }}</p>
                 </div>
               </div>
             </div>
           </section>
           <div class="history-list-heading">
             <button type="button" class="sidebar-section-toggle sidebar-recent-toggle" :aria-expanded="recentVisible" aria-controls="recent-conversations" :disabled="selecting" @click="toggleRecent">
-              <span class="history-label">最近会话</span>
+              <span class="history-label">{{ bi('最近会话', 'Recent Chats') }}</span>
               <svg class="sidebar-chevron sidebar-section-chevron" :class="{ open: recentVisible }" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
             </button>
-            <Transition name="history-control"><button v-if="store.conversations.length && !selecting" ref="selectionToggle" class="history-icon-button history-manage" :inert="selecting" :disabled="locked" aria-label="多选管理会话" data-tooltip="多选管理会话" @click="enterSelection()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="1.5" /><circle cx="5" cy="12" r="1.5" /><circle cx="5" cy="18" r="1.5" /><path d="M11 6h9M11 12h9M11 18h9" /></svg></button></Transition>
+            <Transition name="history-control"><button v-if="store.conversations.length && !selecting" ref="selectionToggle" class="history-icon-button history-manage" :inert="selecting" :disabled="locked" :aria-label="bi('多选管理会话', 'Manage conversations')" :data-tooltip="bi('多选管理会话', 'Select conversations')" @click="enterSelection()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="1.5" /><circle cx="5" cy="12" r="1.5" /><circle cx="5" cy="18" r="1.5" /><path d="M11 6h9M11 12h9M11 18h9" /></svg></button></Transition>
           </div>
           <p v-if="message" class="sidebar-feedback" role="status">{{ message }}</p>
-          <StatusNotice v-if="error && !dialog?.open" title="会话操作未完成" :message="error" @dismiss="error = ''" />
+          <StatusNotice v-if="error && !dialog?.open" :title="bi('会话操作未完成', 'Conversation Action Incomplete')" :message="error" @dismiss="error = ''" />
           <Transition name="history-mode">
             <div v-show="recentVisible" id="recent-conversations" :inert="!recentVisible">
-              <nav class="conversation-list" aria-label="本地会话">
+              <nav class="conversation-list" :aria-label="bi('本地会话', 'Local conversations')">
             <div v-for="conversation in conversations" :key="conversation.id" class="conversation-row" :class="{selected:selecting ? selected.includes(conversation.id) : store.current?.id===conversation.id}">
-              <div class="conversation-choice-slot" :inert="!selecting" :aria-hidden="!selecting"><input v-model="selected" type="checkbox" :value="conversation.id" :aria-label="`选择会话 ${conversation.title}`" :disabled="locked || !selecting"></div>
+              <div class="conversation-choice-slot" :inert="!selecting" :aria-hidden="!selecting"><input v-model="selected" type="checkbox" :value="conversation.id" :aria-label="bi(`选择会话 ${conversation.title}`, `Select ${conversation.title}`)" :disabled="locked || !selecting"></div>
               <button class="conversation-item" :class="{selected:!selecting && store.current?.id===conversation.id}" :aria-current="!selecting && store.current?.id===conversation.id ? 'page' : undefined" :aria-pressed="selecting ? selected.includes(conversation.id) : undefined" :disabled="locked" data-tooltip-truncated @pointerenter="!selecting && store.prefetch(conversation.id)" @click="chooseConversation(conversation.id)">
-                <span><b data-tooltip-source>{{ conversation.title }}</b><small><span v-if="pins.includes(conversation.id)" class="conversation-pinned">置顶 · </span><span v-if="projectsStore.projectNameFor(conversation.id)" class="conversation-project-tag">{{ projectsStore.projectNameFor(conversation.id) }} · </span>{{ new Date(conversation.updated_at).toLocaleDateString('zh-CN') }}</small></span>
+                <span><b data-tooltip-source>{{ conversation.title }}</b><small><span v-if="pins.includes(conversation.id)" class="conversation-pinned">{{ bi('置顶 · ', 'Pinned · ') }}</span><span v-if="projectsStore.projectNameFor(conversation.id)" class="conversation-project-tag">{{ projectsStore.projectNameFor(conversation.id) }} · </span>{{ new Date(conversation.updated_at).toLocaleDateString(intlLocale) }}</small></span>
               </button>
               <div class="conversation-more-slot" :inert="selecting" :aria-hidden="selecting">
-                <button class="conversation-more" data-tooltip="" :aria-label="`会话操作：${conversation.title}`" aria-haspopup="menu" :aria-expanded="menuId===conversation.id" :disabled="locked || selecting" @click="openMenu($event, conversation.id)">
+                <button class="conversation-more" data-tooltip="" :aria-label="bi(`会话操作：${conversation.title}`, `Chat actions: ${conversation.title}`)" aria-haspopup="menu" :aria-expanded="menuId===conversation.id" :disabled="locked || selecting" @click="openMenu($event, conversation.id)">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
                 </button>
               </div>
             </div>
               </nav>
-              <p v-if="!store.conversations.length" class="small muted empty-history">会话保存在本机，<br>从一个问题开始。</p>
+              <p v-if="!store.conversations.length" class="small muted empty-history">{{ bi('会话保存在本机，', 'Conversations saved locally.') }}<br>{{ bi('从一个问题开始。', 'Start with a question.') }}</p>
             </div>
           </Transition>
         </div>
@@ -606,82 +608,79 @@ onBeforeUnmount(() => {
     </div>
     <div class="history-bottom">
       <Transition name="history-mode">
-        <div v-if="selecting" key="actions" class="history-batch-actions" :inert="!selecting" aria-label="批量管理会话">
-          <button :disabled="locked || !selected.length" @click="pinSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3 7 7-4 1-4 5-2-2-6 6m6-6-3-3 5-4z" /></svg>{{ selectionPinned ? '取消置顶' : '置顶' }}</button>
-          <button :disabled="locked || !selected.length || store.running" @click="archiveSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>归档</button>
-          <button class="selection-delete" :disabled="locked || !selected.length || store.running" aria-label="删除所选会话" @click="deleteSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" /></svg>删除</button>
+        <div v-if="selecting" key="actions" class="history-batch-actions" :inert="!selecting" :aria-label="bi('批量管理会话', 'Batch conversation actions')">
+          <button :disabled="locked || !selected.length" @click="pinSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3 7 7-4 1-4 5-2-2-6 6m6-6-3-3 5-4z" /></svg>{{ selectionPinned ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin') }}</button>
+          <button :disabled="locked || !selected.length || store.running" @click="archiveSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>{{ bi('归档', 'Archive') }}</button>
+          <button class="selection-delete" :disabled="locked || !selected.length || store.running" :aria-label="bi('删除所选会话', 'Delete selected chats')" @click="deleteSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" /></svg>{{ bi('删除', 'Delete') }}</button>
         </div>
         <WorkspaceAccountMenu v-else key="footer" :inert="selecting" @navigate="emit('close')" />
       </Transition>
     </div>
 
     <Teleport to="body">
-      <div v-if="menuTarget" ref="menu" class="conversation-menu" role="menu" aria-label="会话操作" :style="menuPosition" @keydown="menuKey" @focusout="menuBlur">
-        <button role="menuitem" @click="openDialog('rename')"><span aria-hidden="true">✎</span>重命名</button>
-        <button role="menuitem" title="置顶顺序保存在当前浏览器" @click="togglePin"><span aria-hidden="true">↟</span>{{ pins.includes(menuId) ? '取消置顶' : '置顶' }}</button>
-        <button role="menuitem" :disabled="store.running && store.current?.id===menuId" @click="openDialog('assign-project')"><span aria-hidden="true">▤</span>移入科研项目</button>
-        <button role="menuitem" :disabled="store.running && store.current?.id===menuId" @click="archiveOne()"><span aria-hidden="true">⌸</span>归档会话</button>
-        <button role="menuitem" @click="openDialog('export')"><span aria-hidden="true">↓</span>导出会话 JSON</button>
-        <button role="menuitem" @click="startSelection"><span aria-hidden="true">☷</span>多选整理</button>
-        <button role="menuitem" class="danger" :disabled="store.running && store.current?.id===menuId" @click="openDialog('delete')"><span aria-hidden="true">×</span>删除会话</button>
+      <div v-if="menuTarget" ref="menu" class="conversation-menu" role="menu" :aria-label="bi('会话操作', 'Chat actions')" :style="menuPosition" @keydown="menuKey" @focusout="menuBlur">
+        <button role="menuitem" @click="openDialog('rename')"><span aria-hidden="true">✎</span>{{ bi('重命名', 'Rename') }}</button>
+        <button role="menuitem" :title="bi('置顶顺序保存在当前浏览器', 'Pin order is stored locally in this browser')" @click="togglePin"><span aria-hidden="true">↟</span>{{ pins.includes(menuId) ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin') }}</button>
+        <button role="menuitem" :disabled="store.running && store.current?.id===menuId" @click="openDialog('assign-project')"><span aria-hidden="true">▤</span>{{ bi('移入科研项目', 'Move to Project') }}</button>
+        <button role="menuitem" :disabled="store.running && store.current?.id===menuId" @click="archiveOne()"><span aria-hidden="true">⌸</span>{{ bi('归档会话', 'Archive') }}</button>
+        <button role="menuitem" @click="openDialog('export')"><span aria-hidden="true">↓</span>{{ bi('导出会话 JSON', 'Export JSON') }}</button>
+        <button role="menuitem" @click="startSelection"><span aria-hidden="true">☷</span>{{ bi('多选整理', 'Select Multiple') }}</button>
+        <button role="menuitem" class="danger" :disabled="store.running && store.current?.id===menuId" @click="openDialog('delete')"><span aria-hidden="true">×</span>{{ bi('删除会话', 'Delete') }}</button>
       </div>
-      <div v-if="projectMenuTarget" ref="projectMenu" class="conversation-menu" role="menu" :aria-label="`项目操作：${projectMenuTarget.name}`" :style="projectMenuPosition" @keydown="projectMenuKey" @focusout="projectMenuBlur">
-        <button role="menuitem" @click="manageProjectFromMenu('context')"><span aria-hidden="true">✎</span>指令与项目知识</button>
-        <button role="menuitem" @click="manageProjectFromMenu('snapshots')"><span aria-hidden="true">◈</span>快照与复核</button>
-        <button role="menuitem" @click="manageProjectFromMenu('manage')"><span aria-hidden="true">▤</span>会话与备份导出</button>
+      <div v-if="projectMenuTarget" ref="projectMenu" class="conversation-menu" role="menu" :aria-label="bi(`项目操作：${projectMenuTarget.name}`, `Project options: ${projectMenuTarget.name}`)" :style="projectMenuPosition" @keydown="projectMenuKey" @focusout="projectMenuBlur">
+        <button role="menuitem" @click="manageProjectFromMenu('context')"><span aria-hidden="true">✎</span>{{ bi('指令与项目知识', 'Instructions & Knowledge') }}</button>
+        <button role="menuitem" @click="manageProjectFromMenu('snapshots')"><span aria-hidden="true">◈</span>{{ bi('快照与复核', 'Snapshots & Rerun') }}</button>
+        <button role="menuitem" @click="manageProjectFromMenu('manage')"><span aria-hidden="true">▤</span>{{ bi('会话与备份导出', 'Chats & Archive Export') }}</button>
         <div class="conversation-menu-divider" role="separator"></div>
-        <RouterLink role="menuitem" :to="`/projects/${projectMenuTarget.id}/knowledge`" @click="closeProjectMenu(false)"><span aria-hidden="true">⊞</span>本地知识库</RouterLink>
-        <RouterLink role="menuitem" :to="`/projects/${projectMenuTarget.id}/rag`" @click="closeProjectMenu(false)"><span aria-hidden="true">◎</span>文献知识问答</RouterLink>
-        <RouterLink role="menuitem" :to="{ path: '/', query: { project: projectMenuTarget.id, result: 'tables' } }" @click="closeProjectMenu(false)"><span aria-hidden="true">◫</span>数据表与分析</RouterLink>
-        <RouterLink role="menuitem" :to="`/projects/${projectMenuTarget.id}/workflows`" @click="closeProjectMenu(false)"><span aria-hidden="true">▷</span>科研流程</RouterLink>
-        <RouterLink role="menuitem" :to="{ path: '/', query: { project: projectMenuTarget.id, result: 'compute' } }" @click="closeProjectMenu(false)"><span aria-hidden="true">◌</span>N 体计算记录</RouterLink>
-        <RouterLink role="menuitem" :to="`/projects/${projectMenuTarget.id}/overview`" @click="closeProjectMenu(false)"><span aria-hidden="true">☍</span>来源关联</RouterLink>
-        <button role="menuitem" class="danger" @click="manageProjectFromMenu('manage', true)"><span aria-hidden="true">×</span>删除项目</button>
+        <RouterLink role="menuitem" :to="{ path: '/papers', query: { project: projectMenuTarget.id } }" @click="closeProjectMenu(false)"><span aria-hidden="true">❖</span>{{ bi('论文协作', 'Papers') }}</RouterLink>
+        <RouterLink role="menuitem" :to="{ path: '/workbench', query: { project: projectMenuTarget.id, result: 'tables' } }" @click="closeProjectMenu(false)"><span aria-hidden="true">◫</span>{{ bi('数据表与分析', 'Tables & Analysis') }}</RouterLink>
+        <RouterLink role="menuitem" :to="{ path: '/workbench', query: { project: projectMenuTarget.id, result: 'compute' } }" @click="closeProjectMenu(false)"><span aria-hidden="true">◌</span>{{ bi('N 体计算记录', 'N-Body Runs') }}</RouterLink>
+        <button role="menuitem" class="danger" @click="manageProjectFromMenu('manage', true)"><span aria-hidden="true">×</span>{{ bi('删除项目', 'Delete Project') }}</button>
       </div>
     </Teleport>
     <CreateProjectDialog ref="createProjectDialog" :default-start-chat="false" @created="onProjectCreated" />
-    <dialog ref="dialog" class="project-dialog conversation-dialog" :aria-label="action==='rename' ? '重命名会话' : action==='assign-project' ? '移入科研项目' : action==='export' ? '导出会话' : '删除会话'" @cancel="busy && $event.preventDefault()" @close="action=''">
+    <dialog ref="dialog" class="project-dialog conversation-dialog" :aria-label="action==='rename' ? bi('重命名会话', 'Rename chat') : action==='assign-project' ? bi('移入科研项目', 'Move to project') : action==='export' ? bi('导出会话', 'Export chat') : bi('删除会话', 'Delete chat')" @cancel="busy && $event.preventDefault()" @close="action=''">
       <div class="dialog-header">
         <div class="dialog-header-copy">
-          <h2>{{ action==='rename' ? '重命名会话' : action==='assign-project' ? '移入科研项目' : action==='export' ? '导出这份会话？' : `删除 ${targets.length} 个会话？` }}</h2>
+          <h2>{{ action==='rename' ? bi('重命名会话', 'Rename Chat') : action==='assign-project' ? bi('移入科研项目', 'Move to Project') : action==='export' ? bi('导出这份会话？', 'Export this conversation?') : bi(`删除 ${targets.length} 个会话？`, `Delete ${targets.length} conversation(s)?`) }}</h2>
         </div>
-        <button type="button" class="dialog-close" aria-label="关闭" :disabled="busy" @click="closeDialog">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="closeDialog">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
       <form class="project-form" @submit.prevent="execute">
         <template v-if="action==='rename'">
-          <label for="sidebar-conversation-title">会话名称</label>
+          <label for="sidebar-conversation-title">{{ bi('会话名称', 'Title') }}</label>
           <input id="sidebar-conversation-title" v-model="title" maxlength="80" required autofocus :disabled="busy">
         </template>
         <template v-else-if="action==='assign-project'">
           <p class="small muted">{{ targets[0]?.title }}</p>
-          <label for="sidebar-assign-project">选择所属科研项目</label>
+          <label for="sidebar-assign-project">{{ bi('选择所属科研项目', 'Target Project') }}</label>
           <UiSelect
             id="sidebar-assign-project"
             v-model="assignProjectId"
-            aria-label="选择所属科研项目"
+            :aria-label="bi('选择所属科研项目', 'Target Project')"
             :disabled="busy"
             :options="[
-              { value: '', label: '不归属任何课题项目' },
+              { value: '', label: bi('不归属任何课题项目', 'No project (Personal Space)') },
               ...projectsStore.customProjects.map(project => ({ value: project.id, label: project.name })),
             ]"
           />
-          <p v-if="!projectsStore.customProjects.length" class="small muted">尚未创建科研项目，可先点击左侧「项目」旁的 ＋ 创建。</p>
+          <p v-if="!projectsStore.customProjects.length" class="small muted">{{ bi('尚未创建科研项目，可先点击左侧「项目」旁的 ＋ 创建。', 'No research projects yet. Click + beside Projects to create one.') }}</p>
         </template>
         <template v-else-if="action==='export'">
           <p><strong>{{ targets[0]?.title }}</strong></p>
-          <p>将下载包含问题、回答、来源和保存结果的 JSON，可能含私人内容。请核对后自行分享。</p>
-          <p class="small muted">此文件是会话副本；完整课题备份可在项目菜单或「设置 → 数据管理」导出 ZIP 备份包。运行中的会话需等待完成。</p>
+          <p>{{ bi('将下载包含问题、回答、来源和保存结果的 JSON，可能含私人内容。请核对后自行分享。', 'Downloads a JSON containing questions, answers, sources, and saved results. Review before sharing.') }}</p>
+          <p class="small muted">{{ bi('此文件是会话副本；完整课题备份可在项目菜单或「设置 → 数据管理」导出 ZIP 备份包。运行中的会话需等待完成。', 'This file is a single-chat copy; export full project ZIP archives from Project Menu or Settings → Data.') }}</p>
         </template>
         <template v-else>
           <ul><li v-for="target in targets" :key="target.id">{{ target.title }}</li></ul>
-          <p>将删除所选会话及其中的消息，无法在页面撤销。已经保存的项目快照和下载文件保留。</p>
+          <p>{{ bi('将删除所选会话及其中的消息，无法在页面撤销。已经保存的项目快照和下载文件保留。', 'Selected conversations and their messages will be permanently deleted. Saved project snapshots and downloaded files remain.') }}</p>
         </template>
-        <StatusNotice v-if="error" title="会话操作未完成" :message="error" @dismiss="error = ''" />
+        <StatusNotice v-if="error" :title="bi('会话操作未完成', 'Conversation Action Incomplete')" :message="error" @dismiss="error = ''" />
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="closeDialog">取消</button>
-          <button type="submit" :class="action==='delete' ? 'button-danger' : 'button-primary'" :disabled="busy || (action==='rename' && !title.trim())">{{ busy ? '正在处理…' : action==='rename' ? '保存名称' : action==='assign-project' ? '保存归属' : action==='export' ? '确认下载 JSON' : '确认删除' }}</button>
+          <button type="button" :disabled="busy" @click="closeDialog">{{ bi('取消', 'Cancel') }}</button>
+          <button type="submit" :class="action==='delete' ? 'button-danger' : 'button-primary'" :disabled="busy || (action==='rename' && !title.trim())">{{ busy ? bi('正在处理…', 'Processing…') : action==='rename' ? bi('保存名称', 'Save') : action==='assign-project' ? bi('保存归属', 'Move') : action==='export' ? bi('确认下载 JSON', 'Download JSON') : bi('确认删除', 'Delete') }}</button>
         </div>
       </form>
     </dialog>

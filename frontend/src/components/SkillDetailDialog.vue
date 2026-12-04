@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { useI18n } from '../stores/locale'
 import { useSkills } from '../stores/skills'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -7,6 +8,7 @@ import SuccessToast from './SuccessToast.vue'
 type DialogMode = 'manage' | 'skill' | 'tools'
 
 const skillsStore = useSkills()
+const { bi } = useI18n()
 const dialog = ref<HTMLDialogElement | null>(null)
 const isOpen = ref(false)
 const mode = ref<DialogMode>('skill')
@@ -29,9 +31,9 @@ const toolMap = computed(() => {
 })
 
 const dialogTitle = computed(() => {
-  if (mode.value === 'manage') return '科研技能与工具'
-  if (mode.value === 'tools') return '当前可用工具目录'
-  return selectedSkill.value?.title || '技能详情'
+  if (mode.value === 'manage') return bi('科研技能与工具', 'Research Skills & Tools')
+  if (mode.value === 'tools') return bi('当前可用工具目录', 'Approved Tool Directory')
+  return selectedSkill.value?.title || bi('技能详情', 'Skill Details')
 })
 
 async function ensureModalShown() {
@@ -116,22 +118,22 @@ async function toggleSkill(skillId: string, event: Event) {
   if (ok) {
     const item = skillsStore.byId(skillId)
     notice.value = checked
-      ? `已启用技能「${item?.title || skillId}」。`
-      : `已停用技能「${item?.title || skillId}」。`
+      ? bi(`已启用技能「${item?.title || skillId}」。`, `Enabled skill "${item?.title || skillId}".`)
+      : bi(`已停用技能「${item?.title || skillId}」。`, `Disabled skill "${item?.title || skillId}".`)
   }
 }
 
 function sourceLabel(source: string) {
-  if (source === 'external_mcp') return '外部 MCP'
-  if (source === 'local_mcp') return '本地 MCP'
-  return '内置服务'
+  if (source === 'external_mcp') return bi('外部 MCP', 'External MCP')
+  if (source === 'local_mcp') return bi('本地 MCP', 'Local MCP')
+  return bi('内置服务', 'Built-in')
 }
 
 function effectLabel(level: string) {
-  if (level === 'readonly') return '只读查询'
-  if (level === 'external_readonly') return '外发查询 · 需确认'
-  if (level === 'internal_write') return '写入个人库 · 需明确指令'
-  return '生成方案 · 确认后运行'
+  if (level === 'readonly') return bi('只读查询', 'Read-only')
+  if (level === 'external_readonly') return bi('外发查询 · 需确认', 'External · Confirmation Required')
+  if (level === 'internal_write') return bi('写入个人库 · 需明确指令', 'Local Write · Explicit Prompt')
+  return bi('生成方案 · 确认后运行', 'Draft Proposal · Run on Approval')
 }
 
 defineExpose({ openSkill, openTools, openManage, close })
@@ -148,7 +150,7 @@ defineExpose({ openSkill, openTools, openManage, close })
     <SuccessToast v-model:message="notice" />
     <StatusNotice
       v-if="skillsStore.error && isOpen"
-      title="技能设置操作未完成"
+      :title="bi('技能设置操作未完成', 'Skill Action Incomplete')"
       :message="skillsStore.error"
       @dismiss="skillsStore.error = ''"
     />
@@ -159,22 +161,22 @@ defineExpose({ openSkill, openTools, openManage, close })
           v-if="canGoBack"
           type="button"
           class="skill-modal-back"
-          aria-label="返回上一级"
+          :aria-label="bi('返回上一级', 'Back')"
           @click="goBack"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
         </button>
         <h2 id="skill-modal-title">{{ dialogTitle }}</h2>
       </div>
-      <button type="button" class="skill-modal-close" aria-label="关闭" @click="close">×</button>
+      <button type="button" class="skill-modal-close" :aria-label="bi('关闭', 'Close')" @click="close">×</button>
     </header>
 
     <!-- 模式 1：从工作台弹出的技能与工具管理总览 -->
     <div v-if="mode === 'manage'" class="skill-modal-body">
       <section class="skill-modal-card">
         <div class="skill-modal-section-head">
-          <h3>内置科研技能</h3>
-          <span class="ui-pill ui-pill-neutral">已启用 {{ enabledCount }} / {{ skillsStore.skills.length }}</span>
+          <h3>{{ bi('内置科研技能', 'Built-in Research Skills') }}</h3>
+          <span class="ui-pill ui-pill-neutral">{{ bi(`已启用 ${enabledCount} / ${skillsStore.skills.length}`, `${enabledCount} / ${skillsStore.skills.length} active`) }}</span>
         </div>
         <div class="skill-modal-list">
           <div v-for="skill in skillsStore.skills" :key="skill.id" class="skill-modal-row">
@@ -190,7 +192,7 @@ defineExpose({ openSkill, openTools, openManage, close })
                 class="settings-switch"
                 type="checkbox"
                 role="switch"
-                :aria-label="`启用技能 ${skill.title}`"
+                :aria-label="bi(`启用技能 ${skill.title}`, `Toggle ${skill.title}`)"
                 :checked="skill.enabled !== false"
                 :disabled="skillsStore.saving"
                 @change="toggleSkill(skill.id, $event)"
@@ -198,10 +200,10 @@ defineExpose({ openSkill, openTools, openManage, close })
               <button
                 type="button"
                 class="skill-modal-detail-btn"
-                :aria-label="`查看 ${skill.title} 详情`"
+                :aria-label="bi(`查看 ${skill.title} 详情`, `View ${skill.title} details`)"
                 @click="drillToSkill(skill.id)"
               >
-                <span>详情</span>
+                <span>{{ bi('详情', 'Details') }}</span>
                 <span aria-hidden="true">›</span>
               </button>
             </div>
@@ -213,17 +215,17 @@ defineExpose({ openSkill, openTools, openManage, close })
         <div class="skill-modal-row">
           <button type="button" class="skill-modal-row-main" @click="drillToTools">
             <span class="skill-modal-inline-title">
-              <strong>当前获准工具目录</strong>
-              <span class="ui-pill ui-pill-neutral">{{ skillsStore.tools.length }} 项</span>
+              <strong>{{ bi('当前获准工具目录', 'Approved Tool Directory') }}</strong>
+              <span class="ui-pill ui-pill-neutral">{{ skillsStore.tools.length }} {{ bi('项', 'tools') }}</span>
             </span>
             <span class="skill-modal-row-desc">
-              内置工具 {{ builtinToolCount }} 项
-              <template v-if="externalToolCount"> · 外部 MCP {{ externalToolCount }} 项</template>
-              <template v-else> · 外部 MCP 未启用或暂无获准工具</template>
+              {{ bi(`内置工具 ${builtinToolCount} 项`, `${builtinToolCount} built-in`) }}
+              <template v-if="externalToolCount"> · {{ bi(`外部 MCP ${externalToolCount} 项`, `${externalToolCount} external MCP`) }}</template>
+              <template v-else> · {{ bi('外部 MCP 未启用或暂无获准工具', 'no active external MCP tools') }}</template>
             </span>
           </button>
           <button type="button" class="skill-modal-detail-btn" @click="drillToTools">
-            <span>查看全部</span>
+            <span>{{ bi('查看全部', 'View All') }}</span>
             <span aria-hidden="true">›</span>
           </button>
         </div>
@@ -232,8 +234,8 @@ defineExpose({ openSkill, openTools, openManage, close })
 
     <!-- 模式 2：单个技能详情 -->
     <div v-else-if="mode === 'skill'" class="skill-modal-body">
-      <p v-if="skillsStore.loading && !selectedSkill" class="small muted" role="status">正在读取技能详情…</p>
-      <p v-else-if="!selectedSkill" class="small muted">未找到该技能。</p>
+      <p v-if="skillsStore.loading && !selectedSkill" class="small muted" role="status">{{ bi('正在读取技能详情…', 'Loading skill details…') }}</p>
+      <p v-else-if="!selectedSkill" class="small muted">{{ bi('未找到该技能。', 'Skill not found.') }}</p>
       <template v-else>
         <div class="skill-modal-summary-bar">
           <div class="ui-pill-list">
@@ -243,17 +245,17 @@ defineExpose({ openSkill, openTools, openManage, close })
               :class="selectedSkill.required_tools_available ? 'ui-pill-success' : 'ui-pill-warning'"
             >
               <span class="ui-dot" aria-hidden="true" />
-              {{ selectedSkill.required_tools_available ? '工具就绪' : '部分工具受限' }}
+              {{ selectedSkill.required_tools_available ? bi('工具就绪', 'Tools Ready') : bi('部分工具受限', 'Limited Tools') }}
             </span>
             <span class="ui-pill ui-pill-neutral">SHA-256 {{ selectedSkill.content_sha256.slice(0, 12) }}</span>
           </div>
           <label class="skill-modal-toggle-label">
-            <span>{{ selectedSkill.enabled !== false ? '已启用' : '已停用' }}</span>
+            <span>{{ selectedSkill.enabled !== false ? bi('已启用', 'Enabled') : bi('已停用', 'Disabled') }}</span>
             <input
               class="settings-switch"
               type="checkbox"
               role="switch"
-              :aria-label="`启用技能 ${selectedSkill.title}`"
+              :aria-label="bi(`启用技能 ${selectedSkill.title}`, `Toggle ${selectedSkill.title}`)"
               :checked="selectedSkill.enabled !== false"
               :disabled="skillsStore.saving"
               @change="toggleSkill(selectedSkill.id, $event)"
@@ -265,15 +267,15 @@ defineExpose({ openSkill, openTools, openManage, close })
 
         <dl class="skill-modal-dl">
           <div v-if="selectedSkill.delivery_summary" class="skill-modal-card">
-            <dt>预期交付</dt>
+            <dt>{{ bi('预期交付', 'Expected Deliverables') }}</dt>
             <dd>{{ selectedSkill.delivery_summary }}</dd>
           </div>
           <div v-if="selectedSkill.boundaries" class="skill-modal-card">
-            <dt>安全与科学边界</dt>
+            <dt>{{ bi('安全与科学边界', 'Safety & Scientific Boundaries') }}</dt>
             <dd>{{ selectedSkill.boundaries }}</dd>
           </div>
           <div class="skill-modal-card">
-            <dt>所需工具</dt>
+            <dt>{{ bi('所需工具', 'Required Tools') }}</dt>
             <dd>
               <div class="skill-modal-tool-chips">
                 <span v-for="toolId in selectedSkill.allowed_tools" :key="toolId" class="skill-modal-tool-chip">
@@ -282,12 +284,12 @@ defineExpose({ openSkill, openTools, openManage, close })
                 </span>
               </div>
               <p v-if="selectedSkill.unavailable_tools?.length" class="small muted" style="margin: 8px 0 0;">
-                暂不可用：{{ selectedSkill.unavailable_tools.join('、') }}
+                {{ bi('暂不可用：', 'Unavailable: ') }}{{ selectedSkill.unavailable_tools.join('、') }}
               </p>
             </dd>
           </div>
           <div v-if="selectedSkill.example_prompts?.length" class="skill-modal-card">
-            <dt>适用提问示例</dt>
+            <dt>{{ bi('适用提问示例', 'Example Prompts') }}</dt>
             <dd>
               <ul class="skill-modal-examples">
                 <li v-for="prompt in selectedSkill.example_prompts" :key="prompt">{{ prompt }}</li>
@@ -297,7 +299,7 @@ defineExpose({ openSkill, openTools, openManage, close })
         </dl>
 
         <p class="skill-modal-footnote">
-          技能标识 <code>{{ selectedSkill.id }}</code> · 正文仅在命中当轮后载入，无法覆盖系统权限或扩大工具范围。
+          {{ bi('技能标识', 'Skill ID') }} <code>{{ selectedSkill.id }}</code> · {{ bi('正文仅在命中当轮后载入，无法覆盖系统权限或扩大工具范围。', 'Loaded per turn upon match; cannot override system permissions or expand tools.') }}
         </p>
       </template>
     </div>
@@ -306,14 +308,14 @@ defineExpose({ openSkill, openTools, openManage, close })
     <div v-else class="skill-modal-body">
       <div class="skill-modal-summary-bar">
         <span class="small muted">
-          共 {{ skillsStore.tools.length }} 项获准工具（内置工具 {{ builtinToolCount }} 项<template v-if="externalToolCount">，外部 MCP {{ externalToolCount }} 项</template>）
+          {{ bi(`共 ${skillsStore.tools.length} 项获准工具（内置工具 ${builtinToolCount} 项`, `${skillsStore.tools.length} approved tools (${builtinToolCount} built-in`) }}<template v-if="externalToolCount">{{ bi(`，外部 MCP ${externalToolCount} 项`, `, ${externalToolCount} external MCP`) }}</template>)
         </span>
         <span v-if="skillsStore.toolManifestSha256" class="ui-pill ui-pill-mono">
-          清单 {{ skillsStore.toolManifestSha256.slice(0, 12) }}
+          {{ bi('清单', 'Manifest') }} {{ skillsStore.toolManifestSha256.slice(0, 12) }}
         </span>
       </div>
 
-      <p v-if="!skillsStore.tools.length" class="small muted" role="status">正在读取工具目录…</p>
+      <p v-if="!skillsStore.tools.length" class="small muted" role="status">{{ bi('正在读取工具目录…', 'Loading tool directory…') }}</p>
 
       <div v-else class="skill-modal-tools-list">
         <article v-for="tool in skillsStore.tools" :key="tool.tool_id" class="skill-modal-card skill-modal-tool-card">
@@ -335,17 +337,17 @@ defineExpose({ openSkill, openTools, openManage, close })
             </div>
           </div>
           <div class="skill-modal-tool-meta">
-            <span>每轮预算上限 {{ tool.max_calls_per_turn }} 次</span>
-            <span v-if="tool.protocol_version">· 协议 <code>{{ tool.protocol_version }}</code></span>
+            <span>{{ bi(`每轮预算上限 ${tool.max_calls_per_turn} 次`, `Max ${tool.max_calls_per_turn} calls/turn`) }}</span>
+            <span v-if="tool.protocol_version">· {{ bi('协议', 'Protocol') }} <code>{{ tool.protocol_version }}</code></span>
             <span v-if="tool.availability_conditions?.length">
-              · {{ tool.availability_conditions.join('；') }}
+              · {{ tool.availability_conditions.join('; ') }}
             </span>
           </div>
         </article>
       </div>
 
       <p class="skill-modal-footnote">
-        模型看到的工具定义与实际执行白名单来自同一份服务端目录；技能正文与外部返回数据均无法扩大授权。
+        {{ bi('模型看到的工具定义与实际执行白名单来自同一份服务端目录；技能正文与外部返回数据均无法扩大授权。', 'Tool definitions and execution allowlists come from the same server manifest.') }}
       </p>
     </div>
   </dialog>

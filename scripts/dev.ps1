@@ -1,10 +1,10 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Update', 'Start', 'Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'BuildPlot', 'Config')]
+    [ValidateSet('Update', 'Start', 'Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'BuildPlot', 'Config')]
     [string]$Action = 'Update',
-    [ValidateSet('frontend', 'backend', 'postgres', 'compute-worker', 'ollama', 'plot-executor')]
+    [ValidateSet('frontend', 'backend', 'postgres', 'compute-worker', 'latex-compiler', 'ollama', 'plot-executor')]
     [string]$Service,
-    [ValidateSet('frontend', 'backend', 'compute-worker', 'plot-executor')]
+    [ValidateSet('frontend', 'backend', 'compute-worker', 'latex-compiler', 'plot-executor')]
     [string[]]$Rebuild = @(),
     [ValidateSet('python', 'gnuplot', 'executor')]
     [string[]]$PlotImage = @('python', 'gnuplot', 'executor')
@@ -247,7 +247,7 @@ try {
         foreach ($id in $networks) { Confirm-DevResource 'network' $id }
     }
 
-    if ($Action -in @('Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs') -and
+    if ($Action -in @('Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers') -and
         -not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
         throw 'No configured development stack. Run scripts/dev.ps1 -Action Start first.'
     }
@@ -300,6 +300,7 @@ try {
     $env:ASTRO_DEV_FRONTEND_KEY = 'config'
     $env:ASTRO_DEV_WORKER_KEY = 'config'
     $env:ASTRO_DEV_EXECUTOR_KEY = 'config'
+    $env:ASTRO_DEV_LATEX_KEY = 'config'
 
     $composeArgs = @('compose', '--project-name', $projectName, '--project-directory', $repo,
         '-f', (Join-Path $repo 'compose.dev.yaml'), '--profile', 'compute', '--profile', 'ollama', '--profile', 'plotting')
@@ -338,6 +339,8 @@ try {
     $env:ASTRO_DEV_EXECUTOR_KEY = Get-InputKey ($backendPaths + $executorPaths +
         @('src/astroagent/__init__.py', 'src/astroagent/errors.py', 'src/astroagent/conversations.py',
             'src/astroagent/local_model_client.py')) $effective.services.'plot-executor'.build
+    $env:ASTRO_DEV_LATEX_KEY = Get-InputKey @('containers/latex/Dockerfile', 'containers/latex/texmf.cnf',
+        'src/astroagent/latex_diagnostics.py', 'src/astroagent/latex_worker.py') $effective.services.'latex-compiler'.build
 
     switch ($Action) {
         'Status' { Invoke-DevCompose @('ps', '-a'); Write-Host "Preview: $preview"; return }
@@ -371,6 +374,14 @@ try {
             }
             Invoke-DevCompose @('exec', '-T', 'backend', 'python', '-m', 'astroagent.identity_cli',
                 'install-catalogs', '--expect-database', 'astroagent_dev')
+            return
+        }
+        'InitPapers' {
+            if ((Invoke-DevSql 'SELECT current_database()') -ne 'astroagent_dev') {
+                throw 'Paper collaboration migration requires the verified astroagent_dev database.'
+            }
+            Invoke-DevCompose @('exec', '-T', 'backend', 'python', '-m', 'astroagent.identity_cli',
+                'install-papers', '--expect-database', 'astroagent_dev')
             return
         }
         'InitCompute' {
@@ -411,7 +422,8 @@ try {
         }
         Invoke-DevCompose @('run', '--rm', '--no-deps', 'backend', '-m', 'astroagent.identity_cli', 'initialize')
     }
-    $services = @('backend', 'frontend')
+    $services = @('backend', 'frontend', 'latex-compiler')
+    Ensure-DevImage 'latex-compiler' "astroagent-dev-latex:$env:ASTRO_DEV_LATEX_KEY"
     if ($compute -eq '1') {
         if ((Invoke-DevSql "SELECT to_regclass('public.compute_tasks') IS NOT NULL") -ne 't') {
             throw 'Run scripts/dev.ps1 -Action InitCompute before enabling the development worker.'

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
 import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
 import type {
   CatalogDetail,
@@ -11,10 +10,13 @@ import type {
   CatalogRegionItem,
   CatalogRegionSearch,
 } from '../api/catalogs'
-import { useProjects } from '../stores/projects'
+import { useI18n } from '../stores/locale'
+import CatalogConversationTarget, { type ConversationDeliveryTarget, type CopiedConversationTarget } from './CatalogConversationTarget.vue'
 import CatalogPicker from './CatalogPicker.vue'
 import CatalogPreview from './CatalogPreview.vue'
 import UiSelect from './UiSelect.vue'
+
+const { bi, intlLocale } = useI18n()
 
 interface ProjectBucket {
   id: string
@@ -35,12 +37,14 @@ const props = withDefaults(
     initialRegion?: CatalogRegionSearch | null
     initialMatch?: CatalogMatchRequest | null
     preferredProjectId?: string
+    preferredConversationId?: string
     workbench?: boolean
   }>(),
   {
     initialRegion: null,
     initialMatch: null,
     preferredProjectId: '',
+    preferredConversationId: '',
     workbench: false,
   },
 )
@@ -49,7 +53,7 @@ const emit = defineEmits<{
   error: [unknown]
   notice: [string]
   selectionChange: [ids: string[]]
-  copied: [{ projectId: string; datasetId: string }]
+  copied: [{ projectId: string; conversationId: string; datasetId: string }]
 }>()
 
 const busy = ref(false)
@@ -57,12 +61,12 @@ const selectedEntries = ref<CatalogEntry[]>([])
 const sky = reactive({ ra: '', dec: '', radius: '10' })
 const regionEntries = reactive<Record<string, CatalogEntry>>({})
 const regional = ref<CatalogRegionItem[]>([])
-const statusLabels = {
-  success: '查询完成',
-  unavailable: '星表版本不可用',
-  invalid_coordinates: '星表未登记坐标',
-  timeout: '查询超时',
-}
+const statusLabels = computed(() => ({
+  success: bi('查询完成', 'Done'),
+  unavailable: bi('星表版本不可用', 'Catalog version unavailable'),
+  invalid_coordinates: bi('星表未登记坐标', 'Coordinates not registered'),
+  timeout: bi('查询超时', 'Query timed out'),
+}))
 const match = reactive({ radius: 2, useCone: false })
 const radiusPresets = [1, 2, 5, 10] as const
 const coneRadiusPresets = ['3', '10', '30'] as const
@@ -78,10 +82,7 @@ const activeMatch = ref<CatalogMatchRequest | null>(null)
 const matchPolicies = ref<{ download: boolean; copy: boolean } | null>(null)
 const format = ref<CatalogFormat>('ecsv')
 const formatOptions = CATALOG_EXPORT_OPTIONS
-const targetProject = ref('')
-const copiedProject = ref('')
-const copiedTable = ref('')
-const projects = useProjects()
+const copiedTarget = ref<CopiedConversationTarget | null>(null)
 
 const allEntries = computed(() => [
   ...new Map([...props.entries, ...selectedEntries.value].map(entry => [entry.id, entry])).values(),
@@ -94,27 +95,32 @@ const projectBuckets = computed<ProjectBucket[]>(() => {
     if (existing) existing.items.push(entry)
     else byGroup.set(entry.group_id, { id: entry.group_id, name: entry.group_name, items: [entry] })
   }
-  return [...byGroup.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+  return [...byGroup.values()].sort((a, b) => a.name.localeCompare(b.name, intlLocale.value))
 })
 
 const pairableProjects = computed(() => projectBuckets.value.filter(bucket => bucket.items.length >= 2))
 const regionProjectOptions = computed(() =>
   projectBuckets.value.map(bucket => ({
     value: bucket.id,
-    label: `${bucket.name}（${Math.min(bucket.items.length, 4)} 张星表）`,
+    label: bi(
+      `${bucket.name}（${Math.min(bucket.items.length, 4)} 张星表）`,
+      `${bucket.name} (${Math.min(bucket.items.length, 4)} catalogs)`,
+    ),
   })),
 )
 const pairProjectOptions = computed(() =>
   pairableProjects.value.map(bucket => ({
     value: bucket.id,
-    label: `${bucket.name}（${bucket.items.length} 张星表）`,
+    label: bi(
+      `${bucket.name}（${bucket.items.length} 张星表）`,
+      `${bucket.name} (${bucket.items.length} catalogs)`,
+    ),
   })),
 )
 const activeRegionProjectId = computed(() => {
   const matched = projectBuckets.value.find(bucket => isProjectRegionActive(bucket))
   return matched?.id || ''
 })
-const projectOptions = computed(() => projects.copyProjectOptions)
 const selectedRegionList = computed(() => Object.values(regionEntries))
 const selectedRegionIds = computed(() => Object.keys(regionEntries))
 const selectedRegionCount = computed(() => selectedRegionIds.value.length)
@@ -193,27 +199,8 @@ watch(
   { immediate: true },
 )
 
-watch(
-  [() => projects.projects, () => left.detail?.entry.group_name, () => right.detail?.entry.group_name, () => projects.defaultProjectId, () => projects.activeCustomProjectId],
-  ([list, leftGroup, rightGroup, defaultId, activeCustom]) => {
-    if (!list.length) return
-    const preferredName = leftGroup || rightGroup
-    const matched = preferredName
-      ? list.find(project => project.name.trim().toLowerCase() === preferredName.trim().toLowerCase())
-      : undefined
-    if (matched) {
-      targetProject.value = matched.id
-      return
-    }
-    if (!targetProject.value || !list.some(project => project.id === targetProject.value)) {
-      targetProject.value = activeCustom || defaultId || list[0]?.id || ''
-    }
-  },
-  { immediate: true },
-)
-
 function cone() {
-  if ([sky.ra, sky.dec, sky.radius].some(value => value === '')) throw new Error('请填写完整的天区中心与半径。')
+  if ([sky.ra, sky.dec, sky.radius].some(value => value === '')) throw new Error(bi('请填写完整的天区中心与半径。', 'Enter full sky center and radius.'))
   return { ra_deg: Number(sky.ra), dec_deg: Number(sky.dec), radius_deg: Number(sky.radius) / 60 }
 }
 
@@ -246,7 +233,7 @@ function selectRegion(id: string) {
   if (!entry) return
   if (regionEntries[id]) return
   if (Object.keys(regionEntries).length >= 4) {
-    emit('notice', '单次跨库天区查询最多选择 4 张星表。')
+    emit('notice', bi('单次跨库天区查询最多选择 4 张星表。', 'Cross-catalog sky search supports up to 4 catalogs at once.'))
     return
   }
   regionEntries[id] = entry
@@ -389,21 +376,24 @@ function runMatch(offset = 0, keepQuery = false, initial?: CatalogMatchRequest) 
       download: policies.every(policy => policy?.allow_download),
       copy: policies.every(policy => policy?.allow_copy),
     }
-    if (matchPolicies.value.copy) await projects.loadWithDefault()
+    copiedTarget.value = null
   })
 }
 
-function deliver(action: 'download' | 'copy') {
+function deliver(action: 'download' | 'copy', target?: ConversationDeliveryTarget) {
   return perform(async () => {
     if (!activeMatch.value) return
     if (action === 'download') {
       await catalogsApi.downloadMatch(activeMatch.value, format.value)
-    } else {
-      const dataset = await catalogsApi.copyMatch(activeMatch.value, targetProject.value)
-      copiedProject.value = targetProject.value
-      copiedTable.value = dataset.id
-      emit('copied', { projectId: targetProject.value, datasetId: dataset.id })
-      emit('notice', '匹配结果已保存到项目数据表。')
+    } else if (target) {
+      const dataset = await catalogsApi.copyMatch(activeMatch.value, target.projectId, target.conversationId)
+      copiedTarget.value = {
+        projectId: target.projectId,
+        conversationId: target.conversationId,
+        datasetId: dataset.id,
+      }
+      emit('copied', copiedTarget.value)
+      emit('notice', bi(`匹配结果已送入对话「${target.conversationTitle}」。`, `Match results sent to "${target.conversationTitle}".`))
     }
   })
 }
@@ -415,7 +405,7 @@ function submitBulkMatch() {
       side.selection = { descending: false, offset: 0, page_size: 50, ...side.selection, row_limit: 250000 }
     }
     await catalogsApi.submitTask({ kind: 'match', match, format: format.value })
-    emit('notice', '已提交匹配任务，可在任务中心查看进度和下载结果。')
+    emit('notice', bi('已提交匹配任务，可在任务中心查看进度和下载结果。', 'Match task submitted; track progress and download results in Task Center.'))
   })
 }
 
@@ -455,7 +445,7 @@ watch(
     regional.value = []
     result.value = null
     activeMatch.value = null
-    copiedProject.value = ''
+    copiedTarget.value = null
   },
 )
 
@@ -520,12 +510,12 @@ onMounted(async () => {
 <template>
   <section
     :class="workbench ? 'catalog-workbench cmp-wb' : 'ui-card catalog-card cmp-embedded'"
-    :aria-label="mode === 'region' ? '跨库天区查询' : '星表交叉匹配'"
+    :aria-label="mode === 'region' ? bi('跨库天区查询', 'Cross-Catalog Sky Query') : bi('星表交叉匹配', 'Catalog Cross-Match')"
     :aria-busy="busy"
   >
     <div v-if="!allEntries.length" class="catalog-wb-empty-canvas">
       <p class="ui-empty-inline">
-        当前天文数据库尚无已发布的星表，请联系管理员导入星表。
+        {{ bi('当前天文数据库尚无已发布的星表，请联系管理员导入星表。', 'No published catalogs in archive yet. Ask an administrator to import one.') }}
       </p>
     </div>
 
@@ -534,7 +524,7 @@ onMounted(async () => {
       <form class="cmp-region-config" @submit.prevent="runRegion()">
         <div class="cmp-config-section">
           <div class="cmp-config-head">
-            <h3>选择查询星表</h3>
+            <h3>{{ bi('选择查询星表', 'Select Catalogs') }}</h3>
             <div class="cmp-config-head-right">
               <span class="ui-pill ui-pill-neutral">{{ selectedRegionCount }} / 4</span>
               <button
@@ -544,21 +534,21 @@ onMounted(async () => {
                 :disabled="busy"
                 @click="clearRegionEntries"
               >
-                清空
+                {{ bi('清空', 'Clear') }}
               </button>
             </div>
           </div>
 
           <label v-if="regionProjectOptions.length" class="cmp-project-select-row">
-            <span class="cmp-helper-label">按分类一键带入</span>
+            <span class="cmp-helper-label">{{ bi('按分类一键带入', 'Quick-fill by group') }}</span>
             <UiSelect
               :model-value="activeRegionProjectId"
               :options="regionProjectOptions"
               variant="compact"
               full-width
               :disabled="busy"
-              aria-label="按分类一键带入星表"
-              placeholder="选择数据分类并带入其星表…"
+              :aria-label="bi('按分类一键带入星表', 'Quick-fill catalogs by group')"
+              :placeholder="bi('选择数据分类并带入其星表…', 'Select group to load its catalogs…')"
               @update:model-value="selectProjectByIdForRegion"
             />
           </label>
@@ -571,8 +561,8 @@ onMounted(async () => {
             :disabled-ids="selectedRegionIds"
             :disabled="busy || selectedRegionCount >= 4"
             keep-open-on-select
-            aria-label="添加查询星表"
-            :placeholder="selectedRegionCount >= 4 ? '已达到单次 4 张星表上限' : '从全部分类中添加单张星表…'"
+            :aria-label="bi('添加查询星表', 'Add catalog to search')"
+            :placeholder="selectedRegionCount >= 4 ? bi('已达到单次 4 张星表上限', 'Max 4 catalogs per query reached') : bi('从全部分类中添加单张星表…', 'Add a catalog from any group…')"
             @update:model-value="selectRegion"
           />
 
@@ -591,7 +581,7 @@ onMounted(async () => {
               <button
                 type="button"
                 class="cmp-remove-icon"
-                :aria-label="`移除 ${entry.name}`"
+                :aria-label="bi(`移除 ${entry.name}`, `Remove ${entry.name}`)"
                 :disabled="busy"
                 @click="delete regionEntries[entry.id]"
               >
@@ -600,17 +590,17 @@ onMounted(async () => {
             </li>
           </ul>
           <p v-else class="ui-empty-inline">
-            点击上方分类一键带入，或在左侧目录直接点选星表加入检索。
+            {{ bi('点击上方分类一键带入，或在左侧目录直接点选星表加入检索。', 'Quick-fill by group above, or click catalogs in the left directory to add them.') }}
           </p>
         </div>
 
         <div class="cmp-config-section">
           <div class="cmp-config-head">
-            <h3>统一天区圆锥（ICRS）</h3>
+            <h3>{{ bi('统一天区圆锥（ICRS）', 'Unified Sky Cone (ICRS)') }}</h3>
           </div>
 
           <div v-if="detectedCenters.length" class="cmp-center-presets">
-            <span class="cmp-helper-label">识别中心</span>
+            <span class="cmp-helper-label">{{ bi('识别中心', 'Detected Centers') }}</span>
             <button
               v-for="preset in detectedCenters"
               :key="`${preset.ra},${preset.dec}`"
@@ -625,21 +615,21 @@ onMounted(async () => {
 
           <div class="cmp-cone-grid">
             <label>
-              <span>中心赤经 (°)</span>
-              <input v-model="sky.ra" inputmode="decimal" placeholder="如 132.83" required />
+              <span>{{ bi('中心赤经 (°)', 'Center RA (deg)') }}</span>
+              <input v-model="sky.ra" inputmode="decimal" :placeholder="bi('如 132.83', 'e.g. 132.83')" required />
             </label>
             <label>
-              <span>中心赤纬 (°)</span>
-              <input v-model="sky.dec" inputmode="decimal" placeholder="如 11.82" required />
+              <span>{{ bi('中心赤纬 (°)', 'Center Dec (deg)') }}</span>
+              <input v-model="sky.dec" inputmode="decimal" :placeholder="bi('如 11.82', 'e.g. 11.82')" required />
             </label>
             <label class="cmp-cone-radius-field">
-              <span>检索半径 (角分)</span>
-              <input v-model="sky.radius" inputmode="decimal" placeholder="如 10" required />
+              <span>{{ bi('检索半径 (角分)', 'Radius (arcmin)') }}</span>
+              <input v-model="sky.radius" inputmode="decimal" :placeholder="bi('如 10', 'e.g. 10')" required />
             </label>
           </div>
 
-          <div class="cmp-radius-presets" role="group" aria-label="常用半径">
-            <span class="cmp-helper-label">常用半径</span>
+          <div class="cmp-radius-presets" role="group" :aria-label="bi('常用半径', 'Common radii')">
+            <span class="cmp-helper-label">{{ bi('常用半径', 'Quick radii') }}</span>
             <button
               v-for="r in coneRadiusPresets"
               :key="r"
@@ -659,20 +649,20 @@ onMounted(async () => {
             class="button-primary cmp-submit-full"
             :disabled="busy || !selectedRegionCount"
           >
-            {{ busy ? '正在检索天区…' : `查询天区（${selectedRegionCount} 张星表）` }}
+            {{ busy ? bi('正在检索天区…', 'Searching Sky…') : bi(`查询天区（${selectedRegionCount} 张星表）`, `Search Sky (${selectedRegionCount} catalogs)`) }}
           </button>
         </div>
       </form>
 
-      <section class="cmp-region-results" aria-label="跨库天区检索结果">
+      <section class="cmp-region-results" :aria-label="bi('跨库天区检索结果', 'Cross-Catalog Sky Results')">
         <header class="sql-wb-results-bar">
           <div class="ui-pill-list" aria-live="polite">
-            <strong class="sql-wb-results-title">跨库检索结果</strong>
+            <strong class="sql-wb-results-title">{{ bi('跨库检索结果', 'Cross-Catalog Results') }}</strong>
             <template v-if="regional.length">
-              <span class="ui-pill ui-pill-success">总命中 {{ totalRegionHits }} 行</span>
-              <span class="ui-pill ui-pill-neutral">{{ regional.length }} 张星表</span>
+              <span class="ui-pill ui-pill-success">{{ bi(`总命中 ${totalRegionHits} 行`, `${totalRegionHits} total rows`) }}</span>
+              <span class="ui-pill ui-pill-neutral">{{ bi(`${regional.length} 张星表`, `${regional.length} catalogs`) }}</span>
             </template>
-            <span v-else class="sql-wb-idle-note">按统一 ICRS 坐标并行检索，每表预览前 50 行</span>
+            <span v-else class="sql-wb-idle-note">{{ bi('按统一 ICRS 坐标并行检索，每表预览前 50 行', 'Queries all selected tables in ICRS in parallel (50-row preview each)') }}</span>
           </div>
         </header>
 
@@ -690,27 +680,27 @@ onMounted(async () => {
                   <span v-if="regionEntries[entry.reference.catalog_id]" class="ui-pill ui-pill-accent">
                     {{ regionEntries[entry.reference.catalog_id].group_name }}
                   </span>
-                  <h4>{{ regionEntries[entry.reference.catalog_id]?.name || '星表' }}</h4>
+                  <h4>{{ regionEntries[entry.reference.catalog_id]?.name || bi('星表', 'Catalog') }}</h4>
                   <code v-if="regionEntries[entry.reference.catalog_id]">
                     cat.{{ regionEntries[entry.reference.catalog_id].key }}
                   </code>
                 </div>
                 <span class="ui-pill" :class="entry.result ? 'ui-pill-success' : 'ui-pill-warning'">
-                  {{ entry.result ? `命中 ${entry.result.total_rows} 行${entry.result.truncated ? ' · 预览前 50 行' : ''}` : statusLabels[entry.status] }}
+                  {{ entry.result ? bi(`命中 ${entry.result.total_rows} 行${entry.result.truncated ? ' · 预览前 50 行' : ''}`, `${entry.result.total_rows} matched${entry.result.truncated ? ' · top 50 shown' : ''}`) : statusLabels[entry.status] }}
                 </span>
               </div>
               <CatalogPreview
                 v-if="entry.result"
                 :rows="entry.result.rows"
                 :columns="entry.result.columns"
-                label="天区查询结果"
+                :label="bi('天区查询结果', 'Sky Search Results')"
               />
             </article>
           </template>
 
           <div v-else class="sql-wb-ready-state">
             <p class="ui-empty-inline">
-              在左侧按数据分类选入 1–4 张星表并设置 ICRS 中心坐标，点击「查询天区」即可并行比对各星表的天区覆盖结果。
+              {{ bi('在左侧按数据分类选入 1–4 张星表并设置 ICRS 中心坐标，点击「查询天区」即可并行比对各星表的天区覆盖结果。', 'Pick 1–4 catalogs on the left, set an ICRS cone, and click "Search Sky" to compare sky coverage across tables.') }}
             </p>
           </div>
         </div>
@@ -721,18 +711,18 @@ onMounted(async () => {
     <div v-else class="cmp-match-layout">
       <form class="cmp-match-deck" @submit.prevent="runMatch()">
         <div v-if="pairProjectOptions.length" class="cmp-pair-bar">
-          <span class="cmp-helper-label">同分类一键配对</span>
+          <span class="cmp-helper-label">{{ bi('同分类一键配对', 'Pair within group') }}</span>
           <UiSelect
             class="cmp-pair-select"
             :model-value="activePairedProjectId"
             :options="pairProjectOptions"
             variant="compact"
             :disabled="busy"
-            aria-label="选择分类并一键配对两张星表"
-            placeholder="选择含 2 张以上星表的分类自动填入 A / B…"
+            :aria-label="bi('选择分类并一键配对两张星表', 'Select group to pair two catalogs')"
+            :placeholder="bi('选择含 2 张以上星表的分类自动填入 A / B…', 'Pick a group with 2+ catalogs to fill A & B…')"
             @update:model-value="pairProjectById"
           />
-          <span class="cmp-pair-hint">亦可直接点击左侧目录星表或下方选择器自由跨分类组合</span>
+          <span class="cmp-pair-hint">{{ bi('亦可直接点击左侧目录星表或下方选择器自由跨分类组合', 'Or click entries in the sidebar / pickers below to pair across groups') }}</span>
         </div>
 
         <div class="cmp-match-sides">
@@ -740,10 +730,10 @@ onMounted(async () => {
             <div class="cmp-side-head">
               <span class="cmp-side-title">
                 <span class="ui-pill ui-pill-accent">A</span>
-                <strong>星表 A</strong>
+                <strong>{{ bi('星表 A', 'Catalog A') }}</strong>
               </span>
               <span v-if="left.detail" class="cmp-side-meta">
-                {{ left.detail.data.row_count }} 行
+                {{ bi(`${left.detail.data.row_count} 行`, `${left.detail.data.row_count} rows`) }}
                 <template v-if="left.detail.data.coordinates"> · {{ left.detail.data.coordinates.frame.toUpperCase() }}</template>
               </span>
             </div>
@@ -753,42 +743,42 @@ onMounted(async () => {
               :entries="allEntries"
               :prefer-project-id="right.detail?.entry.group_id || preferredProjectId"
               :disabled="busy"
-              aria-label="选择星表 A"
-              placeholder="按分类选择星表 A…"
+              :aria-label="bi('选择星表 A', 'Select Catalog A')"
+              :placeholder="bi('按分类选择星表 A…', 'Select Catalog A by group…')"
               @update:model-value="id => loadSide(left, id)"
             />
 
             <template v-if="left.detail">
               <div v-if="left.detail.data.coordinates" class="cmp-side-cols">
                 <label>
-                  <span>版本</span>
+                  <span>{{ bi('版本', 'Version') }}</span>
                   <UiSelect
                     :model-value="left.version"
-                    :options="left.detail.versions.map(version => ({ value: version, label: `第 ${version} 版` }))"
+                    :options="left.detail.versions.map(version => ({ value: version, label: bi(`第 ${version} 版`, `v${version}`) }))"
                     variant="compact"
-                    aria-label="星表 A 版本"
+                    :aria-label="bi('星表 A 版本', 'Catalog A version')"
                     :disabled="busy"
                     @update:model-value="version => loadSide(left, left.id, version)"
                   />
                 </label>
                 <label>
-                  <span>经度列</span>
-                  <UiSelect v-model="left.longitude" :options="coordOptions(left)" variant="compact" aria-label="星表 A 经度列" />
+                  <span>{{ bi('经度列', 'Longitude') }}</span>
+                  <UiSelect v-model="left.longitude" :options="coordOptions(left)" variant="compact" :aria-label="bi('星表 A 经度列', 'Catalog A longitude')" />
                 </label>
                 <label>
-                  <span>纬度列</span>
-                  <UiSelect v-model="left.latitude" :options="coordOptions(left)" variant="compact" aria-label="星表 A 纬度列" />
+                  <span>{{ bi('纬度列', 'Latitude') }}</span>
+                  <UiSelect v-model="left.latitude" :options="coordOptions(left)" variant="compact" :aria-label="bi('星表 A 纬度列', 'Catalog A latitude')" />
                 </label>
               </div>
-              <p v-else class="ui-empty-inline">此版本未登记坐标，无法参与交叉匹配。</p>
+              <p v-else class="ui-empty-inline">{{ bi('此版本未登记坐标，无法参与交叉匹配。', 'This version has no registered coordinates for cross-matching.') }}</p>
             </template>
           </fieldset>
 
           <button
             type="button"
             class="cmp-swap-btn"
-            aria-label="互换星表 A 与星表 B"
-            title="互换星表 A 与星表 B"
+            :aria-label="bi('互换星表 A 与星表 B', 'Swap Catalog A and B')"
+            :title="bi('互换星表 A 与星表 B', 'Swap Catalog A and B')"
             :disabled="busy || (!left.id && !right.id)"
             @click="swapSides"
           >
@@ -801,10 +791,10 @@ onMounted(async () => {
             <div class="cmp-side-head">
               <span class="cmp-side-title">
                 <span class="ui-pill ui-pill-accent">B</span>
-                <strong>星表 B</strong>
+                <strong>{{ bi('星表 B', 'Catalog B') }}</strong>
               </span>
               <span v-if="right.detail" class="cmp-side-meta">
-                {{ right.detail.data.row_count }} 行
+                {{ bi(`${right.detail.data.row_count} 行`, `${right.detail.data.row_count} rows`) }}
                 <template v-if="right.detail.data.coordinates"> · {{ right.detail.data.coordinates.frame.toUpperCase() }}</template>
               </span>
             </div>
@@ -814,34 +804,34 @@ onMounted(async () => {
               :entries="allEntries"
               :prefer-project-id="left.detail?.entry.group_id || preferredProjectId"
               :disabled="busy"
-              aria-label="选择星表 B"
-              placeholder="按分类选择星表 B…"
+              :aria-label="bi('选择星表 B', 'Select Catalog B')"
+              :placeholder="bi('按分类选择星表 B…', 'Select Catalog B by group…')"
               @update:model-value="id => loadSide(right, id)"
             />
 
             <template v-if="right.detail">
               <div v-if="right.detail.data.coordinates" class="cmp-side-cols">
                 <label>
-                  <span>版本</span>
+                  <span>{{ bi('版本', 'Version') }}</span>
                   <UiSelect
                     :model-value="right.version"
-                    :options="right.detail.versions.map(version => ({ value: version, label: `第 ${version} 版` }))"
+                    :options="right.detail.versions.map(version => ({ value: version, label: bi(`第 ${version} 版`, `v${version}`) }))"
                     variant="compact"
-                    aria-label="星表 B 版本"
+                    :aria-label="bi('星表 B 版本', 'Catalog B version')"
                     :disabled="busy"
                     @update:model-value="version => loadSide(right, right.id, version)"
                   />
                 </label>
                 <label>
-                  <span>经度列</span>
-                  <UiSelect v-model="right.longitude" :options="coordOptions(right)" variant="compact" aria-label="星表 B 经度列" />
+                  <span>{{ bi('经度列', 'Longitude') }}</span>
+                  <UiSelect v-model="right.longitude" :options="coordOptions(right)" variant="compact" :aria-label="bi('星表 B 经度列', 'Catalog B longitude')" />
                 </label>
                 <label>
-                  <span>纬度列</span>
-                  <UiSelect v-model="right.latitude" :options="coordOptions(right)" variant="compact" aria-label="星表 B 纬度列" />
+                  <span>{{ bi('纬度列', 'Latitude') }}</span>
+                  <UiSelect v-model="right.latitude" :options="coordOptions(right)" variant="compact" :aria-label="bi('星表 B 纬度列', 'Catalog B latitude')" />
                 </label>
               </div>
-              <p v-else class="ui-empty-inline">此版本未登记坐标，无法参与交叉匹配。</p>
+              <p v-else class="ui-empty-inline">{{ bi('此版本未登记坐标，无法参与交叉匹配。', 'This version has no registered coordinates for cross-matching.') }}</p>
             </template>
           </fieldset>
         </div>
@@ -849,12 +839,12 @@ onMounted(async () => {
         <div class="cmp-match-controls">
           <div class="cmp-match-params">
             <label class="cmp-radius-input">
-              <span>匹配半径</span>
+              <span>{{ bi('匹配半径', 'Match Radius') }}</span>
               <input v-model.number="match.radius" type="number" min="0.05" max="300" step="any" required />
-              <small>角秒</small>
+              <small>{{ bi('角秒', 'arcsec') }}</small>
             </label>
 
-            <div class="cmp-radius-presets" role="group" aria-label="常用角秒半径">
+            <div class="cmp-radius-presets" role="group" :aria-label="bi('常用角秒半径', 'Common arcsecond radii')">
               <button
                 v-for="r in radiusPresets"
                 :key="r"
@@ -869,7 +859,7 @@ onMounted(async () => {
 
             <label class="catalog-check-chip cmp-cone-toggle">
               <input v-model="match.useCone" type="checkbox" />
-              <span>限定共同天区</span>
+              <span>{{ bi('限定共同天区', 'Restrict shared cone') }}</span>
             </label>
           </div>
 
@@ -878,33 +868,33 @@ onMounted(async () => {
             class="button-primary cmp-match-run-btn"
             :disabled="busy || !left.longitude || !left.latitude || !right.longitude || !right.latitude"
           >
-            {{ busy ? '正在交叉匹配…' : '开始交叉匹配' }}
+            {{ busy ? bi('正在交叉匹配…', 'Matching…') : bi('开始交叉匹配', 'Run Cross-Match') }}
           </button>
           <button
             v-if="left.detail?.entry.policy.allow_download && right.detail?.entry.policy.allow_download"
             type="button" class="button-secondary" :disabled="busy" @click="submitBulkMatch"
           >
-提交整表匹配
+{{ bi('提交整表匹配', 'Submit Full-Table Job') }}
 </button>
         </div>
 
         <div v-if="match.useCone" class="cmp-inline-cone">
           <div class="cmp-cone-inline-fields">
             <label>
-              <span>中心赤经 (ICRS °)</span>
-              <input v-model="sky.ra" inputmode="decimal" placeholder="如 56.75" required />
+              <span>{{ bi('中心赤经 (ICRS °)', 'Center RA (ICRS deg)') }}</span>
+              <input v-model="sky.ra" inputmode="decimal" :placeholder="bi('如 56.75', 'e.g. 56.75')" required />
             </label>
             <label>
-              <span>中心赤纬 (ICRS °)</span>
-              <input v-model="sky.dec" inputmode="decimal" placeholder="如 24.12" required />
+              <span>{{ bi('中心赤纬 (ICRS °)', 'Center Dec (ICRS deg)') }}</span>
+              <input v-model="sky.dec" inputmode="decimal" :placeholder="bi('如 24.12', 'e.g. 24.12')" required />
             </label>
             <label>
-              <span>半径 (角分)</span>
-              <input v-model="sky.radius" inputmode="decimal" placeholder="如 10" required />
+              <span>{{ bi('半径 (角分)', 'Radius (arcmin)') }}</span>
+              <input v-model="sky.radius" inputmode="decimal" :placeholder="bi('如 10', 'e.g. 10')" required />
             </label>
           </div>
           <div v-if="detectedCenters.length" class="cmp-center-presets">
-            <span class="cmp-helper-label">识别中心</span>
+            <span class="cmp-helper-label">{{ bi('识别中心', 'Detected Centers') }}</span>
             <button
               v-for="preset in detectedCenters"
               :key="`${preset.ra},${preset.dec}`"
@@ -918,28 +908,28 @@ onMounted(async () => {
         </div>
       </form>
 
-      <section class="cmp-match-results-pane" aria-label="交叉匹配结果">
+      <section class="cmp-match-results-pane" :aria-label="bi('交叉匹配结果', 'Cross-Match Results')">
         <header class="sql-wb-results-bar">
           <div class="ui-pill-list" aria-live="polite">
-            <strong class="sql-wb-results-title">匹配结果</strong>
+            <strong class="sql-wb-results-title">{{ bi('匹配结果', 'Match Results') }}</strong>
             <template v-if="result">
-              <span class="ui-pill ui-pill-success">匹配 {{ result.matched }} 行</span>
-              <span class="ui-pill ui-pill-neutral">未匹配 {{ result.unmatched }} 行</span>
-              <span v-if="matchRateText" class="ui-pill ui-pill-accent">匹配率 {{ matchRateText }}</span>
-              <span class="ui-pill ui-pill-mono">角距单位：角秒</span>
+              <span class="ui-pill ui-pill-success">{{ bi(`匹配 ${result.matched} 行`, `${result.matched} matched`) }}</span>
+              <span class="ui-pill ui-pill-neutral">{{ bi(`未匹配 ${result.unmatched} 行`, `${result.unmatched} unmatched`) }}</span>
+              <span v-if="matchRateText" class="ui-pill ui-pill-accent">{{ bi(`匹配率 ${matchRateText}`, `Rate ${matchRateText}`) }}</span>
+              <span class="ui-pill ui-pill-mono">{{ bi('角距单位：角秒', 'Separation unit: arcsec') }}</span>
             </template>
             <span v-else-if="left.detail && right.detail" class="sql-wb-idle-note">
-              已就绪：{{ left.detail.entry.name }} × {{ right.detail.entry.name }} · 半径 {{ match.radius }}″（每侧上限 1,000 行）
+              {{ bi(`已就绪：${left.detail.entry.name} × ${right.detail.entry.name} · 半径 ${match.radius}″（每侧上限 1,000 行）`, `Ready: ${left.detail.entry.name} × ${right.detail.entry.name} · ${match.radius}″ (up to 1,000 rows/side)`) }}
             </span>
-            <span v-else class="sql-wb-idle-note">最近邻角距匹配 · 每侧上限 1,000 行</span>
+            <span v-else class="sql-wb-idle-note">{{ bi('最近邻角距匹配 · 每侧上限 1,000 行', 'Nearest-neighbor separation match · up to 1,000 rows/side') }}</span>
           </div>
 
           <div v-if="result" class="catalog-actions">
             <button type="button" class="sql-wb-page-btn" :disabled="busy || !resultOffset" @click="runMatch(Math.max(0, resultOffset - 50), true)">
-              上一页
+              {{ bi('上一页', 'Prev') }}
             </button>
             <button type="button" class="sql-wb-page-btn" :disabled="busy || resultOffset + 50 >= result.total_rows" @click="runMatch(resultOffset + 50, true)">
-              下一页
+              {{ bi('下一页', 'Next') }}
             </button>
           </div>
         </header>
@@ -955,35 +945,35 @@ onMounted(async () => {
             <ul v-if="result.warnings.length" class="catalog-warnings cmp-match-warnings">
               <li v-for="warning in result.warnings" :key="warning">{{ warning }}</li>
             </ul>
-            <CatalogPreview class="sql-wb-table" :rows="result.rows" :columns="result.columns" label="交叉匹配结果" />
+            <CatalogPreview class="sql-wb-table" :rows="result.rows" :columns="result.columns" :label="bi('交叉匹配结果', 'Cross-Match Results')" />
           </template>
 
           <div v-else class="sql-wb-ready-state">
             <p class="ui-empty-inline">
               {{ left.detail && right.detail
-                ? '两张星表坐标列已就绪，点击右上角「开始交叉匹配」执行最近邻匹配。'
-                : '点击上方分类快捷配对，或分别从全库星表中选择星表 A 与星表 B（亦可在左侧目录直接点选）。' }}
+                ? bi('两张星表坐标列已就绪，点击右上角「开始交叉匹配」执行最近邻匹配。', 'Coordinate columns ready. Click "Run Cross-Match" above to execute nearest-neighbor matching.')
+                : bi('点击上方分类快捷配对，或分别从全库星表中选择星表 A 与星表 B（亦可在左侧目录直接点选）。', 'Pair two tables from a group above, pick Catalog A and B below, or click entries in the sidebar.') }}
             </p>
           </div>
         </div>
 
         <footer v-if="result && (matchPolicies?.download || matchPolicies?.copy)" class="sql-wb-delivery-bar">
           <div v-if="matchPolicies?.download" class="sql-wb-delivery-group">
-            <UiSelect v-model="format" :options="formatOptions" variant="compact" aria-label="匹配导出格式" />
-            <button type="button" class="sql-wb-page-btn" :disabled="busy" @click="deliver('download')">导出结果</button>
+            <UiSelect v-model="format" :options="formatOptions" variant="compact" :aria-label="bi('匹配导出格式', 'Match export format')" />
+            <button type="button" class="sql-wb-page-btn" :disabled="busy" @click="deliver('download')">{{ bi('导出结果', 'Export Results') }}</button>
           </div>
           <div v-if="matchPolicies?.copy" class="sql-wb-delivery-group">
-            <UiSelect v-model="targetProject" :options="projectOptions" variant="compact" aria-label="目标项目" placeholder="选择项目" />
-            <button type="button" class="sql-wb-page-btn" :disabled="busy || !targetProject || !result.total_rows" @click="deliver('copy')">
-              送入项目
-            </button>
-            <RouterLink
-              v-if="copiedProject"
-              class="catalog-inline-link"
-              :to="{ path: '/', query: { project: copiedProject, result: 'tables', table_dataset: copiedTable } }"
-            >
-              打开项目数据表 →
-            </RouterLink>
+            <CatalogConversationTarget
+              :preferred-group-name="left.detail?.entry.group_name || right.detail?.entry.group_name || ''"
+              :preferred-project-id="props.preferredProjectId"
+              :preferred-conversation-id="props.preferredConversationId"
+              :disabled="busy"
+              :can-send="Boolean(result.total_rows)"
+              button-class="sql-wb-page-btn"
+              :copied-target="copiedTarget"
+              @send="target => deliver('copy', target)"
+              @error="emit('error', $event)"
+            />
           </div>
         </footer>
       </section>

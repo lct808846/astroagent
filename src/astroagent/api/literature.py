@@ -9,6 +9,9 @@ from astroagent.ads import AdsService
 from astroagent.api.conversations import Service
 from astroagent.config import LocalSettings, Settings
 from astroagent.literature_schemas import (
+    LiteratureImportConfirmRequest,
+    LiteratureImportPreviewRequest,
+    LiteratureImportPreviewResponse,
     LiteratureItem,
     LiteratureListResponse,
     LiteratureManualAddRequest,
@@ -73,6 +76,16 @@ def get_item(item_id: UUID, literature: Literature):
 @router.post("/items", response_model=LiteratureSaveReceipt, status_code=200)
 def add_items(request: LiteratureManualAddRequest, literature: Literature):
     return literature.add_manual(request, ads_service=_ads_verifier())
+
+
+@router.post("/import/preview", response_model=LiteratureImportPreviewResponse, status_code=200)
+def preview_import(request: LiteratureImportPreviewRequest, literature: Literature):
+    return literature.preview_manual_import(request, ads_service=_ads_verifier())
+
+
+@router.post("/import/confirm", response_model=LiteratureSaveReceipt, status_code=200)
+def confirm_import(request: LiteratureImportConfirmRequest, literature: Literature):
+    return literature.confirm_manual_import(request, ads_service=_ads_verifier())
 
 
 @router.patch("/items/{item_id}", response_model=LiteratureItem)

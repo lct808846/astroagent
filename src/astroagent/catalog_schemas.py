@@ -373,6 +373,7 @@ class CatalogRegionItem(BaseModel):
 
 class CatalogCopy(StrictRequestModel):
     project_id: UUID
+    conversation_id: UUID | None = None
     query: CatalogQueryInput | None = None
 
 
@@ -427,6 +428,7 @@ class CatalogMatchExport(StrictRequestModel):
 class CatalogMatchCopy(StrictRequestModel):
     match: CatalogMatchRequest
     project_id: UUID
+    conversation_id: UUID | None = None
 
 
 class CatalogRemoteImport(StrictRequestModel):

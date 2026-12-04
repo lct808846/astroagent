@@ -134,12 +134,10 @@ test('project navigation survives direct load and refresh without sending reques
   })
   await page.goto(`/projects/${project.id}?manage=context`)
   await expect(page.getByRole('dialog', { name: `管理项目：${project.name}` })).toBeVisible()
-  for (const [suffix, label] of [['/overview', '来源关联'], ['/workflows', '科研流程'], ['/knowledge', '本地知识库'], ['/rag', '文献问答']]) {
+  for (const suffix of ['/overview', '/workflows', '/knowledge', '/rag', '/workflows/old-run', '/knowledge/old-doc']) {
     await page.goto(`/projects/${project.id}${suffix}`)
-    const link = page.getByRole('navigation', { name: '当前项目导航' }).getByRole('link', { name: label, exact: true })
-    await expect(link).toHaveAttribute('aria-current', 'page')
-    await page.reload()
-    await expect(link).toHaveAttribute('aria-current', 'page')
+    await expect(page).toHaveURL(/\/workbench(?:\?|$)/)
+    await expect(page.getByRole('textbox', { name: '天文问题' })).toBeVisible()
   }
   expect(writes).toBe(0)
 })

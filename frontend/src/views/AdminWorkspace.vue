@@ -2,10 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AdminMcpPanel from '../components/AdminMcpPanel.vue'
+import BrandMark from '../components/BrandMark.vue'
 import FeedbackPanel from '../components/FeedbackPanel.vue'
 import SettingsSelect from '../components/SettingsSelect.vue'
 import StatusNotice from '../components/StatusNotice.vue'
+import SuccessToast from '../components/SuccessToast.vue'
 import { identityRequest, identityUser } from '../identity-state'
+import { useI18n } from '../stores/locale'
+import type { RegistrationApplicationItem, RegistrationReviewResponse } from '../types'
 import type { components } from '../types/generated'
 
 type User = {
@@ -14,6 +18,7 @@ type User = {
   active: boolean
   disabled?: boolean
   admin: boolean
+  approval_status?: 'pending_email' | 'pending_review' | 'approved' | 'rejected'
   created_at?: string
   last_login?: string | null
 }
@@ -35,14 +40,16 @@ type Audit = {
 }
 type Overview = {
   users: { total: number; pending: number; disabled: number; administrators: number }
+  applications?: { pending_email: number; pending_review: number; approved: number; rejected: number }
   mail_configured: boolean
   registration_available: boolean
   mail_hour_limit: number
   registration_limit: number
   active_invites?: number
 }
-type AdminTab = 'users' | 'invites' | 'mail' | 'mcp' | 'audit' | 'feedback'
+type AdminTab = 'users' | 'applications' | 'invites' | 'mail' | 'mcp' | 'audit' | 'feedback'
 type UserFilter = 'all' | 'active' | 'pending' | 'disabled' | 'admin'
+type AppFilter = 'pending_review' | 'all' | 'approved' | 'rejected' | 'pending_email'
 type InviteFilter = 'all' | 'active' | 'exhausted' | 'expired'
 type AccountUsage = components['schemas']['AccountUsage']
 type ComputeCapacity = components['schemas']['ComputeCapacity']
@@ -50,34 +57,34 @@ type InviteCodeItem = components['schemas']['InviteCodeItem']
 type MailQuotaUsage = components['schemas']['MailQuotaUsage']
 
 const route = useRoute()
+const { bi, intlLocale } = useI18n()
 const tab = ref<AdminTab>(
-  route.query.section === 'invites'
-    ? 'invites'
-    : route.query.section === 'feedback'
-      ? 'feedback'
-      : route.query.section === 'mcp'
-        ? 'mcp'
-        : 'users',
+  route.query.section === 'applications'
+    ? 'applications'
+    : route.query.section === 'invites'
+      ? 'invites'
+      : route.query.section === 'feedback'
+        ? 'feedback'
+        : route.query.section === 'mcp'
+          ? 'mcp'
+          : 'users',
 )
 const page = ref(1)
 const overview = ref<Overview | null>(null)
 const computeCapacity = ref<ComputeCapacity | null>(null)
 const users = ref<User[]>([])
+const applications = ref<RegistrationApplicationItem[]>([])
 const invites = ref<InviteCodeItem[]>([])
 const mails = ref<Mail[]>([])
 const mailUsage = ref<MailQuotaUsage[]>([])
-const mailPeriods = { hour: '本小时', day: '今日', month: '本月' }
+const mailPeriods = computed<Record<string, string>>(() => ({ hour: bi('本小时', 'Hourly'), day: bi('今日', 'Daily'), month: bi('本月', 'Monthly') }))
 const events = ref<Audit[]>([])
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
-const password = ref('')
-const code = ref('')
-const reauthOpen = ref(false)
-const reauthUntil = ref(0)
-const nowTick = ref(Date.now())
 const searchQuery = ref('')
 const userFilter = ref<UserFilter>('all')
+const appFilter = ref<AppFilter>('pending_review')
 const inviteFilter = ref<InviteFilter>('all')
 const copiedInviteId = ref('')
 let copyResetTimer: number | null = null
@@ -86,6 +93,12 @@ const dialog = ref<HTMLDialogElement | null>(null)
 const target = ref<User | null>(null)
 const action = ref('disable')
 const reason = ref('account_review')
+
+const reviewDialog = ref<HTMLDialogElement | null>(null)
+const reviewTarget = ref<RegistrationApplicationItem | null>(null)
+const reviewDecision = ref<'approve' | 'reject'>('approve')
+const reviewNote = ref('')
+const reviewDialogError = ref('')
 
 const mailDialog = ref<HTMLDialogElement | null>(null)
 const retryTarget = ref<Mail | null>(null)
@@ -104,73 +117,77 @@ const quotaDialog = ref<HTMLDialogElement | null>(null)
 const quotaTarget = ref<User | null>(null)
 const quota = ref<AccountUsage | null>(null)
 const quotaError = ref('')
-const limitFields = [
-  { key: 'model_requests', label: '每小时模型请求', min: 1, max: 10000 },
-  { key: 'astronomy_queries', label: '每小时天文查询', min: 1, max: 10000 },
-  { key: 'storage_mib', label: '存储限额（MiB）', min: 32, max: 65536 },
-  { key: 'compute_queued', label: '计算排队上限', min: 1, max: 20 },
-] as const
+const deleteUserDialog = ref<HTMLDialogElement | null>(null)
+const deleteUserTarget = ref<User | null>(null)
+const deleteUserReason = ref('account_review')
+const deleteUserConfirm = ref(false)
+const deleteUserError = ref('')
+const limitFields = computed(() => [
+  { key: 'model_requests', label: bi('每小时模型请求', 'Model Requests / Hour'), min: 1, max: 10000 },
+  { key: 'astronomy_queries', label: bi('每小时天文查询', 'Astronomy Queries / Hour'), min: 1, max: 10000 },
+  { key: 'storage_mib', label: bi('存储限额（MiB）', 'Storage Limit (MiB)'), min: 32, max: 65536 },
+  { key: 'compute_queued', label: bi('计算排队上限', 'Max Queued Compute Jobs'), min: 1, max: 20 },
+] as const)
 
-let countdownTimer: number | null = null
+const labels = computed<Record<string, string>>(() => ({
+  enable: bi('启用账号', 'Enable Account'),
+  disable: bi('禁用账号', 'Disable Account'),
+  grant_admin: bi('授予管理员权限', 'Grant Admin Role'),
+  revoke_admin: bi('撤销管理员权限', 'Revoke Admin Role'),
+}))
 
-const labels: Record<string, string> = {
-  enable: '启用账号',
-  disable: '禁用账号',
-  grant_admin: '授予管理员权限',
-  revoke_admin: '撤销管理员权限',
-}
+const reasonOptions = computed(() => [
+  { value: 'account_review', label: bi('账号复核', 'Account Review'), description: bi('日常合规或身份核查调整', 'Routine compliance or identity audit') },
+  { value: 'role_assignment', label: bi('权限安排', 'Role Assignment'), description: bi('管理员职责分配或变更', 'Administrator duty change') },
+  { value: 'user_request', label: bi('用户申请', 'User Request'), description: bi('响应本人提交的账号变更请求', 'User-initiated account request') },
+  { value: 'security_incident', label: bi('安全事件', 'Security Incident'), description: bi('异常登录、凭据泄露或风控处置', 'Anomaly, credential leak, or risk response') },
+] as const)
 
-const reasonOptions = [
-  { value: 'account_review', label: '账号复核', description: '日常合规或身份核查调整' },
-  { value: 'role_assignment', label: '权限安排', description: '管理员职责分配或变更' },
-  { value: 'user_request', label: '用户申请', description: '响应本人提交的账号变更请求' },
-  { value: 'security_incident', label: '安全事件', description: '异常登录、凭据泄露或风控处置' },
-] as const
+const tabItems = computed<readonly { id: AdminTab; label: string }[]>(() => [
+  { id: 'users', label: bi('用户', 'Users') },
+  { id: 'applications', label: bi('注册审核', 'Applications') },
+  { id: 'invites', label: bi('邀请码', 'Invites') },
+  { id: 'mail', label: bi('邮件状态', 'Mail Queue') },
+  { id: 'mcp', label: bi('MCP 工具', 'MCP Tools') },
+  { id: 'feedback', label: bi('用户反馈管理', 'Feedback') },
+  { id: 'audit', label: bi('审计日志', 'Audit Log') },
+])
 
-const tabItems: readonly { id: AdminTab; label: string }[] = [
-  { id: 'users', label: '用户' },
-  { id: 'invites', label: '邀请码' },
-  { id: 'mail', label: '邮件状态' },
-  { id: 'mcp', label: 'MCP 工具' },
-  { id: 'feedback', label: '用户反馈管理' },
-  { id: 'audit', label: '审计日志' },
-]
+const appFilterItems = computed<readonly { id: AppFilter; label: string }[]>(() => [
+  { id: 'pending_review', label: bi('待审核', 'Pending Review') },
+  { id: 'all', label: bi('全部', 'All') },
+  { id: 'approved', label: bi('已批准', 'Approved') },
+  { id: 'rejected', label: bi('已拒绝', 'Rejected') },
+  { id: 'pending_email', label: bi('待验证邮箱', 'Pending Email') },
+])
 
-const inviteUsageOptions = [
-  { value: 'single', label: '单次有效（1 次）', description: '仅可用于注册 1 个新账号' },
-  { value: 'custom', label: '自定义次数', description: '可重复使用直到达到设定次数上限' },
-  { value: 'unlimited', label: '不限次数', description: '在删除或过期前可持续用于注册' },
-] as const
+const inviteUsageOptions = computed(() => [
+  { value: 'single', label: bi('单次有效（1 次）', 'Single Use (1)'), description: bi('仅可用于注册 1 个新账号', 'Can register one account only') },
+  { value: 'custom', label: bi('自定义次数', 'Custom Limit'), description: bi('可重复使用直到达到设定次数上限', 'Reusable up to specified limit') },
+  { value: 'unlimited', label: bi('不限次数', 'Unlimited'), description: bi('在删除或过期前可持续用于注册', 'Valid until deleted or expired') },
+] as const)
 
-const inviteExpiryOptions = [
-  { value: 'never', label: '永不过期', description: '除非达到使用上限或手动删除' },
-  { value: '7', label: '7 天后过期' },
-  { value: '30', label: '30 天后过期' },
-  { value: 'custom', label: '自定义天数' },
-] as const
+const inviteExpiryOptions = computed(() => [
+  { value: 'never', label: bi('永不过期', 'Never Expires'), description: bi('除非达到使用上限或手动删除', 'Until usage limit or manual deletion') },
+  { value: '7', label: bi('7 天后过期', 'Expires in 7 Days') },
+  { value: '30', label: bi('30 天后过期', 'Expires in 30 Days') },
+  { value: 'custom', label: bi('自定义天数', 'Custom Days') },
+] as const)
 
-const inviteFilterItems: readonly { id: InviteFilter; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'active', label: '可用' },
-  { id: 'exhausted', label: '已用完' },
-  { id: 'expired', label: '已过期' },
-]
+const inviteFilterItems = computed<readonly { id: InviteFilter; label: string }[]>(() => [
+  { id: 'all', label: bi('全部', 'All') },
+  { id: 'active', label: bi('可用', 'Active') },
+  { id: 'exhausted', label: bi('已用完', 'Exhausted') },
+  { id: 'expired', label: bi('已过期', 'Expired') },
+])
 
-const userFilterItems: readonly { id: UserFilter; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'active', label: '已激活' },
-  { id: 'pending', label: '待激活' },
-  { id: 'disabled', label: '已禁用' },
-  { id: 'admin', label: '管理员' },
-]
-
-const reauthRemainingSec = computed(() => Math.max(0, Math.ceil((reauthUntil.value - nowTick.value) / 1000)))
-const reauthRemainingLabel = computed(() => {
-  const sec = reauthRemainingSec.value
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-})
+const userFilterItems = computed<readonly { id: UserFilter; label: string }[]>(() => [
+  { id: 'all', label: bi('全部', 'All') },
+  { id: 'active', label: bi('已激活', 'Active') },
+  { id: 'pending', label: bi('待激活', 'Pending') },
+  { id: 'disabled', label: bi('已禁用', 'Disabled') },
+  { id: 'admin', label: bi('管理员', 'Admin') },
+])
 
 const quotaPercent = computed(() => {
   if (!overview.value || !overview.value.registration_limit) return 0
@@ -210,8 +227,17 @@ const filteredInvites = computed(() => {
   })
 })
 
+const filteredApplications = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return applications.value.filter(item => {
+    if (q && !`${item.email} ${item.username} ${item.invite_code} ${item.applicant_note} ${item.review_note} ${item.id}`.toLowerCase().includes(q)) return false
+    return true
+  })
+})
+
 const visibleCount = computed(() => {
   if (tab.value === 'users') return filteredUsers.value.length
+  if (tab.value === 'applications') return filteredApplications.value.length
   if (tab.value === 'invites') return filteredInvites.value.length
   if (tab.value === 'mail') return filteredMails.value.length
   return filteredEvents.value.length
@@ -219,6 +245,7 @@ const visibleCount = computed(() => {
 
 const hasMore = computed(() => {
   if (tab.value === 'users') return users.value.length >= 30 && (!overview.value || page.value * 30 < overview.value.users.total)
+  if (tab.value === 'applications') return applications.value.length >= 30
   if (tab.value === 'invites') return invites.value.length >= 50
   if (tab.value === 'mail') return mails.value.length >= 30
   return events.value.length >= 50
@@ -235,7 +262,7 @@ function formatDateTime(value?: string | null): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('zh-CN', {
+  return date.toLocaleString(intlLocale.value, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -248,23 +275,54 @@ function formatDate(value?: string | null): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+  return date.toLocaleDateString(intlLocale.value, { year: 'numeric', month: '2-digit', day: '2-digit' })
 }
 
 function mailPurposeLabel(purpose: string): string {
   const map: Record<string, string> = {
-    activate: '账号激活',
-    activation: '账号激活',
-    reset: '密码重置',
-    reset_password: '密码重置',
-    password_reset: '密码重置',
-    verify: '邮箱验证',
-    security_alert: '安全通知',
-    security: '安全通知',
-    feedback_received: '新反馈通知',
-    feedback_reply: '反馈回复通知',
+    activate: bi('账号激活', 'Account Activation'),
+    activation: bi('账号激活', 'Account Activation'),
+    reset: bi('密码重置', 'Password Reset'),
+    reset_password: bi('密码重置', 'Password Reset'),
+    password_reset: bi('密码重置', 'Password Reset'),
+    verify: bi('邮箱验证', 'Email Verification'),
+    security_alert: bi('安全通知', 'Security Alert'),
+    security: bi('安全通知', 'Security Alert'),
+    feedback_received: bi('新反馈通知', 'New Feedback Alert'),
+    feedback_reply: bi('反馈回复通知', 'Feedback Reply Notice'),
+    registration_submitted: bi('注册申请已提交', 'Registration Submitted'),
+    registration_approved: bi('注册申请已通过', 'Registration Approved'),
+    registration_rejected: bi('注册申请未通过', 'Registration Rejected'),
   }
   return map[purpose] || purpose
+}
+
+function userStatusLabel(user: User): string {
+  if (user.disabled) return bi('已禁用', 'Disabled')
+  if (user.approval_status === 'pending_review') return bi('待审核', 'Pending Review')
+  if (user.approval_status === 'rejected') return bi('已拒绝', 'Rejected')
+  if (user.approval_status === 'pending_email') return bi('待验证邮箱', 'Pending Email')
+  return user.active ? bi('已激活', 'Active') : bi('待激活', 'Pending Activation')
+}
+
+function userStatusTone(user: User): string {
+  if (user.disabled || user.approval_status === 'rejected') return 'ui-pill-danger'
+  if (user.approval_status === 'pending_review' || user.approval_status === 'pending_email') return 'ui-pill-warning'
+  return user.active ? 'ui-pill-success' : 'ui-pill-warning'
+}
+
+function appStatusLabel(status: RegistrationApplicationItem['status']): string {
+  if (status === 'pending_review') return bi('待审核', 'Pending Review')
+  if (status === 'approved') return bi('已批准', 'Approved')
+  if (status === 'rejected') return bi('已拒绝', 'Rejected')
+  return bi('待验证邮箱', 'Pending Email')
+}
+
+function appStatusTone(status: RegistrationApplicationItem['status']): string {
+  if (status === 'approved') return 'ui-pill-success'
+  if (status === 'rejected') return 'ui-pill-danger'
+  if (status === 'pending_review') return 'ui-pill-warning'
+  return 'ui-pill-neutral'
 }
 
 function mailStateTone(state: string): string {
@@ -280,9 +338,9 @@ function auditResultTone(result: string): string {
 }
 
 function inviteStatusLabel(status: InviteCodeItem['status']): string {
-  if (status === 'active') return '可用'
-  if (status === 'exhausted') return '已用完'
-  return '已过期'
+  if (status === 'active') return bi('可用', 'Active')
+  if (status === 'exhausted') return bi('已用完', 'Exhausted')
+  return bi('已过期', 'Expired')
 }
 
 function inviteStatusTone(status: InviteCodeItem['status']): string {
@@ -300,7 +358,7 @@ async function copyInviteCode(item: InviteCodeItem) {
       if (copiedInviteId.value === item.id) copiedInviteId.value = ''
     }, 1800)
   } catch {
-    error.value = '无法写入剪贴板，请手动选中复制。'
+    error.value = bi('无法写入剪贴板，请手动选中复制。', 'Could not write to clipboard; please select and copy manually.')
   }
 }
 
@@ -311,6 +369,11 @@ async function load() {
     overview.value = await identityRequest<Overview>('admin/overview')
     computeCapacity.value = await identityRequest<ComputeCapacity>('admin/capacity').catch(() => null)
     if (tab.value === 'users') users.value = await identityRequest<User[]>('admin/users?page=' + page.value)
+    if (tab.value === 'applications') {
+      applications.value = await identityRequest<RegistrationApplicationItem[]>(
+        `admin/applications?status=${encodeURIComponent(appFilter.value)}&page=${page.value}`,
+      )
+    }
     if (tab.value === 'invites') invites.value = await identityRequest<InviteCodeItem[]>('admin/invites?page=' + page.value)
     if (tab.value === 'mail') {
       const [queue, usage] = await Promise.all([
@@ -322,7 +385,7 @@ async function load() {
     }
     if (tab.value === 'audit') events.value = await identityRequest<Audit[]>('admin/audit?page=' + page.value)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '管理状态读取失败。'
+    error.value = e instanceof Error ? e.message : bi('管理状态读取失败。', 'Failed to load admin status.')
   } finally {
     busy.value = false
   }
@@ -337,6 +400,50 @@ function changeTab(value: AdminTab) {
   void load()
 }
 
+function changeAppFilter(next: AppFilter) {
+  appFilter.value = next
+  page.value = 1
+  void load()
+}
+
+function openReview(item: RegistrationApplicationItem, decision: 'approve' | 'reject') {
+  reviewTarget.value = item
+  reviewDecision.value = decision
+  reviewNote.value = ''
+  reviewDialogError.value = ''
+  reviewDialog.value?.showModal()
+}
+
+async function submitReview() {
+  if (!reviewTarget.value || busy.value) return
+  const cleanNote = reviewNote.value.trim()
+  if (reviewDecision.value === 'reject' && !cleanNote) {
+    reviewDialogError.value = bi('拒绝注册申请时请填写审核备注说明原因。', 'Please provide a review note explaining why the application is rejected.')
+    return
+  }
+  busy.value = true
+  reviewDialogError.value = ''
+  try {
+    const res = await identityRequest<RegistrationReviewResponse>(
+      `admin/applications/${reviewTarget.value.id}/review`,
+      'POST',
+      {
+        decision: reviewDecision.value,
+        note: cleanNote,
+        request_id: crypto.randomUUID(),
+      },
+    )
+    message.value = res.message
+    reviewDialog.value?.close()
+    reviewTarget.value = null
+    await load()
+  } catch (e) {
+    reviewDialogError.value = e instanceof Error ? e.message : bi('审批操作未完成。', 'Review action failed.')
+  } finally {
+    busy.value = false
+  }
+}
+
 async function openQuota(user: User) {
   if (busy.value) return
   busy.value = true
@@ -347,7 +454,7 @@ async function openQuota(user: User) {
     quotaTarget.value = user
     quotaDialog.value?.showModal()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取账号用量失败。'
+    error.value = e instanceof Error ? e.message : bi('读取账号用量失败。', 'Failed to load account usage.')
   } finally {
     busy.value = false
   }
@@ -359,10 +466,10 @@ async function saveQuota() {
   quotaError.value = ''
   try {
     await identityRequest<AccountUsage>(`admin/users/${quotaTarget.value.id}/quota`, 'PUT', quota.value.limits)
-    message.value = '账号配额已保存。'
+    message.value = bi('账号配额已保存。', 'Account quota saved.')
     quotaDialog.value?.close()
   } catch (e) {
-    quotaError.value = e instanceof Error ? e.message : '保存配额失败。'
+    quotaError.value = e instanceof Error ? e.message : bi('保存配额失败。', 'Failed to save quota.')
   } finally {
     busy.value = false
   }
@@ -379,6 +486,43 @@ function closeActionDialog() {
   dialog.value?.close()
 }
 
+function openDeleteUser(user: User) {
+  if (busy.value || user.id === identityUser.value?.id) return
+  deleteUserTarget.value = user
+  deleteUserReason.value = 'account_review'
+  deleteUserConfirm.value = false
+  deleteUserError.value = ''
+  deleteUserDialog.value?.showModal()
+}
+
+function closeDeleteUser() {
+  if (busy.value) return
+  deleteUserDialog.value?.close()
+  deleteUserTarget.value = null
+  deleteUserConfirm.value = false
+  deleteUserError.value = ''
+}
+
+async function confirmDeleteUser() {
+  if (!deleteUserTarget.value || !deleteUserConfirm.value || busy.value) return
+  busy.value = true
+  deleteUserError.value = ''
+  try {
+    const res = await identityRequest('admin/users/' + deleteUserTarget.value.id, 'DELETE', {
+      reason: deleteUserReason.value,
+    })
+    message.value = res.message
+    deleteUserDialog.value?.close()
+    deleteUserTarget.value = null
+    deleteUserConfirm.value = false
+    await load()
+  } catch (e) {
+    deleteUserError.value = e instanceof Error ? e.message : bi('删除账号未完成。', 'Failed to delete account.')
+  } finally {
+    busy.value = false
+  }
+}
+
 async function confirm() {
   if (!target.value || busy.value) return
   busy.value = true
@@ -392,29 +536,7 @@ async function confirm() {
     dialog.value?.close()
     await load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '操作未完成。'
-  } finally {
-    busy.value = false
-  }
-}
-
-async function authenticate() {
-  busy.value = true
-  error.value = ''
-  try {
-    message.value = (
-      await identityRequest('auth/reauthenticate', 'POST', {
-        password: password.value,
-        code: identityUser.value?.totp_enabled ? code.value : '',
-      })
-    ).message
-    password.value = ''
-    code.value = ''
-    reauthUntil.value = Date.now() + 5 * 60 * 1000
-    nowTick.value = Date.now()
-    reauthOpen.value = false
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '重新认证失败。'
+    error.value = e instanceof Error ? e.message : bi('操作未完成。', 'Operation failed.')
   } finally {
     busy.value = false
   }
@@ -437,7 +559,7 @@ async function confirmRetryMail() {
     retryTarget.value = null
     await load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '重试未完成。'
+    error.value = e instanceof Error ? e.message : bi('重试未完成。', 'Retry failed.')
   } finally {
     busy.value = false
   }
@@ -477,13 +599,11 @@ async function submitCreateInvite() {
       expires_in_days: expiresInDays,
       note: newInviteNote.value.trim(),
     })
-    message.value = `已创建邀请码 ${created.code}`
+    message.value = bi(`已创建邀请码 ${created.code}`, `Created invite code ${created.code}`)
     createInviteDialog.value?.close()
     await load()
   } catch (e) {
-    const msg = e instanceof Error ? e.message : '创建邀请码失败。'
-    inviteDialogError.value = msg
-    if (msg.includes('重新认证')) reauthOpen.value = true
+    inviteDialogError.value = e instanceof Error ? e.message : bi('创建邀请码失败。', 'Failed to create invite code.')
   } finally {
     busy.value = false
   }
@@ -506,29 +626,17 @@ async function confirmDeleteInvite() {
     deleteInviteTarget.value = null
     await load()
   } catch (e) {
-    const msg = e instanceof Error ? e.message : '删除邀请码失败。'
-    deleteInviteError.value = msg
-    if (msg.includes('重新认证')) reauthOpen.value = true
+    deleteInviteError.value = e instanceof Error ? e.message : bi('删除邀请码失败。', 'Failed to delete invite code.')
   } finally {
     busy.value = false
   }
 }
 
-function onReauthToggle(event: Event) {
-  reauthOpen.value = (event.target as HTMLDetailsElement).open
-}
-
 onMounted(() => {
   void load()
-  countdownTimer = window.setInterval(() => {
-    if (reauthUntil.value > nowTick.value) {
-      nowTick.value = Date.now()
-    }
-  }, 1000)
 })
 
 onBeforeUnmount(() => {
-  if (countdownTimer !== null) window.clearInterval(countdownTimer)
   if (copyResetTimer !== null) window.clearTimeout(copyResetTimer)
 })
 </script>
@@ -538,24 +646,21 @@ onBeforeUnmount(() => {
     <header class="topbar workspace-header">
       <div class="workspace-header-main">
         <div class="admin-topbar-left">
-          <RouterLink to="/" class="brand">
+          <RouterLink to="/workbench" class="brand">
             <span class="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none">
-                <ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-28 12 12)" stroke="currentColor" stroke-opacity="0.48" stroke-width="1.4" />
-                <path d="M12 3.2L13.85 10.15L20.8 12L13.85 13.85L12 20.8L10.15 13.85L3.2 12L10.15 10.15L12 3.2Z" fill="currentColor" />
-              </svg>
+              <BrandMark variant="mono" :size="19" />
             </span>
             <b>Siderfolio</b>
           </RouterLink>
           <span class="admin-topbar-badge">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v6c0 4.5 3 7.7 7 9 4-1.3 7-4.5 7-9V6l-7-3Z" /><path d="m9.5 12 1.8 1.8L15 10" /></svg>
-            管理控制台
+            {{ bi('管理控制台', 'Admin Console') }}
           </span>
         </div>
 
-        <nav class="workspace-global-nav" aria-label="控制台导航">
-          <RouterLink to="/settings">本机设置</RouterLink>
-          <RouterLink to="/">返回工作台</RouterLink>
+        <nav class="workspace-global-nav" :aria-label="bi('控制台导航', 'Admin navigation')">
+          <RouterLink to="/settings">{{ bi('本机设置', 'Settings') }}</RouterLink>
+          <RouterLink to="/workbench">{{ bi('返回工作台', 'Back to Workbench') }}</RouterLink>
         </nav>
       </div>
     </header>
@@ -568,71 +673,77 @@ onBeforeUnmount(() => {
           </span>
           <div class="admin-header-copy">
             <div class="admin-header-title-row">
-              <h1 id="admin-page-heading">账号与服务状态</h1>
-              <span class="ui-pill ui-pill-neutral">隐私隔离 · 不访问科研内容</span>
+              <h1 id="admin-page-heading">{{ bi('账号与服务状态', 'Accounts & Service Status') }}</h1>
+              <span class="ui-pill ui-pill-neutral">{{ bi('隐私隔离 · 不访问科研内容', 'Privacy Isolated · No Research Access') }}</span>
             </div>
-            <p class="admin-header-subtitle">仅管理身份状态、邮件投递与安全审计事件，所有敏感变更均需重新认证并记录审计。</p>
+            <p class="admin-header-subtitle">{{ bi('仅管理身份状态、邮件投递与安全审计事件，所有敏感变更均记录安全审计日志。', 'Manages identity status, mail delivery, and security audits only. All sensitive actions are recorded in the security audit log.') }}</p>
           </div>
         </div>
 
-        <div v-if="overview" class="ui-pill-list" aria-label="系统配额策略">
+        <div v-if="overview" class="ui-pill-list" :aria-label="bi('系统配额策略', 'System quota policies')">
           <span class="ui-pill" :class="overview.registration_available ? 'ui-pill-success' : 'ui-pill-warning'">
             <span class="ui-dot" aria-hidden="true" />
-            {{ overview.registration_available ? '注册开放' : '注册暂不可用' }}
+            {{ overview.registration_available ? bi('注册开放', 'Registration Open') : bi('注册暂不可用', 'Registration Closed') }}
           </span>
-          <span class="ui-pill ui-pill-mono">配额 {{ overview.users.total }} / {{ overview.registration_limit }}</span>
-          <span v-if="typeof overview.active_invites === 'number'" class="ui-pill ui-pill-mono">可用邀请码 {{ overview.active_invites }}</span>
-          <span class="ui-pill ui-pill-mono">发信上限 {{ overview.mail_hour_limit }}/h</span>
+          <span class="ui-pill ui-pill-mono">{{ bi('配额', 'Quota') }} {{ overview.users.total }} / {{ overview.registration_limit }}</span>
+          <span v-if="typeof overview.active_invites === 'number'" class="ui-pill ui-pill-mono">{{ bi('可用邀请码', 'Active Invites') }} {{ overview.active_invites }}</span>
+          <span class="ui-pill ui-pill-mono">{{ bi('发信上限', 'Mail Limit') }} {{ overview.mail_hour_limit }}/h</span>
           <span v-if="computeCapacity?.enabled" class="ui-pill" :class="computeCapacity.worker_ready ? 'ui-pill-success' : 'ui-pill-warning'">
-            计算队列 {{ computeCapacity.queued }} 项排队，{{ computeCapacity.active }} 项执行中<span v-if="!computeCapacity.worker_ready"> · 执行器未就绪</span>
+            {{ bi(`计算队列 ${computeCapacity.queued} 项排队，${computeCapacity.active} 项执行中`, `Compute queue: ${computeCapacity.queued} queued, ${computeCapacity.active} active`) }}<span v-if="!computeCapacity.worker_ready">{{ bi(' · 执行器未就绪', ' · Worker unavailable') }}</span>
           </span>
         </div>
       </header>
 
       <div class="admin-scroll">
         <div class="admin-reading">
-          <StatusNotice v-if="error && !dialog?.open && !createInviteDialog?.open && !deleteInviteDialog?.open" title="管理操作未完成" :message="error" @dismiss="error = ''" />
-          <div v-if="message" class="notice success admin-banner" role="status">
-            <span>{{ message }}</span>
-            <button type="button" class="admin-banner-close" aria-label="关闭状态提示" @click="message = ''">×</button>
-          </div>
+          <SuccessToast v-model:message="message" />
+          <StatusNotice v-if="error && !dialog?.open && !reviewDialog?.open && !createInviteDialog?.open && !deleteInviteDialog?.open && !deleteUserDialog?.open" :title="bi('管理操作未完成', 'Admin action failed')" :message="error" @dismiss="error = ''" />
 
-          <section v-if="overview" class="admin-kpi-grid" aria-label="核心运行指标">
+          <section v-if="overview" class="admin-kpi-grid" :aria-label="bi('核心运行指标', 'Core operational metrics')">
             <article class="admin-kpi-card">
               <div class="admin-kpi-top">
-                <span class="admin-kpi-label">账号总数</span>
+                <span class="admin-kpi-label">{{ bi('账号总数', 'Total Accounts') }}</span>
                 <span class="admin-kpi-icon is-accent" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg>
                 </span>
               </div>
               <b class="admin-kpi-value">{{ overview.users.total }}</b>
               <div class="admin-kpi-foot">
-                <span class="admin-kpi-sub">含 {{ overview.users.administrators }} 位管理员 · 占配额 {{ quotaPercent.toFixed(1) }}%</span>
+                <span class="admin-kpi-sub">{{ bi(`含 ${overview.users.administrators} 位管理员 · 占配额 ${quotaPercent.toFixed(1)}%`, `${overview.users.administrators} admins · ${quotaPercent.toFixed(1)}% of quota`) }}</span>
                 <div class="ui-progress" aria-hidden="true">
                   <div class="ui-progress-fill" :style="{ width: `${Math.max(quotaPercent, overview.users.total > 0 ? 2 : 0)}%` }" />
                 </div>
               </div>
             </article>
 
-            <article class="admin-kpi-card" :class="{ 'is-warn': overview.users.pending > 0 }">
+            <article class="admin-kpi-card" :class="{ 'is-warn': (overview.applications?.pending_review || overview.users.pending) > 0 }">
               <div class="admin-kpi-top">
-                <span class="admin-kpi-label">待激活</span>
-                <span class="admin-kpi-icon" :class="overview.users.pending > 0 ? 'is-warning' : 'is-success'" aria-hidden="true">
+                <span class="admin-kpi-label">{{ bi('待审核 / 待激活', 'Pending Review / Activation') }}</span>
+                <span class="admin-kpi-icon" :class="(overview.applications?.pending_review || overview.users.pending) > 0 ? 'is-warning' : 'is-success'" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
                 </span>
               </div>
-              <b class="admin-kpi-value">{{ overview.users.pending }}</b>
+              <b class="admin-kpi-value">{{ overview.applications?.pending_review ?? overview.users.pending }}</b>
               <div class="admin-kpi-foot">
-                <span class="ui-pill" :class="overview.users.pending > 0 ? 'ui-pill-warning' : 'ui-pill-success'">
+                <button
+                  v-if="(overview.applications?.pending_review || 0) > 0"
+                  type="button"
+                  class="ui-pill ui-pill-warning admin-kpi-btn"
+                  @click="changeTab('applications')"
+                >
                   <span class="ui-dot" aria-hidden="true" />
-                  {{ overview.users.pending > 0 ? '等待邮箱激活' : '已全部激活' }}
+                  {{ bi(`${overview.applications?.pending_review} 条申请待审核 →`, `${overview.applications?.pending_review} pending reviews →`) }}
+                </button>
+                <span v-else class="ui-pill" :class="overview.users.pending > 0 ? 'ui-pill-warning' : 'ui-pill-success'">
+                  <span class="ui-dot" aria-hidden="true" />
+                  {{ overview.users.pending > 0 ? bi(`${overview.users.pending} 位待验证/处理`, `${overview.users.pending} pending verification`) : bi('暂无待审核申请', 'No pending applications') }}
                 </span>
               </div>
             </article>
 
             <article class="admin-kpi-card" :class="{ 'is-danger': overview.users.disabled > 0 }">
               <div class="admin-kpi-top">
-                <span class="admin-kpi-label">已禁用</span>
+                <span class="admin-kpi-label">{{ bi('已禁用', 'Disabled') }}</span>
                 <span class="admin-kpi-icon" :class="overview.users.disabled > 0 ? 'is-danger' : 'is-neutral'" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg>
                 </span>
@@ -641,77 +752,31 @@ onBeforeUnmount(() => {
               <div class="admin-kpi-foot">
                 <span class="ui-pill" :class="overview.users.disabled > 0 ? 'ui-pill-danger' : 'ui-pill-neutral'">
                   <span class="ui-dot" aria-hidden="true" />
-                  {{ overview.users.disabled > 0 ? '已限制访问' : '无受限账号' }}
+                  {{ overview.users.disabled > 0 ? bi('已限制访问', 'Access Restricted') : bi('无受限账号', 'No Restricted Accounts') }}
                 </span>
               </div>
             </article>
 
             <article class="admin-kpi-card" :class="overview.mail_configured ? 'is-ok' : 'is-warn'">
               <div class="admin-kpi-top">
-                <span class="admin-kpi-label">邮件服务</span>
+                <span class="admin-kpi-label">{{ bi('邮件服务', 'Mail Service') }}</span>
                 <span class="admin-kpi-icon" :class="overview.mail_configured ? 'is-success' : 'is-warning'" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></svg>
                 </span>
               </div>
-              <b class="admin-kpi-value">{{ overview.mail_configured ? '已配置' : '未配置' }}</b>
+              <b class="admin-kpi-value">{{ overview.mail_configured ? bi('已配置', 'Configured') : bi('未配置', 'Not Set') }}</b>
               <div class="admin-kpi-foot">
                 <span class="ui-pill" :class="overview.mail_configured ? 'ui-pill-success' : 'ui-pill-warning'">
                   <span class="ui-dot" aria-hidden="true" />
-                  {{ overview.mail_configured ? `发信通道就绪 · ${overview.mail_hour_limit}/h` : '需检查服务端邮件配置' }}
+                  {{ overview.mail_configured ? bi(`发信通道就绪 · ${overview.mail_hour_limit}/h`, `Delivery ready · ${overview.mail_hour_limit}/h`) : bi('需检查服务端邮件配置', 'Check server mail config') }}
                 </span>
               </div>
             </article>
           </section>
 
-          <details class="admin-reauth-card" :open="reauthOpen" @toggle="onReauthToggle">
-            <summary class="admin-reauth-summary">
-              <div class="admin-reauth-left">
-                <span class="admin-reauth-icon" :class="{ 'is-unlocked': reauthRemainingSec > 0 }" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-                </span>
-                <div class="admin-reauth-copy">
-                  <span class="admin-reauth-title">敏感操作重新认证（有效期5分钟）</span>
-                  <small>禁用/启用账号、管理邀请码或变更管理员权限前需确认当前管理员身份</small>
-                </div>
-              </div>
-              <div class="admin-reauth-right">
-                <span class="ui-pill" :class="reauthRemainingSec > 0 ? 'ui-pill-success' : 'ui-pill-neutral'">
-                  <span class="ui-dot" aria-hidden="true" />
-                  {{ reauthRemainingSec > 0 ? `已验证 · 剩余 ${reauthRemainingLabel}` : '点击展开验证' }}
-                </span>
-                <svg class="admin-reauth-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-              </div>
-            </summary>
-
-            <form class="admin-reauth-form" @submit.prevent="authenticate">
-              <label class="admin-reauth-field">
-                <span>当前密码</span>
-                <input
-                  v-model="password"
-                  type="password"
-                  autocomplete="current-password"
-                  placeholder="输入管理员密码"
-                  required
-                  maxlength="128"
-                />
-              </label>
-              <label v-if="identityUser?.totp_enabled" class="admin-reauth-field">
-                <span>验证码或恢复码</span>
-                <input
-                  v-model="code"
-                  autocomplete="one-time-code"
-                  placeholder="6 位动态口令或恢复码"
-                  required
-                  maxlength="80"
-                />
-              </label>
-              <button type="submit" :disabled="busy" class="button-primary admin-reauth-submit">确认身份</button>
-            </form>
-          </details>
-
-          <section class="ui-card admin-ops-card" aria-label="管理明细">
+          <section class="ui-card admin-ops-card" :aria-label="bi('管理明细', 'Admin details')">
             <div class="admin-ops-toolbar">
-              <nav class="ui-segmented" aria-label="管理分类">
+              <nav class="ui-segmented" :aria-label="bi('管理分类', 'Admin sections')">
                 <button
                   v-for="item in tabItems"
                   :key="item.id"
@@ -721,18 +786,25 @@ onBeforeUnmount(() => {
                   @click="changeTab(item.id)"
                 >
                   <svg v-if="item.id === 'users'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /></svg>
+                  <svg v-else-if="item.id === 'applications'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
                   <svg v-else-if="item.id === 'invites'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5" /><path d="m21 2-9.6 9.6" /><path d="m15.5 7.5 3 3L22 7l-3-3" /></svg>
                   <svg v-else-if="item.id === 'mail'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></svg>
                   <svg v-else-if="item.id === 'mcp'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" /></svg>
                   <svg v-else-if="item.id === 'feedback'" class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" /><path d="M8 9h8m-8 4h5" /></svg>
                   <svg v-else class="admin-tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" /><path d="M14 3v6h6" /><path d="M8 13h8" /><path d="M8 17h5" /></svg>
                   {{ item.label }}
+                  <span
+                    v-if="item.id === 'applications' && (overview?.applications?.pending_review || 0) > 0"
+                    class="ui-pill ui-pill-warning admin-tab-badge"
+                  >
+                    {{ overview?.applications?.pending_review }}
+                  </span>
                 </button>
               </nav>
             </div>
 
             <div v-if="tab !== 'feedback' && tab !== 'mcp'" class="admin-subbar">
-              <div v-if="tab === 'users'" class="admin-filter-row" role="group" aria-label="按账号状态筛选">
+              <div v-if="tab === 'users'" class="admin-filter-row" role="group" :aria-label="bi('按账号状态筛选', 'Filter by account status')">
                 <button
                   v-for="f in userFilterItems"
                   :key="f.id"
@@ -745,7 +817,20 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <div v-else-if="tab === 'invites'" class="admin-filter-row" role="group" aria-label="按邀请码状态筛选">
+              <div v-else-if="tab === 'applications'" class="admin-filter-row" role="group" :aria-label="bi('按申请审核状态筛选', 'Filter by review status')">
+                <button
+                  v-for="f in appFilterItems"
+                  :key="f.id"
+                  type="button"
+                  class="admin-filter-pill"
+                  :aria-pressed="appFilter === f.id"
+                  @click="changeAppFilter(f.id)"
+                >
+                  {{ f.label }}
+                </button>
+              </div>
+
+              <div v-else-if="tab === 'invites'" class="admin-filter-row" role="group" :aria-label="bi('按邀请码状态筛选', 'Filter by invite status')">
                 <button
                   v-for="f in inviteFilterItems"
                   :key="f.id"
@@ -758,15 +843,15 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <div v-else-if="tab === 'mail' && mailUsage.length" class="admin-filter-row" aria-label="全站发信配额">
+              <div v-else-if="tab === 'mail' && mailUsage.length" class="admin-filter-row" :aria-label="bi('全站发信配额', 'Sitewide mail quota')">
                 <span
                   v-for="item in mailUsage"
                   :key="item.period"
                   class="ui-pill"
                   :class="item.warning ? 'ui-pill-warning' : 'ui-pill-neutral'"
-                  :title="'重置时间 ' + formatDateTime(item.resets_at)"
+                  :title="bi('重置时间 ', 'Resets at ') + formatDateTime(item.resets_at)"
                 >
-                  {{ mailPeriods[item.period] }} {{ item.used }} / {{ item.limit }}{{ item.warning ? ' · 接近上限' : '' }}
+                  {{ mailPeriods[item.period] }} {{ item.used }} / {{ item.limit }}{{ item.warning ? bi(' · 接近上限', ' · Near limit') : '' }}
                 </span>
               </div>
 
@@ -776,35 +861,35 @@ onBeforeUnmount(() => {
                   <input
                     v-model="searchQuery"
                     type="search"
-                    :placeholder="tab === 'users' ? '筛选邮箱或账号 ID…' : tab === 'invites' ? '筛选邀请码或备注…' : tab === 'mail' ? '筛选邮件用途或状态…' : '筛选事件、结果或目标…'"
-                    aria-label="筛选当前列表"
+                    :placeholder="tab === 'users' ? bi('筛选邮箱或账号 ID…', 'Filter email or account ID…') : tab === 'applications' ? bi('筛选申请人邮箱、用户名、邀请码或备注…', 'Filter email, username, invite code, or note…') : tab === 'invites' ? bi('筛选邀请码或备注…', 'Filter invite code or note…') : tab === 'mail' ? bi('筛选邮件用途或状态…', 'Filter purpose or status…') : bi('筛选事件、结果或目标…', 'Filter event, result, or target…')"
+                    :aria-label="bi('筛选当前列表', 'Filter current list')"
                   />
                 </label>
-                <span class="ui-pill ui-pill-neutral admin-count-pill">当前页 {{ visibleCount }} 条</span>
+                <span class="ui-pill ui-pill-neutral admin-count-pill">{{ bi(`当前页 ${visibleCount} 条`, `${visibleCount} on page`) }}</span>
                 <button v-if="tab === 'invites'" type="button" class="button-primary admin-invite-add-btn" :disabled="busy" @click="openCreateInvite">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                  新增邀请码
+                  {{ bi('新增邀请码', 'New Invite') }}
                 </button>
               </div>
             </div>
 
-            <AdminMcpPanel v-if="tab === 'mcp'" :can-handle="reauthRemainingSec > 0" />
-            <FeedbackPanel v-if="tab === 'feedback'" admin :can-handle="reauthRemainingSec > 0" />
+            <AdminMcpPanel v-if="tab === 'mcp'" />
+            <FeedbackPanel v-if="tab === 'feedback'" admin />
             <div v-if="tab !== 'feedback' && tab !== 'mcp'" class="admin-table-wrap">
               <table v-if="tab === 'users'" class="admin-table">
                 <thead>
                   <tr>
-                    <th scope="col">邮箱与标识</th>
-                    <th scope="col">状态</th>
-                    <th scope="col">角色</th>
-                    <th scope="col">活跃记录</th>
-                    <th scope="col" class="admin-col-actions">操作</th>
+                    <th scope="col">{{ bi('邮箱与标识', 'Email & ID') }}</th>
+                    <th scope="col">{{ bi('状态', 'Status') }}</th>
+                    <th scope="col">{{ bi('角色', 'Role') }}</th>
+                    <th scope="col">{{ bi('活跃记录', 'Activity') }}</th>
+                    <th scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-if="!filteredUsers.length">
                     <td colspan="5" class="admin-empty-row">
-                      {{ users.length ? '当前筛选条件下没有匹配的账号' : '暂无账号记录' }}
+                      {{ users.length ? bi('当前筛选条件下没有匹配的账号', 'No accounts match the current filter') : bi('暂无账号记录', 'No accounts found') }}
                     </td>
                   </tr>
                   <tr v-for="user in filteredUsers" :key="user.id">
@@ -822,45 +907,119 @@ onBeforeUnmount(() => {
                     <td>
                       <span
                         class="ui-pill"
-                        :class="user.disabled ? 'ui-pill-danger' : user.active ? 'ui-pill-success' : 'ui-pill-warning'"
+                        :class="userStatusTone(user)"
                       >
                         <span class="ui-dot" aria-hidden="true" />
-                        {{ user.disabled ? '已禁用' : user.active ? '已激活' : '待激活' }}
+                        {{ userStatusLabel(user) }}
                       </span>
                     </td>
                     <td>
                       <span class="ui-pill" :class="user.admin ? 'ui-pill-accent' : 'ui-pill-neutral'">
-                        {{ user.admin ? '管理员' : '用户' }}
+                        {{ user.admin ? bi('管理员', 'Admin') : bi('用户', 'User') }}
                       </span>
                     </td>
                     <td>
                       <div class="admin-activity-cell">
-                        <span>{{ user.last_login ? `最近登录 ${formatDateTime(user.last_login)}` : '暂无登录记录' }}</span>
-                        <small v-if="user.created_at">创建于 {{ formatDate(user.created_at) }}</small>
+                        <span>{{ user.last_login ? bi(`最近登录 ${formatDateTime(user.last_login)}`, `Last login ${formatDateTime(user.last_login)}`) : bi('暂无登录记录', 'No sign-ins yet') }}</span>
+                        <small v-if="user.created_at">{{ bi('创建于 ', 'Created ') }}{{ formatDate(user.created_at) }}</small>
                       </div>
                     </td>
                     <td class="admin-col-actions">
                       <div class="admin-row-actions">
-                        <button type="button" :disabled="busy" @click="openQuota(user)">配额</button>
-                        <span v-if="user.id === identityUser?.id" class="ui-pill ui-pill-accent">当前账号</span>
+                        <button type="button" :disabled="busy" @click="openQuota(user)">{{ bi('配额', 'Quota') }}</button>
+                        <span v-if="user.id === identityUser?.id" class="ui-pill ui-pill-accent">{{ bi('当前账号', 'Current') }}</span>
                         <button
                           v-if="user.id !== identityUser?.id"
                           type="button"
                           :class="user.disabled ? '' : 'admin-btn-subtle-danger'"
-                          :disabled="busy"
+                          :disabled="busy || (Boolean(user.disabled) && Boolean(user.approval_status) && user.approval_status !== 'approved')"
                           @click="open(user, user.disabled ? 'enable' : 'disable')"
                         >
-                          {{ user.disabled ? '启用' : '禁用' }}
+                          {{ user.disabled ? bi('启用', 'Enable') : bi('禁用', 'Disable') }}
                         </button>
                         <button
                           v-if="user.id !== identityUser?.id"
                           type="button"
-                          :disabled="busy || !user.active || user.disabled"
+                          :disabled="busy || !user.active || user.disabled || (Boolean(user.approval_status) && user.approval_status !== 'approved')"
                           @click="open(user, user.admin ? 'revoke_admin' : 'grant_admin')"
                         >
-                          {{ user.admin ? '撤销管理员' : '授予管理员' }}
+                          {{ user.admin ? bi('撤销管理员', 'Revoke Admin') : bi('授予管理员', 'Grant Admin') }}
+                        </button>
+                        <button
+                          v-if="user.id !== identityUser?.id"
+                          type="button"
+                          class="admin-btn-subtle-danger"
+                          :disabled="busy"
+                          @click="openDeleteUser(user)"
+                        >
+                          {{ bi('删除', 'Delete') }}
                         </button>
                       </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <table v-else-if="tab === 'applications'" class="admin-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{{ bi('申请人', 'Applicant') }}</th>
+                    <th scope="col">{{ bi('邀请码与说明', 'Invite & Note') }}</th>
+                    <th scope="col">{{ bi('审核状态', 'Status') }}</th>
+                    <th scope="col">{{ bi('提交与验证', 'Submitted & Verified') }}</th>
+                    <th scope="col">{{ bi('审核记录', 'Review Record') }}</th>
+                    <th scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="!filteredApplications.length">
+                    <td colspan="6" class="admin-empty-row">
+                      {{ applications.length ? bi('当前筛选条件下没有匹配的注册申请', 'No matching registration applications') : bi('当前分类下暂无注册申请记录', 'No registration applications in this category') }}
+                    </td>
+                  </tr>
+                  <tr v-for="item in filteredApplications" :key="item.id">
+                    <td>
+                      <div class="admin-user-cell">
+                        <span class="admin-user-avatar" aria-hidden="true">
+                          {{ userInitial(item.email) }}
+                        </span>
+                        <div class="admin-user-meta">
+                          <strong class="admin-user-email">{{ item.username }} · {{ item.email }}</strong>
+                          <small class="admin-identifier">{{ item.id }}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="admin-activity-cell">
+                        <span><code class="admin-event-code">{{ item.invite_code || '—' }}</code></span>
+                        <small :class="{ muted: !item.applicant_note }">{{ item.applicant_note || bi('未填写申请说明', 'No applicant note') }}</small>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="ui-pill" :class="appStatusTone(item.status)">
+                        <span class="ui-dot" aria-hidden="true" />
+                        {{ appStatusLabel(item.status) }}
+                      </span>
+                    </td>
+                    <td>
+                      <div class="admin-activity-cell">
+                        <span>{{ bi('提交 ', 'Submitted ') }}{{ formatDateTime(item.created_at) }}</span>
+                        <small>{{ item.email_verified_at ? bi(`验证 ${formatDateTime(item.email_verified_at)}`, `Verified ${formatDateTime(item.email_verified_at)}`) : bi('尚未验证邮箱', 'Email unverified') }}</small>
+                      </div>
+                    </td>
+                    <td>
+                      <div v-if="item.reviewed_at" class="admin-activity-cell">
+                        <span>{{ item.reviewer_email ? bi(`审核人 ${item.reviewer_email}`, `By ${item.reviewer_email}`) : bi('已审核', 'Reviewed') }} · {{ formatDateTime(item.reviewed_at) }}</span>
+                        <small v-if="item.review_note">{{ item.review_note }}</small>
+                      </div>
+                      <span v-else class="muted">—</span>
+                    </td>
+                    <td class="admin-col-actions">
+                      <div v-if="item.status === 'pending_review'" class="admin-row-actions">
+                        <button type="button" class="button-primary" :disabled="busy" @click="openReview(item, 'approve')">{{ bi('批准', 'Approve') }}</button>
+                        <button type="button" class="admin-btn-subtle-danger" :disabled="busy" @click="openReview(item, 'reject')">{{ bi('拒绝', 'Reject') }}</button>
+                      </div>
+                      <span v-else class="muted">{{ item.status === 'pending_email' ? bi('等待验证', 'Awaiting verification') : bi('已处理', 'Processed') }}</span>
                     </td>
                   </tr>
                 </tbody>
@@ -869,18 +1028,18 @@ onBeforeUnmount(() => {
               <table v-else-if="tab === 'invites'" class="admin-table">
                 <thead>
                   <tr>
-                    <th scope="col">邀请码</th>
-                    <th scope="col">备注</th>
-                    <th scope="col">使用次数</th>
-                    <th scope="col">状态</th>
-                    <th scope="col">有效期与创建时间</th>
-                    <th scope="col" class="admin-col-actions">操作</th>
+                    <th scope="col">{{ bi('邀请码', 'Invite Code') }}</th>
+                    <th scope="col">{{ bi('备注', 'Note') }}</th>
+                    <th scope="col">{{ bi('使用次数', 'Uses') }}</th>
+                    <th scope="col">{{ bi('状态', 'Status') }}</th>
+                    <th scope="col">{{ bi('有效期与创建时间', 'Expiry & Created') }}</th>
+                    <th scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-if="!filteredInvites.length">
                     <td colspan="6" class="admin-empty-row">
-                      {{ invites.length ? '当前筛选条件下没有匹配的邀请码' : '暂无邀请码记录，点击右侧「新增邀请码」创建' }}
+                      {{ invites.length ? bi('当前筛选条件下没有匹配的邀请码', 'No matching invite codes') : bi('暂无邀请码记录，点击右侧「新增邀请码」创建', 'No invite codes yet; click "New Invite" on the right to create one') }}
                     </td>
                   </tr>
                   <tr v-for="invite in filteredInvites" :key="invite.id">
@@ -888,7 +1047,7 @@ onBeforeUnmount(() => {
                       <div class="admin-invite-code-cell">
                         <code class="admin-event-code">{{ invite.code }}</code>
                         <button type="button" class="admin-copy-btn" @click="copyInviteCode(invite)">
-                          {{ copiedInviteId === invite.id ? '已复制' : '复制' }}
+                          {{ copiedInviteId === invite.id ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}
                         </button>
                       </div>
                     </td>
@@ -899,7 +1058,7 @@ onBeforeUnmount(() => {
                     </td>
                     <td>
                       <span class="ui-pill ui-pill-mono">
-                        {{ invite.used_count }} / {{ invite.max_uses === null ? '不限' : invite.max_uses }}
+                        {{ invite.used_count }} / {{ invite.max_uses === null ? bi('不限', 'Unlimited') : invite.max_uses }}
                       </span>
                     </td>
                     <td>
@@ -910,13 +1069,13 @@ onBeforeUnmount(() => {
                     </td>
                     <td>
                       <div class="admin-activity-cell">
-                        <span>{{ invite.expires_at ? `过期于 ${formatDateTime(invite.expires_at)}` : '永不过期' }}</span>
-                        <small>创建于 {{ formatDateTime(invite.created_at) }}<template v-if="invite.last_used_at"> · 最近使用 {{ formatDateTime(invite.last_used_at) }}</template></small>
+                        <span>{{ invite.expires_at ? bi(`过期于 ${formatDateTime(invite.expires_at)}`, `Expires ${formatDateTime(invite.expires_at)}`) : bi('永不过期', 'Never expires') }}</span>
+                        <small>{{ bi('创建于 ', 'Created ') }}{{ formatDateTime(invite.created_at) }}<template v-if="invite.last_used_at"> · {{ bi('最近使用 ', 'Last used ') }}{{ formatDateTime(invite.last_used_at) }}</template></small>
                       </div>
                     </td>
                     <td class="admin-col-actions">
                       <div class="admin-row-actions">
-                        <button type="button" class="admin-btn-subtle-danger" :disabled="busy" @click="openDeleteInvite(invite)">删除</button>
+                        <button type="button" class="admin-btn-subtle-danger" :disabled="busy" @click="openDeleteInvite(invite)">{{ bi('删除', 'Delete') }}</button>
                       </div>
                     </td>
                   </tr>
@@ -926,17 +1085,17 @@ onBeforeUnmount(() => {
               <table v-else-if="tab === 'mail'" class="admin-table">
                 <thead>
                   <tr>
-                    <th scope="col">用途</th>
-                    <th scope="col">提交状态</th>
-                    <th scope="col">尝试</th>
-                    <th scope="col">诊断类别</th>
-                    <th scope="col" class="admin-col-actions">操作</th>
+                    <th scope="col">{{ bi('用途', 'Purpose') }}</th>
+                    <th scope="col">{{ bi('提交状态', 'State') }}</th>
+                    <th scope="col">{{ bi('尝试', 'Attempts') }}</th>
+                    <th scope="col">{{ bi('诊断类别', 'Diagnostic') }}</th>
+                    <th scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-if="!filteredMails.length">
                     <td colspan="5" class="admin-empty-row">
-                      {{ mails.length ? '当前筛选条件下没有匹配的邮件记录' : '暂无邮件发送队列记录' }}
+                      {{ mails.length ? bi('当前筛选条件下没有匹配的邮件记录', 'No matching mail records') : bi('暂无邮件发送队列记录', 'No mail queue records') }}
                     </td>
                   </tr>
                   <tr v-for="mail in filteredMails" :key="mail.id">
@@ -952,13 +1111,13 @@ onBeforeUnmount(() => {
                         {{ mail.state }}
                       </span>
                     </td>
-                    <td><span class="ui-pill ui-pill-mono">{{ mail.attempts }} 次</span></td>
+                    <td><span class="ui-pill ui-pill-mono">{{ mail.attempts }} {{ bi('次', 'tries') }}</span></td>
                     <td>
                       <code v-if="mail.error_class" class="admin-event-code">{{ mail.error_class }}</code>
                       <span v-else class="muted">—</span>
                     </td>
                     <td class="admin-col-actions">
-                      <button v-if="mail.state === 'failed'" type="button" :disabled="busy" @click="openRetryDialog(mail)">重试</button>
+                      <button v-if="mail.state === 'failed'" type="button" :disabled="busy" @click="openRetryDialog(mail)">{{ bi('重试', 'Retry') }}</button>
                       <span v-else class="muted">—</span>
                     </td>
                   </tr>
@@ -968,17 +1127,17 @@ onBeforeUnmount(() => {
               <table v-else class="admin-table">
                 <thead>
                   <tr>
-                    <th scope="col">时间</th>
-                    <th scope="col">事件</th>
-                    <th scope="col">结果</th>
-                    <th scope="col">目标</th>
-                    <th scope="col">备注</th>
+                    <th scope="col">{{ bi('时间', 'Time') }}</th>
+                    <th scope="col">{{ bi('事件', 'Event') }}</th>
+                    <th scope="col">{{ bi('结果', 'Result') }}</th>
+                    <th scope="col">{{ bi('目标', 'Target') }}</th>
+                    <th scope="col">{{ bi('备注', 'Reason') }}</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr v-if="!filteredEvents.length">
                     <td colspan="5" class="admin-empty-row">
-                      {{ events.length ? '当前筛选条件下没有匹配的审计记录' : '暂无安全审计日志' }}
+                      {{ events.length ? bi('当前筛选条件下没有匹配的审计记录', 'No matching audit records') : bi('暂无安全审计日志', 'No security audit logs') }}
                     </td>
                   </tr>
                   <tr v-for="event in filteredEvents" :key="event.id">
@@ -1001,9 +1160,9 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-if="tab !== 'feedback' && tab !== 'mcp' && showPagination" class="admin-pagination">
-              <button type="button" :disabled="busy || page <= 1" @click="page--; void load()">上一页</button>
-              <span class="admin-page-indicator">第 {{ page }} 页</span>
-              <button type="button" :disabled="busy || !hasMore" @click="page++; void load()">下一页</button>
+              <button type="button" :disabled="busy || page <= 1" @click="page--; void load()">{{ bi('上一页', 'Previous') }}</button>
+              <span class="admin-page-indicator">{{ bi(`第 ${page} 页`, `Page ${page}`) }}</span>
+              <button type="button" :disabled="busy || !hasMore" @click="page++; void load()">{{ bi('下一页', 'Next') }}</button>
             </div>
           </section>
         </div>
@@ -1015,9 +1174,9 @@ onBeforeUnmount(() => {
         <div class="dialog-header">
           <div class="dialog-header-copy">
             <h2>{{ labels[action] || action }}</h2>
-            <p class="dialog-subtitle">此操作会写入安全审计日志，并立即撤销目标账号的旧登录会话。</p>
+            <p class="dialog-subtitle">{{ bi('此操作会写入安全审计日志，并立即撤销目标账号的旧登录会话。', 'This action is logged in the security audit trail and immediately revokes active sessions for the target account.') }}</p>
           </div>
-          <button type="button" class="dialog-close" aria-label="关闭弹窗" :disabled="busy" @click="closeActionDialog">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="closeActionDialog">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
@@ -1031,15 +1190,15 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="admin-dialog-field">
-          <span class="admin-dialog-label">操作原因</span>
-          <SettingsSelect v-model="reason" label="操作原因" :options="reasonOptions" :disabled="busy" />
+          <span class="admin-dialog-label">{{ bi('操作原因', 'Reason') }}</span>
+          <SettingsSelect v-model="reason" :label="bi('操作原因', 'Reason')" :options="reasonOptions" :disabled="busy" />
         </div>
 
-        <StatusNotice v-if="error" title="操作未完成" :message="error" @dismiss="error = ''" />
+        <StatusNotice v-if="error" :title="bi('操作未完成', 'Operation failed')" :message="error" @dismiss="error = ''" />
 
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="closeActionDialog">取消</button>
-          <button type="submit" class="button-primary" :disabled="busy">确认操作</button>
+          <button type="button" :disabled="busy" @click="closeActionDialog">{{ bi('取消', 'Cancel') }}</button>
+          <button type="submit" class="button-primary" :disabled="busy">{{ bi('确认操作', 'Confirm Action') }}</button>
         </div>
       </form>
     </dialog>
@@ -1048,19 +1207,19 @@ onBeforeUnmount(() => {
       <form v-if="quota && quotaTarget" class="admin-dialog-form" @submit.prevent="saveQuota">
         <div class="dialog-header">
           <div class="dialog-header-copy">
-            <h2 id="account-quota-heading">账号配额</h2>
+            <h2 id="account-quota-heading">{{ bi('账号配额', 'Account Quota') }}</h2>
             <p class="dialog-subtitle">{{ quotaTarget.email }}</p>
           </div>
         </div>
-        <p class="muted small">本小时已使用 {{ quota.model_requests }} 次模型请求、{{ quota.astronomy_queries }} 次天文查询。当前存储 {{ (quota.storage_bytes / 1048576).toFixed(1) }} MiB。</p>
+        <p class="muted small">{{ bi(`本小时已使用 ${quota.model_requests} 次模型请求、${quota.astronomy_queries} 次天文查询。当前存储 ${(quota.storage_bytes / 1048576).toFixed(1)} MiB。`, `Used this hour: ${quota.model_requests} model requests, ${quota.astronomy_queries} astronomy queries. Current storage: ${(quota.storage_bytes / 1048576).toFixed(1)} MiB.`) }}</p>
         <label v-for="field in limitFields" :key="field.key" class="admin-dialog-field">
           <span class="admin-dialog-label">{{ field.label }}</span>
           <input v-model.number="quota.limits[field.key]" type="number" :min="field.min" :max="field.max" step="1" required :disabled="busy">
         </label>
-        <StatusNotice v-if="quotaError" title="配额保存未完成" :message="quotaError" @dismiss="quotaError = ''" />
+        <StatusNotice v-if="quotaError" :title="bi('配额保存未完成', 'Failed to save quota')" :message="quotaError" @dismiss="quotaError = ''" />
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="quotaDialog?.close()">关闭</button>
-          <button type="submit" class="button-primary" :disabled="busy">保存配额</button>
+          <button type="button" :disabled="busy" @click="quotaDialog?.close()">{{ bi('关闭', 'Close') }}</button>
+          <button type="submit" class="button-primary" :disabled="busy">{{ bi('保存配额', 'Save Quota') }}</button>
         </div>
       </form>
     </dialog>
@@ -1069,10 +1228,10 @@ onBeforeUnmount(() => {
       <form class="admin-dialog-form" @submit.prevent="confirmRetryMail">
         <div class="dialog-header">
           <div class="dialog-header-copy">
-            <h2>重试投递邮件</h2>
-            <p class="dialog-subtitle">重新提交给邮件服务商不代表用户已实际收到，请结合诊断类别核对。</p>
+            <h2>{{ bi('重试投递邮件', 'Retry Mail Delivery') }}</h2>
+            <p class="dialog-subtitle">{{ bi('重新提交给邮件服务商不代表用户已实际收到，请结合诊断类别核对。', 'Re-submitting to the mail provider does not guarantee inbox receipt; review diagnostic details as well.') }}</p>
           </div>
-          <button type="button" class="dialog-close" aria-label="关闭弹窗" :disabled="busy" @click="mailDialog?.close()">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="mailDialog?.close()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
@@ -1080,13 +1239,13 @@ onBeforeUnmount(() => {
         <div v-if="retryTarget" class="admin-dialog-target">
           <div class="admin-user-meta">
             <strong>{{ mailPurposeLabel(retryTarget.purpose) }}</strong>
-            <small class="admin-identifier">已尝试 {{ retryTarget.attempts }} 次 · {{ retryTarget.error_class || '未知错误' }}</small>
+            <small class="admin-identifier">{{ bi(`已尝试 ${retryTarget.attempts} 次`, `${retryTarget.attempts} attempts`) }} · {{ retryTarget.error_class || bi('未知错误', 'Unknown error') }}</small>
           </div>
         </div>
 
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="mailDialog?.close()">取消</button>
-          <button type="submit" class="button-primary" :disabled="busy">确认重试</button>
+          <button type="button" :disabled="busy" @click="mailDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="submit" class="button-primary" :disabled="busy">{{ bi('确认重试', 'Confirm Retry') }}</button>
         </div>
       </form>
     </dialog>
@@ -1095,68 +1254,64 @@ onBeforeUnmount(() => {
       <form class="admin-dialog-form" @submit.prevent="submitCreateInvite">
         <div class="dialog-header">
           <div class="dialog-header-copy">
-            <h2 id="create-invite-heading">新增邀请码</h2>
-            <p class="dialog-subtitle">未注册邮箱提交注册时必须提供可用邀请码，才可发送账号激活邮件。</p>
+            <h2 id="create-invite-heading">{{ bi('新增邀请码', 'Create Invite Code') }}</h2>
+            <p class="dialog-subtitle">{{ bi('未注册邮箱提交注册时必须提供可用邀请码，才可发送账号激活邮件。', 'Unregistered emails must provide a valid invite code to request an activation email.') }}</p>
           </div>
-          <button type="button" class="dialog-close" aria-label="关闭弹窗" :disabled="busy" @click="createInviteDialog?.close()">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="createInviteDialog?.close()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
 
-        <p v-if="reauthRemainingSec <= 0" class="admin-dialog-hint">
-          提示：新增或删除邀请码前，请先在上方完成 5 分钟敏感操作重新认证。
-        </p>
-
         <label class="admin-dialog-field">
-          <span class="admin-dialog-label">自定义邀请码（可选）</span>
+          <span class="admin-dialog-label">{{ bi('自定义邀请码（可选）', 'Custom Invite Code (optional)') }}</span>
           <input
             v-model="newInviteCode"
             type="text"
-            placeholder="留空自动生成随机码（如 SF-XXXX-XXXX）"
+            :placeholder="bi('留空自动生成随机码（如 SF-XXXX-XXXX）', 'Leave blank for auto-generated code (e.g. SF-XXXX-XXXX)')"
             maxlength="64"
             autocomplete="off"
             spellcheck="false"
             :disabled="busy"
           />
-          <small class="admin-dialog-hint">支持 4 至 64 位字母、数字、短横线或下划线，提交时统一转为大写校验。</small>
+          <small class="admin-dialog-hint">{{ bi('支持 4 至 64 位字母、数字、短横线或下划线，提交时统一转为大写校验。', '4–64 letters, digits, hyphens, or underscores; validated uppercase on submit.') }}</small>
         </label>
 
         <div class="admin-dialog-field">
-          <span class="admin-dialog-label">可用次数</span>
-          <SettingsSelect v-model="newInviteUsageMode" label="可用次数" :options="inviteUsageOptions" :disabled="busy" />
+          <span class="admin-dialog-label">{{ bi('可用次数', 'Usage Limit') }}</span>
+          <SettingsSelect v-model="newInviteUsageMode" :label="bi('可用次数', 'Usage Limit')" :options="inviteUsageOptions" :disabled="busy" />
         </div>
 
         <label v-if="newInviteUsageMode === 'custom'" class="admin-dialog-field">
-          <span class="admin-dialog-label">次数上限</span>
+          <span class="admin-dialog-label">{{ bi('次数上限', 'Max Uses') }}</span>
           <input v-model.number="newInviteMaxUses" type="number" min="1" max="10000" step="1" required :disabled="busy" />
         </label>
 
         <div class="admin-dialog-field">
-          <span class="admin-dialog-label">有效期</span>
-          <SettingsSelect v-model="newInviteExpiryMode" label="有效期" :options="inviteExpiryOptions" :disabled="busy" />
+          <span class="admin-dialog-label">{{ bi('有效期', 'Expiration') }}</span>
+          <SettingsSelect v-model="newInviteExpiryMode" :label="bi('有效期', 'Expiration')" :options="inviteExpiryOptions" :disabled="busy" />
         </div>
 
         <label v-if="newInviteExpiryMode === 'custom'" class="admin-dialog-field">
-          <span class="admin-dialog-label">有效天数</span>
+          <span class="admin-dialog-label">{{ bi('有效天数', 'Valid Days') }}</span>
           <input v-model.number="newInviteExpiryDays" type="number" min="1" max="3650" step="1" required :disabled="busy" />
         </label>
 
         <label class="admin-dialog-field">
-          <span class="admin-dialog-label">备注（可选）</span>
+          <span class="admin-dialog-label">{{ bi('备注（可选）', 'Note (optional)') }}</span>
           <input
             v-model="newInviteNote"
             type="text"
-            placeholder="例如：发放对象或批次说明"
+            :placeholder="bi('例如：发放对象或批次说明', 'e.g., recipient group or batch note')"
             maxlength="120"
             :disabled="busy"
           />
         </label>
 
-        <StatusNotice v-if="inviteDialogError" title="创建邀请码失败" :message="inviteDialogError" @dismiss="inviteDialogError = ''" />
+        <StatusNotice v-if="inviteDialogError" :title="bi('创建邀请码失败', 'Failed to create invite')" :message="inviteDialogError" @dismiss="inviteDialogError = ''" />
 
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="createInviteDialog?.close()">取消</button>
-          <button type="submit" class="button-primary" :disabled="busy">创建邀请码</button>
+          <button type="button" :disabled="busy" @click="createInviteDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="submit" class="button-primary" :disabled="busy">{{ bi('创建邀请码', 'Create Invite') }}</button>
         </div>
       </form>
     </dialog>
@@ -1165,10 +1320,10 @@ onBeforeUnmount(() => {
       <form class="admin-dialog-form" @submit.prevent="confirmDeleteInvite">
         <div class="dialog-header">
           <div class="dialog-header-copy">
-            <h2 id="delete-invite-heading">删除邀请码</h2>
-            <p class="dialog-subtitle">删除后该邀请码将立即失效，无法再用于发送新账号激活邮件（已发起激活或已注册账号不受影响）。</p>
+            <h2 id="delete-invite-heading">{{ bi('删除邀请码', 'Delete Invite Code') }}</h2>
+            <p class="dialog-subtitle">{{ bi('删除后该邀请码将立即失效，无法再用于发送新账号激活邮件（已发起激活或已注册账号不受影响）。', 'This code will immediately stop working for new registrations (existing or already-activated accounts are unaffected).') }}</p>
           </div>
-          <button type="button" class="dialog-close" aria-label="关闭弹窗" :disabled="busy" @click="deleteInviteDialog?.close()">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="deleteInviteDialog?.close()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
@@ -1177,18 +1332,160 @@ onBeforeUnmount(() => {
           <div class="admin-user-meta">
             <strong><code class="admin-event-code">{{ deleteInviteTarget.code }}</code></strong>
             <small class="admin-identifier">
-              已使用 {{ deleteInviteTarget.used_count }} 次{{ deleteInviteTarget.note ? ` · ${deleteInviteTarget.note}` : '' }}
+              {{ bi(`已使用 ${deleteInviteTarget.used_count} 次`, `Used ${deleteInviteTarget.used_count} times`) }}{{ deleteInviteTarget.note ? ` · ${deleteInviteTarget.note}` : '' }}
             </small>
           </div>
         </div>
 
-        <StatusNotice v-if="deleteInviteError" title="删除邀请码失败" :message="deleteInviteError" @dismiss="deleteInviteError = ''" />
+        <StatusNotice v-if="deleteInviteError" :title="bi('删除邀请码失败', 'Failed to delete invite')" :message="deleteInviteError" @dismiss="deleteInviteError = ''" />
 
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="deleteInviteDialog?.close()">取消</button>
-          <button type="submit" class="button-primary" :disabled="busy">确认删除</button>
+          <button type="button" :disabled="busy" @click="deleteInviteDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="submit" class="button-primary" :disabled="busy">{{ bi('确认删除', 'Confirm Delete') }}</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog ref="reviewDialog" class="project-dialog admin-action-dialog" aria-labelledby="review-app-heading">
+      <form class="admin-dialog-form" @submit.prevent="submitReview">
+        <div class="dialog-header">
+          <div class="dialog-header-copy">
+            <h2 id="review-app-heading">{{ reviewDecision === 'approve' ? bi('批准注册申请', 'Approve Application') : bi('拒绝注册申请', 'Reject Application') }}</h2>
+            <p class="dialog-subtitle">
+              {{
+                reviewDecision === 'approve'
+                  ? bi('批准后将启用该账号、开放科研工作台业务访问，并向申请人发送通知邮件。', 'Approving activates the account, enables workbench access, and emails the applicant.')
+                  : bi('拒绝后该账号仍不可访问业务功能，审核备注将附带在通知邮件及状态查询中。', 'Rejecting keeps workbench access disabled; your review note is included in the email and status check.')
+              }}
+            </p>
+          </div>
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="reviewDialog?.close()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+
+        <div v-if="reviewTarget" class="admin-dialog-target">
+          <span class="admin-user-avatar" aria-hidden="true">{{ userInitial(reviewTarget.email) }}</span>
+          <div class="admin-user-meta">
+            <strong>{{ reviewTarget.username }} · {{ reviewTarget.email }}</strong>
+            <small class="admin-identifier">
+              {{ bi('邀请码 ', 'Invite ') }}{{ reviewTarget.invite_code || '—' }}{{ reviewTarget.applicant_note ? ` · ${reviewTarget.applicant_note}` : '' }}
+            </small>
+          </div>
+        </div>
+
+        <label class="admin-dialog-field">
+          <span class="admin-dialog-label">{{ reviewDecision === 'reject' ? bi('审核备注（拒绝时必填）', 'Review Note (required for rejection)') : bi('审核备注（选填）', 'Review Note (optional)') }}</span>
+          <textarea
+            v-model="reviewNote"
+            rows="3"
+            maxlength="300"
+            :required="reviewDecision === 'reject'"
+            :placeholder="reviewDecision === 'reject' ? bi('请说明拒绝原因，申请人将在通知中看到此说明', 'Explain why the application is rejected (visible to applicant)') : bi('可填写欢迎说明或核查备注', 'Optional welcome note or review memo')"
+            :disabled="busy"
+          />
+        </label>
+
+        <StatusNotice v-if="reviewDialogError" :title="bi('审核操作未完成', 'Review failed')" :message="reviewDialogError" @dismiss="reviewDialogError = ''" />
+
+        <div class="project-actions">
+          <button type="button" :disabled="busy" @click="reviewDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button
+            type="submit"
+            :class="reviewDecision === 'approve' ? 'button-primary' : 'button-danger'"
+            :disabled="busy"
+          >
+            {{ reviewDecision === 'approve' ? bi('确认批准', 'Confirm Approve') : bi('确认拒绝', 'Confirm Reject') }}
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog ref="deleteUserDialog" class="project-dialog admin-action-dialog" aria-labelledby="delete-user-heading" @cancel="closeDeleteUser">
+      <form class="admin-dialog-form" @submit.prevent="confirmDeleteUser">
+        <div class="dialog-header">
+          <div class="dialog-header-copy">
+            <h2 id="delete-user-heading">{{ bi('永久删除账号', 'Permanently Delete Account') }}</h2>
+            <p class="dialog-subtitle">{{ bi('删除后将立即撤销该账号所有会话，并同步永久清空其名下全部会话、科研项目、知识库文档、文献收藏、绘图、计算任务、头像与反馈数据，且无法恢复。', 'Immediately revokes all sessions and permanently purges every conversation, project, document, literature item, plot, compute task, avatar, and feedback entry owned by this account. Cannot be undone.') }}</p>
+          </div>
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="closeDeleteUser">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+
+        <div v-if="deleteUserTarget" class="admin-dialog-target">
+          <span class="admin-user-avatar" :class="{ 'is-admin': deleteUserTarget.admin, 'is-disabled': deleteUserTarget.disabled }" aria-hidden="true">{{ userInitial(deleteUserTarget.email) }}</span>
+          <div class="admin-user-meta">
+            <strong>{{ deleteUserTarget.email }}</strong>
+            <small class="admin-identifier">{{ deleteUserTarget.id }}</small>
+          </div>
+        </div>
+
+        <div class="admin-dialog-field">
+          <span class="admin-dialog-label">{{ bi('操作原因', 'Reason') }}</span>
+          <SettingsSelect v-model="deleteUserReason" :label="bi('操作原因', 'Reason')" :options="reasonOptions" :disabled="busy" />
+        </div>
+
+        <label class="admin-delete-confirm-check">
+          <input v-model="deleteUserConfirm" type="checkbox" :disabled="busy" />
+          <span>{{ bi('我已核对目标账号，确认永久删除该账号及其全部科研数据且不可恢复', 'I confirm permanent deletion of this account and all associated research data') }}</span>
+        </label>
+
+        <StatusNotice v-if="deleteUserError" :title="bi('删除账号失败', 'Failed to delete account')" :message="deleteUserError" @dismiss="deleteUserError = ''" />
+
+        <div class="project-actions">
+          <button type="button" :disabled="busy" @click="closeDeleteUser">{{ bi('取消', 'Cancel') }}</button>
+          <button type="submit" class="button-danger" :disabled="busy || !deleteUserConfirm">
+            {{ busy ? bi('正在删除并清理数据…', 'Deleting & purging…') : bi('确认永久删除', 'Permanently Delete') }}
+          </button>
         </div>
       </form>
     </dialog>
   </main>
 </template>
+
+<style scoped>
+.admin-kpi-btn {
+  cursor: pointer;
+  font: inherit;
+}
+
+.admin-tab-badge {
+  margin-left: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.admin-dialog-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-card);
+  color: var(--ink);
+  padding: 8px 10px;
+  font: inherit;
+}
+
+.admin-delete-confirm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line));
+  background: color-mix(in srgb, var(--danger-soft) 55%, var(--surface-card));
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.admin-delete-confirm-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex: none;
+  accent-color: var(--danger);
+}
+</style>

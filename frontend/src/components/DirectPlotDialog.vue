@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { plottingApi } from '../api/plotting'
 import { useDirectPlots, type DirectPlotJob } from '../stores/directPlots'
+import { useI18n } from '../stores/locale'
 import type { AnalysisDataset, TableColumnMeta } from '../types'
 import StatusNotice from './StatusNotice.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
@@ -20,6 +21,7 @@ const emit = defineEmits<{
 
 const route = useRoute()
 const directPlots = useDirectPlots()
+const { bi } = useI18n()
 
 const dialogEl = ref<HTMLDialogElement | null>(null)
 const projectId = ref('')
@@ -38,12 +40,12 @@ const initializing = ref(false)
 const needsStorageInit = ref(false)
 const error = ref('')
 
-const chartOptions: UiSelectOption<'scatter' | 'line' | 'histogram' | 'errorbar'>[] = [
-  { value: 'scatter', label: '散点图（Scatter / CMD）' },
-  { value: 'histogram', label: '直方图（Histogram）' },
-  { value: 'line', label: '折线图（Line）' },
-  { value: 'errorbar', label: '误差棒图（Errorbar）' },
-]
+const chartOptions = computed<UiSelectOption<'scatter' | 'line' | 'histogram' | 'errorbar'>[]>(() => [
+  { value: 'scatter', label: bi('散点图（Scatter / CMD）', 'Scatter / CMD') },
+  { value: 'histogram', label: bi('直方图（Histogram）', 'Histogram') },
+  { value: 'line', label: bi('折线图（Line）', 'Line') },
+  { value: 'errorbar', label: bi('误差棒图（Errorbar）', 'Errorbar') },
+])
 
 const numericColumns = computed<TableColumnMeta[]>(() =>
   (dataset.value?.columns || []).filter(c => c.kind === 'number' || c.kind === 'integer'),
@@ -57,7 +59,7 @@ const columnOptions = computed<UiSelectOption<string>[]>(() =>
 )
 
 const optionalColumnOptions = computed<UiSelectOption<string>[]>(() => [
-  { value: '', label: '不使用' },
+  { value: '', label: bi('不使用', 'None') },
   ...columnOptions.value,
 ])
 
@@ -90,7 +92,7 @@ function pickSmartDefaults(ds: AnalysisDataset) {
     xCol.value = 'bp_rp'
     yCol.value = 'phot_g_mean_mag'
     invertY.value = true
-    title.value = `${ds.name} · 观测色星等图`
+    title.value = `${ds.name} · ${bi('观测色星等图', 'Observed CMD')}`
     return
   }
   const jCol = findLike(/(?:^|_)Jmag$/i)
@@ -99,21 +101,21 @@ function pickSmartDefaults(ds: AnalysisDataset) {
     xCol.value = jCol
     yCol.value = 'phot_g_mean_mag'
     invertY.value = true
-    title.value = `${ds.name} · 光学-近红外星等对比`
+    title.value = `${ds.name} · ${bi('光学-近红外星等对比', 'Optical-NIR Magnitude')}`
     return
   }
   if (jCol && kCol) {
     xCol.value = jCol
     yCol.value = kCol
     invertY.value = true
-    title.value = `${ds.name} · 近红外星等图`
+    title.value = `${ds.name} · ${bi('近红外星等图', 'NIR Magnitude Plot')}`
     return
   }
   if (has('pmra') && has('pmdec')) {
     xCol.value = 'pmra'
     yCol.value = 'pmdec'
     invertY.value = false
-    title.value = `${ds.name} · 自行分布`
+    title.value = `${ds.name} · ${bi('自行分布', 'Proper Motion')}`
     return
   }
   const raCol = findLike(/^(?:ra|raj2000|ra_icrs)$/i)
@@ -122,7 +124,7 @@ function pickSmartDefaults(ds: AnalysisDataset) {
     xCol.value = raCol
     yCol.value = decCol
     invertY.value = false
-    title.value = `${ds.name} · 天球位置分布`
+    title.value = `${ds.name} · ${bi('天球位置分布', 'Sky Distribution')}`
     return
   }
   xCol.value = nums[0] || ''
@@ -131,7 +133,7 @@ function pickSmartDefaults(ds: AnalysisDataset) {
     chart.value = 'histogram'
   }
   invertY.value = isMagnitudeCol(yCol.value)
-  title.value = `${ds.name} · 科研图形`
+  title.value = `${ds.name} · ${bi('科研图形', 'Science Figure')}`
 }
 
 watch(yCol, nextY => {
@@ -142,9 +144,9 @@ watch(yCol, nextY => {
 
 function buildPythonScript(): { script: string; columns: string[]; axes: Record<string, string>; explanation: string } {
   const py = (v: unknown) => JSON.stringify(v)
-  const plotTitle = title.value.trim() || `${dataset.value?.name || '数据表'} · 科研图形`
+  const plotTitle = title.value.trim() || `${dataset.value?.name || bi('数据表', 'Table')} · ${bi('科研图形', 'Figure')}`
   const xLabel = axisLabel(xCol.value)
-  const yLabel = chart.value === 'histogram' ? '源数量 (Count)' : axisLabel(yCol.value)
+  const yLabel = chart.value === 'histogram' ? bi('源数量 (Count)', 'Source Count') : axisLabel(yCol.value)
   const usedCols = [xCol.value]
   if (chart.value !== 'histogram' && yCol.value && !usedCols.includes(yCol.value)) usedCols.push(yCol.value)
   if (chart.value === 'scatter' && colorCol.value && !usedCols.includes(colorCol.value)) usedCols.push(colorCol.value)
@@ -311,7 +313,10 @@ fig.text(0.5, 0.025, footnote, ha='center', va='bottom', fontsize=10, color='#47
 fig.savefig('/output/figure.png', dpi=200)
 fig.savefig('/output/figure.pdf')
 `
-  const explanation = `基于数据表「${dataset.value?.name || ''}」在隔离容器中直接绘制 ${chart.value} 图形（使用列：${usedCols.join('、')}）。`
+  const explanation = bi(
+    `基于数据表「${dataset.value?.name || ''}」在隔离容器中直接绘制 ${chart.value} 图形（使用列：${usedCols.join('、')}）。`,
+    `Direct isolated ${chart.value} plot generated from table "${dataset.value?.name || ''}" (columns: ${usedCols.join(', ')}).`,
+  )
   return { script, columns: usedCols, axes, explanation }
 }
 
@@ -355,7 +360,7 @@ async function initializePlotStorage() {
     needsStorageInit.value = false
     submitBackgroundPlot()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '初始化绘图存储失败。'
+    error.value = e instanceof Error ? e.message : bi('初始化绘图存储失败。', 'Failed to initialize plot storage.')
   } finally {
     initializing.value = false
   }
@@ -364,7 +369,7 @@ async function initializePlotStorage() {
 function submitBackgroundPlot() {
   if (!canSubmit.value || !dataset.value || !projectId.value) return
   const built = buildPythonScript()
-  const finishedTitle = title.value.trim() || `${dataset.value.name} · 科研图形`
+  const finishedTitle = title.value.trim() || `${dataset.value.name} · ${bi('科研图形', 'Science Figure')}`
   const conversationId = typeof route.params.id === 'string' ? route.params.id : 'draft'
   const job = directPlots.enqueue({
     conversationId,
@@ -396,81 +401,81 @@ defineExpose({ open, close })
     >
       <header class="direct-plot-head">
         <div>
-          <h2 id="direct-plot-title">科研绘图</h2>
+          <h2 id="direct-plot-title">{{ bi('科研绘图', 'Scientific Plotting') }}</h2>
           <p v-if="dataset" class="small muted">
-            使用「{{ dataset.name }}」（{{ dataset.row_count }} 行）绘图，完成后自动显示在结果栏。
+            {{ bi(`使用「${dataset.name}」（${dataset.row_count} 行）绘图，完成后自动显示在结果栏。`, `Plotting "${dataset.name}" (${dataset.row_count} rows); outputs appear automatically in Results.`) }}
           </p>
         </div>
-        <button type="button" class="dialog-close" aria-label="关闭" :disabled="initializing" @click="close">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="initializing" @click="close">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </header>
 
       <div v-if="!numericColumns.length" class="ui-empty-inline">
-        <h3>当前数据表没有可绘制的数值列</h3>
-        <p>请先切换到包含数值列的数据表，或派生数值列后再绘图。</p>
+        <h3>{{ bi('当前数据表没有可绘制的数值列', 'No plottable numeric columns in table') }}</h3>
+        <p>{{ bi('请先切换到包含数值列的数据表，或派生数值列后再绘图。', 'Switch to a table with numeric columns or derive one before plotting.') }}</p>
       </div>
 
       <form v-else class="direct-plot-form" @submit.prevent="submitBackgroundPlot">
         <div class="direct-plot-grid">
           <label class="direct-plot-field">
-            <span>图表类型</span>
-            <UiSelect v-model="chart" :options="chartOptions" aria-label="图表类型" :disabled="initializing" />
+            <span>{{ bi('图表类型', 'Chart Type') }}</span>
+            <UiSelect v-model="chart" :options="chartOptions" :aria-label="bi('图表类型', 'Chart Type')" :disabled="initializing" />
           </label>
           <label class="direct-plot-field">
-            <span>图标题</span>
-            <input v-model="title" type="text" maxlength="200" placeholder="输入图形标题" :disabled="initializing">
+            <span>{{ bi('图标题', 'Figure Title') }}</span>
+            <input v-model="title" type="text" maxlength="200" :placeholder="bi('输入图形标题', 'Enter figure title')" :disabled="initializing">
           </label>
         </div>
 
         <div class="direct-plot-grid">
           <label class="direct-plot-field">
-            <span>{{ chart === 'histogram' ? '统计列（X 轴）' : 'X 轴列' }}</span>
-            <UiSelect v-model="xCol" :options="columnOptions" aria-label="X 轴列" :disabled="initializing" />
+            <span>{{ chart === 'histogram' ? bi('统计列（X 轴）', 'Value Column (X-axis)') : bi('X 轴列', 'X Column') }}</span>
+            <UiSelect v-model="xCol" :options="columnOptions" :aria-label="bi('X 轴列', 'X Column')" :disabled="initializing" />
           </label>
           <label v-if="chart !== 'histogram'" class="direct-plot-field">
-            <span>Y 轴列</span>
-            <UiSelect v-model="yCol" :options="columnOptions" aria-label="Y 轴列" :disabled="initializing" />
+            <span>{{ bi('Y 轴列', 'Y Column') }}</span>
+            <UiSelect v-model="yCol" :options="columnOptions" :aria-label="bi('Y 轴列', 'Y Column')" :disabled="initializing" />
           </label>
           <label v-else class="direct-plot-field">
-            <span>分箱数（Bins）</span>
+            <span>{{ bi('分箱数（Bins）', 'Bins') }}</span>
             <input v-model.number="bins" type="number" min="5" max="80" step="1" :disabled="initializing">
           </label>
         </div>
 
         <div v-if="chart === 'scatter' || chart === 'errorbar'" class="direct-plot-grid">
           <label v-if="chart === 'scatter'" class="direct-plot-field">
-            <span>颜色映射列（可选）</span>
-            <UiSelect v-model="colorCol" :options="optionalColumnOptions" aria-label="颜色映射列" :disabled="initializing" />
+            <span>{{ bi('颜色映射列（可选）', 'Color Column (Optional)') }}</span>
+            <UiSelect v-model="colorCol" :options="optionalColumnOptions" :aria-label="bi('颜色映射列', 'Color Column')" :disabled="initializing" />
           </label>
           <label v-if="chart === 'errorbar'" class="direct-plot-field">
-            <span>Y 轴误差列（可选）</span>
-            <UiSelect v-model="yErrCol" :options="optionalColumnOptions" aria-label="Y 轴误差列" :disabled="initializing" />
+            <span>{{ bi('Y 轴误差列（可选）', 'Y-Error Column (Optional)') }}</span>
+            <UiSelect v-model="yErrCol" :options="optionalColumnOptions" :aria-label="bi('Y 轴误差列', 'Y-Error Column')" :disabled="initializing" />
           </label>
           <label class="direct-plot-check">
             <input v-model="invertY" type="checkbox" :disabled="initializing">
-            <span>反转 Y 轴（星等图常用，亮星在上）</span>
+            <span>{{ bi('反转 Y 轴（星等图常用，亮星在上）', 'Invert Y-axis (for magnitudes)') }}</span>
           </label>
         </div>
 
         <label v-else-if="chart === 'line'" class="direct-plot-check">
           <input v-model="invertY" type="checkbox" :disabled="initializing">
-          <span>反转 Y 轴（星等图常用，亮星在上）</span>
+          <span>{{ bi('反转 Y 轴（星等图常用，亮星在上）', 'Invert Y-axis (for magnitudes)') }}</span>
         </label>
 
-        <StatusNotice v-if="error" title="绘图未完成" :message="error" @dismiss="error = ''" />
+        <StatusNotice v-if="error" :title="bi('绘图未完成', 'Plot Incomplete')" :message="error" @dismiss="error = ''" />
 
         <div v-if="needsStorageInit" class="direct-plot-init-box">
-          <p class="small">当前空间需要先初始化绘图存储，完成后将自动开始绘图。</p>
+          <p class="small">{{ bi('当前空间需要先初始化绘图存储，完成后将自动开始绘图。', 'Initialize plotting storage for this space; plotting starts automatically once ready.') }}</p>
           <button type="button" class="button-primary" :disabled="initializing" @click="initializePlotStorage">
-            {{ initializing ? '正在初始化…' : '初始化并开始绘图' }}
+            {{ initializing ? bi('正在初始化…', 'Initializing…') : bi('初始化并开始绘图', 'Initialize & Plot') }}
           </button>
         </div>
 
         <footer class="direct-plot-footer">
-          <button type="button" class="button-secondary" :disabled="initializing" @click="close">取消</button>
+          <button type="button" class="button-secondary" :disabled="initializing" @click="close">{{ bi('取消', 'Cancel') }}</button>
           <button v-if="!needsStorageInit" type="submit" class="button-primary" :disabled="!canSubmit">
-            开始绘图
+            {{ bi('开始绘图', 'Generate Plot') }}
           </button>
         </footer>
       </form>

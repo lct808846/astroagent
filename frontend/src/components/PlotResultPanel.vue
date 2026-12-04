@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { plottingApi, savePlotFile, type PlotOperation } from '../api/plotting'
+import { useI18n } from '../stores/locale'
 import ArtifactFileViewer, { type ArtifactPreviewItem } from './ArtifactFileViewer.vue'
 import StatusNotice from './StatusNotice.vue'
 import UiSelect from './UiSelect.vue'
@@ -17,6 +18,7 @@ const emit = defineEmits<{
   'select-run': [runId: string]
 }>()
 
+const { bi, intlLocale } = useI18n()
 const runs = ref<PlotOperation[]>([])
 const loading = ref(false)
 const busy = ref(false)
@@ -32,7 +34,7 @@ const selectedRun = computed(() =>
 function runTitle(op: PlotOperation) {
   if (op.id === props.runId && props.initialTitle) return props.initialTitle
   const reqTitle = typeof op.request?.title === 'string' ? op.request.title : ''
-  return op.proposal?.title || reqTitle || `绘图记录 ${op.id.slice(0, 8)}`
+  return op.proposal?.title || reqTitle || bi(`绘图记录 ${op.id.slice(0, 8)}`, `Plot Run ${op.id.slice(0, 8)}`)
 }
 
 function runSubtitle(op: PlotOperation) {
@@ -40,18 +42,18 @@ function runSubtitle(op: PlotOperation) {
   const engine = op.proposal?.engine || (typeof op.runtime?.engine === 'string' ? op.runtime.engine : '')
   if (engine) parts.push(engine === 'gnuplot' ? 'Gnuplot' : 'Python / Matplotlib')
   if (op.completed_at || op.created_at) {
-    parts.push(new Date(op.completed_at || op.created_at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }))
+    parts.push(new Date(op.completed_at || op.created_at).toLocaleString(intlLocale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }))
   }
   return parts.join(' · ')
 }
 
 function fileDescription(name: string) {
-  if (name === 'figure.png') return '高分辨率科研栅格图（300 DPI PNG）'
-  if (name === 'figure.pdf') return '矢量出版级 PDF 图件（支持页内浏览）'
-  if (name === 'script.py') return '独立可复现 Python / Matplotlib 脚本'
-  if (name === 'script.plt') return '独立可复现 Gnuplot 脚本'
-  if (name.endsWith('.csv') || name.endsWith('.tsv')) return '绘图输入数据表'
-  return '隔离绘图容器产物文件'
+  if (name === 'figure.png') return bi('高分辨率科研栅格图（300 DPI PNG）', 'High-resolution raster figure (300 DPI PNG)')
+  if (name === 'figure.pdf') return bi('矢量出版级 PDF 图件（支持页内浏览）', 'Publication vector PDF (in-page viewer)')
+  if (name === 'script.py') return bi('独立可复现 Python / Matplotlib 脚本', 'Standalone reproducible Python / Matplotlib script')
+  if (name === 'script.plt') return bi('独立可复现 Gnuplot 脚本', 'Standalone reproducible Gnuplot script')
+  if (name.endsWith('.csv') || name.endsWith('.tsv')) return bi('绘图输入数据表', 'Plot input table')
+  return bi('隔离绘图容器产物文件', 'Isolated plotting container artifact')
 }
 
 function filePriority(name: string) {
@@ -109,7 +111,7 @@ async function refresh() {
     }
   } catch (reason) {
     if (token === loadToken) {
-      error.value = reason instanceof Error ? reason.message : '无法加载科研绘图记录。'
+      error.value = reason instanceof Error ? reason.message : bi('无法加载科研绘图记录。', 'Failed to load plotting runs.')
     }
   } finally {
     if (token === loadToken) loading.value = false
@@ -130,7 +132,7 @@ async function downloadBundle() {
     const blob = await plottingApi.bundle(props.projectId, runId, activeFiles.value)
     savePlotFile(blob, `astroagent-plot-${runId.slice(0, 8)}.zip`)
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '打包下载失败。'
+    error.value = reason instanceof Error ? reason.message : bi('打包下载失败。', 'Failed to download bundle.')
   } finally {
     busy.value = false
   }
@@ -145,7 +147,7 @@ async function downloadSingle(name: string) {
     const blob = await plottingApi.output(props.projectId, runId, name)
     savePlotFile(blob, name)
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : `下载 ${name} 失败。`
+    error.value = reason instanceof Error ? reason.message : bi(`下载 ${name} 失败。`, `Failed to download ${name}.`)
   } finally {
     busy.value = false
   }
@@ -163,15 +165,15 @@ watch(
 
 <template>
   <div class="plot-result-panel">
-    <StatusNotice v-if="error" title="科研绘图操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('科研绘图操作未完成', 'Plot Operation Incomplete')" :message="error" @dismiss="error = ''" />
 
     <div v-if="loading && !previewItems.length" class="plot-empty-card">
-      <p>正在加载科研绘图产物…</p>
+      <p>{{ bi('正在加载科研绘图产物…', 'Loading plot outputs…') }}</p>
     </div>
 
     <div v-else-if="!previewItems.length" class="plot-empty-card">
-      <strong>当前空间尚无已生成的科研绘图</strong>
-      <p>在对话中直接描述科研绘图需求（或选用「科研绘图与 N 体实验准备」技能），并在绘图审阅卡片点击「确认执行隔离绘图」后，高清 PNG、矢量 PDF 与独立复现脚本会直接展示在这里。</p>
+      <strong>{{ bi('当前空间尚无已生成的科研绘图', 'No scientific plots yet') }}</strong>
+      <p>{{ bi('在对话中直接描述科研绘图需求（或选用「科研绘图与 N 体实验准备」技能），并在绘图审阅卡片点击「确认执行隔离绘图」后，高清 PNG、矢量 PDF 与独立复现脚本会直接展示在这里。', 'Describe a figure in chat and confirm execution on the plot card; 300 DPI PNG, vector PDF, and scripts appear here.') }}</p>
     </div>
 
     <template v-else>
@@ -182,11 +184,11 @@ watch(
             class="plot-run-select"
             variant="compact"
             :model-value="effectiveRunId"
-            aria-label="切换本空间科研绘图记录"
-            :options="runs.map(run => ({ value: run.id, label: `${runTitle(run)} (${run.files?.length || 0} 文件)` }))"
+            :aria-label="bi('切换本空间科研绘图记录', 'Switch plot run')"
+            :options="runs.map(run => ({ value: run.id, label: `${runTitle(run)} (${run.files?.length || 0} ${bi('文件', 'files')})` }))"
             @update:model-value="chooseRun(String($event))"
           />
-          <h3 v-else class="plot-single-title">{{ selectedRun ? runTitle(selectedRun) : (initialTitle || '科研绘图产物') }}</h3>
+          <h3 v-else class="plot-single-title">{{ selectedRun ? runTitle(selectedRun) : (initialTitle || bi('科研绘图产物', 'Plot Outputs')) }}</h3>
         </div>
         <div class="plot-toolbar-bottom">
           <span v-if="selectedRun" class="plot-detail-meta">{{ runSubtitle(selectedRun) }}</span>

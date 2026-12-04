@@ -26,13 +26,11 @@ import { useProjects } from '../stores/projects'
 import ResultPanel from '../components/ResultPanel.vue'
 import MarkdownAnswer from '../components/MarkdownAnswer'
 import UserMessage from '../components/UserMessage.vue'
-const WorkflowWorkspace = defineAsyncComponent(() => import('./WorkflowWorkspace.vue'))
-const KnowledgeWorkspace = defineAsyncComponent(() => import('./KnowledgeWorkspace.vue'))
 const LiteratureWorkspace = defineAsyncComponent(() => import('./LiteratureWorkspace.vue'))
 const CatalogWorkspace = defineAsyncComponent(() => import('./CatalogWorkspace.vue'))
+const PapersWorkspace = defineAsyncComponent(() => import('./PapersWorkspace.vue'))
 const ChatCatalogCard = defineAsyncComponent(() => import('../components/ChatCatalogCard.vue'))
-const ProjectOverview = defineAsyncComponent(() => import('./ProjectOverview.vue'))
-const RagWorkspace = defineAsyncComponent(() => import('./RagWorkspace.vue'))
+const ChatPaperCard = defineAsyncComponent(() => import('../components/ChatPaperCard.vue'))
 const ProfileWorkspace = defineAsyncComponent(() => import('./ProfileWorkspace.vue'))
 import LocalTitleStatus from '../components/LocalTitleStatus.vue'
 import { api, safeLink } from '../api'
@@ -40,6 +38,8 @@ import { computeApi, type ComputeStatus } from '../api/compute'
 import { projectsApi } from '../api/projects'
 import { tablesApi } from '../api/tables'
 import { deleteConversationResultViews, readResultsPanelStates, saveResultsPanelStates } from '../conversation-panel-state'
+import { useAppearance } from '../stores/appearance'
+import { useI18n } from '../stores/locale'
 import type { ChatAttachment, ChatToolMode, ExternalMcpResult, LiteratureSaveReceipt, MemorySaveReceipt, Project, SkillResolution, Snapshot, Turn } from '../types'
 
 type Submission = {
@@ -53,6 +53,20 @@ const store = useWorkbench(), route = useRoute(), router = useRouter()
 const models = useModels()
 const attachments = useAttachments()
 const projectsStore = useProjects()
+const appearance = useAppearance()
+const { bi, intlLocale } = useI18n()
+const innerWorkspaceKey = computed(() => {
+  if (route.path === '/literature' || route.path.startsWith('/literature/')) return 'literature'
+  if (route.path === '/catalogs' || route.path.startsWith('/catalogs/')) return 'catalogs'
+  if (route.path === '/papers' || route.path.startsWith('/papers/')) return 'papers'
+  return 'workbench'
+})
+const innerTransitionName = computed(() => (appearance.reducedMotion ? '' : 'ws-swap'))
+watch(innerWorkspaceKey, (next, prev) => {
+  if (prev && next !== prev && typeof document !== 'undefined') {
+    document.documentElement.dataset.routeEntry = 'switch'
+  }
+})
 const unarchiving = ref(false)
 const dragDepth = ref(0)
 const draft = ref(''), composing = ref(false)
@@ -87,14 +101,32 @@ function handleInlineRefine(mode: 'auto' | 'plot' | 'compute', promptText: strin
   })
 }
 const composerPlaceholder = computed(() => {
-  if (toolMode.value === 'plot') return '描述想绘制的科研图形（可直接基于项目数据表、上文 Gaia/VizieR 数据、附带 FITS/CSV/TSV，或先查天体再出图）…'
-  if (toolMode.value === 'compute') return '描述 N 体模拟需求，例如：太阳-地球-木星三体演化 12 年，模型将自动填写初始参数…'
-  return '输入一个天文问题，或拖入 FITS / VOTable / CSV 数据表继续分析…'
+  if (toolMode.value === 'plot') return bi(
+    '描述想绘制的科研图形（可直接基于项目数据表、上文 Gaia/VizieR 数据、附带 FITS/CSV/TSV，或先查天体再出图）…',
+    'Describe the figure to plot (using project tables, recent Gaia/VizieR data, FITS/CSV/TSV attachments, or a new target query)…',
+  )
+  if (toolMode.value === 'compute') return bi(
+    '描述 N 体模拟需求，例如：太阳-地球-木星三体演化 12 年，模型将自动填写初始参数…',
+    'Describe the N-body experiment, e.g., Sun-Earth-Jupiter 12-yr evolution; initial conditions will be prepared for review…',
+  )
+  return bi(
+    '输入一个天文问题，或拖入 FITS / VOTable / CSV 数据表继续分析…',
+    'Ask an astronomy question, or drop FITS / VOTable / CSV tables to analyze…',
+  )
 })
 const composerHint = computed(() => {
-  if (toolMode.value === 'plot') return '模型将自动编写绘图配置与脚本供你核对或修改，确认后在无网容器中隔离出图。'
-  if (toolMode.value === 'compute') return '模型将根据需求自动计算并填写初始条件（AU / yr / M☉），核对或修改后再确认运行。'
-  return '模型回答需对照原始数据核查；位置候选源不等于星团成员。'
+  if (toolMode.value === 'plot') return bi(
+    '模型将自动编写绘图配置与脚本供你核对或修改，确认后在无网容器中隔离出图。',
+    'Plot configuration and scripts will be drafted for review before isolated offline execution.',
+  )
+  if (toolMode.value === 'compute') return bi(
+    '模型将根据需求自动计算并填写初始条件（AU / yr / M☉），核对或修改后再确认运行。',
+    'Initial conditions (AU / yr / M☉) will be drafted for review and edits before running.',
+  )
+  return bi(
+    '模型回答需对照原始数据核查；位置候选源不等于星团成员。',
+    'Verify model responses against raw sources; positional candidates do not imply cluster membership.',
+  )
 })
 const editingTurn = ref<number | null>(null), draftBeforeEdit = ref('')
 const sending = ref(false)
@@ -117,6 +149,7 @@ const effectiveProject = computed(() => {
 const activeSpaceProjectId = computed(() => effectiveProject.value?.id || '')
 const resultFocusKind = ref<'turn' | 'compute' | 'plot' | 'tables' | 'files' | 'gaia' | 'vizier' | 'ads' | 'simbad'>('turn')
 const resultFocusNonce = ref(0)
+const resultFocusFileId = ref('')
 const resultFocusBatchIndex = ref<number | null>(null)
 const resultProjectId = ref('')
 const resultProjectScoped = ref(false)
@@ -268,18 +301,8 @@ const defaultSpaceSources = computed(() => projectsStore.defaultProjectId ? proj
 const currentProjectSources = computed(() => effectiveProject.value ? projectsStore.sourceCounts[effectiveProject.value.id] : defaultSpaceSources.value)
 const currentProjectHasInstructions = computed(() => !!(effectiveProject.value?.description || '').trim())
 const currentProjectTooltip = computed(() => {
-  const project = effectiveProject.value
-  if (!project) {
-    return defaultSpaceSources.value
-      ? `个人空间（默认）· 已存 ${defaultSpaceSources.value} 份知识，点击管理知识库、文献问答、科研流程与快照`
-      : '个人空间（默认）· 点击管理知识库、文献问答、科研流程、快照与备份'
-  }
-  const parts: string[] = []
-  if (currentProjectHasInstructions.value) parts.push('项目指令')
-  if (currentProjectSources.value) parts.push(`${currentProjectSources.value} 份参考来源`)
-  return parts.length
-    ? `所属项目：${project.name}（回答时自动携带${parts.join('与')}，点击管理知识库、科研流程与快照）`
-    : `所属项目：${project.name}（点击管理项目指令、知识库、科研流程、快照与备份）`
+  const name = effectiveProject.value?.name || bi('个人空间', 'Personal Space')
+  return bi(`管理${name}的指令、知识库与快照`, `Manage instructions, knowledge and snapshots for ${name}`)
 })
 function openProjectManager(projectId: string, tab: DrawerTab = 'context', promptDelete = false, snapshotId?: string) {
   if (!projectId) return
@@ -305,8 +328,8 @@ async function selectSidebarProject(projectId: string) {
   draftProjectId.value = projectId === projectsStore.defaultProjectId ? '' : projectId
   if (projectId) projectsStore.setActiveProject(projectId)
   if (compactLayout.value && store.panel === 'history') store.panel = 'chat'
-  if (route.path !== '/') {
-    await router.push('/')
+  if (route.path !== '/workbench') {
+    await router.push('/workbench')
   }
   await nextTick()
   resizeComposer()
@@ -448,8 +471,8 @@ function onComposerPaste(event: ClipboardEvent) {
   }
 }
 const conversationTitle = computed(() => conversationId.value
-  ? (store.current?.id === conversationId.value ? store.current.title : store.conversations.find(item => item.id === conversationId.value)?.title) || '会话'
-  : '新会话')
+  ? (store.current?.id === conversationId.value ? store.current.title : store.conversations.find(item => item.id === conversationId.value)?.title) || bi('会话', 'Chat')
+  : bi('新会话', 'New Chat'))
 const showWelcome = computed(() => conversationReady.value && !store.loading && !store.turns.length && !store.pending
   && (!conversationId.value || !!store.current) && !store.error)
 const completedResults = computed(() => store.turns.filter(turn =>
@@ -503,13 +526,15 @@ function rememberResults(open: boolean) {
 }
 async function openResults(
   turnId?: string,
-  focusKind: 'turn' | 'gaia' | 'vizier' | 'ads' | 'simbad' = 'turn',
+  focusKind: 'turn' | 'gaia' | 'vizier' | 'ads' | 'simbad' | 'files' = 'turn',
   batchIndex?: number,
+  fileId = '',
 ) {
   const id = route.params.id
   inspectedSnapshot.value = null
   resultProjectId.value = ''
   resultProjectScoped.value = false
+  resultFocusFileId.value = fileId
   resultFocusKind.value = focusKind
   resultFocusBatchIndex.value = typeof batchIndex === 'number' && batchIndex >= 0 ? batchIndex : null
   resultFocusNonce.value++
@@ -641,7 +666,7 @@ function turnSourceItems(turn: Turn): TurnSourceItem[] {
         adsMap.set(paper.source.url, {
           index: paperOrder,
           bibcode: paper.bibcode || '',
-          title: paper.title || paper.bibcode || 'ADS 文献',
+          title: paper.title || paper.bibcode || bi('ADS 文献', 'ADS Paper'),
           author: firstAuthorSurname(paper.authors),
           year: paper.year ?? null,
         })
@@ -664,7 +689,7 @@ function turnSourceItems(turn: Turn): TurnSourceItem[] {
         safeUrl,
         provider: 'ADS',
         badge: `#${ads.index}`,
-        label: citation ? `${citation}` : (ads.bibcode || 'ADS 文献'),
+        label: citation ? `${citation}` : (ads.bibcode || bi('ADS 文献', 'ADS Paper')),
         title: ads.title,
         code: ads.bibcode,
       }
@@ -677,7 +702,7 @@ function turnSourceItems(turn: Turn): TurnSourceItem[] {
         provider: 'SIMBAD',
         badge: 'SIMBAD',
         label: simbadObj,
-        title: `SIMBAD 天体记录：${simbadObj}`,
+        title: bi(`SIMBAD 天体记录：${simbadObj}`, `SIMBAD record: ${simbadObj}`),
         code: '',
       }
     }
@@ -695,11 +720,15 @@ function turnSourceItems(turn: Turn): TurnSourceItem[] {
 function turnSourceSummary(items: TurnSourceItem[]): string {
   if (!items.length) return ''
   const providers = Array.from(new Set(items.map(item => item.provider)))
-  if (providers.length === 1 && providers[0] === 'ADS') return `原始来源 · ${items.length} 篇 ADS`
-  if (providers.length === 1) return `原始来源 · ${items.length} 条 ${providers[0]}`
-  return `原始来源 · ${items.length} 条`
+  if (providers.length === 1 && providers[0] === 'ADS') return bi(`原始来源 · ${items.length} 篇 ADS`, `Sources · ${items.length} ADS`)
+  if (providers.length === 1) return bi(`原始来源 · ${items.length} 条 ${providers[0]}`, `Sources · ${items.length} ${providers[0]}`)
+  return bi(`原始来源 · ${items.length} 条`, `Sources · ${items.length}`)
 }
-function handleTraceJump(turnId: string, target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string }) {
+function handleTraceJump(turnId: string, target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string; paperId?: string }) {
+  if (target.type === 'paper' && target.paperId) {
+    void router.push(`/papers/${encodeURIComponent(target.paperId)}`)
+    return
+  }
   if (target.type === 'catalog' && target.catalogId) {
     void router.push({ path: `/catalogs/${encodeURIComponent(target.catalogId)}`, query: { version: target.catalogVersion } })
     return
@@ -781,38 +810,67 @@ function revealNewResults() {
   if (fresh && !compactLayout.value) revealResultsAutomatically()
 }
 watch(completedResults, revealNewResults)
-let appliedTurnLink = '', requestedTurnLink = ''
-watch([() => route.fullPath, () => store.turns], () => {
-  const turnId = typeof route.query.turn === 'string' ? route.query.turn : ''
-  const key = `${route.params.id || ''}:${turnId}`
-  if (key !== requestedTurnLink) { appliedTurnLink = ''; requestedTurnLink = key }
-  if (turnId && appliedTurnLink !== key && store.current?.id === route.params.id && store.turns.some(t => t.turn_id === turnId)) { void openResults(turnId); appliedTurnLink = key }
-  if (!turnId) appliedTurnLink = ''
+let appliedResultPath = ''
+watch([() => route.fullPath, () => store.turns, restoringResults], async () => {
+  if (appliedResultPath === route.fullPath) return
+  appliedResultPath = ''
+  const { turn, section, batch, file } = route.query
+  if (restoringResults.value || typeof turn !== 'string' || store.current?.id !== route.params.id) return
+  if (!store.turns.some(item => item.turn_id === turn)) return
+  const kind = section === 'simbad' || section === 'gaia' || section === 'vizier' || section === 'ads' || section === 'files' ? section : 'turn'
+  const sourcePath = route.fullPath
+  appliedResultPath = sourcePath
+  await openResults(turn, kind, typeof batch === 'string' ? Number(batch) : undefined, typeof file === 'string' ? file : '')
+  if (route.fullPath !== sourcePath || !section) return
+  const query = { ...route.query }
+  delete query.turn
+  delete query.section
+  delete query.batch
+  delete query.file
+  await router.replace({ path: route.path, query })
 })
 const newest = computed(() => store.turns.at(-1)?.turn_id)
-const examples = [
+const examples = computed(() => [
   {
     badge: 'Gaia DR3',
     badgeClass: 'ui-pill-gaia',
-    label: '坐标圆锥查询',
-    summary: '以 ICRS 坐标为中心检索 5 角分内 Gaia DR3 位置候选源与基础统计。',
-    text: '以 ICRS 赤经56.75度、赤纬24.12度为中心，查5角分内最近100个Gaia DR3位置候选源，不估算距离。',
+    label: bi('坐标圆锥查询', 'Cone Search'),
+    summary: bi(
+      '以 ICRS 坐标为中心检索 5 角分内 Gaia DR3 位置候选源与基础统计。',
+      'Query Gaia DR3 positional candidates and summary stats within 5 arcmin of ICRS coordinates.',
+    ),
+    text: bi(
+      '以 ICRS 赤经56.75度、赤纬24.12度为中心，查5角分内最近100个Gaia DR3位置候选源，不估算距离。',
+      'Query the nearest 100 Gaia DR3 sources within 5 arcmin of ICRS RA 56.75 deg, Dec 24.12 deg without distance estimation.',
+    ),
   },
   {
-    badge: 'VizieR 星表',
+    badge: bi('VizieR 星表', 'VizieR Catalog'),
     badgeClass: 'ui-pill-simbad',
-    label: '2MASS 近红外星表检索',
-    summary: '通过 CDS VizieR TAP 检索 2MASS / AllWISE 等星表并一键转存至项目数据分析。',
-    text: '以 M45 为中心，在 VizieR 2MASS 点源星表（II/246/out）检索 5 角分内前 50 颗候选源，给出 J/H/K 星等与参考历元说明。',
+    label: bi('2MASS 近红外星表检索', '2MASS NIR Catalog Search'),
+    summary: bi(
+      '通过 CDS VizieR TAP 检索 2MASS / AllWISE 等星表并一键转存至项目数据分析。',
+      'Search 2MASS / AllWISE tables via CDS VizieR TAP and copy results directly to project table analysis.',
+    ),
+    text: bi(
+      '以 M45 为中心，在 VizieR 2MASS 点源星表（II/246/out）检索 5 角分内前 50 颗候选源，给出 J/H/K 星等与参考历元说明。',
+      'Search the top 50 sources within 5 arcmin of M45 in VizieR 2MASS PSC (II/246/out), reporting J/H/K magnitudes and epoch.',
+    ),
   },
   {
-    badge: 'ADS 文献',
+    badge: bi('ADS 文献', 'NASA ADS'),
     badgeClass: 'ui-pill-ads',
-    label: '近期论文与来源检索',
-    summary: '按年份与发表日期降序检索 ADS 天文文献摘要，保留可追溯 bibcode。',
-    text: '检索2020—2026年双星团相关论文，取3篇，按发表日期降序，给出来源。',
+    label: bi('近期论文与来源检索', 'Recent Literature & Bibcodes'),
+    summary: bi(
+      '按年份与发表日期降序检索 ADS 天文文献摘要，保留可追溯 bibcode。',
+      'Search NASA ADS abstracts sorted by publication date descending with traceable bibcodes.',
+    ),
+    text: bi(
+      '检索2020—2026年双星团相关论文，取3篇，按发表日期降序，给出来源。',
+      'Find 3 papers on Double Cluster photometry (2020–2026), sorted by date descending, with bibcode sources.',
+    ),
   },
-]
+])
 let preparingConversation = false
 async function create() {
   // Share the guard across the sidebar and brand, including router navigation.
@@ -824,7 +882,7 @@ async function create() {
     const id = await store.create(false)
     if (id !== undefined && route.fullPath === origin) {
       if (id && id === route.params.id) rememberResults(false)
-      const destination = id ? `/conversations/${id}` : '/'
+      const destination = id ? `/conversations/${id}` : '/workbench'
       if (route.fullPath !== destination) await router.push(destination)
     }
     return id ?? undefined
@@ -840,7 +898,7 @@ async function afterRemoval(ids: string[]) {
   for (const id of ids) resultsPanelStates.delete(id)
   saveResultsPanelStates(resultsPanelStates)
   deleteConversationResultViews(ids)
-  if (typeof route.params.id === 'string' && ids.includes(route.params.id)) await router.push('/')
+  if (typeof route.params.id === 'string' && ids.includes(route.params.id)) await router.push('/workbench')
 }
 function send() {
   if (!canSend.value || preparingConversation) return
@@ -1030,7 +1088,7 @@ watch(() => route.params.id, async id => {
   })
 }, { immediate: true, flush: 'sync' })
 async function applyWorkbenchHandoff() {
-  if (route.path !== '/' && !route.path.startsWith('/conversations/')) return
+  if (route.path !== '/workbench' && !route.path.startsWith('/conversations/')) return
   const q = route.query
   const requestedTool = q.tool === 'plot' || q.mode === 'plot' ? 'plot' : q.tool === 'compute' ? 'compute' : null
   const requestedResult = q.result === 'compute' || q.result === 'plot' || q.result === 'tables' ? q.result : null
@@ -1048,8 +1106,8 @@ async function applyWorkbenchHandoff() {
   if (requestedTool) {
     toolMode.value = requestedTool
   }
-  if (requestedProject && !conversationId.value && requestedProject !== projectsStore.defaultProjectId) {
-    draftProjectId.value = requestedProject
+  if (requestedProject && !conversationId.value) {
+    draftProjectId.value = requestedProject === projectsStore.defaultProjectId ? '' : requestedProject
   }
   if (requestedPlotDataset && !draft.value.trim()) {
     draft.value = `请基于项目绘图数据集 ${requestedPlotDataset} 生成科研绘图脚本（data_source_kind="project_dataset", dataset_id="${requestedPlotDataset}"）：`
@@ -1093,7 +1151,7 @@ async function applyWorkbenchHandoff() {
     }
     inspectedSnapshot.value = null
     resultProjectId.value = targetProject
-    resultProjectScoped.value = true
+    resultProjectScoped.value = !conversationId.value
     resultFocusKind.value = requestedResult
     if (requestedResult === 'compute') resultComputeTaskId.value = requestedComputeTask
     if (requestedResult === 'plot') resultPlotRunId.value = requestedPlotRun
@@ -1176,15 +1234,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <InteractionHints />
-  <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" />
-  <CatalogWorkspace v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" />
-  <RagWorkspace v-else-if="route.path.endsWith('/rag')" />
-  <ProjectOverview v-else-if="route.path.endsWith('/overview')" />
-  <KnowledgeWorkspace v-else-if="route.path.includes('/knowledge')" />
-  <WorkflowWorkspace v-else-if="route.path.includes('/workflows')" />
-  <div v-else class="workbench workspace-panes primary-workspace conversation-layout" :style="workbenchResizeStyle" :data-panel="profileMode ? (store.panel === 'history' ? 'history' : 'chat') : store.panel" :data-sidebar-collapsed="sidebarCollapsed" :data-results-open="!profileMode && store.panel==='results'" :data-results-restoring="restoringResults" :data-resizing="resizingSide || undefined">
-    <WorkspaceHeader title="本地科研工作台" />
+  <div class="workbench-shell-root">
+    <InteractionHints />
+    <Transition :name="innerTransitionName" mode="out-in">
+      <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" key="literature" />
+      <CatalogWorkspace v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" key="catalogs" />
+      <PapersWorkspace v-else-if="route.path === '/papers' || route.path.startsWith('/papers/')" key="papers" />
+      <div v-else key="workbench" class="workbench workspace-panes primary-workspace conversation-layout" :style="workbenchResizeStyle" :data-panel="profileMode ? (store.panel === 'history' ? 'history' : 'chat') : store.panel" :data-sidebar-collapsed="sidebarCollapsed" :data-results-open="!profileMode && store.panel==='results'" :data-results-restoring="restoringResults" :data-resizing="resizingSide || undefined">
+    <WorkspaceHeader :title="bi('本地科研工作台', 'Research Workbench')" />
     <div
       v-if="mobileOverlayOpen"
       class="mobile-sheet-scrim"
@@ -1207,8 +1264,8 @@ onBeforeUnmount(() => {
       class="workbench-resizer workbench-resizer-left"
       role="separator"
       aria-orientation="vertical"
-      aria-label="拖拽调整左侧边栏宽度（双击恢复默认）"
-      title="拖拽调整左侧边栏宽度，双击恢复默认"
+      :aria-label="bi('拖拽调整左侧边栏宽度（双击恢复默认）', 'Drag to resize left sidebar (double-click to reset)')"
+      :title="bi('拖拽调整左侧边栏宽度，双击恢复默认', 'Drag to resize left sidebar; double-click to reset')"
       tabindex="0"
       @pointerdown="startResize('left', $event)"
       @dblclick="resetResize('left')"
@@ -1218,8 +1275,8 @@ onBeforeUnmount(() => {
     />
     <main class="chat-panel" :inert="mobileOverlayOpen" :aria-hidden="mobileOverlayOpen">
       <header class="chat-heading">
-        <button ref="historyToggle" type="button" class="chat-toolbar-button history-toggle" :aria-expanded="historyVisible" aria-controls="conversation-history" :aria-label="historyVisible ? '收起会话列表' : '展开会话列表'" :title="historyVisible ? '收起会话列表' : '展开会话列表'" @click="toggleHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /><path class="history-toggle-chevron" d="m16 10-2 2 2 2" /></svg></button>
-        <h1 :title="profileMode ? '个人资料' : conversationTitle">{{ profileMode ? '个人资料' : conversationTitle }}</h1>
+        <button ref="historyToggle" type="button" class="chat-toolbar-button history-toggle" :aria-expanded="historyVisible" aria-controls="conversation-history" :aria-label="historyVisible ? bi('收起会话列表', 'Collapse sidebar') : bi('展开会话列表', 'Expand sidebar')" :title="historyVisible ? bi('收起会话列表', 'Collapse sidebar') : bi('展开会话列表', 'Expand sidebar')" @click="toggleHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /><path class="history-toggle-chevron" d="m16 10-2 2 2 2" /></svg></button>
+        <h1 :title="profileMode ? bi('个人资料', 'Profile') : conversationTitle">{{ profileMode ? bi('个人资料', 'Profile') : conversationTitle }}</h1>
         <button
           v-if="!profileMode"
           type="button"
@@ -1229,10 +1286,9 @@ onBeforeUnmount(() => {
           @click="openActiveSpaceManager('context')"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>
-          <span class="chat-project-pill-name">{{ effectiveProject ? effectiveProject.name : '个人空间' }}</span>
-          <span v-if="currentProjectSources" class="chat-project-pill-sources">{{ currentProjectSources }} 份知识</span>
-          <span v-else-if="effectiveProject && currentProjectHasInstructions" class="chat-project-pill-sources">已设指令</span>
-          <span v-else-if="!effectiveProject" class="chat-project-pill-sources">知识与流程</span>
+          <span class="chat-project-pill-name">{{ effectiveProject ? effectiveProject.name : bi('个人空间', 'Personal Space') }}</span>
+          <span v-if="currentProjectSources" class="chat-project-pill-sources">{{ currentProjectSources }} {{ bi('份知识', 'sources') }}</span>
+          <span v-else-if="effectiveProject && currentProjectHasInstructions" class="chat-project-pill-sources">{{ bi('已设指令', 'Instructed') }}</span>
         </button>
         <LocalTitleStatus v-if="!profileMode" silent :conversation-id="conversationId" :has-message="!!store.turns.length || store.pending" :submitting="store.pending" />
         <button
@@ -1240,8 +1296,8 @@ onBeforeUnmount(() => {
           type="button"
           class="chat-toolbar-button mobile-quick-new"
           :disabled="store.creating || store.loading || store.running || !!store.disconnectedRequest"
-          aria-label="新建会话"
-          title="新建会话"
+          :aria-label="bi('新建会话', 'New Chat')"
+          :title="bi('新建会话', 'New Chat')"
           @click="create"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -1253,7 +1309,7 @@ onBeforeUnmount(() => {
           class="chat-toolbar-button results-toggle"
           :aria-expanded="store.panel === 'results'"
           aria-controls="workbench-results"
-          aria-label="打开结果栏"
+          :aria-label="bi('打开结果栏', 'Open Results Panel')"
           @click="toggleResults">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -1261,15 +1317,16 @@ onBeforeUnmount(() => {
           </svg>
         </button>
       </header>
-      <ProfileWorkspace v-if="profileMode" />
-      <template v-else>
+      <Transition :name="innerTransitionName" mode="out-in">
+        <ProfileWorkspace v-if="profileMode" key="profile" />
+        <div v-else key="chat-body" class="chat-panel-body">
         <div v-if="currentArchived" class="archived-banner" role="status">
-          <span>此会话已归档，当前处于收纳状态。继续发送消息或取消归档将恢复至左侧会话列表。</span>
-          <button type="button" :disabled="unarchiving" @click="restoreCurrentConversation">{{ unarchiving ? '正在恢复…' : '取消归档' }}</button>
+          <span>{{ bi('此会话已归档，当前处于收纳状态。继续发送消息或取消归档将恢复至左侧会话列表。', 'This conversation is archived. Send a message or unarchive to restore it to the sidebar.') }}</span>
+          <button type="button" :disabled="unarchiving" @click="restoreCurrentConversation">{{ unarchiving ? bi('正在恢复…', 'Restoring…') : bi('取消归档', 'Unarchive') }}</button>
         </div>
       <div ref="chatScroll" class="chat-scroll" :class="{'chat-scroll-empty':showWelcome}" :aria-busy="store.loading" aria-live="polite">
         <div v-if="store.loading && !store.turns.length" class="conversation-loading" role="status">
-          <p class="small muted">正在读取会话…</p>
+          <p class="small muted">{{ bi('正在读取会话…', 'Loading conversation…') }}</p>
           <div class="conversation-loading-question" aria-hidden="true"></div>
           <div class="conversation-loading-answer" aria-hidden="true"><span></span><span></span><span></span></div>
         </div>
@@ -1277,15 +1334,16 @@ onBeforeUnmount(() => {
           <div class="welcome-intro">
             <div class="welcome-copy">
               <div class="ui-pill-list" style="justify-content: center; margin-bottom: 14px;">
-                <span class="ui-pill ui-pill-simbad">SIMBAD · 天体目标</span>
-                <span class="ui-pill ui-pill-gaia">Gaia DR3 · 天体测量</span>
-                <span class="ui-pill ui-pill-accent">天文数据库 · SQL / 交叉匹配</span>
-                <span class="ui-pill ui-pill-ads">ADS · 学术文献</span>
-                <span class="ui-pill ui-pill-neutral">VizieR · 多波段星表</span>
-                <span class="ui-pill ui-pill-compute">绘图 · N 体模拟</span>
+                <span class="ui-pill ui-pill-simbad">{{ bi('SIMBAD · 天体目标', 'SIMBAD · Objects') }}</span>
+                <span class="ui-pill ui-pill-gaia">{{ bi('Gaia DR3 · 天体测量', 'Gaia DR3 · Astrometry') }}</span>
+                <span class="ui-pill ui-pill-accent">{{ bi('天文数据库 · SQL / 交叉匹配', 'Catalogs · SQL / Cross-Match') }}</span>
+                <span class="ui-pill ui-pill-ads">{{ bi('ADS · 学术文献', 'NASA ADS · Literature') }}</span>
+                <span class="ui-pill ui-pill-neutral">{{ bi('VizieR · 多波段星表', 'VizieR · Multi-band') }}</span>
+                <span class="ui-pill ui-pill-compute">{{ bi('绘图 · N 体模拟', 'Plotting · N-Body') }}</span>
+                <span class="ui-pill ui-pill-gaia">{{ bi('论文协作 · LaTeX 入稿', 'Paper Studio · LaTeX Sync') }}</span>
               </div>
-              <h2>天文数据、星表分析与数值实验工作台</h2>
-              <p>在一个工作台内完成天体、VizieR 多波段星表与天文数据库检索（支持只读 SQL / ADQL 与跨库交叉匹配），以及文献查询、科研绘图与 N 体模拟，自动保留来源与可复现产物。</p>
+              <h2>{{ bi('天文数据、星表分析与数值实验工作台', 'Astronomy Data, Catalog Analysis & Numerical Workbench') }}</h2>
+              <p>{{ bi('在一个工作台内完成天体、VizieR 多波段星表与天文数据库检索（支持只读 SQL / ADQL 与跨库交叉匹配），以及文献查询、科研绘图、N 体模拟与协作论文同步入稿，自动保留来源与可复现产物。', 'Query SIMBAD, Gaia DR3, VizieR & local astronomy catalogs (read-only SQL/ADQL & cross-matching), search NASA ADS literature, run isolated plotting & N-body simulations, and sync results straight into collaborative LaTeX papers.') }}</p>
             </div>
           </div>
           <div class="welcome-launch-grid">
@@ -1298,46 +1356,75 @@ onBeforeUnmount(() => {
               <p>{{ example.summary }}</p>
             </button>
           </div>
-          <section class="welcome-catalog-strip" aria-label="天文数据库入口">
+          <section class="welcome-catalog-strip" :aria-label="bi('天文数据库入口', 'Catalog Database Entry')">
             <div class="welcome-catalog-top">
               <div class="welcome-catalog-head">
-                <span class="ui-pill ui-pill-accent">天文数据库</span>
-                <b>星表检索 · 只读 SQL / ADQL · 跨库匹配</b>
+                <span class="ui-pill ui-pill-accent">{{ bi('天文数据库', 'Astronomy Catalogs') }}</span>
+                <b>{{ bi('星表检索 · 只读 SQL / ADQL · 跨库匹配', 'Catalog Search · Read-Only SQL / ADQL · Cross-Match') }}</b>
               </div>
               <div class="welcome-catalog-actions">
                 <button
                   type="button"
                   class="welcome-catalog-action"
-                  @click="useExample('查询天文数据库中 M67 星表在赤经 132.83 度、赤纬 11.82 度附近 3 角分内的源，并准备 2MASS 与 Gaia DR3 交叉匹配。')"
+                  @click="useExample(bi('查询天文数据库中 M67 星表在赤经 132.83 度、赤纬 11.82 度附近 3 角分内的源，并准备 2MASS 与 Gaia DR3 交叉匹配。', 'Query sources in the M67 catalog within 3 arcmin of RA 132.83 deg, Dec 11.82 deg and prepare a 2MASS × Gaia DR3 cross-match.'))"
                 >
-                  填入示例
+                  {{ bi('填入示例', 'Insert Prompt') }}
                 </button>
-                <RouterLink class="welcome-catalog-action" :to="{ path: '/catalogs', query: { mode: 'sql' } }">SQL 查询</RouterLink>
+                <RouterLink class="welcome-catalog-action" :to="{ path: '/catalogs', query: { mode: 'sql' } }">{{ bi('SQL 查询', 'SQL Workbench') }}</RouterLink>
                 <RouterLink class="welcome-catalog-action is-primary" to="/catalogs">
-                  <span>打开数据库</span>
+                  <span>{{ bi('打开数据库', 'Open Catalogs') }}</span>
                   <span class="welcome-catalog-arrow" aria-hidden="true">→</span>
                 </RouterLink>
               </div>
             </div>
-            <p class="welcome-catalog-desc">支持按天体名或天区圆锥检索 CSV / ECSV / FITS 多版本星表，并提供跨库交叉匹配与一键复制到个人项目分析。</p>
+            <p class="welcome-catalog-desc">{{ bi('支持按天体名或天区圆锥检索 CSV / ECSV / FITS 多版本星表，并提供跨库交叉匹配与一键送入项目对话分析。', 'Search CSV / ECSV / FITS catalog releases by object or cone, cross-match across archives, and send tables straight into project conversations.') }}</p>
           </section>
-          <p class="welcome-hint">点击上方任务卡片仅将示例填入输入框，由你核对后确认发送。</p>
+          <section class="welcome-catalog-strip is-paper-strip" :aria-label="bi('论文协作联动入口', 'Collaborative Paper Studio Entry')">
+            <div class="welcome-catalog-top">
+              <div class="welcome-catalog-head">
+                <span class="ui-pill ui-pill-gaia">{{ bi('论文协作', 'Paper Studio') }}</span>
+                <b>{{ bi('协作论文追踪 · BibTeX 与科研图表一键入稿', 'Manuscript Tracking · One-Click BibTeX & Figure Sync') }}</b>
+              </div>
+              <div class="welcome-catalog-actions">
+                <button
+                  type="button"
+                  class="welcome-catalog-action"
+                  @click="useExample(bi('帮我查看我最新的协作论文目前写了什么，以及谁在什么时候对哪些文件做了哪些修改。', 'Summarize my latest collaborative paper and show chronologically who modified which files and when.'))"
+                >
+                  {{ bi('查论文进展', 'Check Progress') }}
+                </button>
+                <button
+                  type="button"
+                  class="welcome-catalog-action"
+                  @click="useExample(bi('请对我的协作论文做一次投稿前确定性体检，检查未定义引文、未定义标签、缺失插图与残留占位符。', 'Run a pre-submission audit on my collaborative paper for undefined citations, broken labels, missing figures, and placeholders.'))"
+                >
+                  {{ bi('投稿前体检', 'Audit Paper') }}
+                </button>
+                <RouterLink class="welcome-catalog-action is-primary" to="/papers">
+                  <span>{{ bi('打开论文协作', 'Open Papers') }}</span>
+                  <span class="welcome-catalog-arrow" aria-hidden="true">→</span>
+                </RouterLink>
+              </div>
+            </div>
+            <p class="welcome-catalog-desc">{{ bi('直连我的协作 LaTeX 论文：在对话中追踪协作者修改记录与版本差异、用 SIMBAD / Gaia / ADS 交叉核查文稿，并将文献 BibTeX、三线表及科研 PDF 图表一键同步入稿。', 'Connect directly to your collaborative LaTeX papers: trace co-author edits and diffs, cross-verify claims with SIMBAD / Gaia / ADS, and sync BibTeX, booktabs tables, or vector PDF plots in one click.') }}</p>
+          </section>
+          <p class="welcome-hint">{{ bi('点击上方任务卡片仅将示例填入输入框，由你核对后确认发送。', 'Clicking any card inserts the sample prompt into the input box without auto-sending.') }}</p>
         </div>
         <template v-for="{ turn, modelChange } in conversationTimeline" :key="turn.turn_id">
           <ModelChangeNotice v-if="modelChange" :from="models.labelFor(modelChange.from)" :to="models.labelFor(modelChange.to)" />
           <article class="turn" :class="{ 'selected-turn':store.selectedTurnId===turn.turn_id }">
-            <div class="turn-label"><time class="ui-pill ui-pill-mono" :datetime="turn.received_at">{{ new Date(turn.received_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) }}</time><span v-if="turn.turn_id!==newest" class="ui-pill ui-pill-neutral">历史记录</span></div>
+            <div class="turn-label"><time class="ui-pill ui-pill-mono" :datetime="turn.received_at">{{ new Date(turn.received_at).toLocaleTimeString(intlLocale,{hour:'2-digit',minute:'2-digit'}) }}</time><span v-if="turn.turn_id!==newest" class="ui-pill ui-pill-neutral">{{ bi('历史记录', 'History') }}</span></div>
             <UserMessage :text="turn.message" :attachments="turn.attachments" :disabled="attachmentDisabled" @edit="editQuestion($event, turn.revision, turn.conversation_id)" />
             <div class="answer">
               <div class="answer-label">
                 <span class="mini-star" aria-hidden="true">✳</span>
                 <b>Siderfolio</b>
-                <span v-if="turn.response && turn.response.status !== 'success'" class="tag" :class="turn.response.status">{{ turn.response.status === 'partial' ? '部分完成' : '查询未成功' }}</span>
+                <span v-if="turn.response && turn.response.status !== 'success'" class="tag" :class="turn.response.status">{{ turn.response.status === 'partial' ? bi('部分完成', 'Partial') : bi('查询未成功', 'Failed') }}</span>
               </div>
               <p v-if="turnSkillResolution(turn)?.clarification_note && turnSkillResolution(turn)?.selection_mode !== 'ambiguous'" class="turn-skill-note">
                 {{ turnSkillResolution(turn)!.clarification_note }}
               </p>
-              <p v-if="turn.execution_status==='running'" class="thinking-status"><span class="thinking-shimmer-text">正在处理中，可稍候重新进入会话查看最新结果，系统不会自动重发请求。</span></p>
+              <p v-if="turn.execution_status==='running'" class="thinking-status"><span class="thinking-shimmer-text">{{ bi('正在处理中，可稍候重新进入会话查看最新结果，系统不会自动重发请求。', 'Processing in background. Reopen this conversation later for updated results; requests do not auto-retry.') }}</span></p>
               <ConversationErrorNotice
                 v-if="turn.error"
                 inline
@@ -1387,8 +1474,21 @@ onBeforeUnmount(() => {
                 :card="card"
                 :initial-open="turn.turn_id === store.turns.at(-1)?.turn_id"
                 :project-id="activeSpaceProjectId || projectsStore.defaultProjectId"
+                :conversation-id="conversationId"
                 :turn-attachments="turn.attachments"
-                @copied="payload => handleOpenToolResult({ kind: 'tables', projectId: payload.projectId, datasetId: payload.datasetId })"
+                @copied="payload => {
+                  if (payload.conversationId && payload.conversationId !== conversationId) {
+                    void router.push({ path: `/conversations/${payload.conversationId}`, query: { project: payload.projectId, result: 'tables', table_dataset: payload.datasetId } })
+                  } else {
+                    handleOpenToolResult({ kind: 'tables', projectId: payload.projectId, datasetId: payload.datasetId })
+                  }
+                }"
+              />
+              <ChatPaperCard
+                v-for="(card, index) in turn.response?.paper_actions || []"
+                :key="`${turn.turn_id}-paper-${index}`"
+                :card="card"
+                :project-id="activeSpaceProjectId || projectsStore.defaultProjectId"
               />
               <LiteratureReceiptCard
                 v-for="receipt in turnReceipts(turn)"
@@ -1419,7 +1519,7 @@ onBeforeUnmount(() => {
                     class="view-results"
                     @click="openResults(turn.turn_id)"
                   >
-                    {{ (turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length) ? '核查与导出查询结果' : '预览附件' }}
+                    {{ (turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length) ? bi('核查与导出查询结果', 'Inspect & Export Results') : bi('预览附件', 'Preview Attachments') }}
                     <span aria-hidden="true">→</span>
                   </button>
                   <template v-if="turnSourceItems(turn).length === 1">
@@ -1480,7 +1580,7 @@ onBeforeUnmount(() => {
         <article v-if="store.pending && store.pendingTurn" class="turn pending-turn" role="status" aria-live="polite">
           <template v-if="store.pendingTurn.conversationId === store.current?.id">
             <div class="turn-label">
-              <time class="ui-pill ui-pill-mono" :datetime="store.pendingTurn.sentAt">{{ new Date(store.pendingTurn.sentAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) }}</time>
+              <time class="ui-pill ui-pill-mono" :datetime="store.pendingTurn.sentAt">{{ new Date(store.pendingTurn.sentAt).toLocaleTimeString(intlLocale, { hour: '2-digit', minute: '2-digit' }) }}</time>
             </div>
             <UserMessage :text="store.pendingTurn.message" :attachments="store.pendingTurn.attachments" disabled />
           </template>
@@ -1494,32 +1594,32 @@ onBeforeUnmount(() => {
               <span class="streaming-caret" aria-hidden="true" />
             </div>
             <p v-else class="thinking-status">
-              <span class="thinking-shimmer-text">{{ store.pendingTurn.statusLabel || '正在处理，请稍候…' }}</span>
+              <span class="thinking-shimmer-text">{{ store.pendingTurn.statusLabel || bi('正在处理，请稍候…', 'Processing, please wait…') }}</span>
             </p>
           </div>
         </article>
-        <p v-if="store.loading && store.turns.length" class="small muted">正在读取本地记录…</p>
+        <p v-if="store.loading && store.turns.length" class="small muted">{{ bi('正在读取本地记录…', 'Loading local history…') }}</p>
       </div>
       <form class="composer" :class="{ 'composer-dragging': dragDepth > 0, 'composer-plot-mode': toolMode !== 'auto' }" @submit.prevent="send" @dragenter="dragEnter" @dragover="dragOver" @dragleave="dragDepth = Math.max(0, dragDepth - 1)" @drop="dropFiles">
         <AttachmentTray :scope="modelScope" :disabled="attachmentDisabled" />
-        <p v-if="dragDepth > 0" class="attachment-drop-hint">松开添加附件（支持 FITS / VOTable / ECSV / CSV / TSV、图片及 PDF / Markdown 等）</p>
-        <div v-if="editingTurn!==null" class="composer-editing"><p>正在编辑问题，发送后将追加一条消息。{{ draftBeforeEdit ? '取消编辑可恢复原草稿。' : '' }}</p><button type="button" :disabled="sending || store.running" @click="cancelEdit">取消编辑</button></div>
-        <label class="sr-only" for="question">天文问题</label>
+        <p v-if="dragDepth > 0" class="attachment-drop-hint">{{ bi('松开添加附件（支持 FITS / VOTable / ECSV / CSV / TSV、图片及 PDF / Markdown 等）', 'Drop to attach (FITS / VOTable / ECSV / CSV / TSV, images, PDF / Markdown)') }}</p>
+        <div v-if="editingTurn!==null" class="composer-editing"><p>{{ bi('正在编辑问题，发送后将追加一条消息。', 'Editing question. Sending appends a new turn.') }}{{ draftBeforeEdit ? bi('取消编辑可恢复原草稿。', ' Cancel to restore your draft.') : '' }}</p><button type="button" :disabled="sending || store.running" @click="cancelEdit">{{ bi('取消编辑', 'Cancel Edit') }}</button></div>
+        <label class="sr-only" for="question">{{ bi('天文问题', 'Astronomy Question') }}</label>
         <textarea id="question" ref="input" v-model="draft" rows="2" maxlength="4000" :placeholder="composerPlaceholder" :disabled="store.running || store.creating || sending || !!store.disconnectedRequest" @keydown="keydown" @paste="onComposerPaste" @compositionstart="composing=true" @compositionend="composing=false"></textarea>
         <div v-if="store.disconnectedRequest || (store.error && !failedTurnId)" class="composer-notices">
-          <ConversationErrorNotice v-if="store.disconnectedRequest" :message="store.error || '断线前的请求状态尚未确认，请先恢复会话。'" :code="store.errorCode || 'connection_lost'" operation announce>
+          <ConversationErrorNotice v-if="store.disconnectedRequest" :message="store.error || bi('断线前的请求状态尚未确认，请先恢复会话。', 'Connection was lost before completion. Recover the conversation first.')" :code="store.errorCode || 'connection_lost'" operation announce>
             <template #actions>
-              <button type="button" :disabled="store.pending || store.loading" @click="store.recover()">恢复会话</button>
-              <button type="button" :disabled="store.pending || store.loading" @click="store.resendSameRequest()">用原请求编号核对</button>
+              <button type="button" :disabled="store.pending || store.loading" @click="store.recover()">{{ bi('恢复会话', 'Recover') }}</button>
+              <button type="button" :disabled="store.pending || store.loading" @click="store.resendSameRequest()">{{ bi('用原请求编号核对', 'Verify Original Request') }}</button>
             </template>
           </ConversationErrorNotice>
           <ConversationErrorNotice v-else :message="store.error" :code="store.errorCode" operation announce :can-retry="retryAvailable" :busy="!submissionReady" @retry="retry" @dismiss="store.error = ''">
             <template v-if="!conversationReady && conversationId" #actions>
-              <button type="button" :disabled="store.loading" @click="store.load(conversationId)">重新读取会话</button>
+              <button type="button" :disabled="store.loading" @click="store.load(conversationId)">{{ bi('重新读取会话', 'Reload Chat') }}</button>
             </template>
           </ConversationErrorNotice>
         </div>
-        <div v-if="models.error || (models.loaded && !models.configured)" class="model-catalog-error" role="status"><span>{{ models.error || '服务端尚未配置回答模型。' }}</span></div>
+        <div v-if="models.error || (models.loaded && !models.configured)" class="model-catalog-error" role="status"><span>{{ models.error || bi('服务端尚未配置回答模型。', 'No answering model configured on server.') }}</span></div>
         <div class="composer-bottom">
           <div class="composer-task-tools">
             <ComposerProjectPicker
@@ -1539,14 +1639,15 @@ onBeforeUnmount(() => {
             />
           </div>
           <AttachmentButton :scope="modelScope" :disabled="attachmentDisabled" />
-          <button class="button-primary composer-send" :disabled="!canSend" type="submit" :aria-label="store.running || sending ? '正在处理问题' : '发送问题'" :data-tooltip="store.running || sending ? '正在处理，请稍候' : '发送问题及附件；Enter 发送，Shift + Enter 换行'">
+          <button class="button-primary composer-send" :disabled="!canSend" type="submit" :aria-label="store.running || sending ? bi('正在处理问题', 'Processing question') : bi('发送问题', 'Send question')" :data-tooltip="store.running || sending ? bi('正在处理，请稍候', 'Processing, please wait') : bi('发送问题及附件；Enter 发送，Shift + Enter 换行', 'Send question & attachments (Enter to send, Shift+Enter newline)')">
             <svg v-if="store.running || sending" class="composer-send-spinner" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
             <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5.5 5.5L12 5l5.5 5.5" /></svg>
           </button>
         </div>
         <p>{{ composerHint }}</p>
       </form>
-      </template>
+        </div>
+      </Transition>
     </main>
     <ResultPanel
       id="workbench-results"
@@ -1557,12 +1658,13 @@ onBeforeUnmount(() => {
       :turns="inspectedSnapshot ? [] : store.turns"
       :conversation-id="conversationId"
       :historical="inspectedSnapshot ? true : (!!store.selectedTurn && store.selectedTurn.turn_id!==newest)"
-      :heading="inspectedSnapshot ? `快照：${inspectedSnapshot.name}` : undefined"
+      :heading="inspectedSnapshot ? bi(`快照：${inspectedSnapshot.name}`, `Snapshot: ${inspectedSnapshot.name}`) : undefined"
       :artifact-path="inspectedSnapshot ? `/api/v1/projects/${inspectedSnapshot.project_id}/snapshots/${inspectedSnapshot.id}/artifacts` : undefined"
       :project-id="effectiveResultProjectId"
       :project-scoped-browse="resultProjectScoped"
       :focus-kind="inspectedSnapshot ? 'turn' : resultFocusKind"
       :focus-nonce="resultFocusNonce"
+      :focus-file-id="resultFocusFileId"
       :focus-batch-index="inspectedSnapshot ? null : resultFocusBatchIndex"
       :compute-task-id="resultComputeTaskId"
       :plot-run-id="resultPlotRunId"
@@ -1589,10 +1691,43 @@ onBeforeUnmount(() => {
       @deleted="onProjectDeleted"
       @inspect-snapshot="handleInspectSnapshot"
     />
-</div>
+      </div>
+    </Transition>
+  </div>
 </template>
 
 <style scoped>
+.workbench-shell-root {
+  width: 100%;
+  min-height: 100dvh;
+}
+
+.chat-panel-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Calm outgoing exit matching Homepage -> Workbench cadence — entering views
+   mount cleanly at opacity 1 so each element's staggered emergence unfolds naturally. */
+.ws-swap-leave-active {
+  transition: opacity 210ms cubic-bezier(0.4, 0, 0.2, 1), transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ws-swap-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0) scale(0.994);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ws-swap-leave-active {
+    transition-duration: 0.01ms;
+  }
+}
+
 .turn-skill-note {
   margin: 0 0 10px;
   padding: 8px 11px;

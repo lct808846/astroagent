@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, SpectrumPreviewResponse } from '../api/catalogs'
-import { useProjects } from '../stores/projects'
-import UiSelect from './UiSelect.vue'
+import { useI18n } from '../stores/locale'
+import CatalogConversationTarget, { type ConversationDeliveryTarget, type CopiedConversationTarget } from './CatalogConversationTarget.vue'
+
+const { bi } = useI18n()
 
 const props = defineProps<{ detail: CatalogDetail }>()
 const emit = defineEmits<{ error: [unknown]; notice: [string] }>()
 
-const projects = useProjects()
-const projectId = ref('')
-const copiedProject = ref('')
-const copiedTable = ref('')
+const copiedTarget = ref<CopiedConversationTarget | null>(null)
 
 const loading = ref(false)
 const busy = ref(false)
@@ -35,8 +33,6 @@ const dragState = ref<{ active: boolean; startX: number; currentX: number }>({
 
 let resizeObserver: ResizeObserver | null = null
 let loadRevision = 0
-
-const projectOptions = computed(() => projects.copyProjectOptions)
 
 const hasErrors = computed(() =>
   Boolean(spectrum.value?.error && spectrum.value.error.some(val => val !== null && Number.isFinite(val))),
@@ -215,7 +211,7 @@ function drawCanvas() {
   ctx.fillStyle = mutedColor
   ctx.font = '11.5px system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'center'
-  ctx.fillText(`波长 (${data.wavelength_unit || 'Angstrom'})`, padLeft + plotW / 2, height - 16)
+  ctx.fillText(bi(`波长 (${data.wavelength_unit || 'Angstrom'})`, `Wavelength (${data.wavelength_unit || 'Angstrom'})`), padLeft + plotW / 2, height - 16)
 
   // Clip plot region
   ctx.save()
@@ -411,23 +407,31 @@ function downloadOriginal() {
   return runAction(() => catalogsApi.downloadOriginal(props.detail.entry.id, props.detail.data.version))
 }
 
-function copyToProject() {
+function copyToConversation(target: ConversationDeliveryTarget) {
   return runAction(async () => {
-    if (!projectId.value) throw new Error('请选择目标科研项目。')
-    const saved = await catalogsApi.copy(props.detail.entry.id, props.detail.data.version, null, projectId.value)
-    copiedProject.value = projectId.value
-    copiedTable.value = saved.id
-    emit('notice', '已将光谱数据表复制到科研项目。')
+    const saved = await catalogsApi.copy(
+      props.detail.entry.id,
+      props.detail.data.version,
+      null,
+      target.projectId,
+      target.conversationId,
+    )
+    copiedTarget.value = {
+      projectId: target.projectId,
+      conversationId: target.conversationId,
+      datasetId: saved.id,
+    }
+    emit('notice', bi(`已将光谱数据表送入对话「${target.conversationTitle}」。`, `Sent spectrum table to "${target.conversationTitle}".`))
   })
 }
 
-watch(() => [props.detail.entry.id, props.detail.data.version], () => { void fetchSpectrum() }, { immediate: true })
+watch(() => [props.detail.entry.id, props.detail.data.version], () => {
+  copiedTarget.value = null
+  void fetchSpectrum()
+}, { immediate: true })
 watch([showLines, showErrors, redshift], () => { drawCanvas() })
 
 onMounted(() => {
-  void projects.loadWithDefault().then(fallbackId => {
-    if (!projectId.value) projectId.value = projects.activeCustomProjectId || fallbackId
-  }).catch(() => { /* Ignore optional project load errors */ })
   if (typeof ResizeObserver !== 'undefined' && containerRef.value) {
     resizeObserver = new ResizeObserver(() => drawCanvas())
     resizeObserver.observe(containerRef.value)
@@ -444,15 +448,15 @@ onBeforeUnmount(() => {
   <section class="ui-card catalog-card" :aria-busy="loading || busy">
     <div class="catalog-heading">
       <div>
-        <h2>交互式光谱预览</h2>
-        <p class="catalog-section-sub">支持鼠标框选与滚轮缩放波长范围；可开启典型吸收/发射线标注并调节红移 z 进行对齐。</p>
+        <h2>{{ bi('交互式光谱预览', 'Interactive Spectrum Viewer') }}</h2>
+        <p class="catalog-section-sub">{{ bi('支持鼠标框选与滚轮缩放波长范围；可开启典型吸收/发射线标注并调节红移 z 进行对齐。', 'Drag to zoom or use scroll wheel across wavelengths; toggle emission/absorption lines and tune redshift z.') }}</p>
       </div>
       <div class="catalog-actions">
         <button v-if="xRange" type="button" class="button-secondary catalog-mini-btn" @click="resetZoom">
-          重置缩放
+          {{ bi('重置缩放', 'Reset Zoom') }}
         </button>
         <button v-if="detail.entry.policy.allow_download" type="button" class="button-secondary catalog-mini-btn" :disabled="busy" @click="downloadOriginal">
-          下载原始光谱
+          {{ bi('下载原始光谱', 'Download Raw Spectrum') }}
         </button>
       </div>
     </div>
@@ -461,26 +465,26 @@ onBeforeUnmount(() => {
       <div class="catalog-checks">
         <label class="catalog-check-chip">
           <input v-model="showLines" type="checkbox" :disabled="!supportsAngstromLines" />
-          <span>特征谱线标注</span>
+          <span>{{ bi('特征谱线标注', 'Spectral Line Markers') }}</span>
         </label>
         <label v-if="hasErrors" class="catalog-check-chip">
           <input v-model="showErrors" type="checkbox" />
-          <span>显示误差带 (±1σ)</span>
+          <span>{{ bi('显示误差带 (±1σ)', 'Error Band (±1σ)') }}</span>
         </label>
       </div>
 
       <div v-if="supportsAngstromLines && showLines" class="catalog-redshift-control">
         <label class="catalog-redshift-label">
-          <span>红移 z</span>
-          <input v-model.number="redshift" type="range" min="-0.01" max="1.5" step="0.0005" aria-label="调节红移" />
-          <input v-model.number="redshift" type="number" min="-0.05" max="10" step="0.0001" class="catalog-redshift-num" aria-label="红移数值" />
+          <span>{{ bi('红移 z', 'Redshift z') }}</span>
+          <input v-model.number="redshift" type="range" min="-0.01" max="1.5" step="0.0005" :aria-label="bi('调节红移', 'Adjust redshift')" />
+          <input v-model.number="redshift" type="number" min="-0.05" max="10" step="0.0001" class="catalog-redshift-num" :aria-label="bi('红移数值', 'Redshift value')" />
         </label>
-        <button type="button" class="catalog-mini-btn button-secondary" @click="redshift = 0">静止系 z=0</button>
+        <button type="button" class="catalog-mini-btn button-secondary" @click="redshift = 0">{{ bi('静止系 z=0', 'Rest frame z=0') }}</button>
       </div>
     </div>
 
     <div ref="containerRef" class="catalog-spectrum-stage">
-      <p v-if="loading && !spectrum" class="ui-empty-inline">正在加载光谱曲线…</p>
+      <p v-if="loading && !spectrum" class="ui-empty-inline">{{ bi('正在加载光谱曲线…', 'Loading spectrum curve…') }}</p>
       <canvas
         v-else-if="spectrum"
         ref="canvasRef"
@@ -492,48 +496,45 @@ onBeforeUnmount(() => {
         @dblclick="resetZoom"
         @wheel.prevent="onWheelZoom"
       />
-      <p v-else class="ui-empty-inline">暂未加载光谱数据。</p>
+      <p v-else class="ui-empty-inline">{{ bi('暂未加载光谱数据。', 'No spectrum data loaded yet.') }}</p>
     </div>
 
     <div class="catalog-spectrum-readout">
       <span v-if="hoverPoint" class="ui-pill ui-pill-mono">
         λ = {{ hoverPoint.wavelength.toFixed(2) }} {{ spectrum?.wavelength_unit }}
-        <template v-if="Math.abs(redshift) > 1e-6"> · 静止系 {{ hoverPoint.restWavelength.toFixed(2) }}</template>
+        <template v-if="Math.abs(redshift) > 1e-6"> · {{ bi('静止系', 'Rest') }} {{ hoverPoint.restWavelength.toFixed(2) }}</template>
         · Flux = {{ Math.abs(hoverPoint.flux) < 1e-2 && hoverPoint.flux !== 0 ? hoverPoint.flux.toExponential(3) : hoverPoint.flux.toFixed(4) }}
         <template v-if="hoverPoint.error !== null"> ± {{ hoverPoint.error.toExponential(2) }}</template>
       </span>
-      <span v-else class="ui-pill ui-pill-neutral">悬停光谱曲线查看坐标读数，拖拽区间或滚轮可放大细节</span>
-      <span v-if="visibleLines.length" class="ui-pill ui-pill-accent">当前视口标注 {{ visibleLines.length }} 条特征谱线</span>
+      <span v-else class="ui-pill ui-pill-neutral">{{ bi('悬停光谱曲线查看坐标读数，拖拽区间或滚轮可放大细节', 'Hover curve for readouts; drag range or scroll to zoom') }}</span>
+      <span v-if="visibleLines.length" class="ui-pill ui-pill-accent">{{ bi(`当前视口标注 ${visibleLines.length} 条特征谱线`, `${visibleLines.length} spectral lines in view`) }}</span>
     </div>
 
     <div v-if="detail.entry.policy.allow_copy" class="catalog-actions catalog-copy-bar">
-      <label class="catalog-copy-target">
-        <span class="catalog-copy-label">送入研究项目分析 / 拟合：</span>
-        <UiSelect v-model="projectId" :options="projectOptions" variant="compact" aria-label="目标研究项目" placeholder="选择项目…" />
-      </label>
-      <button type="button" class="button-primary catalog-mini-btn" :disabled="busy || !projectId || !spectrum" @click="copyToProject">
-        复制到我的项目
-      </button>
-      <RouterLink
-        v-if="copiedTable"
-        class="catalog-inline-link"
-        :to="{ path: '/', query: { project: copiedProject, result: 'tables', table_dataset: copiedTable } }"
-      >
-        前往项目数据表 →
-      </RouterLink>
+      <span class="catalog-copy-label">{{ bi('送入项目对话分析 / 拟合：', 'Send to project chat for analysis / fitting:') }}</span>
+      <CatalogConversationTarget
+        :preferred-group-name="detail.entry.group_name"
+        :disabled="busy"
+        :can-send="Boolean(spectrum)"
+        button-class="button-primary catalog-mini-btn"
+        :button-label="bi('送入对话', 'Send to Chat')"
+        :copied-target="copiedTarget"
+        @send="copyToConversation"
+        @error="emit('error', $event)"
+      />
     </div>
 
     <details v-if="filteredHeaders.length || headerFilter" class="catalog-disclosure">
-      <summary>FITS Header 元数据关键字（{{ (spectrum?.header_cards || detail.data.header_cards || []).length }} 项）</summary>
+      <summary>{{ bi(`FITS Header 元数据关键字（${(spectrum?.header_cards || detail.data.header_cards || []).length} 项）`, `FITS Header Keywords (${(spectrum?.header_cards || detail.data.header_cards || []).length})`) }}</summary>
       <div class="catalog-disclosure-body">
-        <input v-model="headerFilter" type="search" placeholder="筛选 Header 关键字或值…" class="catalog-header-filter" />
+        <input v-model="headerFilter" type="search" :placeholder="bi('筛选 Header 关键字或值…', 'Filter header keyword or value…')" class="catalog-header-filter" />
         <div class="catalog-table-wrap">
           <table class="catalog-data-table">
             <thead>
               <tr>
-                <th scope="col">关键字</th>
-                <th scope="col">值</th>
-                <th scope="col">说明</th>
+                <th scope="col">{{ bi('关键字', 'Keyword') }}</th>
+                <th scope="col">{{ bi('值', 'Value') }}</th>
+                <th scope="col">{{ bi('说明', 'Comment') }}</th>
               </tr>
             </thead>
             <tbody>

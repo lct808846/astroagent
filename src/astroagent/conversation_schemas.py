@@ -91,6 +91,7 @@ class Turn(BaseModel):
     memory_receipts: list[MemorySaveReceipt] = Field(default_factory=list)
     run_trace: RunTrace | None = None
     trace_status: Literal["available", "unavailable", "not_recorded"] = "not_recorded"
+    model_usage: dict[str, int | None] = Field(default_factory=dict)
     error: ErrorInfo | None = None
 
 

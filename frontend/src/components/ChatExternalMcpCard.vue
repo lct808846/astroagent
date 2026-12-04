@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { skillsApi } from '../api/skills'
+import { useI18n } from '../stores/locale'
 import StatusNotice from './StatusNotice.vue'
 import type { ExternalMcpConfirmationRecord, ExternalMcpProposal, ExternalMcpResult } from '../types'
 
@@ -13,6 +14,7 @@ const emit = defineEmits<{
   updated: [record: ExternalMcpConfirmationRecord]
 }>()
 
+const { bi } = useI18n()
 const localProposal = ref<ExternalMcpProposal>(props.proposal)
 const localResult = ref<ExternalMcpResult | null>(props.initialResult || null)
 watch(() => props.proposal, next => { localProposal.value = next })
@@ -33,11 +35,11 @@ const argumentEntries = computed(() =>
 
 const statusLabel = computed(() => {
   const s = effectiveProposal.value.status
-  if (s === 'executed') return '已完成外部查询'
-  if (s === 'failed') return '外部查询失败'
-  if (s === 'cancelled') return '已取消'
-  if (s === 'expired') return '确认已过期'
-  return '待确认外发字段'
+  if (s === 'executed') return bi('已完成外部查询', 'External Query Completed')
+  if (s === 'failed') return bi('外部查询失败', 'External Query Failed')
+  if (s === 'cancelled') return bi('已取消', 'Cancelled')
+  if (s === 'expired') return bi('确认已过期', 'Expired')
+  return bi('待确认外发字段', 'Pending Confirmation')
 })
 
 const statusClass = computed(() => {
@@ -68,7 +70,7 @@ async function confirmCall() {
     localResult.value = record.result || null
     emit('updated', record)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '外部 MCP 查询执行失败。'
+    error.value = e instanceof Error ? e.message : bi('外部 MCP 查询执行失败。', 'External MCP query failed.')
   } finally {
     busy.value = false
   }
@@ -88,7 +90,7 @@ async function cancelCall() {
     localResult.value = record.result || null
     emit('updated', record)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '取消外部查询失败。'
+    error.value = e instanceof Error ? e.message : bi('取消外部查询失败。', 'Failed to cancel external query.')
   } finally {
     busy.value = false
   }
@@ -104,67 +106,67 @@ function formatJson(data: unknown) {
 </script>
 
 <template>
-  <section class="ui-card external-mcp-card" aria-label="外部 MCP 只读查询确认">
-    <StatusNotice v-if="error" title="外部 MCP 查询未完成" :message="error" @dismiss="error = ''" />
+  <section class="ui-card external-mcp-card" :aria-label="bi('外部 MCP 只读查询确认', 'External MCP confirmation')">
+    <StatusNotice v-if="error" :title="bi('外部 MCP 查询未完成', 'External MCP Incomplete')" :message="error" @dismiss="error = ''" />
 
     <header class="external-mcp-head">
       <div>
         <div class="ui-pill-list">
-          <span class="ui-pill ui-pill-compute">外部 MCP · 只读</span>
+          <span class="ui-pill ui-pill-compute">{{ bi('外部 MCP · 只读', 'External MCP · Read-Only') }}</span>
           <span class="ui-pill" :class="statusClass">
             <span class="ui-dot" aria-hidden="true" />{{ statusLabel }}
           </span>
-          <span class="ui-pill ui-pill-mono">协议 {{ effectiveProposal.protocol_version }}</span>
+          <span class="ui-pill ui-pill-mono">{{ bi('协议', 'Protocol') }} {{ effectiveProposal.protocol_version }}</span>
         </div>
         <h4>{{ effectiveProposal.tool_title }}</h4>
         <p class="small muted">
-          目标服务：{{ effectiveProposal.server_title }}
+          {{ bi('目标服务：', 'Server: ') }}{{ effectiveProposal.server_title }}
           <template v-if="effectiveProposal.server_host">（<code>{{ effectiveProposal.server_host }}</code>）</template>
-          · 工具标识 <code>{{ effectiveProposal.tool_id }}</code>
+          · {{ bi('工具标识', 'Tool') }} <code>{{ effectiveProposal.tool_id }}</code>
         </p>
       </div>
     </header>
 
     <div class="external-mcp-fields">
-      <p class="external-mcp-section-title">本次将外发的精确字段</p>
+      <p class="external-mcp-section-title">{{ bi('本次将外发的精确字段', 'Exact Fields to Send Externally') }}</p>
       <dl v-if="argumentEntries.length" class="external-mcp-dl">
         <div v-for="entry in argumentEntries" :key="entry.key">
           <dt><code>{{ entry.key }}</code></dt>
           <dd><code>{{ entry.value }}</code></dd>
         </div>
       </dl>
-      <p v-else class="small muted">无附加参数字段（空对象）。</p>
+      <p v-else class="small muted">{{ bi('无附加参数字段（空对象）。', 'No extra parameters ({}).') }}</p>
       <p class="external-mcp-boundary">
-        仅向已获准的外部只读端点发送上述字段；完整会话、账号凭据、项目 RAG 原文与上传附件不会外发。
+        {{ bi('仅向已获准的外部只读端点发送上述字段；完整会话、账号凭据、项目 RAG 原文与上传附件不会外发。', 'Only the exact fields above are sent to the approved read-only endpoint. Chat history, credentials, RAG files, and attachments are never transmitted.') }}
       </p>
     </div>
 
     <div v-if="effectiveProposal.status === 'pending_confirmation'" class="external-mcp-actions">
-      <button type="button" :disabled="busy" @click="cancelCall">取消</button>
+      <button type="button" :disabled="busy" @click="cancelCall">{{ bi('取消', 'Cancel') }}</button>
       <button type="button" class="button-primary" :disabled="busy" @click="confirmCall">
-        {{ busy ? '正在执行外部只读查询…' : '确认并执行外部查询' }}
+        {{ busy ? bi('正在执行外部只读查询…', 'Executing external query…') : bi('确认并执行外部查询', 'Confirm & Execute') }}
       </button>
     </div>
 
     <div v-if="effectiveResult" class="external-mcp-result">
       <div class="external-mcp-result-head">
-        <strong>{{ effectiveResult.status === 'success' ? '外部查询返回结果' : '外部查询失败记录' }}</strong>
+        <strong>{{ effectiveResult.status === 'success' ? bi('外部查询返回结果', 'External Result') : bi('外部查询失败记录', 'External Query Failed') }}</strong>
         <div class="ui-pill-list">
           <span v-if="effectiveResult.status === 'success'" class="ui-pill ui-pill-neutral">
-            {{ effectiveResult.returned_count }} 项
+            {{ effectiveResult.returned_count }} {{ bi('项', 'items') }}
           </span>
           <span v-if="effectiveResult.duration_ms != null" class="ui-pill ui-pill-mono">
             {{ effectiveResult.duration_ms }} ms
           </span>
-          <span v-if="effectiveResult.truncated" class="ui-pill ui-pill-warning">已收敛截断</span>
+          <span v-if="effectiveResult.truncated" class="ui-pill ui-pill-warning">{{ bi('已收敛截断', 'Truncated') }}</span>
         </div>
       </div>
       <p v-if="effectiveResult.summary" class="external-mcp-summary">{{ effectiveResult.summary }}</p>
       <p v-if="effectiveResult.error_code" class="small muted">
-        错误代码：<code>{{ effectiveResult.error_code }}</code>
+        {{ bi('错误代码：', 'Error Code: ') }}<code>{{ effectiveResult.error_code }}</code>
       </p>
       <details v-if="effectiveResult.structured_data != null || effectiveResult.text_excerpt" class="external-mcp-details">
-        <summary>查看收敛后的外部数据（不可信外部来源）</summary>
+        <summary>{{ bi('查看收敛后的外部数据（不可信外部来源）', 'Inspect Untrusted External Output') }}</summary>
         <pre v-if="effectiveResult.structured_data != null">{{ formatJson(effectiveResult.structured_data) }}</pre>
         <pre v-else>{{ effectiveResult.text_excerpt }}</pre>
       </details>

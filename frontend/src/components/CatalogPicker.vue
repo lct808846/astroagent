@@ -2,6 +2,9 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { CatalogEntry } from '../api/catalogs'
+import { useI18n } from '../stores/locale'
+
+const { bi, intlLocale } = useI18n()
 
 interface CatalogProjectGroup {
   id: string
@@ -24,8 +27,8 @@ const props = withDefaults(
   }>(),
   {
     modelValue: '',
-    ariaLabel: '选择星表',
-    placeholder: '按项目选择星表…',
+    ariaLabel: '',
+    placeholder: '',
     disabled: false,
     variant: 'default',
     preferProjectId: '',
@@ -34,6 +37,9 @@ const props = withDefaults(
     keepOpenOnSelect: false,
   },
 )
+
+const resolvedAriaLabel = computed(() => props.ariaLabel || bi('选择星表', 'Select catalog'))
+const resolvedPlaceholder = computed(() => props.placeholder || bi('按项目选择星表…', 'Select catalog by group…'))
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -70,7 +76,7 @@ const allGroups = computed<CatalogProjectGroup[]>(() => {
     } else {
       byProject.set(entry.group_id, {
         id: entry.group_id,
-        name: entry.group_name === '公共天文数据库' ? '未分类' : entry.group_name,
+        name: entry.group_name === '公共天文数据库' ? bi('未分类', 'Uncategorized') : entry.group_name,
         items: [entry],
       })
     }
@@ -80,10 +86,10 @@ const allGroups = computed<CatalogProjectGroup[]>(() => {
     groups.sort((a, b) => {
       if (a.id === props.preferProjectId) return -1
       if (b.id === props.preferProjectId) return 1
-      return a.name.localeCompare(b.name, 'zh-Hans-CN')
+      return a.name.localeCompare(b.name, intlLocale.value)
     })
   } else {
-    groups.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+    groups.sort((a, b) => a.name.localeCompare(b.name, intlLocale.value))
   }
   return groups
 })
@@ -278,11 +284,11 @@ onBeforeUnmount(() => {
       type="button"
       class="catalog-picker-trigger"
       :disabled="disabled"
-      :aria-label="ariaLabel"
+      :aria-label="resolvedAriaLabel"
       :aria-expanded="open"
       :aria-controls="popupId"
       aria-haspopup="listbox"
-      :title="selectedEntry ? `${selectedEntry.group_name} / ${selectedEntry.name} (cat.${selectedEntry.key})` : placeholder"
+      :title="selectedEntry ? `${selectedEntry.group_name} / ${selectedEntry.name} (cat.${selectedEntry.key})` : resolvedPlaceholder"
       @click.stop="toggleMenu"
       @keydown="onTriggerKeydown"
     >
@@ -297,7 +303,7 @@ onBeforeUnmount(() => {
         <span class="catalog-picker-name">{{ selectedEntry.name }}</span>
         <code class="catalog-picker-key">cat.{{ selectedEntry.key }}</code>
       </template>
-      <span v-else class="catalog-picker-placeholder">{{ placeholder }}</span>
+      <span v-else class="catalog-picker-placeholder">{{ resolvedPlaceholder }}</span>
       <svg class="catalog-picker-caret" viewBox="0 0 24 24" aria-hidden="true">
         <path d="m7 10 5 5 5-5" />
       </svg>
@@ -313,7 +319,7 @@ onBeforeUnmount(() => {
         :data-placement="placement"
         popover="manual"
         role="dialog"
-        :aria-label="ariaLabel"
+        :aria-label="resolvedAriaLabel"
         :style="{
           left: `${left}px`,
           top: `${top}px`,
@@ -331,14 +337,14 @@ onBeforeUnmount(() => {
               ref="searchRef"
               v-model="query"
               type="search"
-              placeholder="搜索项目名、星表名或 cat.表名…"
-              aria-label="筛选项目或星表"
+              :placeholder="bi('搜索项目名、星表名或 cat.表名…', 'Search group, catalog, or cat.key…')"
+              :aria-label="bi('筛选项目或星表', 'Filter group or catalog')"
             />
             <button
               v-if="query"
               type="button"
               class="catalog-picker-clear"
-              aria-label="清空筛选"
+              :aria-label="bi('清空筛选', 'Clear filter')"
               @click="query = ''"
             >
               ×
@@ -347,14 +353,14 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="catalog-picker-columns">
-          <nav v-if="showProjectRail" class="catalog-picker-rail" aria-label="按所属项目筛选">
+          <nav v-if="showProjectRail" class="catalog-picker-rail" :aria-label="bi('按所属项目筛选', 'Filter by group')">
             <button
               type="button"
               class="catalog-picker-rail-item"
               :aria-pressed="!activeProjectId"
               @click="activeProjectId = ''"
             >
-              <span class="catalog-picker-rail-name">全部项目</span>
+              <span class="catalog-picker-rail-name">{{ bi('全部项目', 'All Groups') }}</span>
               <small>{{ totalMatchedEntries }}</small>
             </button>
             <button
@@ -374,7 +380,7 @@ onBeforeUnmount(() => {
             </button>
           </nav>
 
-          <div class="catalog-picker-body" role="listbox" :aria-label="ariaLabel">
+          <div class="catalog-picker-body" role="listbox" :aria-label="resolvedAriaLabel">
             <template v-if="totalVisibleCount">
               <section v-for="group in visibleGroups" :key="group.id" class="catalog-picker-group">
                 <header v-if="!activeProjectId || !showProjectRail" class="catalog-picker-group-head">
@@ -382,7 +388,7 @@ onBeforeUnmount(() => {
                     <path d="M3 7V5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
                   </svg>
                   <span>{{ group.name }}</span>
-                  <small>{{ group.items.length }} 张</small>
+                  <small>{{ bi(`${group.items.length} 张`, `${group.items.length}`) }}</small>
                 </header>
                 <button
                   v-for="entry in group.items"
@@ -408,7 +414,7 @@ onBeforeUnmount(() => {
                 </button>
               </section>
             </template>
-            <p v-else class="catalog-picker-empty">没有匹配的项目或星表</p>
+            <p v-else class="catalog-picker-empty">{{ bi('没有匹配的项目或星表', 'No matching group or catalog') }}</p>
           </div>
         </div>
       </div>

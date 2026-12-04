@@ -5,8 +5,9 @@ import { literatureApi } from '../api/literature'
 import { tablesApi } from '../api/tables'
 import { useAttachments } from '../stores/attachments'
 import { useDirectPlots } from '../stores/directPlots'
+import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
-import { getConversationResultView, setConversationResultView, type SavedResultViewState } from '../conversation-panel-state'
+import { getConversationResultView, readStoredTool, setConversationResultView, type SavedResultViewState } from '../conversation-panel-state'
 import type { AnalysisDataset, ArtifactInfo, ChatAttachment, Manifest, PlotSpec, Turn } from '../types'
 import ArtifactFileViewer, { type ArtifactPreviewItem } from './ArtifactFileViewer.vue'
 import ComputeResultPanel from './ComputeResultPanel.vue'
@@ -72,6 +73,7 @@ const props = defineProps<{
   projectScopedBrowse?: boolean
   focusKind?: 'turn' | 'compute' | 'plot' | 'tables' | 'files' | 'gaia' | 'vizier' | 'ads' | 'simbad'
   focusNonce?: number
+  focusFileId?: string
   focusBatchIndex?: number | null
   computeTaskId?: string
   plotRunId?: string
@@ -97,6 +99,7 @@ const emit = defineEmits<{
 const attachmentsStore = useAttachments()
 const directPlotsStore = useDirectPlots()
 const projectsStore = useProjects()
+const { bi, intlLocale } = useI18n()
 const directPlotToast = ref('')
 
 const view = ref<ResultViewKey>('overview')
@@ -226,7 +229,7 @@ async function saveAdsPaper(batchIndex: number, paperIndex: number, bibcode: str
         ...literatureNotice.value,
         [key]: {
           kind: 'success',
-          message: entry.status === 'already_saved' ? '该文献已在您的文献库中。' : '已加入个人文献库。',
+          message: entry.status === 'already_saved' ? bi('该文献已在您的文献库中。', 'Already in your literature library.') : bi('已加入个人文献库。', 'Added to personal literature library.'),
         },
       }
     } else {
@@ -234,7 +237,7 @@ async function saveAdsPaper(batchIndex: number, paperIndex: number, bibcode: str
         ...literatureNotice.value,
         [key]: {
           kind: 'error',
-          message: entry?.reason || '未能通过 ADS 核验，未写入文献库。',
+          message: entry?.reason || bi('未能通过 ADS 核验，未写入文献库。', 'ADS verification failed; not added.'),
         },
       }
     }
@@ -243,7 +246,7 @@ async function saveAdsPaper(batchIndex: number, paperIndex: number, bibcode: str
       ...literatureNotice.value,
       [key]: {
         kind: 'error',
-        message: reason instanceof Error ? reason.message : '加入文献库失败，请稍后重试。',
+        message: reason instanceof Error ? reason.message : bi('加入文献库失败，请稍后重试。', 'Failed to add paper to library.'),
       },
     }
   } finally {
@@ -262,39 +265,30 @@ const hasPlotData = computed(() => gaia.value?.status === 'success' && !!gaia.va
 const plotDestination = computed(() => {
   const snapshot = props.artifactPath?.match(/^\/api\/v1\/projects\/([^/]+)\/snapshots\/([^/]+)\/artifacts$/)
   return snapshot
-    ? { path: '/', query: { tool: 'plot', project: snapshot[1], plot_snapshot: snapshot[2], plot_query: String(index.value) } }
+    ? { path: '/workbench', query: { tool: 'plot', project: snapshot[1], plot_snapshot: snapshot[2], plot_query: String(index.value) } }
     : { path: `/conversations/${props.turn?.conversation_id}`, query: { tool: 'plot', plot_turn: props.turn?.turn_id, plot_query: String(index.value) } }
 })
 const fields = computed(() => (gaia.value?.data?.[0] ? Object.keys(gaia.value.data[0]) : []))
 const rows = computed(() => gaia.value?.data?.slice(page.value * 20, (page.value + 1) * 20) || [])
-const names: Record<string, string> = {
-  proper_motion: '自行散点图',
-  parallax_histogram: '视差直方图',
-  observed_cmd: '观测颜色—星等图',
-}
-const reasons: Record<string, string> = {
-  insufficient_data: '有效数据不足',
-  query_not_successful: '查询未成功',
-  unrepresentable_range: '数值范围无法绘制',
-  render_failed: '图片生成失败',
-}
-const statLabels: Record<string, string> = {
-  parallax: '视差 (parallax)',
-  pmra: '赤经自行 (pmra)',
-  pmdec: '赤纬自行 (pmdec)',
-  phot_g_mean_mag: 'G 波段星等',
-  bp_rp: 'BP − RP 色指数',
-  radial_velocity: '视向速度 (RV)',
-}
-
-function readStoredTool(key: string): { projectId?: string; taskId?: string; runId?: string; datasetId?: string } | null {
-  try {
-    const raw = sessionStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as { projectId?: string; taskId?: string; runId?: string; datasetId?: string }) : null
-  } catch {
-    return null
-  }
-}
+const names = computed<Record<string, string>>(() => ({
+  proper_motion: bi('自行散点图', 'Proper Motion Scatter'),
+  parallax_histogram: bi('视差直方图', 'Parallax Histogram'),
+  observed_cmd: bi('观测颜色—星等图', 'Observed Color-Magnitude Diagram'),
+}))
+const reasons = computed<Record<string, string>>(() => ({
+  insufficient_data: bi('有效数据不足', 'Insufficient valid data'),
+  query_not_successful: bi('查询未成功', 'Query unsuccessful'),
+  unrepresentable_range: bi('数值范围无法绘制', 'Unrepresentable range'),
+  render_failed: bi('图片生成失败', 'Render failed'),
+}))
+const statLabels = computed<Record<string, string>>(() => ({
+  parallax: bi('视差 (parallax)', 'Parallax'),
+  pmra: bi('赤经自行 (pmra)', 'PM RA (pmra)'),
+  pmdec: bi('赤纬自行 (pmdec)', 'PM Dec (pmdec)'),
+  phot_g_mean_mag: bi('G 波段星等', 'G Magnitude'),
+  bp_rp: bi('BP − RP 色指数', 'BP − RP Color'),
+  radial_velocity: bi('视向速度 (RV)', 'Radial Velocity (RV)'),
+}))
 
 // 1. User-uploaded files strictly scoped to THIS conversation (turns + staged composer files)
 const conversationUploads = computed<ArtifactPreviewItem[]>(() => {
@@ -322,14 +316,14 @@ const conversationUploads = computed<ArtifactPreviewItem[]>(() => {
   if (!isStandaloneSnapshot.value) {
     const scope = props.conversationId || 'draft'
     for (const staged of attachmentsStore.ready(scope)) {
-      pushAttachment(staged, '待发送附件')
+      pushAttachment(staged, bi('待发送附件', 'Staged attachment'))
     }
   }
   for (let i = conversationTurns.value.length - 1; i >= 0; i--) {
     const t = conversationTurns.value[i]!
-    const timeLabel = new Date(t.received_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    const timeLabel = new Date(t.received_at).toLocaleTimeString(intlLocale.value, { hour: '2-digit', minute: '2-digit' })
     for (const att of t.attachments || []) {
-      pushAttachment(att, `本对话上传 · ${timeLabel}`)
+      pushAttachment(att, bi(`本对话上传 · ${timeLabel}`, `Uploaded · ${timeLabel}`))
     }
   }
   return list
@@ -351,7 +345,7 @@ const conversationComputeEntries = computed<ScopedComputeEntry[]>(() => {
       list.push({
         key: `nbody:${t.turn_id}:${idx}`,
         turnId: t.turn_id,
-        title: proposal.name || 'N 体模拟',
+        title: proposal.name || bi('N 体模拟', 'N-Body Simulation'),
         engine: proposal.engine === 'petar' ? 'PeTar' : 'REBOUND',
         particles: proposal.particles.length,
         duration: proposal.duration,
@@ -364,7 +358,7 @@ const conversationComputeEntries = computed<ScopedComputeEntry[]>(() => {
     list.unshift({
       key: `nbody-active:${props.computeTaskId}`,
       turnId: props.turn?.turn_id || '',
-      title: 'N 体模拟实验',
+      title: bi('N 体模拟实验', 'N-Body Experiment'),
       engine: 'REBOUND',
       particles: 0,
       duration: 0,
@@ -404,7 +398,7 @@ const conversationPlotEntries = computed<ScopedPlotEntry[]>(() => {
     list.push({
       key: `plot-direct:${direct.runId}`,
       turnId: props.turn?.turn_id || '',
-      title: direct.title || '科研绘图产物',
+      title: direct.title || bi('科研绘图产物', 'Plot Outputs'),
       engine: 'Python',
       chart: 'figure',
       projectId: direct.projectId || props.projectId || '',
@@ -423,7 +417,7 @@ const conversationPlotEntries = computed<ScopedPlotEntry[]>(() => {
       list.push({
         key: `plot:${t.turn_id}:${idx}`,
         turnId: t.turn_id,
-        title: proposal.title || '科研绘图',
+        title: proposal.title || bi('科研绘图', 'Scientific Plot'),
         engine: proposal.engine === 'gnuplot' ? 'Gnuplot' : 'Python',
         chart: proposal.chart,
         projectId,
@@ -436,7 +430,7 @@ const conversationPlotEntries = computed<ScopedPlotEntry[]>(() => {
     list.unshift({
       key: `plot-active:${props.plotRunId}`,
       turnId: props.turn?.turn_id || '',
-      title: props.plotTitle || '科研绘图产物',
+      title: props.plotTitle || bi('科研绘图产物', 'Plot Outputs'),
       engine: 'Python',
       chart: 'figure',
       projectId: props.projectId || '',
@@ -468,7 +462,7 @@ const conversationTableEntries = computed<ScopedTableEntry[]>(() => {
       list.push({
         key: `table:${t.turn_id}:${idx}`,
         turnId: t.turn_id,
-        title: proposal.title || '数据表分析',
+        title: proposal.title || bi('数据表分析', 'Table Analysis'),
         operator: proposal.operator,
         projectId,
         datasetId,
@@ -480,7 +474,7 @@ const conversationTableEntries = computed<ScopedTableEntry[]>(() => {
     list.unshift({
       key: `table-active:${props.tableRunId}`,
       turnId: props.turn?.turn_id || '',
-      title: '数据表确定性分析',
+      title: bi('数据表确定性分析', 'Deterministic Table Analysis'),
       operator: 'analysis',
       projectId: props.projectId || '',
       datasetId: props.tableDatasetId || '',
@@ -503,8 +497,8 @@ const conversationQueryEntries = computed<ScopedQueryEntry[]>(() => {
         key: `gaia:${t.turn_id}`,
         turnId: t.turn_id,
         kind: 'gaia',
-        title: `Gaia DR3 星表查询 (${res.gaia_results.length})`,
-        subtitle: `${totalRows} 行测量数据 · 表格与统计`,
+        title: bi(`Gaia DR3 星表查询 (${res.gaia_results.length})`, `Gaia DR3 Query (${res.gaia_results.length})`),
+        subtitle: bi(`${totalRows} 行测量数据 · 表格与统计`, `${totalRows} rows · table & statistics`),
       })
     }
     if (res.vizier_results?.length) {
@@ -515,7 +509,7 @@ const conversationQueryEntries = computed<ScopedQueryEntry[]>(() => {
         turnId: t.turn_id,
         kind: 'vizier',
         title: `VizieR · ${firstCat}${res.vizier_results.length > 1 ? ` (${res.vizier_results.length})` : ''}`,
-        subtitle: `${totalRows} 行星表检索数据`,
+        subtitle: bi(`${totalRows} 行星表检索数据`, `${totalRows} catalog rows`),
       })
     }
     if (res.literature_results?.length) {
@@ -524,18 +518,18 @@ const conversationQueryEntries = computed<ScopedQueryEntry[]>(() => {
         key: `ads:${t.turn_id}`,
         turnId: t.turn_id,
         kind: 'ads',
-        title: `NASA ADS 文献检索`,
-        subtitle: `${papers} 篇论文元数据与摘要`,
+        title: bi('NASA ADS 文献检索', 'NASA ADS Literature'),
+        subtitle: bi(`${papers} 篇论文元数据与摘要`, `${papers} paper(s) with metadata & abstracts`),
       })
     }
     if (res.results?.length) {
-      const firstObj = res.results[0]?.object_name || '天体'
+      const firstObj = res.results[0]?.object_name || bi('天体', 'Object')
       list.push({
         key: `simbad:${t.turn_id}`,
         turnId: t.turn_id,
         kind: 'simbad',
-        title: `SIMBAD · ${firstObj}${res.results.length > 1 ? ` 等 ${res.results.length} 个` : ''}`,
-        subtitle: '坐标、天体类型与光谱信息',
+        title: `SIMBAD · ${firstObj}${res.results.length > 1 ? bi(` 等 ${res.results.length} 个`, ` +${res.results.length - 1}`) : ''}`,
+        subtitle: bi('坐标、天体类型与光谱信息', 'Coordinates, object type & spectrum'),
       })
     }
   }
@@ -545,8 +539,8 @@ const conversationQueryEntries = computed<ScopedQueryEntry[]>(() => {
 const quickExportFigureFiles = computed<ArtifactPreviewItem[]>(() =>
   (artifact.value?.figures || []).map(fig => ({
     id: `fig:${fig.figure_id}`,
-    name: `${names[fig.kind] || fig.kind}.png`,
-    subtitle: '本轮快速导出图表',
+    name: `${names.value[fig.kind] || fig.kind}.png`,
+    subtitle: bi('本轮快速导出图表', 'Quick export figure'),
     category: 'image',
     mediaType: 'image/png',
     url: apiUrl(fig.url),
@@ -584,13 +578,13 @@ const turnDataTabs = computed<Array<{ key: ResultViewKey; label: string; count?:
   }
   if (response.value?.literature_results?.length) {
     const paperTotal = response.value.literature_results.reduce((acc, q) => acc + (q.papers?.length || 0), 0)
-    list.push({ key: 'ads', label: 'ADS 文献', count: paperTotal || response.value.literature_results.length })
+    list.push({ key: 'ads', label: bi('ADS 文献', 'NASA ADS'), count: paperTotal || response.value.literature_results.length })
   }
   if (response.value?.results?.length) {
     list.push({ key: 'simbad', label: 'SIMBAD', count: response.value.results.length })
   }
   if (!props.disableExport && hasTurnDataTabs.value) {
-    list.push({ key: 'export', label: '导出' })
+    list.push({ key: 'export', label: bi('导出', 'Export') })
   }
   return list
 })
@@ -601,7 +595,7 @@ const hasAnyConversationItems = computed(() =>
   conversationPlotEntries.value.some(item => !!item.runId) ||
   runningDirectPlots.value.length > 0 ||
   conversationTableEntries.value.some(item => !!item.runId || !!item.datasetId) ||
-  projectDatasets.value.length > 0 ||
+  visibleProjectDatasets.value.length > 0 ||
   conversationQueryEntries.value.length > 0 ||
   Boolean(artifact.value?.figures?.length),
 )
@@ -620,6 +614,24 @@ const effectiveTableRunId = computed(() => activeTableRunId.value || props.table
 
 const projectDatasets = ref<AnalysisDataset[]>([])
 let projectDatasetsSeq = 0
+
+function datasetOriginConversationId(ds: AnalysisDataset): string {
+  const origin = ds.lineage?.origin as Record<string, unknown> | undefined
+  return typeof origin?.conversation_id === 'string' ? origin.conversation_id : ''
+}
+
+const visibleProjectDatasets = computed(() => {
+  const cid = activeConversationScope.value
+  if (props.projectScopedBrowse || !cid || cid === 'draft') {
+    return projectDatasets.value
+  }
+  const activeDsId = effectiveTableDatasetId.value
+  return projectDatasets.value.filter(ds => {
+    if (activeDsId && ds.id === activeDsId) return true
+    const dsCid = datasetOriginConversationId(ds)
+    return !dsCid || dsCid === cid
+  })
+})
 
 async function refreshProjectDatasets() {
   const pid = effectiveTableProjectId.value
@@ -650,21 +662,21 @@ watch(
 
 const dynamicHeading = computed(() => {
   if (props.heading) return props.heading
-  if (view.value === 'compute') return props.projectScopedBrowse ? '空间 N 体模拟记录' : 'N 体模拟结果'
-  if (view.value === 'plot') return activePlotTitle.value || props.plotTitle || '科研绘图产物'
-  if (view.value === 'tables') return props.projectScopedBrowse ? '空间数据表与分析' : '数据表与分析'
-  if (view.value === 'gaia') return 'Gaia DR3 查询数据'
-  if (view.value === 'vizier') return 'VizieR 星表检索'
-  if (view.value === 'ads') return 'ADS 学术文献'
-  if (view.value === 'simbad') return 'SIMBAD 天体目标'
+  if (view.value === 'compute') return props.projectScopedBrowse ? bi('空间 N 体模拟记录', 'Space N-Body Runs') : bi('N 体模拟结果', 'N-Body Simulation Results')
+  if (view.value === 'plot') return activePlotTitle.value || props.plotTitle || bi('科研绘图产物', 'Plot Outputs')
+  if (view.value === 'tables') return props.projectScopedBrowse ? bi('空间数据表与分析', 'Space Tables & Analysis') : bi('数据表与分析', 'Tables & Analysis')
+  if (view.value === 'gaia') return bi('Gaia DR3 查询数据', 'Gaia DR3 Query Data')
+  if (view.value === 'vizier') return bi('VizieR 星表检索', 'VizieR Catalog Results')
+  if (view.value === 'ads') return bi('ADS 学术文献', 'NASA ADS Literature')
+  if (view.value === 'simbad') return bi('SIMBAD 天体目标', 'SIMBAD Objects')
   if (view.value === 'files') {
     if (activeFileScope.value === 'figures' || activeFileId.value.startsWith('fig:')) {
-      return '快速导出图表'
+      return bi('快速导出图表', 'Quick Export Figures')
     }
-    return '文件预览'
+    return bi('文件预览', 'File Preview')
   }
-  if (view.value === 'export') return '快速图表与导出'
-  return '文件与产物'
+  if (view.value === 'export') return bi('快速图表与导出', 'Quick Figures & Export')
+  return bi('文件与产物', 'Files & Artifacts')
 })
 
 function fileKindTag(item: ArtifactPreviewItem) {
@@ -706,7 +718,7 @@ watch(
     if (!completed) return
     const job = completed.job
     if (job.conversationId !== activeConversationScope.value || !job.runId) return
-    directPlotToast.value = `科研图形「${job.title}」已生成`
+    directPlotToast.value = bi(`科研图形「${job.title}」已生成`, `Figure "${job.title}" completed`)
     activePlotProjectId.value = job.projectId
     activePlotRunId.value = job.runId
     activePlotTitle.value = job.title
@@ -765,22 +777,22 @@ const gaiaConditions = computed(() => {
   if (!current) return [] as Array<{ label: string; value: string }>
   const q = (current.query || {}) as Record<string, unknown>
   const items: Array<{ label: string; value: string }> = []
-  items.push({ label: '数据表', value: `${current.release} · ${current.table}` })
+  items.push({ label: bi('数据表', 'Table'), value: `${current.release} · ${current.table}` })
   if (q.mode === 'source_id') {
-    items.push({ label: '查询模式', value: `精确 source_id：${String(q.source_id || '—')}` })
+    items.push({ label: bi('查询模式', 'Query Mode'), value: `source_id: ${String(q.source_id || '—')}` })
   } else {
-    items.push({ label: '中心坐标 (ICRS)', value: `RA ${formatNum(Number(q.ra_deg), 4)}°, Dec ${formatNum(Number(q.dec_deg), 4)}°` })
-    items.push({ label: '半径 / 上限', value: `${formatNum(Number(q.radius_arcmin), 2)} arcmin · 最多 ${String(q.limit ?? '—')} 行` })
+    items.push({ label: bi('中心坐标 (ICRS)', 'Center (ICRS)'), value: `RA ${formatNum(Number(q.ra_deg), 4)}°, Dec ${formatNum(Number(q.dec_deg), 4)}°` })
+    items.push({ label: bi('半径 / 上限', 'Radius / Limit'), value: `${formatNum(Number(q.radius_arcmin), 2)} arcmin · max ${String(q.limit ?? '—')} rows` })
   }
-  if (typeof q.ruwe_max === 'number') items.push({ label: 'RUWE 上限', value: `≤ ${formatNum(q.ruwe_max, 2)}` })
-  if (typeof q.parallax_snr_min === 'number') items.push({ label: '视差信噪比', value: `ϖ/σϖ ≥ ${formatNum(q.parallax_snr_min, 1)}` })
+  if (typeof q.ruwe_max === 'number') items.push({ label: bi('RUWE 上限', 'Max RUWE'), value: `≤ ${formatNum(q.ruwe_max, 2)}` })
+  if (typeof q.parallax_snr_min === 'number') items.push({ label: bi('视差信噪比', 'Parallax SNR'), value: `ϖ/σϖ ≥ ${formatNum(q.parallax_snr_min, 1)}` })
   const plxRange = formatRange(q.parallax_min, q.parallax_max, 'mas')
-  if (plxRange) items.push({ label: '视差筛选', value: plxRange })
+  if (plxRange) items.push({ label: bi('视差筛选', 'Parallax Filter'), value: plxRange })
   const pmraRange = formatRange(q.pmra_min, q.pmra_max, 'mas/yr')
-  if (pmraRange) items.push({ label: 'pmRA 筛选', value: pmraRange })
+  if (pmraRange) items.push({ label: bi('pmRA 筛选', 'pmRA Filter'), value: pmraRange })
   const pmdecRange = formatRange(q.pmdec_min, q.pmdec_max, 'mas/yr')
-  if (pmdecRange) items.push({ label: 'pmDec 筛选', value: pmdecRange })
-  if (typeof q.g_mag_max === 'number') items.push({ label: 'G 星等上限', value: `G ≤ ${formatNum(q.g_mag_max, 2)} mag` })
+  if (pmdecRange) items.push({ label: bi('pmDec 筛选', 'pmDec Filter'), value: pmdecRange })
+  if (typeof q.g_mag_max === 'number') items.push({ label: bi('G 星等上限', 'Max G Mag'), value: `G ≤ ${formatNum(q.g_mag_max, 2)} mag` })
   return items
 })
 const gaiaStatRows = computed(() => {
@@ -788,7 +800,7 @@ const gaiaStatRows = computed(() => {
   if (!stats) return [] as Array<{ key: string; label: string; valid: number; total: number; median: string; range: string; unit: string }>
   return Object.entries(stats).map(([key, item]) => ({
     key,
-    label: statLabels[key] || key,
+    label: statLabels.value[key] || key,
     valid: item.valid_count,
     total: item.valid_count + item.missing_count,
     median: formatNum(item.median, 3),
@@ -798,7 +810,7 @@ const gaiaStatRows = computed(() => {
 })
 
 function text(value: unknown): string {
-  return value === null || value === undefined ? '未提供' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+  return value === null || value === undefined ? bi('未提供', 'N/A') : typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
 function formatUtc(raw?: string | null): string {
@@ -809,17 +821,17 @@ function formatUtc(raw?: string | null): string {
 }
 
 function queryStatusLabel(status?: string): string {
-  if (status === 'success') return '检索成功'
-  if (status === 'not_found') return '无匹配'
-  if (status === 'error') return '检索失败'
-  return status || '未知'
+  if (status === 'success') return bi('检索成功', 'Success')
+  if (status === 'not_found') return bi('无匹配', 'No Match')
+  if (status === 'error') return bi('检索失败', 'Failed')
+  return status || bi('未知', 'Unknown')
 }
 
 function adsSortLabel(sort?: string): string {
-  if (sort === 'citation_count_desc') return '按被引降序'
-  if (sort === 'date_desc') return '按日期降序'
-  if (sort === 'relevance') return '按相关性'
-  return sort || '默认排序'
+  if (sort === 'citation_count_desc') return bi('按被引降序', 'Citations desc')
+  if (sort === 'date_desc') return bi('按日期降序', 'Date desc')
+  if (sort === 'relevance') return bi('按相关性', 'Relevance')
+  return sort || bi('默认排序', 'Default sort')
 }
 
 const showTurnTimestamp = computed(() =>
@@ -828,7 +840,7 @@ const showTurnTimestamp = computed(() =>
 
 const gaiaMirrorLabel = computed(() => {
   const url = gaia.value?.source?.url || ''
-  if (url.includes('ari.uni-heidelberg.de')) return 'ARI 镜像'
+  if (url.includes('ari.uni-heidelberg.de')) return bi('ARI 镜像', 'ARI Mirror')
   return ''
 })
 
@@ -836,7 +848,7 @@ const activeVizier = computed(() => response.value?.vizier_results?.[vizierIndex
 const activeVizierRows = computed(() => activeVizier.value?.rows?.slice(vizierPage.value * 20, (vizierPage.value + 1) * 20) || [])
 const vizierMirrorLabel = computed(() => {
   const url = activeVizier.value?.cds_url || activeVizier.value?.source?.url || ''
-  if (url.includes('cfa.harvard.edu')) return 'CfA 镜像'
+  if (url.includes('cfa.harvard.edu')) return bi('CfA 镜像', 'CfA Mirror')
   return ''
 })
 
@@ -984,6 +996,10 @@ function syncDefaultView() {
     return
   }
   if (props.focusKind === 'files' && allPreviewFiles.value.length) {
+    if (props.focusFileId && conversationUploads.value.some(file => file.id === props.focusFileId)) {
+      openFile(props.focusFileId, 'uploads')
+      return
+    }
     view.value = 'files'
     return
   }
@@ -1206,7 +1222,7 @@ async function generate() {
       manifest.value = metadata
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '生成失败'
+    error.value = e instanceof Error ? e.message : bi('生成失败', 'Generation failed')
   } finally {
     busy.value = false
   }
@@ -1217,21 +1233,21 @@ async function save() {
   try {
     await download(artifact.value.download_url)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '下载失败'
+    error.value = e instanceof Error ? e.message : bi('下载失败', 'Download failed')
     artifact.value = null
   }
 }
 </script>
 
 <template>
-  <aside class="results-panel" aria-label="结果与文件">
+  <aside class="results-panel" :aria-label="bi('结果与文件', 'Results & Files')">
     <div
       v-if="resizable"
       class="workbench-resizer workbench-resizer-right"
       role="separator"
       aria-orientation="vertical"
-      aria-label="拖拽调整右侧边栏宽度（双击恢复默认）"
-      title="拖拽调整右侧边栏宽度，双击恢复默认"
+      :aria-label="bi('拖拽调整右侧边栏宽度（双击恢复默认）', 'Drag to resize right sidebar (double-click to reset)')"
+      :title="bi('拖拽调整右侧边栏宽度，双击恢复默认', 'Drag to resize right sidebar; double-click to reset')"
       tabindex="0"
       @pointerdown="emit('resize-start', $event)"
       @dblclick="emit('resize-reset')"
@@ -1245,8 +1261,8 @@ async function save() {
         <h2>{{ dynamicHeading }}</h2>
       </div>
       <div class="results-header-actions">
-        <span v-if="historical && view !== 'overview'" class="tag">历史</span>
-        <button v-if="dismissible" type="button" class="result-icon-action result-close" aria-label="收起结果面板" title="收起结果栏" @click="emit('close')">
+        <span v-if="historical && view !== 'overview'" class="tag">{{ bi('历史', 'Historical') }}</span>
+        <button v-if="dismissible" type="button" class="result-icon-action result-close" :aria-label="bi('收起结果面板', 'Collapse results panel')" :title="bi('收起结果栏', 'Close results panel')" @click="emit('close')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
@@ -1256,33 +1272,33 @@ async function save() {
       <SuccessToast v-model:message="directPlotToast" />
       <StatusNotice
         v-if="activeDirectPlotError"
-        :title="`后台绘图失败：${activeDirectPlotError.title}`"
+        :title="bi(`后台绘图失败：${activeDirectPlotError.title}`, `Background Plot Failed: ${activeDirectPlotError.title}`)"
         :message="activeDirectPlotError.message"
         @dismiss="directPlotsStore.dismissError()"
       />
       <p v-if="pending" class="results-live-banner" role="status">
         <span class="live-dot" aria-hidden="true" />
-        <span>正在处理当前对话，生成的文件与数据会实时同步到这里。</span>
+        <span>{{ bi('正在处理当前对话，生成的文件与数据会实时同步到这里。', 'Processing current turn; files and datasets sync here automatically.') }}</span>
       </p>
       <p v-for="job in runningDirectPlots" :key="job.id" class="results-live-banner" role="status">
         <span class="live-dot" aria-hidden="true" />
-        <span>正在后台渲染「{{ job.title }}」，完成后将自动展示在此处…</span>
+        <span>{{ bi(`正在后台渲染「${job.title}」，完成后将自动展示在此处…`, `Rendering "${job.title}" in background; results appear here automatically…`) }}</span>
       </p>
 
       <!-- Top Utility Strip: Back to Overview + Clean Formatted UTC Timestamp -->
       <div v-if="canShowBackToOverview || showTurnTimestamp" class="results-nav-strip">
         <button v-if="canShowBackToOverview" type="button" class="results-back-btn" @click="view = 'overview'">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-          <span>本次对话概览</span>
+          <span>{{ bi('本次对话概览', 'Conversation Overview') }}</span>
         </button>
         <span v-else />
         <time
           v-if="showTurnTimestamp && turn"
           class="results-timestamp"
           :datetime="turn.received_at"
-          :title="`${artifactPath ? '快照保存' : '接收时间'}：${turn.received_at}`"
+          :title="`${artifactPath ? bi('快照保存', 'Snapshot saved') : bi('接收时间', 'Received')}: ${turn.received_at}`"
         >
-          {{ artifactPath ? '快照 · ' : '' }}{{ formatUtc(turn.received_at) }}
+          {{ artifactPath ? bi('快照 · ', 'Snapshot · ') : '' }}{{ formatUtc(turn.received_at) }}
         </time>
       </div>
 
@@ -1293,8 +1309,8 @@ async function save() {
             <div class="empty-icon-ring" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M9 13h6M9 17h4" /></svg>
             </div>
-            <h3>暂无文件与产物</h3>
-            <p>上传的附件与生成的图表、数据将显示在此。</p>
+            <h3>{{ bi('暂无文件与产物', 'No Files or Artifacts Yet') }}</h3>
+            <p>{{ bi('上传的附件与生成的图表、数据将显示在此。', 'Uploaded attachments, figures, and query datasets appear here.') }}</p>
           </slot>
         </div>
 
@@ -1305,7 +1321,7 @@ async function save() {
             class="overview-group"
           >
             <header class="overview-group-head">
-              <span>模型生成与任务产物</span>
+              <span>{{ bi('模型生成与任务产物', 'Generated Outputs & Runs') }}</span>
             </header>
             <div class="overview-list">
               <div
@@ -1314,10 +1330,10 @@ async function save() {
                 class="overview-row is-running"
                 role="status"
               >
-                <span class="overview-row-badge is-plot">图表</span>
+                <span class="overview-row-badge is-plot">{{ bi('图表', 'PLOT') }}</span>
                 <span class="overview-row-copy">
                   <strong>{{ job.title }}</strong>
-                  <small>后台隔离容器渲染中…</small>
+                  <small>{{ bi('后台隔离容器渲染中…', 'Rendering in isolated container…') }}</small>
                 </span>
                 <span class="live-dot" aria-hidden="true" />
               </div>
@@ -1328,10 +1344,10 @@ async function save() {
                 class="overview-row"
                 @click="openTableEntry(item)"
               >
-                <span class="overview-row-badge is-gaia">表</span>
+                <span class="overview-row-badge is-gaia">{{ bi('表', 'TBL') }}</span>
                 <span class="overview-row-copy">
                   <strong>{{ item.title }}</strong>
-                  <small>天文数据表 · {{ item.operator }}</small>
+                  <small>{{ bi('天文数据表', 'Astronomy table') }} · {{ item.operator }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
@@ -1342,10 +1358,10 @@ async function save() {
                 class="overview-row"
                 @click="openComputeEntry(item)"
               >
-                <span class="overview-row-badge is-compute">N体</span>
+                <span class="overview-row-badge is-compute">{{ bi('N体', 'NBODY') }}</span>
                 <span class="overview-row-copy">
                   <strong>{{ item.title }}</strong>
-                  <small>{{ item.engine }}{{ item.particles ? ` · ${item.particles} 粒子 · ${item.duration} yr` : ' · 轨道与守恒诊断' }}</small>
+                  <small>{{ item.engine }}{{ item.particles ? ` · ${item.particles} ${bi('粒子', 'bodies')} · ${item.duration} yr` : bi(' · 轨道与守恒诊断', ' · orbit & conservation diagnostics') }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
@@ -1357,10 +1373,10 @@ async function save() {
                 class="overview-row"
                 @click="openPlotEntry(item)"
               >
-                <span class="overview-row-badge is-plot">图表</span>
+                <span class="overview-row-badge is-plot">{{ bi('图表', 'PLOT') }}</span>
                 <span class="overview-row-copy">
                   <strong>{{ item.title }}</strong>
-                  <small>{{ item.engine }} · PNG / PDF / 复现脚本</small>
+                  <small>{{ item.engine }} · {{ bi('PNG / PDF / 复现脚本', 'PNG / PDF / Script') }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
@@ -1388,7 +1404,7 @@ async function save() {
               >
                 <span class="overview-row-badge is-image">PNG</span>
                 <span class="overview-row-copy">
-                  <strong>快速导出图表（{{ artifact.figures.length }}）</strong>
+                  <strong>{{ bi(`快速导出图表 (${artifact.figures.length})`, `Quick Export Figures (${artifact.figures.length})`) }}</strong>
                   <small>{{ artifact.figures.map(fig => names[fig.kind] || fig.kind).join(' · ') }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
@@ -1399,7 +1415,7 @@ async function save() {
           <!-- User Uploads in THIS conversation -->
           <section v-if="conversationUploads.length" class="overview-group">
             <header class="overview-group-head">
-              <span>本次对话上传的文件</span>
+              <span>{{ bi('本次对话上传的文件', 'Uploaded Files') }}</span>
               <em>{{ conversationUploads.length }}</em>
             </header>
             <div class="overview-list">
@@ -1422,24 +1438,24 @@ async function save() {
             </div>
           </section>
 
-          <!-- Saved Tables / Copied Catalogs in THIS Project / Personal Space -->
-          <section v-if="projectDatasets.length" class="overview-group">
+          <!-- Saved Tables / Copied Catalogs in THIS Conversation / Personal Space -->
+          <section v-if="visibleProjectDatasets.length" class="overview-group">
             <header class="overview-group-head">
-              <span>空间数据表</span>
-              <em>{{ projectDatasets.length }}</em>
+              <span>{{ bi('对话与空间数据表', 'Conversation & Space Datasets') }}</span>
+              <em>{{ visibleProjectDatasets.length }}</em>
             </header>
             <div class="overview-list">
               <button
-                v-for="ds in projectDatasets"
+                v-for="ds in visibleProjectDatasets"
                 :key="ds.id"
                 type="button"
                 class="overview-row"
                 @click="openTablesView(effectiveTableProjectId, ds.id)"
               >
-                <span class="overview-row-badge is-gaia">表</span>
+                <span class="overview-row-badge is-gaia">{{ bi('表', 'TBL') }}</span>
                 <span class="overview-row-copy">
                   <strong>{{ ds.name }}</strong>
-                  <small>{{ ds.row_count.toLocaleString('zh-CN') }} 行 · {{ ds.column_count }} 列 · {{ ds.format.toUpperCase() }}</small>
+                  <small>{{ ds.row_count.toLocaleString(intlLocale) }} {{ bi('行', 'rows') }} · {{ ds.column_count }} {{ bi('列', 'cols') }} · {{ ds.format.toUpperCase() }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
@@ -1452,6 +1468,7 @@ async function save() {
       <section v-else-if="view === 'tables' && effectiveTableProjectId" class="source-section">
         <TableResultPanel
           :project-id="effectiveTableProjectId"
+          :conversation-id="projectScopedBrowse ? '' : activeConversationScope"
           :dataset-id="effectiveTableDatasetId"
           :run-id="effectiveTableRunId"
           @select-dataset="activeTableDatasetId = $event; emit('select-table-dataset', $event)"
@@ -1488,7 +1505,7 @@ async function save() {
 
       <!-- TURN DATA VIEWS (Gaia / ADS / SIMBAD / Export) -->
       <template v-else-if="turn">
-        <div v-if="isStandaloneSnapshot && turnDataTabs.length > 1" class="result-tabs" role="tablist" aria-label="本轮数据视图">
+        <div v-if="isStandaloneSnapshot && turnDataTabs.length > 1" class="result-tabs" role="tablist" :aria-label="bi('本轮数据视图', 'Turn data views')">
           <button
             v-for="item in turnDataTabs"
             :key="item.key"
@@ -1529,16 +1546,19 @@ async function save() {
 
         <!-- Gaia DR3 -->
         <section v-if="view === 'gaia' && response?.gaia_results?.length" class="source-section catalog-section">
-          <label v-if="response.gaia_results.length > 1" class="field-label" for="query-index">Gaia 查询批次</label>
+          <label v-if="response.gaia_results.length > 1" class="field-label" for="query-index">{{ bi('Gaia 查询批次', 'Gaia Query Batch') }}</label>
           <UiSelect
             v-if="response.gaia_results.length > 1"
             id="query-index"
             v-model="index"
             variant="compact"
-            aria-label="Gaia 查询批次"
+            :aria-label="bi('Gaia 查询批次', 'Gaia Query Batch')"
             :options="response.gaia_results.map((result, i) => ({
               value: i,
-              label: `第 ${i + 1} 次 · ${result.status === 'success' ? `${result.returned_count} 行 · 成功` : result.status === 'not_found' ? '0 行 · 条件下无匹配' : '未取得数据'}`,
+              label: bi(
+                `第 ${i + 1} 次 · ${result.status === 'success' ? `${result.returned_count} 行 · 成功` : result.status === 'not_found' ? '0 行 · 条件下无匹配' : '未取得数据'}`,
+                `Batch #${i + 1} · ${result.status === 'success' ? `${result.returned_count} rows · OK` : result.status === 'not_found' ? '0 rows · No match' : 'Unavailable'}`,
+              ),
             })) as UiSelectOption<number>[]"
           />
           <template v-if="gaia">
@@ -1552,26 +1572,26 @@ async function save() {
               </div>
             </div>
             <p v-if="!querySucceeded" class="catalog-status-note" role="status">
-              本次未取得可用数据，不能据此判断视场中没有天体；交付数量与截断状态不适用，可核对条件后重试。
+              {{ bi('本次未取得可用数据，不能据此判断视场中没有天体；交付数量与截断状态不适用，可核对条件后重试。', 'No usable data returned; do not infer empty field. Counts and truncation do not apply.') }}
             </p>
 
             <div class="catalog-metrics">
               <div class="catalog-metric-tile">
-                <span class="catalog-metric-label">交付行</span>
-                <strong class="catalog-metric-value">{{ querySucceeded ? gaia.returned_count : '未取得' }}</strong>
-                <span class="catalog-metric-sub">{{ querySucceeded ? '当前样本行' : '暂无有效行' }}</span>
+                <span class="catalog-metric-label">{{ bi('交付行', 'Returned') }}</span>
+                <strong class="catalog-metric-value">{{ querySucceeded ? gaia.returned_count : bi('未取得', 'N/A') }}</strong>
+                <span class="catalog-metric-sub">{{ querySucceeded ? bi('当前样本行', 'Sample rows') : bi('暂无有效行', 'No valid rows') }}</span>
               </div>
               <div class="catalog-metric-tile">
-                <span class="catalog-metric-label">总命中数</span>
-                <strong class="catalog-metric-value is-muted">未知</strong>
-                <span class="catalog-metric-sub">未做全库计数</span>
+                <span class="catalog-metric-label">{{ bi('总命中数', 'Total Hits') }}</span>
+                <strong class="catalog-metric-value is-muted">{{ bi('未知', 'Unknown') }}</strong>
+                <span class="catalog-metric-sub">{{ bi('未做全库计数', 'No full-sky count') }}</span>
               </div>
               <div
                 class="catalog-metric-tile"
                 :class="{ 'is-truncated': querySucceeded && (gaia.truncated || gaia.archive_overflow) }"
-                :title="gaia.truncated || gaia.archive_overflow ? `视场内符合条件的源多于本次上限，仅返回前 ${gaia.returned_count} 颗，统计不代表全视场总体` : '当前检索条件下已全部返回'"
+                :title="gaia.truncated || gaia.archive_overflow ? bi(`视场内符合条件的源多于本次上限，仅返回前 ${gaia.returned_count} 颗，统计不代表全视场总体`, `More matching sources exist; returned top ${gaia.returned_count} only`) : bi('当前检索条件下已全部返回', 'Complete sample under constraints')"
               >
-                <span class="catalog-metric-label">返回范围</span>
+                <span class="catalog-metric-label">{{ bi('返回范围', 'Scope') }}</span>
                 <strong class="catalog-metric-value">
                   <span
                     v-if="querySucceeded"
@@ -1579,20 +1599,20 @@ async function save() {
                     :class="gaia.truncated || gaia.archive_overflow ? 'is-warn' : 'is-ok'"
                     aria-hidden="true"
                   />
-                  {{ !querySucceeded ? '不适用' : gaia.truncated ? `仅前 ${gaia.returned_count} 颗` : '全部返回' }}
+                  {{ !querySucceeded ? bi('不适用', 'N/A') : gaia.truncated ? bi(`仅前 ${gaia.returned_count} 颗`, `Top ${gaia.returned_count}`) : bi('全部返回', 'Complete') }}
                 </strong>
                 <span class="catalog-metric-sub">
-                  {{ !querySucceeded ? '查询未完成' : gaia.archive_overflow ? '还有更多 · 达服务端上限' : gaia.truncated ? '视场内还有更多源' : '条件内完整样本' }}
+                  {{ !querySucceeded ? bi('查询未完成', 'Incomplete') : gaia.archive_overflow ? bi('还有更多 · 达服务端上限', 'More rows · archive cap') : gaia.truncated ? bi('视场内还有更多源', 'Truncated sample') : bi('条件内完整样本', 'Full match sample') }}
                 </span>
               </div>
             </div>
 
             <div class="catalog-stats-card">
               <div class="catalog-stats-head">
-                <h3>查询条件与样本统计</h3>
+                <h3>{{ bi('查询条件与样本统计', 'Query Parameters & Statistics') }}</h3>
                 <div v-if="gaia.analysis" class="catalog-stats-badges">
-                  <span class="catalog-mini-badge">负视差 {{ gaia.analysis.negative_parallax_count }}</span>
-                  <span class="catalog-mini-badge">缺失 {{ gaia.analysis.missing_parallax_count }}</span>
+                  <span class="catalog-mini-badge">{{ bi('负视差', 'Neg plx') }} {{ gaia.analysis.negative_parallax_count }}</span>
+                  <span class="catalog-mini-badge">{{ bi('缺失', 'Missing') }} {{ gaia.analysis.missing_parallax_count }}</span>
                 </div>
               </div>
               <dl class="catalog-conditions-grid">
@@ -1605,11 +1625,11 @@ async function save() {
                 <table class="catalog-stats-table">
                   <thead>
                     <tr>
-                      <th>物理量</th>
-                      <th class="num">有效</th>
-                      <th class="num">中位数</th>
-                      <th class="num">最小 ~ 最大</th>
-                      <th>单位</th>
+                      <th>{{ bi('物理量', 'Quantity') }}</th>
+                      <th class="num">{{ bi('有效', 'Valid') }}</th>
+                      <th class="num">{{ bi('中位数', 'Median') }}</th>
+                      <th class="num">{{ bi('最小 ~ 最大', 'Min ~ Max') }}</th>
+                      <th>{{ bi('单位', 'Unit') }}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1628,26 +1648,26 @@ async function save() {
             <div class="catalog-disclosure-group">
               <details v-if="querySucceeded" class="catalog-disclosure">
                 <summary>
-                  <span>查看完整交付表格</span>
-                  <span class="catalog-disclosure-meta">{{ gaia.data?.length || 0 }} 行</span>
+                  <span>{{ bi('查看完整交付表格', 'View Full Returned Table') }}</span>
+                  <span class="catalog-disclosure-meta">{{ gaia.data?.length || 0 }} {{ bi('行', 'rows') }}</span>
                 </summary>
                 <div class="catalog-disclosure-body">
-                  <div class="table-scroll" tabindex="0" aria-label="Gaia 完整数据表">
+                  <div class="table-scroll" tabindex="0" :aria-label="bi('Gaia 完整数据表', 'Gaia table')">
                     <table>
                       <thead><tr><th v-for="field in fields" :key="field">{{ field }}<small>{{ gaia.units?.[field] }}</small></th></tr></thead>
                       <tbody><tr v-for="row in rows" :key="row.source_id"><td v-for="field in fields" :key="field">{{ text((row as unknown as Record<string, unknown>)[field]) }}</td></tr></tbody>
                     </table>
                   </div>
                   <div v-if="(gaia.data?.length || 0) > 20" class="pagination">
-                    <button type="button" :disabled="page === 0" @click="page--">上一页</button>
+                    <button type="button" :disabled="page === 0" @click="page--">{{ bi('上一页', 'Prev') }}</button>
                     <span>{{ page + 1 }} / {{ Math.max(1, Math.ceil((gaia.data?.length || 0) / 20)) }}</span>
-                    <button type="button" :disabled="(page + 1) * 20 >= (gaia.data?.length || 0)" @click="page++">下一页</button>
+                    <button type="button" :disabled="(page + 1) * 20 >= (gaia.data?.length || 0)" @click="page++">{{ bi('下一页', 'Next') }}</button>
                   </div>
                 </div>
               </details>
               <details class="catalog-disclosure">
                 <summary>
-                  <span>实际 ADQL 查询语句</span>
+                  <span>{{ bi('实际 ADQL 查询语句', 'Executed ADQL Query') }}</span>
                   <span class="catalog-disclosure-meta">TAP</span>
                 </summary>
                 <div class="catalog-disclosure-body">
@@ -1656,8 +1676,8 @@ async function save() {
               </details>
               <details class="catalog-disclosure">
                 <summary>
-                  <span>原始条件、单位与统计 JSON</span>
-                  <span class="catalog-disclosure-meta">元数据</span>
+                  <span>{{ bi('原始条件、单位与统计 JSON', 'Query, Units & Stats JSON') }}</span>
+                  <span class="catalog-disclosure-meta">{{ bi('元数据', 'Metadata') }}</span>
                 </summary>
                 <div class="catalog-disclosure-body">
                   <pre>{{ text({ release: gaia.release, table: gaia.table, query: gaia.query, units: gaia.units, analysis: gaia.analysis }) }}</pre>
@@ -1671,8 +1691,8 @@ async function save() {
                   <svg viewBox="0 0 24 24"><path d="M4 19h16M7 15l3.5-4.5 3.5 2.5 4.5-6" /></svg>
                 </span>
                 <span class="catalog-action-copy">
-                  <strong>AI 定制绘图</strong>
-                  <small>写入对话生成脚本图</small>
+                  <strong>{{ bi('AI 定制绘图', 'Custom AI Plot') }}</strong>
+                  <small>{{ bi('写入对话生成脚本图', 'Draft plot script in chat') }}</small>
                 </span>
               </RouterLink>
               <button type="button" class="catalog-action-card" @click="openExportDialog">
@@ -1680,8 +1700,8 @@ async function save() {
                   <svg viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
                 </span>
                 <span class="catalog-action-copy">
-                  <strong>导出数据包</strong>
-                  <small>CSV、快速图与 ZIP</small>
+                  <strong>{{ bi('导出数据包', 'Export Data Bundle') }}</strong>
+                  <small>{{ bi('CSV、快速图与 ZIP', 'CSV, quick plots & ZIP') }}</small>
                 </span>
               </button>
             </div>
@@ -1689,7 +1709,7 @@ async function save() {
             <footer class="catalog-footer-card">
               <div class="catalog-footer-top">
                 <div class="catalog-footer-links">
-                  <a v-if="safeLink(gaia.source.url)" :href="safeLink(gaia.source.url)!" class="ui-pill ui-pill-gaia" target="_blank" rel="noopener noreferrer">{{ gaia.status === 'error' ? 'Gaia 查询目标 ↗' : 'Gaia 来源 ↗' }}</a>
+                  <a v-if="safeLink(gaia.source.url)" :href="safeLink(gaia.source.url)!" class="ui-pill ui-pill-gaia" target="_blank" rel="noopener noreferrer">{{ gaia.status === 'error' ? bi('Gaia 查询目标 ↗', 'Gaia Target ↗') : bi('Gaia 来源 ↗', 'Gaia Source ↗') }}</a>
                   <span v-else class="small muted">{{ gaia.source.url }}</span>
                   <span v-if="gaiaMirrorLabel" class="ui-pill ui-pill-neutral">{{ gaiaMirrorLabel }}</span>
                 </div>
@@ -1697,8 +1717,8 @@ async function save() {
               </div>
               <details v-if="gaia.warnings?.length" class="catalog-caveats">
                 <summary>
-                  <span>仅描述本次交付样本，位置候选源不等同成员确认</span>
-                  <em>{{ gaia.warnings.length }} 条口径说明</em>
+                  <span>{{ bi('仅描述本次交付样本，位置候选源不等同成员确认', 'Sample-only summary; positional candidates ≠ cluster membership') }}</span>
+                  <em>{{ gaia.warnings.length }} {{ bi('条口径说明', 'caveat(s)') }}</em>
                 </summary>
                 <ul class="catalog-caveat-list">
                   <li v-for="warning in gaia.warnings" :key="warning">{{ warning }}</li>
@@ -1714,10 +1734,10 @@ async function save() {
             v-if="response.vizier_results.length > 1"
             v-model="vizierIndex"
             variant="compact"
-            aria-label="VizieR 查询批次"
+            :aria-label="bi('VizieR 查询批次', 'VizieR Query Batch')"
             :options="response.vizier_results.map((result, i) => ({
               value: i,
-              label: `第 ${i + 1} 次 · ${result.catalog_id} · ${result.status === 'success' ? `${result.returned_count} 行` : result.status}`,
+              label: bi(`第 ${i + 1} 次 · ${result.catalog_id} · ${result.status === 'success' ? `${result.returned_count} 行` : result.status}`, `Batch #${i + 1} · ${result.catalog_id} · ${result.status === 'success' ? `${result.returned_count} rows` : result.status}`),
             })) as UiSelectOption<number>[]"
           />
           <template v-if="activeVizier">
@@ -1733,37 +1753,37 @@ async function save() {
 
             <div class="catalog-metrics">
               <div class="catalog-metric-tile">
-                <span class="catalog-metric-label">星表</span>
+                <span class="catalog-metric-label">{{ bi('星表', 'Catalog') }}</span>
                 <strong class="catalog-metric-value is-compact" :title="activeVizier.catalog_id">{{ activeVizier.catalog_id }}</strong>
-                <span class="catalog-metric-sub">{{ activeVizier.coordinate_frame }} · {{ activeVizier.ref_epoch || '历元见元数据' }}</span>
+                <span class="catalog-metric-sub">{{ activeVizier.coordinate_frame }} · {{ activeVizier.ref_epoch || bi('历元见元数据', 'See metadata epoch') }}</span>
               </div>
               <div class="catalog-metric-tile">
-                <span class="catalog-metric-label">交付行 / 列</span>
+                <span class="catalog-metric-label">{{ bi('交付行 / 列', 'Rows / Cols') }}</span>
                 <strong class="catalog-metric-value">{{ activeVizier.returned_count }}</strong>
-                <span class="catalog-metric-sub">{{ activeVizier.columns?.length || 0 }} 列星表字段</span>
+                <span class="catalog-metric-sub">{{ activeVizier.columns?.length || 0 }} {{ bi('列星表字段', 'catalog columns') }}</span>
               </div>
               <div
                 class="catalog-metric-tile"
                 :class="{ 'is-truncated': activeVizier.status === 'success' && (activeVizier.truncated || activeVizier.archive_overflow) }"
-                :title="activeVizier.truncated || activeVizier.archive_overflow ? `视场内符合条件的源多于本次上限，仅返回前 ${activeVizier.returned_count} 颗` : '当前检索条件下已全部返回'"
+                :title="activeVizier.truncated || activeVizier.archive_overflow ? bi(`视场内符合条件的源多于本次上限，仅返回前 ${activeVizier.returned_count} 颗`, `Truncated; top ${activeVizier.returned_count} returned`) : bi('当前检索条件下已全部返回', 'Complete sample returned')"
               >
-                <span class="catalog-metric-label">返回范围</span>
+                <span class="catalog-metric-label">{{ bi('返回范围', 'Scope') }}</span>
                 <strong class="catalog-metric-value">
                   <span
                     class="catalog-scope-dot"
                     :class="activeVizier.status !== 'success' ? 'is-warn' : activeVizier.truncated || activeVizier.archive_overflow ? 'is-warn' : 'is-ok'"
                     aria-hidden="true"
                   />
-                  {{ activeVizier.status !== 'success' ? queryStatusLabel(activeVizier.status) : activeVizier.truncated ? `仅前 ${activeVizier.returned_count} 颗` : '全部返回' }}
+                  {{ activeVizier.status !== 'success' ? queryStatusLabel(activeVizier.status) : activeVizier.truncated ? bi(`仅前 ${activeVizier.returned_count} 颗`, `Top ${activeVizier.returned_count}`) : bi('全部返回', 'Complete') }}
                 </strong>
                 <span class="catalog-metric-sub">
-                  {{ activeVizier.status !== 'success' ? '未取得数据' : activeVizier.archive_overflow ? '还有更多 · 达服务端上限' : activeVizier.truncated ? '视场内还有更多源' : '条件内完整样本' }}
+                  {{ activeVizier.status !== 'success' ? bi('未取得数据', 'Unavailable') : activeVizier.archive_overflow ? bi('还有更多 · 达服务端上限', 'More rows · archive cap') : activeVizier.truncated ? bi('视场内还有更多源', 'Truncated sample') : bi('条件内完整样本', 'Full match sample') }}
                 </span>
               </div>
             </div>
 
             <div v-if="activeVizier.rows?.length" class="catalog-table-card">
-              <div class="table-scroll" tabindex="0" aria-label="VizieR 数据表">
+              <div class="table-scroll" tabindex="0" :aria-label="bi('VizieR 数据表', 'VizieR table')">
                 <table>
                   <thead>
                     <tr>
@@ -1778,17 +1798,17 @@ async function save() {
                 </table>
               </div>
               <div v-if="(activeVizier.rows?.length || 0) > 20" class="pagination catalog-table-pagination">
-                <button type="button" :disabled="vizierPage === 0" @click="vizierPage--">上一页</button>
+                <button type="button" :disabled="vizierPage === 0" @click="vizierPage--">{{ bi('上一页', 'Prev') }}</button>
                 <span>{{ vizierPage + 1 }} / {{ Math.max(1, Math.ceil((activeVizier.rows?.length || 0) / 20)) }}</span>
-                <button type="button" :disabled="(vizierPage + 1) * 20 >= (activeVizier.rows?.length || 0)" @click="vizierPage++">下一页</button>
+                <button type="button" :disabled="(vizierPage + 1) * 20 >= (activeVizier.rows?.length || 0)" @click="vizierPage++">{{ bi('下一页', 'Next') }}</button>
               </div>
             </div>
 
             <div class="catalog-disclosure-group">
               <details class="catalog-disclosure">
                 <summary>
-                  <span>实际查询式与列单位</span>
-                  <span class="catalog-disclosure-meta">{{ activeVizier.columns?.length || 0 }} 列</span>
+                  <span>{{ bi('实际查询式与列单位', 'Executed ADQL & Units') }}</span>
+                  <span class="catalog-disclosure-meta">{{ activeVizier.columns?.length || 0 }} {{ bi('列', 'cols') }}</span>
                 </summary>
                 <div class="catalog-disclosure-body">
                   <pre>{{ activeVizier.adql }}</pre>
@@ -1800,7 +1820,7 @@ async function save() {
             <footer class="catalog-footer-card">
               <div class="catalog-footer-top">
                 <div class="catalog-footer-links">
-                  <a v-if="safeLink(activeVizier.cds_url)" :href="safeLink(activeVizier.cds_url)!" class="ui-pill ui-pill-simbad" target="_blank" rel="noopener noreferrer">CDS VizieR 目录 ↗</a>
+                  <a v-if="safeLink(activeVizier.cds_url)" :href="safeLink(activeVizier.cds_url)!" class="ui-pill ui-pill-simbad" target="_blank" rel="noopener noreferrer">{{ bi('CDS VizieR 目录 ↗', 'CDS VizieR Catalog ↗') }}</a>
                   <span v-else class="ui-pill ui-pill-simbad">{{ activeVizier.catalog_id }}</span>
                   <span v-if="vizierMirrorLabel" class="ui-pill ui-pill-neutral">{{ vizierMirrorLabel }}</span>
                 </div>
@@ -1808,8 +1828,8 @@ async function save() {
               </div>
               <details v-if="activeVizier.warnings?.length" class="catalog-caveats">
                 <summary>
-                  <span>圆锥候选源不等同确认匹配，跨历元需留意自行</span>
-                  <em>{{ activeVizier.warnings.length }} 条口径说明</em>
+                  <span>{{ bi('圆锥候选源不等同确认匹配，跨历元需留意自行', 'Cone candidates are not confirmed IDs; mind proper motion') }}</span>
+                  <em>{{ activeVizier.warnings.length }} {{ bi('条口径说明', 'caveat(s)') }}</em>
                 </summary>
                 <ul class="catalog-caveat-list">
                   <li v-for="warning in activeVizier.warnings" :key="warning">{{ warning }}</li>
@@ -1823,46 +1843,46 @@ async function save() {
         <section v-else-if="view === 'ads' && response?.literature_results?.length" class="source-section">
           <article v-for="(result, i) in response.literature_results" :key="i" class="paper-query">
             <div class="ui-pill-list">
-              <span class="ui-pill ui-pill-ads">ADS 检索 {{ i + 1 }}</span>
+              <span class="ui-pill ui-pill-ads">{{ bi(`ADS 检索 ${i + 1}`, `ADS Query #${i + 1}`) }}</span>
               <span class="ui-pill" :class="result.status === 'success' ? 'ui-pill-success' : result.status === 'not_found' ? 'ui-pill-warning' : 'ui-pill-danger'" :title="result.status">{{ queryStatusLabel(result.status) }}</span>
-              <span class="ui-pill ui-pill-neutral">本页 {{ result.returned_count }} / 总命中 {{ text(result.total_found) }}</span>
+              <span class="ui-pill ui-pill-neutral">{{ bi('本页', 'Page') }} {{ result.returned_count }} / {{ bi('总命中', 'Total') }} {{ text(result.total_found) }}</span>
               <span class="ui-pill ui-pill-neutral" :title="result.sort">{{ adsSortLabel(result.sort) }}</span>
             </div>
             <pre>{{ result.query }}</pre>
             <p v-if="result.error" class="notice danger">{{ result.error.message }} <code>{{ result.error.code }}</code></p>
             <div class="ui-card-head">
-              <a v-if="safeLink(result.source.url)" :href="safeLink(result.source.url)!" class="ui-pill ui-pill-ads" target="_blank" rel="noopener noreferrer">{{ result.status === 'error' ? 'ADS 查询目标 ↗' : 'ADS 检索来源 ↗' }}</a>
+              <a v-if="safeLink(result.source.url)" :href="safeLink(result.source.url)!" class="ui-pill ui-pill-ads" target="_blank" rel="noopener noreferrer">{{ result.status === 'error' ? bi('ADS 查询目标 ↗', 'ADS Target ↗') : bi('ADS 检索来源 ↗', 'ADS Source ↗') }}</a>
               <span v-else class="small muted">{{ result.source.url }}</span>
               <span class="small muted results-source-time" :title="result.source.retrieved_at">{{ formatUtc(result.source.retrieved_at) }}</span>
             </div>
             <article v-for="(paper, paperIdx) in result.papers" :key="paper.bibcode" class="paper">
               <div class="ui-pill-list">
                 <span class="ui-pill ui-pill-mono">#{{ paperIdx + 1 }}</span>
-                <span class="ui-pill ui-pill-ads">{{ paper.year || '年份未知' }}</span>
-                <span v-if="paper.publication" class="ui-pill ui-pill-neutral">{{ paper.publication }}</span>
-                <span class="ui-pill ui-pill-accent">被引 {{ text(paper.citation_count) }}</span>
+                <span class="ui-pill ui-pill-ads">{{ paper.year || bi('年份未知', 'Year N/A') }}</span>
+                <span v-if="paper.publication" class="ui-pill ui-pill-neutral paper-ellipsis-pill" :title="paper.publication">{{ paper.publication }}</span>
+                <span class="ui-pill ui-pill-accent">{{ bi('被引', 'Citations') }} {{ text(paper.citation_count) }}</span>
               </div>
-              <h3>{{ paper.title || '未提供标题' }}</h3>
-              <p class="small muted">{{ paper.authors?.join('、') || '作者未提供' }}</p>
+              <h3>{{ paper.title || bi('未提供标题', 'Untitled') }}</h3>
+              <p class="small muted paper-authors">{{ paper.authors?.join(', ') || bi('作者未提供', 'Authors N/A') }}</p>
               <div class="ui-pill-list">
-                <span class="ui-pill ui-pill-mono">{{ paper.bibcode }}</span>
-                <span v-if="paper.doi?.length" class="ui-pill ui-pill-mono">DOI {{ paper.doi[0] }}</span>
+                <span class="ui-pill ui-pill-mono paper-ellipsis-pill" :title="paper.bibcode">{{ paper.bibcode }}</span>
+                <span v-if="paper.doi?.length" class="ui-pill ui-pill-mono paper-ellipsis-pill" :title="`DOI ${paper.doi[0]}`">DOI {{ paper.doi[0] }}</span>
               </div>
-              <details><summary>摘要 · 总结仅根据摘要</summary><p class="abstract">{{ paper.abstract || '未提供摘要，不推测结论。' }}</p></details>
+              <details><summary>{{ bi('摘要 · 总结仅根据摘要', 'Abstract · Summary strictly abstract-based') }}</summary><p class="abstract">{{ paper.abstract || bi('未提供摘要，不推测结论。', 'No abstract provided.') }}</p></details>
               <div class="paper-actions-row">
                 <div class="paper-source-links">
-                  <a v-if="safeLink(paper.source.url)" :href="safeLink(paper.source.url)!" class="ui-pill ui-pill-ads" target="_blank" rel="noopener noreferrer">ADS 原始记录 ↗</a>
+                  <a v-if="safeLink(paper.source.url)" :href="safeLink(paper.source.url)!" class="ui-pill ui-pill-ads" target="_blank" rel="noopener noreferrer">{{ bi('ADS 原始记录 ↗', 'ADS Record ↗') }}</a>
                   <span v-else class="small muted">{{ paper.source.url }}</span>
                   <span class="small muted results-source-time" :title="paper.source.retrieved_at">{{ formatUtc(paper.source.retrieved_at) }}</span>
                 </div>
                 <div v-if="result.status === 'success'" class="paper-library-control">
                   <template v-if="savedLiterature[paper.bibcode]">
-                    <span class="ui-pill ui-pill-success">已在文献库</span>
+                    <span class="ui-pill ui-pill-success">{{ bi('已在文献库', 'In Library') }}</span>
                     <RouterLink
                       class="paper-library-link"
                       :to="`/literature/${encodeURIComponent(savedLiterature[paper.bibcode]!)}`"
                     >
-                      查看详情 ↗
+                      {{ bi('查看详情 ↗', 'Details ↗') }}
                     </RouterLink>
                   </template>
                   <button
@@ -1872,7 +1892,7 @@ async function save() {
                     :disabled="savingPaperKey !== ''"
                     @click="saveAdsPaper(i, paperIdx + 1, paper.bibcode)"
                   >
-                    {{ savingPaperKey === `${i}:${paper.bibcode}` ? '正在入库…' : '加入文献库' }}
+                    {{ savingPaperKey === `${i}:${paper.bibcode}` ? bi('正在入库…', 'Saving…') : bi('加入文献库', 'Save to Library') }}
                   </button>
                 </div>
               </div>
@@ -1903,7 +1923,7 @@ async function save() {
               </div>
             </dl>
             <div class="ui-card-head">
-              <a v-if="safeLink(result.source.url)" :href="safeLink(result.source.url)!" class="ui-pill ui-pill-simbad" target="_blank" rel="noopener noreferrer">{{ result.status === 'error' ? 'SIMBAD 查询目标 ↗' : 'SIMBAD 来源 ↗' }}</a>
+              <a v-if="safeLink(result.source.url)" :href="safeLink(result.source.url)!" class="ui-pill ui-pill-simbad" target="_blank" rel="noopener noreferrer">{{ result.status === 'error' ? bi('SIMBAD 查询目标 ↗', 'SIMBAD Target ↗') : bi('SIMBAD 来源 ↗', 'SIMBAD Source ↗') }}</a>
               <span v-else class="small muted">{{ result.source.url }}</span>
               <span class="small muted results-source-time" :title="result.source.retrieved_at">{{ formatUtc(result.source.retrieved_at) }}</span>
             </div>
@@ -1911,9 +1931,9 @@ async function save() {
         </section>
 
         <!-- Quick Charts & Data Export Bundle -->
-        <section v-else-if="view === 'export' && !disableExport" class="export-section ui-card-subtle" aria-label="图表与下载">
-          <h3>快速图表与数据包</h3>
-          <p class="small muted">{{ artifactPath ? '基于保存的完整快照。' : '基于完整查询结果。' }}图表只描述交付样本。</p>
+        <section v-else-if="view === 'export' && !disableExport" class="export-section ui-card-subtle" :aria-label="bi('图表与下载', 'Figures & Downloads')">
+          <h3>{{ bi('快速图表与数据包', 'Quick Figures & Data Bundle') }}</h3>
+          <p class="small muted">{{ artifactPath ? bi('基于保存的完整快照。', 'Based on frozen snapshot.') : bi('基于完整查询结果。', 'Based on full query output.') }}{{ bi('图表只描述交付样本。', 'Figures reflect delivered sample only.') }}</p>
           <div v-if="response?.gaia_results?.length" class="plot-options">
             <label v-for="(name, kind) in names" :key="kind" class="ui-chip-toggle">
               <input v-model="kinds" type="checkbox" :value="kind" :disabled="busy || !hasPlotData">
@@ -1921,19 +1941,19 @@ async function save() {
             </label>
           </div>
           <div class="export-actions">
-            <button :disabled="busy" class="button-secondary" @click="generate">{{ busy ? '正在生成…' : '生成预览与数据包' }}</button>
-            <button v-if="artifact" class="button-primary" @click="save">下载 ZIP</button>
+            <button :disabled="busy" class="button-secondary" @click="generate">{{ busy ? bi('正在生成…', 'Generating…') : bi('生成预览与数据包', 'Generate Preview & Bundle') }}</button>
+            <button v-if="artifact" class="button-primary" @click="save">{{ bi('下载 ZIP', 'Download ZIP') }}</button>
           </div>
-          <StatusNotice v-if="error" title="结果导出未完成" :message="error" @dismiss="error = ''" />
+          <StatusNotice v-if="error" :title="bi('结果导出未完成', 'Export Failed')" :message="error" @dismiss="error = ''" />
           <template v-if="artifact">
-            <p class="small muted">导出{{ artifact.export_status === 'partial' ? '部分完成' : '完成' }} · {{ artifact.exporter_version }}<br>有效期至 {{ artifact.expires_at }}</p>
+            <p class="small muted">{{ bi('导出', 'Export') }} {{ artifact.export_status === 'partial' ? bi('部分完成', 'partial') : bi('完成', 'complete') }} · {{ artifact.exporter_version }}<br>{{ bi('有效期至', 'Expires') }} {{ artifact.expires_at }}</p>
             <ArtifactFileViewer
               v-if="artifact.figures.length"
-              :items="artifact.figures.map(fig => ({ id: fig.figure_id, name: `${names[fig.kind] || fig.kind}.png`, subtitle: '快速图表导出', category: 'image', mediaType: 'image/png', url: apiUrl(fig.url) }))"
+              :items="artifact.figures.map(fig => ({ id: fig.figure_id, name: `${names[fig.kind] || fig.kind}.png`, subtitle: bi('快速图表导出', 'Quick export figure'), category: 'image', mediaType: 'image/png', url: apiUrl(fig.url) }))"
               compact
             />
             <template v-if="manifest">
-              <p v-for="(plot, i) in manifest.plots" :key="i" class="small">{{ names[String(plot.kind)] }}：{{ plot.status === 'success' ? '已生成' : reasons[String(plot.reason)] || '未生成' }}</p>
+              <p v-for="(plot, i) in manifest.plots" :key="i" class="small">{{ names[String(plot.kind)] }}: {{ plot.status === 'success' ? bi('已生成', 'Generated') : reasons[String(plot.reason)] || bi('未生成', 'Not generated') }}</p>
             </template>
           </template>
         </section>
@@ -1949,10 +1969,10 @@ async function save() {
     >
       <header class="catalog-export-head">
         <div>
-          <h2 id="catalog-export-dialog-title">导出数据包与快速预览图</h2>
-          <p class="small muted">{{ artifactPath ? '基于保存的完整快照' : '基于当前检索样本' }}，可按需勾选附带诊断图一并打包为 ZIP。</p>
+          <h2 id="catalog-export-dialog-title">{{ bi('导出数据包与快速预览图', 'Export Data Bundle & Preview Plots') }}</h2>
+          <p class="small muted">{{ artifactPath ? bi('基于保存的完整快照', 'From saved snapshot') : bi('基于当前检索样本', 'From current query sample') }}{{ bi('，可按需勾选附带诊断图一并打包为 ZIP。', '; select diagnostic figures to include in ZIP.') }}</p>
         </div>
-        <button type="button" class="catalog-export-close" aria-label="关闭" @click="closeExportDialog">×</button>
+        <button type="button" class="catalog-export-close" :aria-label="bi('关闭', 'Close')" @click="closeExportDialog">×</button>
       </header>
       <div class="catalog-export-body">
         <div v-if="response?.gaia_results?.length" class="plot-options">
@@ -1961,22 +1981,22 @@ async function save() {
             {{ name }}
           </label>
         </div>
-        <StatusNotice v-if="error" title="结果导出未完成" :message="error" @dismiss="error = ''" />
+        <StatusNotice v-if="error" :title="bi('结果导出未完成', 'Export Failed')" :message="error" @dismiss="error = ''" />
         <template v-if="artifact">
-          <p class="small muted">导出{{ artifact.export_status === 'partial' ? '部分完成' : '完成' }} · {{ artifact.exporter_version }} · 有效期至 {{ formatUtc(artifact.expires_at) }}</p>
+          <p class="small muted">{{ bi('导出', 'Export') }} {{ artifact.export_status === 'partial' ? bi('部分完成', 'partial') : bi('完成', 'complete') }} · {{ artifact.exporter_version }} · {{ bi('有效期至', 'Expires') }} {{ formatUtc(artifact.expires_at) }}</p>
           <ArtifactFileViewer
             v-if="artifact.figures.length"
-            :items="artifact.figures.map(fig => ({ id: fig.figure_id, name: `${names[fig.kind] || fig.kind}.png`, subtitle: '快速图表导出', category: 'image', mediaType: 'image/png', url: apiUrl(fig.url) }))"
+            :items="artifact.figures.map(fig => ({ id: fig.figure_id, name: `${names[fig.kind] || fig.kind}.png`, subtitle: bi('快速图表导出', 'Quick export figure'), category: 'image', mediaType: 'image/png', url: apiUrl(fig.url) }))"
             compact
           />
           <div v-if="manifest?.plots?.length" class="catalog-export-manifest">
-            <p v-for="(plot, i) in manifest.plots" :key="i" class="small muted">{{ names[String(plot.kind)] }}：{{ plot.status === 'success' ? '已生成' : reasons[String(plot.reason)] || '未生成' }}</p>
+            <p v-for="(plot, i) in manifest.plots" :key="i" class="small muted">{{ names[String(plot.kind)] }}: {{ plot.status === 'success' ? bi('已生成', 'Generated') : reasons[String(plot.reason)] || bi('未生成', 'Not generated') }}</p>
           </div>
         </template>
         <div class="catalog-export-footer">
-          <button type="button" class="button-secondary" @click="closeExportDialog">关闭</button>
-          <button v-if="artifact" type="button" class="button-secondary" @click="save">下载 ZIP</button>
-          <button type="button" :disabled="busy" class="button-primary" @click="generate">{{ busy ? '正在生成…' : artifact ? '重新生成' : '生成数据包与预览图' }}</button>
+          <button type="button" class="button-secondary" @click="closeExportDialog">{{ bi('关闭', 'Close') }}</button>
+          <button v-if="artifact" type="button" class="button-secondary" @click="save">{{ bi('下载 ZIP', 'Download ZIP') }}</button>
+          <button type="button" :disabled="busy" class="button-primary" @click="generate">{{ busy ? bi('正在生成…', 'Generating…') : artifact ? bi('重新生成', 'Regenerate') : bi('生成数据包与预览图', 'Generate Bundle & Plots') }}</button>
         </div>
       </div>
     </dialog>
@@ -2393,6 +2413,20 @@ async function save() {
   max-width: 280px;
 }
 
+.paper-ellipsis-pill {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.paper-authors {
+  overflow-wrap: anywhere;
+}
+
 .paper-actions-row {
   display: flex;
   flex-wrap: wrap;
@@ -2400,6 +2434,7 @@ async function save() {
   justify-content: space-between;
   gap: 8px;
   padding-top: 4px;
+  min-width: 0;
 }
 
 .paper-source-links,
@@ -2408,6 +2443,7 @@ async function save() {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .paper-save-btn {

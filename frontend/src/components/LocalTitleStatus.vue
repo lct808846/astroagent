@@ -2,10 +2,12 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { localTitlesApi, localTaskLabels } from '../api/local-titles'
 import type { LocalTask } from '../api/local-titles'
+import { useI18n } from '../stores/locale'
 import { useWorkbench } from '../stores/workbench'
 
 const props = defineProps<{ conversationId?: string | null; hasMessage: boolean; submitting?: boolean; silent?: boolean }>()
 const store = useWorkbench(), task = ref<LocalTask | null>(null)
+const { bi } = useI18n()
 let timer: ReturnType<typeof setTimeout> | undefined, generation = 0
 watch(() => [props.conversationId, props.hasMessage, props.submitting] as const, ([id, hasMessage]) => {
   const token = ++generation
@@ -36,7 +38,7 @@ watch(() => [props.conversationId, props.hasMessage, props.submitting] as const,
 onBeforeUnmount(() => { generation++; if (timer) clearTimeout(timer) })
 </script>
 
-<template><span v-if="!silent && task" class="local-title-status" :title="task.error || (task.title_applied ? '本地模型已更新标题，人工改名始终优先' : '自动命名只使用首条问题的有限前缀')" role="status">{{ task.title_applied ? '本地命名' : ['queued', 'running'].includes(task.state) ? '正在本地命名' : `命名${localTaskLabels[task.state]}` }}</span></template>
+<template><span v-if="!silent && task" class="local-title-status" :title="task.error || (task.title_applied ? bi('本地模型已更新标题，人工改名始终优先', 'Title generated locally; manual renames always take priority') : bi('自动命名只使用首条问题的有限前缀', 'Auto-naming uses only the prefix of your first prompt'))" role="status">{{ task.title_applied ? bi('本地命名', 'Named locally') : ['queued', 'running'].includes(task.state) ? bi('正在本地命名', 'Naming locally…') : bi(`命名${localTaskLabels[task.state]}`, `Naming: ${task.state}`) }}</span></template>
 
 <style scoped>
 .local-title-status {

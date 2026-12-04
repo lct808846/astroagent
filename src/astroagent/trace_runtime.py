@@ -187,8 +187,19 @@ def extract_message_usage(
 ) -> ModelUsageSummary:
     meta = getattr(message, "response_metadata", None) or {}
     usage = getattr(message, "usage_metadata", None)
-    if not isinstance(usage, dict):
-        usage = meta.get("token_usage") or meta.get("usage")
+    usage_keys = (
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "prompt_tokens",
+        "completion_tokens",
+    )
+    if not isinstance(usage, dict) or not any(
+        isinstance(usage.get(k), int) and usage.get(k) > 0 for k in usage_keys
+    ):
+        alt = meta.get("token_usage") or meta.get("usage")
+        if isinstance(alt, dict):
+            usage = alt
     if not isinstance(usage, dict):
         return ModelUsageSummary(provider=provider, model=model, usage_source="unknown")
     in_tok = usage.get("input_tokens")

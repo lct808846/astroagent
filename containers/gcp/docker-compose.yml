@@ -111,6 +111,8 @@ services:
       ASTROAGENT_RAG_SEMANTIC_ENABLED: "false"
       ASTROAGENT_PLOT_EXECUTION_ENABLED: "false"
       ASTROAGENT_COMPUTE_ENABLED: "${COMPUTE_ENABLED:-0}"
+      ASTROAGENT_LATEX_ENABLED: "${LATEX_ENABLED:-1}"
+      ASTROAGENT_LATEX_SPOOL_DIR: /var/lib/astroagent-latex
       OPENBLAS_NUM_THREADS: "1"
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -118,6 +120,7 @@ services:
     volumes:
       - application_data:/var/lib/astroagent
       - compute_spool:/var/lib/astroagent-compute
+      - latex_spool:/var/lib/astroagent-latex
     read_only: true
     init: true
     cap_drop: [ALL]
@@ -253,6 +256,34 @@ services:
       retries: 8
       start_period: 10s
 
+  latex-compiler:
+    <<: *service
+    build:
+      context: ../..
+      dockerfile: containers/latex/Dockerfile
+      args:
+        PYTHON_IMAGE: "${PYTHON_IMAGE:-python@sha256:4766d8b510c428e595d74b9cc5bbb2fae8e26316fffb4adc89908d79aacd58a2}"
+    image: astroagent-gcp-latex-compiler:2.0.0
+    environment:
+      ASTROAGENT_LATEX_SPOOL_DIR: /var/lib/astroagent-latex
+    network_mode: none
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+    mem_limit: 1536m
+    cpus: 2
+    pids_limit: 64
+    volumes:
+      - latex_spool:/var/lib/astroagent-latex
+    healthcheck:
+      test: [CMD, python, -c, "import sys; sys.path.insert(0, '/app/worker'); from latex_diagnostics import heartbeat_fresh; raise SystemExit(not heartbeat_fresh())"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+      start_period: 10s
+
 networks:
   web: { internal: true }
   edge: { internal: true }
@@ -264,5 +295,6 @@ volumes:
   postgres_data:
   application_data:
   compute_spool:
+  latex_spool:
   caddy_data:
   caddy_config:

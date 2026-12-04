@@ -1,0 +1,513 @@
+"""Safe LaTeX template ZIP validation, built-in template loading, and source export."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import mimetypes
+import posixpath
+import re
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from astroagent.errors import ServiceError
+from astroagent.paper_schemas import (
+    PaperImportInspectEntry,
+    PaperImportInspectResponse,
+    PaperTemplateInfo,
+)
+
+MAX_ZIP_UPLOAD_BYTES = 30 * 1024 * 1024
+MAX_UNCOMPRESSED_TOTAL_BYTES = 80 * 1024 * 1024
+MAX_SINGLE_BINARY_BYTES = 15 * 1024 * 1024
+MAX_SINGLE_TEXT_BYTES = 2 * 1024 * 1024
+MAX_PAPER_FILE_COUNT = 200
+MAX_PATH_LENGTH = 240
+MAX_PATH_DEPTH = 12
+
+TEXT_EXTENSIONS = frozenset(
+    {
+        ".tex",
+        ".bib",
+        ".cls",
+        ".sty",
+        ".bst",
+        ".def",
+        ".cfg",
+        ".clo",
+        ".dtx",
+        ".ins",
+        ".txt",
+        ".md",
+        ".csv",
+        ".dat",
+        ".tsv",
+        ".ltx",
+        ".bbx",
+        ".cbx",
+        ".lbx",
+        ".tikz",
+        ".pgf",
+        ".fd",
+        ".enc",
+        ".map",
+    }
+)
+BINARY_EXTENSIONS = frozenset(
+    {
+        ".pdf",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".eps",
+        ".svg",
+        ".tif",
+        ".tiff",
+        ".webp",
+    }
+)
+ALLOWED_EXTENSIONS = TEXT_EXTENSIONS | BINARY_EXTENSIONS
+
+SKIPPED_ARCHIVE_NAMES = frozenset({".ds_store", "thumbs.db", "desktop.ini"})
+TEMPLATES_ROOT = Path(__file__).resolve().parent / "paper_templates"
+
+_DOCUMENTCLASS_RE = re.compile(r"(?m)^\s*\\documentclass(?:\[[^\]]*\])?\{[^}]+\}")
+_BEGIN_DOC_RE = re.compile(r"\\begin\{document\}")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+@dataclass(slots=True)
+class PreparedPaperFile:
+    path: str
+    kind: str  # "text" | "binary"
+    mime_type: str
+    size_bytes: int
+    sha256: str
+    text_content: str | None
+    binary_content: bytes | None
+    has_documentclass: bool = False
+    has_begin_document: bool = False
+    candidate_score: int = 0
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_text(text: str) -> str:
+    return sha256_bytes(text.encode("utf-8"))
+
+
+def detect_mime(path: str, kind: str) -> str:
+    ext = Path(path).suffix.lower()
+    if ext == ".tex" or ext == ".ltx":
+        return "application/x-tex"
+    if ext == ".bib":
+        return "application/x-bibtex"
+    if ext in {".cls", ".sty", ".bst", ".def", ".cfg", ".clo"}:
+        return "text/plain; charset=utf-8"
+    if ext == ".pdf":
+        return "application/pdf"
+    if ext == ".eps":
+        return "application/postscript"
+    if ext == ".svg":
+        return "image/svg+xml"
+    guessed, _ = mimetypes.guess_type(path)
+    if guessed:
+        return guessed
+    return "text/plain; charset=utf-8" if kind == "text" else "application/octet-stream"
+
+
+def normalize_paper_path(raw_path: str) -> str:
+    """Validate and normalize a POSIX relative path inside a paper workspace."""
+    if not isinstance(raw_path, str):
+        raise ServiceError(422, "invalid_paper_path", "文件路径无效。")
+    if "\x00" in raw_path or "\\" in raw_path or _CONTROL_CHARS_RE.search(raw_path):
+        raise ServiceError(422, "invalid_paper_path", "文件路径包含非法字符或反斜杠。")
+    cleaned = raw_path.strip()
+    if not cleaned or cleaned.startswith("/") or cleaned.endswith("/"):
+        raise ServiceError(422, "invalid_paper_path", "文件路径必须为非空相对文件路径。")
+    if re.match(r"^[a-zA-Z]:", cleaned):
+        raise ServiceError(422, "invalid_paper_path", "不允许包含盘符或绝对路径。")
+    parts = cleaned.split("/")
+    if len(parts) > MAX_PATH_DEPTH:
+        raise ServiceError(422, "invalid_paper_path", f"目录层级不能超过 {MAX_PATH_DEPTH} 层。")
+    for part in parts:
+        if not part or part in {".", ".."} or part.startswith(".") or part != part.strip():
+            raise ServiceError(
+                422,
+                "invalid_paper_path",
+                f"路径段「{part}」不合法（禁止上级目录、隐藏路径或首尾空格）。",
+            )
+    normalized = posixpath.normpath(cleaned)
+    if (
+        normalized.startswith("..")
+        or normalized.startswith("/")
+        or len(normalized) > MAX_PATH_LENGTH
+    ):
+        raise ServiceError(422, "invalid_paper_path", "文件路径超出安全边界或长度上限。")
+    return normalized
+
+
+def classify_and_validate_file(path: str, raw: bytes) -> PreparedPaperFile:
+    norm_path = normalize_paper_path(path)
+    ext = Path(norm_path).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise ServiceError(
+            422,
+            "unsupported_paper_file_type",
+            f"不支持的文件类型「{norm_path}」。仅允许 LaTeX 源码、模板样式、"
+            f"参考文献及常见插图文件。",
+        )
+    if ext in TEXT_EXTENSIONS:
+        if len(raw) > MAX_SINGLE_TEXT_BYTES:
+            raise ServiceError(
+                413,
+                "paper_file_too_large",
+                f"文本文件「{norm_path}」超过 2 MiB 上限。",
+            )
+        if b"\x00" in raw:
+            raise ServiceError(
+                422,
+                "invalid_text_file",
+                f"文本文件「{norm_path}」包含空字节，无法作为源码导入。",
+            )
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ServiceError(
+                422,
+                "invalid_text_encoding",
+                f"文本文件「{norm_path}」不是有效的 UTF-8 编码，请转换后重新导入。",
+            ) from exc
+        norm_text = text.replace("\r\n", "\n").replace("\r", "\n")
+        has_dc = ext in {".tex", ".ltx"} and bool(_DOCUMENTCLASS_RE.search(norm_text))
+        has_bd = ext in {".tex", ".ltx"} and bool(_BEGIN_DOC_RE.search(norm_text))
+        score = _score_main_tex_candidate(norm_path, has_dc, has_bd)
+        encoded = norm_text.encode("utf-8")
+        return PreparedPaperFile(
+            path=norm_path,
+            kind="text",
+            mime_type=detect_mime(norm_path, "text"),
+            size_bytes=len(encoded),
+            sha256=sha256_bytes(encoded),
+            text_content=norm_text,
+            binary_content=None,
+            has_documentclass=has_dc,
+            has_begin_document=has_bd,
+            candidate_score=score,
+        )
+
+    if len(raw) > MAX_SINGLE_BINARY_BYTES:
+        raise ServiceError(
+            413,
+            "paper_file_too_large",
+            f"插图或二进制文件「{norm_path}」超过 15 MiB 上限。",
+        )
+    _validate_binary_magic(norm_path, ext, raw)
+    return PreparedPaperFile(
+        path=norm_path,
+        kind="binary",
+        mime_type=detect_mime(norm_path, "binary"),
+        size_bytes=len(raw),
+        sha256=sha256_bytes(raw),
+        text_content=None,
+        binary_content=raw,
+    )
+
+
+def _validate_binary_magic(path: str, ext: str, raw: bytes) -> None:
+    if not raw:
+        raise ServiceError(422, "empty_binary_file", f"文件「{path}」内容为空。")
+    if ext == ".pdf" and not raw.startswith(b"%PDF-"):
+        raise ServiceError(422, "invalid_binary_file", f"「{path}」不是有效的 PDF 文件。")
+    if ext == ".png" and not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ServiceError(422, "invalid_binary_file", f"「{path}」不是有效的 PNG 图片。")
+    if ext in {".jpg", ".jpeg"} and not raw.startswith(b"\xff\xd8\xff"):
+        raise ServiceError(422, "invalid_binary_file", f"「{path}」不是有效的 JPEG 图片。")
+    if ext == ".svg":
+        head = raw[:4096].decode("utf-8", errors="ignore").lower()
+        if "<svg" not in head:
+            raise ServiceError(422, "invalid_binary_file", f"「{path}」不是有效的 SVG 文件。")
+
+
+def _score_main_tex_candidate(path: str, has_dc: bool, has_bd: bool) -> int:
+    ext = Path(path).suffix.lower()
+    if ext not in {".tex", ".ltx"}:
+        return 0
+    score = 1
+    if has_dc:
+        score += 100
+    if has_bd:
+        score += 50
+    if "/" not in path:
+        score += 20
+    lower_name = Path(path).name.lower()
+    if lower_name == "main.tex":
+        score += 18
+    elif lower_name in {"paper.tex", "manuscript.tex", "article.tex", "ms.tex"}:
+        score += 12
+    elif "template" in lower_name or "temple" in lower_name:
+        score += 6
+    return score
+
+
+def _should_skip_archive_entry(raw_name: str) -> bool:
+    parts = [p for p in raw_name.replace("\\", "/").split("/") if p]
+    if not parts:
+        return True
+    if any(p == "__MACOSX" for p in parts):
+        return True
+    if parts[-1].lower() in SKIPPED_ARCHIVE_NAMES or parts[-1].startswith("._"):
+        return True
+    return False
+
+
+def _strip_single_root_folder(paths: list[str]) -> tuple[list[str], str]:
+    if not paths:
+        return paths, ""
+    first_segments = {p.split("/", 1)[0] for p in paths if "/" in p}
+    has_root_files = any("/" not in p for p in paths)
+    if not has_root_files and len(first_segments) == 1:
+        root_name = next(iter(first_segments))
+        prefix = root_name + "/"
+        return [p[len(prefix) :] for p in paths], root_name
+    return paths, ""
+
+
+def extract_latex_zip(
+    raw_zip: bytes, filename: str = "template.zip"
+) -> tuple[list[PreparedPaperFile], list[str], str]:
+    """Safely validate and unpack a LaTeX template ZIP archive in memory with strict bounds."""
+    if not raw_zip:
+        raise ServiceError(422, "empty_zip", "上传的 ZIP 文件为空。")
+    if len(raw_zip) > MAX_ZIP_UPLOAD_BYTES:
+        raise ServiceError(413, "zip_too_large", "ZIP 文件超过 30 MiB 上限。")
+    if not raw_zip.startswith(b"PK"):
+        raise ServiceError(422, "invalid_zip", "上传的文件不是有效的 ZIP 压缩包。")
+
+    warnings: list[str] = []
+    raw_entries: list[tuple[str, bytes]] = []
+    total_uncompressed = 0
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_zip))
+    except zipfile.BadZipFile as exc:
+        raise ServiceError(422, "invalid_zip", "ZIP 压缩包已损坏或格式不受支持。") from exc
+
+    with zf:
+        infos = zf.infolist()
+        if not infos:
+            raise ServiceError(422, "empty_zip", "ZIP 压缩包不包含任何文件。")
+
+        for info in infos:
+            if info.is_dir():
+                continue
+            # Detect symlinks inside POSIX zip archives
+            unix_mode = (info.external_attr >> 16) & 0o170000
+            if unix_mode == 0o120000:
+                raise ServiceError(
+                    422,
+                    "zip_symlink_forbidden",
+                    f"压缩包包含符号链接「{info.filename}」，已拒绝导入。",
+                )
+            if info.flag_bits & 0x1:
+                raise ServiceError(422, "zip_encrypted_unsupported", "不支持导入加密 ZIP 压缩包。")
+
+            raw_name = info.filename
+            if "\\" in raw_name:
+                raise ServiceError(
+                    422, "invalid_paper_path", f"压缩包路径「{raw_name}」包含反斜杠，已拒绝导入。"
+                )
+            if _should_skip_archive_entry(raw_name):
+                continue
+
+            if len(raw_entries) >= MAX_PAPER_FILE_COUNT:
+                raise ServiceError(
+                    422,
+                    "zip_too_many_files",
+                    f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。",
+                )
+
+            # Stream read to defeat zip bombs regardless of declared header file_size
+            buf = bytearray()
+            with zf.open(info, "r") as stream:
+                while True:
+                    chunk = stream.read(65536)
+                    if not chunk:
+                        break
+                    total_uncompressed += len(chunk)
+                    if total_uncompressed > MAX_UNCOMPRESSED_TOTAL_BYTES:
+                        raise ServiceError(
+                            413,
+                            "zip_uncompressed_too_large",
+                            "ZIP 解压总大小超过 80 MiB 上限，已中止导入。",
+                        )
+                    if len(buf) + len(chunk) > MAX_SINGLE_BINARY_BYTES:
+                        raise ServiceError(
+                            413,
+                            "paper_file_too_large",
+                            f"压缩包内文件「{raw_name}」超过单文件 15 MiB 上限。",
+                        )
+                    buf.extend(chunk)
+            raw_entries.append((raw_name, bytes(buf)))
+
+    if not raw_entries:
+        raise ServiceError(422, "empty_zip", "ZIP 压缩包未包含可导入的论文文件。")
+
+    # Validate raw paths before stripping a single common wrapper folder
+    pre_paths: list[str] = []
+    for raw_name, _ in raw_entries:
+        # Check dangerous traversal before stripping
+        if raw_name.startswith("/") or ".." in raw_name.split("/"):
+            raise ServiceError(
+                422, "invalid_paper_path", f"压缩包包含越界路径「{raw_name}」，已拒绝导入。"
+            )
+        pre_paths.append(raw_name)
+
+    stripped_paths, wrapper_folder = _strip_single_root_folder(pre_paths)
+    if wrapper_folder:
+        warnings.append(f"已自动展开顶层目录「{wrapper_folder}/」。")
+
+    prepared: list[PreparedPaperFile] = []
+    seen_lower: set[str] = set()
+    for path, (_, content) in zip(stripped_paths, raw_entries, strict=True):
+        item = classify_and_validate_file(path, content)
+        low = item.path.lower()
+        if low in seen_lower:
+            raise ServiceError(
+                422,
+                "duplicate_paper_path",
+                f"压缩包存在重名或仅大小写不同的文件冲突：「{item.path}」。",
+            )
+        seen_lower.add(low)
+        prepared.append(item)
+
+    prepared.sort(key=lambda f: f.path.lower())
+    tex_candidates = [f for f in prepared if f.candidate_score > 0]
+    if not tex_candidates:
+        raise ServiceError(
+            422, "no_tex_file_found", "压缩包中未检测到 .tex 文件，请上传包含 LaTeX 源码的模板包。"
+        )
+
+    suggested_stem = wrapper_folder or Path(filename).stem
+    suggested_title = re.sub(r"[_-]+", " ", suggested_stem).strip()[:120] or "未命名论文"
+    return prepared, warnings, suggested_title
+
+
+def inspect_latex_zip(raw_zip: bytes, filename: str = "template.zip") -> PaperImportInspectResponse:
+    prepared, warnings, suggested_title = extract_latex_zip(raw_zip, filename=filename)
+    ranked = sorted(
+        (f for f in prepared if f.candidate_score > 0),
+        key=lambda f: (-f.candidate_score, f.path.lower()),
+    )
+    candidates = [f.path for f in ranked]
+    recommended = candidates[0]
+    if not any(f.has_documentclass for f in ranked):
+        warnings.append("未检测到显式 \\documentclass 声明，请手动确认主编译入口文件。")
+
+    return PaperImportInspectResponse(
+        suggested_title=suggested_title,
+        total_files=len(prepared),
+        total_bytes=sum(f.size_bytes for f in prepared),
+        entries=[
+            PaperImportInspectEntry(
+                path=f.path,
+                kind=f.kind,  # type: ignore[arg-type]
+                size_bytes=f.size_bytes,
+                mime_type=f.mime_type,
+                has_documentclass=f.has_documentclass,
+                has_begin_document=f.has_begin_document,
+                candidate_score=f.candidate_score,
+            )
+            for f in prepared
+        ],
+        candidate_main_files=candidates,
+        recommended_main_file=recommended,
+        warnings=warnings,
+    )
+
+
+def build_paper_source_zip(files: list[tuple[str, bytes]]) -> bytes:
+    """Create a deterministic ZIP archive containing all paper source files."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path, data in sorted(files, key=lambda item: item[0]):
+            norm = normalize_paper_path(path)
+            info = zipfile.ZipInfo(filename=norm, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, data)
+    return buffer.getvalue()
+
+
+BUILTIN_TEMPLATES: tuple[dict[str, str], ...] = (
+    {
+        "key": "aa",
+        "name": "Astronomy & Astrophysics (A&A) 期刊模板",
+        "name_en": "Astronomy & Astrophysics (A&A) Journal Template",
+        "description": (
+            "内置官方 aa.cls 双栏排版样式、aa.bst 参考文献样式、示例矢量图与 Gaia 文献库，"
+            "开箱即可 XeLaTeX + BibTeX 编译。"
+        ),
+        "description_en": (
+            "Includes official aa.cls two-column class, aa.bst bibliography style, vector "
+            "figure, and Gaia BibTeX references ready for XeLaTeX compilation."
+        ),
+        "main_file": "main.tex",
+        "badge": "A&A · BibTeX",
+    },
+    {
+        "key": "zh_astro",
+        "name": "中文天文论文模板（XeLaTeX + xeCJK）",
+        "name_en": "Chinese Astronomy Paper Template (XeLaTeX + xeCJK)",
+        "description": (
+            "预置中文思源宋体/黑体、三线表、矢量插图与 NASA ADS 期刊缩写宏，适合中文论文撰写、"
+            "课程报告与导师批阅。"
+        ),
+        "description_en": (
+            "Preconfigured with Noto CJK fonts, booktabs tables, vector figure, and NASA ADS "
+            "journal macros for Chinese manuscripts and advisor review."
+        ),
+        "main_file": "main.tex",
+        "badge": "中文 · XeLaTeX",
+    },
+)
+
+
+def list_builtin_templates() -> list[PaperTemplateInfo]:
+    items: list[PaperTemplateInfo] = []
+    for meta in BUILTIN_TEMPLATES:
+        folder = TEMPLATES_ROOT / meta["key"]
+        if not folder.is_dir():
+            continue
+        files = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+        items.append(
+            PaperTemplateInfo(
+                key=meta["key"],
+                name=meta["name"],
+                name_en=meta["name_en"],
+                description=meta["description"],
+                description_en=meta["description_en"],
+                main_file=meta["main_file"],
+                engine="xelatex",
+                badge=meta["badge"],
+                files=files,
+            )
+        )
+    return items
+
+
+def load_builtin_template(template_key: str) -> tuple[PaperTemplateInfo, list[PreparedPaperFile]]:
+    templates = {item.key: item for item in list_builtin_templates()}
+    info = templates.get(template_key)
+    if info is None:
+        raise ServiceError(404, "paper_template_not_found", f"未找到内置模板「{template_key}」。")
+    folder = TEMPLATES_ROOT / info.key
+    prepared: list[PreparedPaperFile] = []
+    for file_path in sorted(folder.rglob("*")):
+        if not file_path.is_file():
+            continue
+        rel = file_path.relative_to(folder).as_posix()
+        prepared.append(classify_and_validate_file(rel, file_path.read_bytes()))
+    return info, prepared

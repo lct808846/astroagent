@@ -1,6 +1,7 @@
 """固定 ADS Search API 的单页查询、严格转换与安全错误映射。"""
 
 from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import quote, urlencode
 
 import requests
@@ -83,7 +84,9 @@ class AdsService:
         # A fresh requests Session has zero retries. Injected sessions are for offline tests.
         self._session = session
 
-    def search(self, arguments: LiteratureQuery) -> LiteratureSearchResult:
+    def _execute_search(
+        self, arguments: LiteratureQuery, *, use_astronomy_filter: bool = True
+    ) -> LiteratureSearchResult:
         source = Source(name="ADS", url=search_url(arguments), retrieved_at=datetime.now(UTC))
         base = {**arguments.model_dump(), "source": source}
 
@@ -98,13 +101,14 @@ class AdsService:
         if not token:
             return failure("ads_not_configured", "请在服务端配置 ADS_API_TOKEN 后检索文献。")
         reserve_request("astronomy_queries")
-        params = {
+        params: dict[str, str | int] = {
             "q": arguments.query,
             "fl": ADS_FIELDS,
-            "fq": ADS_FILTER,
             "rows": arguments.rows,
             "start": arguments.start,
         }
+        if use_astronomy_filter:
+            params["fq"] = ADS_FILTER
         if arguments.sort != "relevance":
             params["sort"] = ADS_SORTS[arguments.sort]
         owned_session = self._session is None
@@ -178,3 +182,16 @@ class AdsService:
         finally:
             if owned_session:
                 session.close()
+
+    def search(self, arguments: LiteratureQuery) -> LiteratureSearchResult:
+        return self._execute_search(arguments, use_astronomy_filter=True)
+
+    def lookup_identifier(
+        self, kind: Literal["bibcode", "doi"], value: str
+    ) -> LiteratureSearchResult:
+        """Lookup a single ADS bibcode or DOI, falling back beyond database:astronomy."""
+        query = LiteratureQuery(query=f'{kind}:"{value}"', rows=5)
+        result = self.search(query)
+        if result.status == "not_found":
+            return self._execute_search(query, use_astronomy_filter=False)
+        return result

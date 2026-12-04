@@ -1,5 +1,6 @@
 import { request } from './index'
 import { downloadBinary, multipartRequest } from './tables'
+import type { Locale } from '../i18n/messages'
 import type { components, paths } from '../types/generated'
 
 type Schema = components['schemas']
@@ -78,14 +79,49 @@ export const BAND_OPTIONS: readonly { value: CatalogBand; label: string }[] = [
   { value: 'other', label: '其他波段' },
 ]
 
+export const BAND_OPTIONS_EN: readonly { value: CatalogBand; label: string }[] = [
+  { value: '', label: 'All Bands' },
+  { value: 'optical', label: 'Optical' },
+  { value: 'nir', label: 'Near-IR (NIR)' },
+  { value: 'mir', label: 'Mid-IR (MIR)' },
+  { value: 'fir', label: 'Far-IR (FIR)' },
+  { value: 'uv', label: 'UV' },
+  { value: 'xray', label: 'X-ray' },
+  { value: 'radio', label: 'Radio' },
+  { value: 'multi', label: 'Multi-band' },
+  { value: 'other', label: 'Other' },
+]
+
 export const BAND_LABELS: Record<string, string> = Object.fromEntries(
   BAND_OPTIONS.filter(item => item.value).map(item => [item.value, item.label]),
+)
+
+export const BAND_LABELS_EN: Record<string, string> = Object.fromEntries(
+  BAND_OPTIONS_EN.filter(item => item.value).map(item => [item.value, item.label]),
 )
 
 export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   catalog: '星表',
   spectrum: '光谱',
   image: '图像',
+}
+
+export const ASSET_TYPE_LABELS_EN: Record<AssetType, string> = {
+  catalog: 'Catalog',
+  spectrum: 'Spectrum',
+  image: 'Image',
+}
+
+export function bandOptions(locale: Locale): readonly { value: CatalogBand; label: string }[] {
+  return locale === 'en' ? BAND_OPTIONS_EN : BAND_OPTIONS
+}
+
+export function bandLabel(band: string, locale: Locale): string {
+  return (locale === 'en' ? BAND_LABELS_EN : BAND_LABELS)[band] || band
+}
+
+export function assetTypeLabel(type: AssetType, locale: Locale): string {
+  return (locale === 'en' ? ASSET_TYPE_LABELS_EN : ASSET_TYPE_LABELS)[type] || type
 }
 
 export const catalogsApi = {
@@ -145,13 +181,22 @@ export const catalogsApi = {
   region: (payload: CatalogRegionSearch) => request<CatalogRegionItem[]>(`${root}/region`, 'POST', payload),
   match: (payload: CatalogMatchRequest) => request<CatalogMatchResult>(`${root}/match`, 'POST', payload),
   downloadMatch: (match: CatalogMatchRequest, format: CatalogFormat) => downloadBinary(`${root}/match/export`, 'crossmatch.zip', { match, format }),
-  copyMatch: (match: CatalogMatchRequest, project_id: string) => request<Schema['AnalysisDataset']>(`${root}/match/copy`, 'POST', { match, project_id }),
+  copyMatch: (match: CatalogMatchRequest, project_id: string, conversation_id?: string) =>
+    request<Schema['AnalysisDataset']>(
+      `${root}/match/copy`,
+      'POST',
+      conversation_id ? { match, project_id, conversation_id } : { match, project_id },
+    ),
   publishFromProjectTable: (payload: CatalogFromProjectTable) =>
     request<CatalogDetail>(`${root}/from-project-table`, 'POST', payload),
   downloadOriginal: (id: string, version: number) => downloadBinary(versioned(id, version, 'original'), 'original-file'),
   export: (id: string, version: number, query: CatalogQueryInput, format: CatalogFormat) => downloadBinary(versioned(id, version, 'export'), 'catalog-result.zip', { query, format }),
-  copy: (id: string, version: number, query: CatalogQueryInput | null, project_id: string) =>
-    request<Schema['AnalysisDataset']>(versioned(id, version, 'copy'), 'POST', { query, project_id }),
+  copy: (id: string, version: number, query: CatalogQueryInput | null, project_id: string, conversation_id?: string) =>
+    request<Schema['AnalysisDataset']>(
+      versioned(id, version, 'copy'),
+      'POST',
+      conversation_id ? { query, project_id, conversation_id } : { query, project_id },
+    ),
   archive: (id: string) => request<void>(`${item(id)}/archive`, 'POST'),
   policy: (id: string, payload: CatalogPolicy) => request<CatalogDetail>(`${item(id)}/policy`, 'PUT', payload),
   updateMetadata: (id: string, payload: CatalogAssetUpdate) => request<CatalogDetail>(item(id), 'PATCH', payload),

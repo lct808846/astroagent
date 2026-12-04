@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
 import { ApiError } from '../api'
 import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogEntry, CatalogFormat, CatalogQueryInput, CatalogResult } from '../api/catalogs'
-import { useProjects } from '../stores/projects'
+import { useI18n } from '../stores/locale'
+import CatalogConversationTarget, { type ConversationDeliveryTarget, type CopiedConversationTarget } from './CatalogConversationTarget.vue'
 import CatalogPicker from './CatalogPicker.vue'
 import CatalogPreview from './CatalogPreview.vue'
 import UiSelect from './UiSelect.vue'
+
+const { bi } = useI18n()
 
 interface SqlTemplate {
   id: string
@@ -53,11 +55,8 @@ const history = ref<SqlHistoryItem[]>([])
 const inspectorTab = ref<'schema' | 'history'>('schema')
 const columnFilter = ref('')
 const format = ref<CatalogFormat>('ecsv')
-const projectId = ref('')
-const copiedProject = ref('')
-const copiedTable = ref('')
+const copiedTarget = ref<CopiedConversationTarget | null>(null)
 const copiedKey = ref(false)
-const projects = useProjects()
 
 const exportOptions = CATALOG_EXPORT_OPTIONS
 
@@ -66,30 +65,10 @@ let copyTimer: ReturnType<typeof setTimeout> | undefined
 let lastLoadedKey = ''
 
 const versionOptions = computed(() =>
-  detail.value?.versions.map(version => ({ value: version, label: `第 ${version} 版` })) || [],
+  detail.value?.versions.map(version => ({ value: version, label: bi(`第 ${version} 版`, `v${version}`) })) || [],
 )
-
-const projectOptions = computed(() => projects.copyProjectOptions)
 
 const lineCount = computed(() => Math.max(5, statement.value.split('\n').length))
-
-watch(
-  [() => projects.projects, () => detail.value?.entry.group_name, () => projects.defaultProjectId, () => projects.activeCustomProjectId],
-  ([list, groupName, defaultId, activeCustom]) => {
-    if (!list.length) return
-    const matched = groupName
-      ? list.find(project => project.name.trim().toLowerCase() === groupName.trim().toLowerCase())
-      : undefined
-    if (matched) {
-      projectId.value = matched.id
-      return
-    }
-    if (!projectId.value || !list.some(project => project.id === projectId.value)) {
-      projectId.value = activeCustom || defaultId || list[0]?.id || ''
-    }
-  },
-  { immediate: true },
-)
 
 const defaultConeCenter = computed(() => {
   const sources = [detail.value?.data.coverage || '', detail.value?.entry.description || '']
@@ -116,14 +95,14 @@ const templates = computed<SqlTemplate[]>(() => {
   const list: SqlTemplate[] = [
     {
       id: 'preview',
-      label: '前 50 行预览',
+      label: bi('前 50 行预览', 'First 50 rows'),
       sql: `SELECT * FROM cat.${key}\nLIMIT 50`,
     },
   ]
   if (sortCol) {
     list.push({
       id: 'ordered',
-      label: `按 ${sortCol} 升序`,
+      label: bi(`按 ${sortCol} 升序`, `Order by ${sortCol}`),
       sql: `SELECT ${previewCols}\nFROM cat.${key}\nWHERE ${sortCol} IS NOT NULL\nORDER BY ${sortCol} ASC\nLIMIT 50`,
     })
   }
@@ -132,7 +111,7 @@ const templates = computed<SqlTemplate[]>(() => {
     const { ra, dec } = defaultConeCenter.value
     list.push({
       id: 'cone',
-      label: 'ICRS 天区圆锥',
+      label: bi('ICRS 天区圆锥', 'ICRS Sky Cone'),
       sql: `SELECT ${previewCols}\nFROM cat.${key}\nWHERE 1 = CONTAINS(POINT(${longitude}, ${latitude}), CIRCLE(${ra}, ${dec}, 0.08))\nLIMIT 100`,
     })
   }
@@ -140,7 +119,7 @@ const templates = computed<SqlTemplate[]>(() => {
     const target = sortCol || cols[0].name
     list.push({
       id: 'notnull',
-      label: '非空筛选',
+      label: bi('非空筛选', 'Non-null Filter'),
       sql: `SELECT *\nFROM cat.${key}\nWHERE ${target} IS NOT NULL\nLIMIT 50`,
     })
   }
@@ -180,7 +159,7 @@ const rangeSummary = computed(() => {
   if (!result.value || !result.value.rows.length) return ''
   const start = (result.value.query.offset ?? 0) + 1
   const end = start + result.value.rows.length - 1
-  return `第 ${start}–${end} 行`
+  return bi(`第 ${start}–${end} 行`, `Rows ${start}–${end}`)
 })
 
 const canPrev = computed(() => Boolean(result.value && (result.value.query.offset ?? 0) > 0))
@@ -228,9 +207,6 @@ async function loadCatalog(id: string, version?: number) {
       activeQuery.value = null
       elapsedMs.value = null
       lastLoadedKey = loaded.entry.key
-    }
-    if (loaded.entry.policy.allow_copy) {
-      void projects.loadWithDefault().catch(failure => emit('error', failure))
     }
   } catch (failure) {
     if (revision === detailRevision) emit('error', failure)
@@ -369,7 +345,7 @@ async function execute(offset = 0) {
     activeQuery.value = input
     const ms = Math.max(1, Math.round(performance.now() - startedAt))
     elapsedMs.value = ms
-    copiedProject.value = ''
+    copiedTarget.value = null
     if (offset === 0) {
       const now = new Date()
       const ranAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
@@ -390,7 +366,7 @@ async function execute(offset = 0) {
   }
 }
 
-async function deliver(action: 'export' | 'copy') {
+async function deliver(action: 'export' | 'copy', target?: ConversationDeliveryTarget) {
   if (busy.value || !detail.value || !activeQuery.value) return
   busy.value = true
   try {
@@ -400,11 +376,20 @@ async function deliver(action: 'export' | 'copy') {
       } else {
         await catalogsApi.export(detail.value.entry.id, detail.value.data.version, activeQuery.value, format.value)
       }
-    } else if (projectId.value) {
-      const dataset = await catalogsApi.copy(detail.value.entry.id, detail.value.data.version, activeQuery.value, projectId.value)
-      copiedProject.value = projectId.value
-      copiedTable.value = dataset.id
-      emit('notice', 'SQL 查询结果已保存到项目数据表。')
+    } else if (target) {
+      const dataset = await catalogsApi.copy(
+        detail.value.entry.id,
+        detail.value.data.version,
+        activeQuery.value,
+        target.projectId,
+        target.conversationId,
+      )
+      copiedTarget.value = {
+        projectId: target.projectId,
+        conversationId: target.conversationId,
+        datasetId: dataset.id,
+      }
+      emit('notice', bi(`SQL 查询结果已送入对话「${target.conversationTitle}」。`, `SQL results sent to "${target.conversationTitle}".`))
     }
   } catch (failure) {
     emit('error', failure)
@@ -425,10 +410,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="catalog-workbench sql-wb" aria-label="只读 SQL 查询工作区" :aria-busy="loadingDetail || busy">
+  <section class="catalog-workbench sql-wb" :aria-label="bi('只读 SQL 查询工作区', 'Read-only SQL Query Workbench')" :aria-busy="loadingDetail || busy">
     <div v-if="!entries.length" class="catalog-wb-empty-canvas">
       <p class="ui-empty-inline">
-        当前天文数据库尚无已发布的星表，请联系管理员导入星表。
+        {{ bi('当前天文数据库尚无已发布的星表，请联系管理员导入星表。', 'No published catalogs in archive yet. Ask an administrator to import one.') }}
       </p>
     </div>
 
@@ -441,8 +426,8 @@ onBeforeUnmount(() => {
             :entries="entries"
             :prefer-project-id="preferredProjectId"
             :disabled="loadingDetail || busy"
-            aria-label="按分类选择 SQL 查询目标星表"
-            placeholder="按分类选择星表…"
+            :aria-label="bi('按分类选择 SQL 查询目标星表', 'Select target catalog for SQL query')"
+            :placeholder="bi('按分类选择星表…', 'Select catalog by group…')"
             @update:model-value="chooseCatalog"
           />
           <UiSelect
@@ -451,18 +436,18 @@ onBeforeUnmount(() => {
             :options="versionOptions"
             variant="compact"
             :disabled="loadingDetail || busy"
-            aria-label="选择星表版本"
+            :aria-label="bi('选择星表版本', 'Select catalog version')"
             @update:model-value="chooseVersion"
           />
           <button
             v-if="detail"
             type="button"
             class="catalog-key-chip"
-            :title="'点击复制表名 cat.' + detail.entry.key"
+            :title="bi('点击复制表名 cat.' + detail.entry.key, 'Click to copy table name cat.' + detail.entry.key)"
             @click="copyTableKey"
           >
             <code>cat.{{ detail.entry.key }}</code>
-            <span>{{ copiedKey ? '已复制' : '复制' }}</span>
+            <span>{{ copiedKey ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}</span>
           </button>
           <button
             v-if="detail"
@@ -470,7 +455,7 @@ onBeforeUnmount(() => {
             class="sql-wb-meta-btn"
             @click="emit('openDetail', detail.entry.id, detail.data.version)"
           >
-            元数据
+            {{ bi('元数据', 'Metadata') }}
           </button>
         </div>
 
@@ -481,7 +466,7 @@ onBeforeUnmount(() => {
             :disabled="busy || !templates.length"
             @click="applyTemplate(templates[0].sql)"
           >
-            重置示例
+            {{ bi('重置示例', 'Reset Example') }}
           </button>
           <button
             type="button"
@@ -492,7 +477,7 @@ onBeforeUnmount(() => {
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <polygon points="6 4 20 12 6 20 6 4" />
             </svg>
-            <span>{{ busy ? '执行中…' : '运行 SQL' }}</span>
+            <span>{{ busy ? bi('执行中…', 'Running…') : bi('运行 SQL', 'Run SQL') }}</span>
             <kbd v-if="!busy">Ctrl ↵</kbd>
           </button>
         </div>
@@ -502,7 +487,7 @@ onBeforeUnmount(() => {
         <div class="sql-wb-main">
           <div class="sql-wb-editor-pane">
             <div class="sql-wb-editor-bar">
-              <div class="sql-wb-templates" role="group" aria-label="快捷 SQL 模板">
+              <div class="sql-wb-templates" role="group" :aria-label="bi('快捷 SQL 模板', 'Quick SQL templates')">
                 <span class="ui-pill ui-pill-accent">SQL / ADQL</span>
                 <button
                   v-for="tpl in templates"
@@ -515,7 +500,7 @@ onBeforeUnmount(() => {
                   {{ tpl.label }}
                 </button>
               </div>
-              <span class="sql-wb-limit-hint">只读 · 单次上限 5 秒</span>
+              <span class="sql-wb-limit-hint">{{ bi('只读 · 单次上限 5 秒', 'Read-only · 5s max') }}</span>
             </div>
 
             <div class="sql-wb-code-wrap">
@@ -526,29 +511,29 @@ onBeforeUnmount(() => {
                 ref="editorRef"
                 v-model="statement"
                 class="catalog-sql sql-wb-textarea"
-                aria-label="只读 SQL 查询语句"
+                :aria-label="bi('只读 SQL 查询语句', 'Read-only SQL statement')"
                 rows="6"
                 maxlength="4096"
                 spellcheck="false"
-                placeholder="例如：SELECT * FROM cat.twomass_m67 LIMIT 50"
+                :placeholder="bi('例如：SELECT * FROM cat.twomass_m67 LIMIT 50', 'e.g. SELECT * FROM cat.twomass_m67 LIMIT 50')"
                 @keydown="onEditorKeydown"
                 @scroll="syncGutterScroll"
               />
             </div>
           </div>
 
-          <section class="sql-wb-results-pane" aria-label="SQL 查询结果">
+          <section class="sql-wb-results-pane" :aria-label="bi('SQL 查询结果', 'SQL Query Results')">
             <header class="sql-wb-results-bar">
               <div class="ui-pill-list" aria-live="polite">
-                <strong class="sql-wb-results-title">查询结果</strong>
+                <strong class="sql-wb-results-title">{{ bi('查询结果', 'Results') }}</strong>
                 <template v-if="result && activeQuery">
-                  <span class="ui-pill ui-pill-success">{{ advanced ? `本页 ${result.rows.length} 行` : `命中 ${result.total_rows} 行` }}</span>
+                  <span class="ui-pill ui-pill-success">{{ advanced ? bi(`本页 ${result.rows.length} 行`, `${result.rows.length} rows`) : bi(`命中 ${result.total_rows} 行`, `${result.total_rows} matched`) }}</span>
                   <span v-if="rangeSummary" class="ui-pill ui-pill-neutral">{{ rangeSummary }}</span>
-                  <span v-if="result.truncated" class="ui-pill ui-pill-warning">限定前 {{ result.query.row_limit }} 行</span>
+                  <span v-if="result.truncated" class="ui-pill ui-pill-warning">{{ bi(`限定前 ${result.query.row_limit} 行`, `Capped at ${result.query.row_limit} rows`) }}</span>
                   <span v-if="elapsedMs !== null" class="ui-pill ui-pill-mono">{{ elapsedMs }} ms</span>
                 </template>
                 <span v-else class="sql-wb-idle-note">
-                  {{ detail.entry.group_name }} · {{ detail.data.row_count }} 行 · {{ detail.data.columns?.length ?? 0 }} 列
+                  {{ bi(`${detail.entry.group_name} · ${detail.data.row_count} 行 · ${detail.data.columns?.length ?? 0} 列`, `${detail.entry.group_name} · ${detail.data.row_count} rows · ${detail.data.columns?.length ?? 0} cols`) }}
                 </span>
               </div>
 
@@ -560,7 +545,7 @@ onBeforeUnmount(() => {
                     :disabled="busy || !canPrev"
                     @click="execute(Math.max(0, (result.query.offset ?? 0) - (result.query.page_size ?? 50)))"
                   >
-                    上一页
+                    {{ bi('上一页', 'Prev') }}
                   </button>
                   <button
                     type="button"
@@ -568,7 +553,7 @@ onBeforeUnmount(() => {
                     :disabled="busy || !canNext"
                     @click="execute((result.query.offset ?? 0) + result.rows.length)"
                   >
-                    下一页
+                    {{ bi('下一页', 'Next') }}
                   </button>
                 </template>
                 <button
@@ -578,7 +563,7 @@ onBeforeUnmount(() => {
                   :disabled="busy || !statement.trim()"
                   @click="execute(0)"
                 >
-                  立即执行预览
+                  {{ bi('立即执行预览', 'Run Preview') }}
                 </button>
               </div>
             </header>
@@ -595,12 +580,12 @@ onBeforeUnmount(() => {
                 class="sql-wb-table"
                 :columns="result.columns"
                 :rows="result.rows"
-                label="SQL 查询结果"
+                :label="bi('SQL 查询结果', 'SQL Query Results')"
               />
 
               <div v-else class="sql-wb-ready-state">
                 <p class="ui-empty-inline">
-                  编辑上方 SQL / ADQL 或点击右侧字段名快速插入，按 <code>Ctrl + Enter</code> 执行只读检索。
+                  {{ bi('编辑上方 SQL / ADQL 或点击右侧字段名快速插入，按 ', 'Edit SQL / ADQL above or click a column on the right to insert, then press ') }}<code>Ctrl + Enter</code>{{ bi(' 执行只读检索。', ' to run read-only query.') }}
                 </p>
               </div>
             </div>
@@ -610,25 +595,25 @@ onBeforeUnmount(() => {
               class="sql-wb-delivery-bar"
             >
               <div v-if="advanced || detail.entry.policy.allow_download" class="sql-wb-delivery-group">
-                <UiSelect v-model="format" :options="exportOptions" variant="compact" aria-label="SQL 结果导出格式" />
-                <button type="button" class="sql-wb-page-btn" :disabled="busy" @click="deliver('export')">导出结果</button>
+                <UiSelect v-model="format" :options="exportOptions" variant="compact" :aria-label="bi('SQL 结果导出格式', 'SQL export format')" />
+                <button type="button" class="sql-wb-page-btn" :disabled="busy" @click="deliver('export')">{{ bi('导出结果', 'Export Results') }}</button>
               </div>
               <div v-if="!advanced && detail.entry.policy.allow_copy" class="sql-wb-delivery-group">
-                <UiSelect v-model="projectId" :options="projectOptions" variant="compact" placeholder="选择项目" aria-label="目标项目" />
-                <button type="button" class="sql-wb-page-btn" :disabled="busy || !projectId || !result.total_rows" @click="deliver('copy')">送入项目</button>
-                <RouterLink
-                  v-if="copiedProject"
-                  class="catalog-inline-link"
-                  :to="{ path: '/', query: { project: copiedProject, result: 'tables', table_dataset: copiedTable } }"
-                >
-                  打开项目数据表 →
-                </RouterLink>
+                <CatalogConversationTarget
+                  :preferred-group-name="detail.entry.group_name"
+                  :disabled="busy"
+                  :can-send="Boolean(result.total_rows)"
+                  button-class="sql-wb-page-btn"
+                  :copied-target="copiedTarget"
+                  @send="target => deliver('copy', target)"
+                  @error="emit('error', $event)"
+                />
               </div>
             </footer>
           </section>
         </div>
 
-        <aside class="sql-wb-inspector" aria-label="星表字段结构与运行历史">
+        <aside class="sql-wb-inspector" :aria-label="bi('星表字段结构与运行历史', 'Catalog schema and history')">
           <div class="sql-wb-inspector-head">
             <div class="ui-segmented sql-wb-inspector-tabs" role="tablist">
               <button
@@ -638,7 +623,7 @@ onBeforeUnmount(() => {
                 :aria-pressed="inspectorTab === 'schema'"
                 @click="inspectorTab = 'schema'"
               >
-                字段 ({{ detail.data.columns?.length ?? 0 }})
+                {{ bi('字段', 'Columns') }} ({{ detail.data.columns?.length ?? 0 }})
               </button>
               <button
                 type="button"
@@ -647,32 +632,32 @@ onBeforeUnmount(() => {
                 :aria-pressed="inspectorTab === 'history'"
                 @click="inspectorTab = 'history'"
               >
-                历史 ({{ history.length }})
+                {{ bi('历史', 'History') }} ({{ history.length }})
               </button>
             </div>
           </div>
 
           <div v-if="inspectorTab === 'schema'" class="sql-wb-inspector-body">
             <div class="sql-wb-table-summary">
-              <span class="ui-pill ui-pill-neutral">{{ detail.data.row_count }} 行 · {{ detail.data.columns?.length ?? 0 }} 列</span>
+              <span class="ui-pill ui-pill-neutral">{{ bi(`${detail.data.row_count} 行 · ${detail.data.columns?.length ?? 0} 列`, `${detail.data.row_count} rows · ${detail.data.columns?.length ?? 0} cols`) }}</span>
               <span v-if="detail.data.coordinates" class="ui-pill ui-pill-gaia">
                 {{ detail.data.coordinates.frame.toUpperCase() }} ({{ detail.data.coordinates.longitude }}, {{ detail.data.coordinates.latitude }})
               </span>
             </div>
 
             <label v-if="(detail.data.columns?.length ?? 0) > 6" class="sql-wb-col-search">
-              <span class="catalog-sr-only">筛选字段</span>
-              <input v-model="columnFilter" type="search" placeholder="筛选字段名或单位…" />
+              <span class="catalog-sr-only">{{ bi('筛选字段', 'Filter columns') }}</span>
+              <input v-model="columnFilter" type="search" :placeholder="bi('筛选字段名或单位…', 'Filter column or unit…')" />
             </label>
 
-            <div class="sql-wb-col-hint">点击字段名插入光标位置</div>
+            <div class="sql-wb-col-hint">{{ bi('点击字段名插入光标位置', 'Click column name to insert at cursor') }}</div>
 
             <ul class="sql-wb-col-list">
               <li v-for="col in filteredColumns" :key="col.name">
                 <button
                   type="button"
                   class="sql-wb-col-item"
-                  :title="`插入 ${col.name}${col.description ? ' — ' + col.description : ''}`"
+                  :title="`${bi('插入', 'Insert')} ${col.name}${col.description ? ' — ' + col.description : ''}`"
                   @click="insertToken(col.name)"
                 >
                   <span class="sql-wb-col-top">
@@ -688,12 +673,12 @@ onBeforeUnmount(() => {
                 </button>
               </li>
               <li v-if="!filteredColumns.length" class="sql-wb-col-empty">
-                <p class="ui-empty-inline">没有匹配的字段。</p>
+                <p class="ui-empty-inline">{{ bi('没有匹配的字段。', 'No matching columns.') }}</p>
               </li>
             </ul>
 
             <div class="sql-wb-snippets">
-              <span class="sql-wb-col-hint">常用 ADQL 片段</span>
+              <span class="sql-wb-col-hint">{{ bi('常用 ADQL 片段', 'Common ADQL Snippets') }}</span>
               <div class="sql-wb-snippet-list">
                 <button
                   v-for="item in adqlSnippets"
@@ -718,13 +703,13 @@ onBeforeUnmount(() => {
                   @click="applyTemplate(item.sql)"
                 >
                   <code>{{ item.sql.replace(/\s+/g, ' ') }}</code>
-                  <small>{{ item.ranAt }} · 命中 {{ item.totalRows }} 行 · {{ item.elapsedMs }} ms</small>
+                  <small>{{ item.ranAt }} · {{ bi(`命中 ${item.totalRows} 行`, `${item.totalRows} rows`) }} · {{ item.elapsedMs }} ms</small>
                 </button>
                 <button
                   type="button"
                   class="sql-wb-history-run"
-                  aria-label="重新运行此 SQL"
-                  title="重新运行"
+                  :aria-label="bi('重新运行此 SQL', 'Re-run this SQL')"
+                  :title="bi('重新运行', 'Re-run')"
                   :disabled="busy"
                   @click="applyTemplate(item.sql, true)"
                 >
@@ -733,7 +718,7 @@ onBeforeUnmount(() => {
               </li>
             </ul>
             <p v-else class="ui-empty-inline">
-              本会话还没有运行记录，执行 SQL 后会自动保留最近 10 条语句。
+              {{ bi('本会话还没有运行记录，执行 SQL 后会自动保留最近 10 条语句。', 'No query history yet in this session. Up to 10 recent statements are kept automatically.') }}
             </p>
           </div>
         </aside>

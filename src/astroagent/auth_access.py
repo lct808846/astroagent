@@ -1,12 +1,13 @@
 """Deny-by-default identity boundary, before parsing business request bodies."""
 
 import hmac
-from datetime import UTC, datetime, timedelta
+import re
 from http.cookies import SimpleCookie
 
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from astroagent.auth_store import is_approved_user
 from astroagent.errors import ServiceError
 from astroagent.usage import account_usage
 
@@ -24,18 +25,27 @@ PUBLIC = {
             "activate/complete",
             "reset-password",
             "login",
+            "application-status",
         )
     ),
 }
 
+STATUS_ONLY_ALLOWED = {
+    ("GET", "/api/v1/auth/csrf"),
+    ("GET", "/api/v1/auth/session"),
+    ("GET", "/api/v1/auth/application-status"),
+    ("POST", "/api/v1/auth/logout"),
+}
+
 
 def administrator(user, recent=False):
-    if not user or not user["admin"] or (user["totp_secret"] and not user.get("mfa_at")):
-        raise ServiceError(403, "access_denied", "无权访问此功能。")
-    if recent and (
-        not user.get("reauth_at") or user["reauth_at"] < datetime.now(UTC) - timedelta(minutes=5)
+    del recent
+    if (
+        not is_approved_user(user)
+        or not user["admin"]
+        or (user["totp_secret"] and not user.get("mfa_at"))
     ):
-        raise ServiceError(403, "reauth_required", "请先重新认证，再执行管理操作。")
+        raise ServiceError(403, "access_denied", "无权访问此功能。")
 
 
 def model_settings_request(path, method):
@@ -47,6 +57,9 @@ def model_settings_request(path, method):
     )
 
 
+PAPER_WS_PATH_RE = re.compile(r"^/api/v1/papers/[0-9a-fA-F-]{36}/ws$")
+
+
 class IdentityAccess:
     def __init__(self, app):
         self.app = app
@@ -55,7 +68,36 @@ class IdentityAccess:
         if scope["type"] == "lifespan":
             return await self.app(scope, receive, send)
         if scope["type"] == "websocket":
-            return await send({"type": "websocket.close", "code": 4401})
+            path = scope.get("path", "")
+            if not PAPER_WS_PATH_RE.fullmatch(path):
+                return await send({"type": "websocket.close", "code": 4401})
+            headers = {k.decode().lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
+            identity = getattr(scope["app"].state, "identity", None)
+            if identity is None:
+                return await send({"type": "websocket.close", "code": 4503})
+            if (
+                headers.get("origin") != identity.settings.origin
+                or headers.get("sec-fetch-site") == "cross-site"
+            ):
+                return await send({"type": "websocket.close", "code": 4403})
+            cookie = SimpleCookie()
+            try:
+                await run_in_threadpool(identity.ensure_control_lock)
+                cookie.load(headers.get("cookie", ""))
+                session = (
+                    cookie["astroagent_session"].value if "astroagent_session" in cookie else ""
+                )
+                user = await run_in_threadpool(identity.store.authenticate, session)
+            except Exception:
+                return await send({"type": "websocket.close", "code": 4503})
+            if not user:
+                return await send({"type": "websocket.close", "code": 4401})
+            if not is_approved_user(user):
+                return await send({"type": "websocket.close", "code": 4403})
+            state = scope.setdefault("state", {})
+            state["principal"] = user
+            state["session_token"] = session
+            return await self.app(scope, receive, send)
         if scope["type"] != "http":
             return
         path, method = scope["path"], scope["method"]
@@ -90,6 +132,30 @@ class IdentityAccess:
             user = await run_in_threadpool(identity.store.authenticate, session)
             if (method, path) not in PUBLIC and not user:
                 return await fail(401, "login_required", "请先登录。")
+            if (
+                user
+                and not is_approved_user(user)
+                and (method, path) not in PUBLIC
+                and (method, path) not in STATUS_ONLY_ALLOWED
+            ):
+                status = user.get("approval_status")
+                if status == "pending_review":
+                    return await fail(
+                        403,
+                        "registration_pending_review",
+                        "您的注册申请正在等待管理员审核，批准后将开放业务访问。",
+                    )
+                if status == "rejected":
+                    return await fail(
+                        403,
+                        "registration_rejected",
+                        "您的注册申请未通过审核，无法访问业务功能。",
+                    )
+                return await fail(
+                    403,
+                    "account_unapproved",
+                    "账号尚未完成审核启用，无法访问业务功能。",
+                )
             if method not in {"GET", "HEAD"}:
                 if (
                     headers.get("origin") != identity.settings.origin
@@ -114,12 +180,7 @@ class IdentityAccess:
                 "/api/v1/setup/initialize",
                 "/api/v1/setup/astronomy-transport",
             } or path.startswith("/api/v1/admin/"):
-                administrator(
-                    user,
-                    recent=path.startswith("/api/v1/admin/")
-                    and method not in {"GET", "HEAD"}
-                    and not model_settings_request(path, method),
-                )
+                administrator(user)
             scope.setdefault("state", {})["principal"] = user
             # Bound all authentication inputs before pydantic or password hashing.
             if path.startswith("/api/v1/auth/") or path.startswith("/api/v1/admin/"):
@@ -171,7 +232,7 @@ class IdentityAccess:
                     valid = await run_in_threadpool(identity.store.authenticate, session, False)
                 except Exception:
                     valid = None
-                if not valid:
+                if not valid or not is_approved_user(valid):
                     terminated = True
                     if not started:
                         started = True

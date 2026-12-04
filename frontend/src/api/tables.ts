@@ -5,6 +5,9 @@ import type {
   AnalysisRunResponse,
   ProjectTablesPage,
   SendToPlotResponse,
+  TableExploreExportRequest,
+  TableExploreRequest,
+  TableExploreResponse,
   TableImportGaiaRequest,
   TableImportVizierTurnRequest,
   TableInspectResponse,
@@ -138,4 +141,22 @@ export const tablesApi = {
       `${projectRoot(projectId)}/runs/${encodeURIComponent(runId)}/bundle`,
       `table-analysis-${runId.slice(0, 8)}.zip`,
     ),
+  explore: (projectId: string, datasetId: string, payload: TableExploreRequest) =>
+    request<TableExploreResponse>(
+      `${projectRoot(projectId)}/${encodeURIComponent(datasetId)}/explore`,
+      'POST',
+      payload,
+    ),
+  exportExplore: (
+    projectId: string,
+    datasetId: string,
+    payload: TableExploreExportRequest,
+  ) => {
+    const ext = payload.format === 'bundle' ? 'zip' : payload.format
+    return downloadBinary(
+      `${projectRoot(projectId)}/${encodeURIComponent(datasetId)}/explore/export`,
+      `project-explore.${ext}`,
+      payload,
+    )
+  },
 }

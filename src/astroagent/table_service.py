@@ -18,6 +18,7 @@ from astroagent.plot_data import dataset as build_plot_dataset
 from astroagent.plot_schemas import PlotDataset
 from astroagent.plot_store import PlotStore
 from astroagent.plot_store import ready as plot_ready
+from astroagent.table_explore import build_explore_export, evaluate_table_explore
 from astroagent.table_io import (
     SCIENTIFIC_BOUNDARY_WARNINGS,
     ParsedTable,
@@ -49,6 +50,9 @@ from astroagent.table_schemas import (
     ProjectTablesPage,
     StatsOperatorRequest,
     TableColumnMeta,
+    TableExploreExportRequest,
+    TableExploreRequest,
+    TableExploreResponse,
     TableImportGaiaRequest,
     TableImportVizierTurnRequest,
     TableInspectResponse,
@@ -130,10 +134,32 @@ class TableService:
             runs=self.store.list_runs(project_id),
         )
 
-    def list_tables_for_agent(self, project_id: str) -> dict:
+    def list_tables_for_agent(self, project_id: str, *, conversation_id: str | None = None) -> dict:
         datasets = self.store.list_datasets(project_id)
+        if conversation_id:
+            scoped = []
+            for ds in datasets:
+                origin = (
+                    ds.lineage.origin if ds.lineage and isinstance(ds.lineage.origin, dict) else {}
+                )
+                ds_cid = origin.get("conversation_id")
+                if not ds_cid or ds_cid == conversation_id:
+                    scoped.append(ds)
+            scoped.sort(
+                key=lambda ds: (
+                    0
+                    if (
+                        ds.lineage
+                        and isinstance(ds.lineage.origin, dict)
+                        and ds.lineage.origin.get("conversation_id") == conversation_id
+                    )
+                    else 1
+                )
+            )
+            datasets = scoped
         return {
             "project_id": project_id,
+            "conversation_id": conversation_id,
             "count": len(datasets),
             "tables": [
                 {
@@ -145,6 +171,17 @@ class TableService:
                     "column_count": ds.column_count,
                     "coordinate_frame": ds.coordinate_frame,
                     "ref_epoch": ds.ref_epoch,
+                    "conversation_id": (
+                        ds.lineage.origin.get("conversation_id")
+                        if ds.lineage and isinstance(ds.lineage.origin, dict)
+                        else None
+                    ),
+                    "in_current_conversation": bool(
+                        conversation_id
+                        and ds.lineage
+                        and isinstance(ds.lineage.origin, dict)
+                        and ds.lineage.origin.get("conversation_id") == conversation_id
+                    ),
                     "columns": [
                         {
                             "name": col.name,
@@ -447,6 +484,19 @@ class TableService:
 
     def delete_dataset(self, project_id: str, dataset_id: str) -> None:
         self.store.delete_dataset(project_id, dataset_id)
+
+    def explore_dataset(
+        self, project_id: str, dataset_id: str, req: TableExploreRequest
+    ) -> TableExploreResponse:
+        ds, parsed, _ = self.store.get_dataset_with_data(project_id, dataset_id)
+        response, _ = evaluate_table_explore(ds, parsed, req)
+        return response
+
+    def export_explore(
+        self, project_id: str, dataset_id: str, req: TableExploreExportRequest
+    ) -> tuple[bytes, str, str]:
+        ds, parsed, _ = self.store.get_dataset_with_data(project_id, dataset_id)
+        return build_explore_export(ds, parsed, req)
 
     def run_operator(
         self,

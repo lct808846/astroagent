@@ -14,7 +14,7 @@ describe('identity browser boundary', () => {
     for (const value of ['//evil.example.org', '/\\evil.example.org', '/%2f%2fevil.example.org', '/\nunsafe', '/login', '/admin']) {
       const result = safeReturn(value)
       expect(new URL(result, window.location.origin).origin).toBe(window.location.origin)
-      if (value !== '/%2f%2fevil.example.org') expect(result).toBe('/')
+      if (value !== '/%2f%2fevil.example.org') expect(result).toBe('/workbench')
     }
   })
 

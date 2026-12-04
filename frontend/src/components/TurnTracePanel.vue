@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { identityUser } from '../identity-state'
+import { useI18n } from '../stores/locale'
 import { useModels } from '../stores/models'
 import type { RunSpan, RunTrace } from '../types'
 
@@ -10,9 +11,10 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'jump-result': [target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string }]
+  'jump-result': [target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string; paperId?: string }]
 }>()
 
+const { bi, intlLocale } = useI18n()
 const modelsStore = useModels()
 const canConfigurePricing = computed(() => Boolean(identityUser.value?.admin))
 const visible = computed(() => Boolean(props.trace) || props.traceStatus === 'unavailable')
@@ -29,15 +31,15 @@ function formatDuration(ms: number | null | undefined) {
 }
 
 function statusLabel(status: RunSpan['status'] | RunTrace['status']) {
-  if (status === 'ok') return '成功'
-  if (status === 'partial') return '部分完成'
-  if (status === 'not_found') return '无匹配'
-  if (status === 'error') return '失败'
-  if (status === 'running') return '运行中'
-  if (status === 'queued') return '排队中'
-  if (status === 'cancelled') return '已取消'
-  if (status === 'interrupted') return '已中断'
-  return '已跳过'
+  if (status === 'ok') return bi('成功', 'OK')
+  if (status === 'partial') return bi('部分完成', 'Partial')
+  if (status === 'not_found') return bi('无匹配', 'No Match')
+  if (status === 'error') return bi('失败', 'Failed')
+  if (status === 'running') return bi('运行中', 'Running')
+  if (status === 'queued') return bi('排队中', 'Queued')
+  if (status === 'cancelled') return bi('已取消', 'Cancelled')
+  if (status === 'interrupted') return bi('已中断', 'Interrupted')
+  return bi('已跳过', 'Skipped')
 }
 
 function statusClass(status: RunSpan['status'] | RunTrace['status']) {
@@ -48,10 +50,10 @@ function statusClass(status: RunSpan['status'] | RunTrace['status']) {
 }
 
 function transportLabel(transport: string | null | undefined) {
-  if (transport === 'external_mcp') return '外部 MCP'
+  if (transport === 'external_mcp') return bi('外部 MCP', 'External MCP')
   if (transport === 'mcp') return 'MCP'
-  if (transport === 'direct') return '直连'
-  if (transport === 'internal') return '内置'
+  if (transport === 'direct') return bi('直连', 'Direct')
+  if (transport === 'internal') return bi('内置', 'Internal')
   return ''
 }
 
@@ -63,21 +65,21 @@ const displaySkillTitle = computed(() => {
 
 function categoryLabel(category: string | null | undefined) {
   const labels: Record<string, string> = {
-    auth: '授权拒绝',
-    authorization: '授权拒绝',
-    validation: '参数校验',
-    timeout: '超时',
-    rate_limit: '限流',
-    budget_exceeded: '调用预算上限',
-    upstream: '上游服务异常',
-    upstream_error: '上游服务异常',
-    not_found: '无匹配',
-    mcp_subprocess: 'MCP 子进程异常',
-    mcp_protocol: 'MCP 协议异常',
-    mcp_transport: 'MCP 传输异常',
-    storage: '存储异常',
-    internal: '内部异常',
-    unknown: '未知异常',
+    auth: bi('授权拒绝', 'Auth denied'),
+    authorization: bi('授权拒绝', 'Auth denied'),
+    validation: bi('参数校验', 'Validation error'),
+    timeout: bi('超时', 'Timeout'),
+    rate_limit: bi('限流', 'Rate limited'),
+    budget_exceeded: bi('调用预算上限', 'Budget exceeded'),
+    upstream: bi('上游服务异常', 'Upstream error'),
+    upstream_error: bi('上游服务异常', 'Upstream error'),
+    not_found: bi('无匹配', 'Not found'),
+    mcp_subprocess: bi('MCP 子进程异常', 'MCP process error'),
+    mcp_protocol: bi('MCP 协议异常', 'MCP protocol error'),
+    mcp_transport: bi('MCP 传输异常', 'MCP transport error'),
+    storage: bi('存储异常', 'Storage error'),
+    internal: bi('内部异常', 'Internal error'),
+    unknown: bi('未知异常', 'Unknown error'),
   }
   return category && category !== 'none' ? (labels[category] || category) : ''
 }
@@ -86,15 +88,16 @@ function jumpLabel(span: RunSpan) {
   const ref = span.result_ref
   if (!ref) return ''
   const kind = String(ref.type || '')
-  if (kind === 'literature') return '查看天文文献 →'
-  if (kind === 'ads') return '查看 ADS 结果 →'
-  if (kind === 'gaia') return '查看 Gaia 结果 →'
-  if (kind === 'vizier') return '查看 VizieR 结果 →'
-  if (kind === 'simbad') return '查看 SIMBAD 结果 →'
-  if (kind === 'compute') return '查看 N 体记录 →'
-  if (kind === 'plot') return '查看绘图产物 →'
-  if (kind === 'tables') return '打开数据分析 →'
-  if (kind === 'catalog') return '打开星表版本 →'
+  if (kind === 'literature') return bi('查看天文文献 →', 'Open Literature →')
+  if (kind === 'ads') return bi('查看 ADS 结果 →', 'Open ADS →')
+  if (kind === 'gaia') return bi('查看 Gaia 结果 →', 'Open Gaia →')
+  if (kind === 'vizier') return bi('查看 VizieR 结果 →', 'Open VizieR →')
+  if (kind === 'simbad') return bi('查看 SIMBAD 结果 →', 'Open SIMBAD →')
+  if (kind === 'compute') return bi('查看 N 体记录 →', 'Open N-Body →')
+  if (kind === 'plot') return bi('查看绘图产物 →', 'Open Plot →')
+  if (kind === 'tables') return bi('打开数据分析 →', 'Open Tables →')
+  if (kind === 'catalog') return bi('打开星表版本 →', 'Open Catalog →')
+  if (kind === 'paper') return bi('打开论文协作 →', 'Open Paper →')
   return ''
 }
 
@@ -111,30 +114,31 @@ function triggerJump(span: RunSpan) {
     projectId: typeof ref.project_id === 'string' ? ref.project_id : undefined,
     catalogId: typeof ref.catalog_id === 'string' ? ref.catalog_id : undefined,
     catalogVersion: typeof ref.version === 'string' ? ref.version : undefined,
+    paperId: typeof ref.paper_id === 'string' ? ref.paper_id : undefined,
   })
 }
 
 const tokenSummaryText = computed(() => {
   const usage = props.trace?.usage
-  if (!usage) return '用量未报告'
+  if (!usage) return bi('用量未报告', 'Usage N/A')
   if (usage.total_tokens != null) {
-    return `${usage.total_tokens.toLocaleString()} tokens`
+    return `${usage.total_tokens.toLocaleString(intlLocale.value)} tokens`
   }
   if (usage.input_tokens != null || usage.output_tokens != null) {
-    return `入 ${usage.input_tokens ?? '未知'} / 出 ${usage.output_tokens ?? '未知'}`
+    return `${bi('入', 'In')} ${usage.input_tokens ?? '?'} / ${bi('出', 'Out')} ${usage.output_tokens ?? '?'}`
   }
-  return '用量未报告'
+  return bi('用量未报告', 'Usage N/A')
 })
 
 const costSummaryText = computed(() => {
   const usage = props.trace?.usage
-  if (!usage || usage.usage_source !== 'reported') return '未报告用量'
+  if (!usage || usage.usage_source !== 'reported') return bi('未报告用量', 'Usage N/A')
   if (usage.cost_status !== 'estimated' || usage.estimated_cost == null) {
-    return '未配置单价'
+    return bi('未配置单价', 'No rate configured')
   }
   const symbol = usage.currency === 'CNY' ? '¥' : usage.currency === 'USD' ? '$' : `${usage.currency || 'USD'} `
   const digits = usage.estimated_cost < 0.01 ? 5 : usage.estimated_cost < 1 ? 4 : 3
-  const version = usage.pricing_version ? `（${usage.pricing_version}）` : ''
+  const version = usage.pricing_version ? ` (${usage.pricing_version})` : ''
   return `${symbol}${usage.estimated_cost.toFixed(digits)}${version}`
 })
 
@@ -158,24 +162,24 @@ const hasMemoryActivity = computed(() => {
 })
 
 function retrievalModeLabel(mode?: string | null) {
-  if (mode === 'hybrid') return '混合检索（词法 + 向量）'
-  if (mode === 'lexical_fallback') return '词法降级检索'
-  if (mode === 'lexical') return '词法检索'
-  return '未启用'
+  if (mode === 'hybrid') return bi('混合检索（词法 + 向量）', 'Hybrid (Lexical + Vector)')
+  if (mode === 'lexical_fallback') return bi('词法降级检索', 'Lexical Fallback')
+  if (mode === 'lexical') return bi('词法检索', 'Lexical')
+  return bi('未启用', 'Disabled')
 }
 
 function degradedReasonLabel(code: string) {
   const labels: Record<string, string> = {
-    memory_vector_index_empty: '记忆向量未索引，已回退词法',
-    memory_semantic_unavailable: '语义检索不可用，已回退词法',
-    rag_model_not_configured: '未配置本地嵌入模型，已回退词法',
-    rag_model_identity_invalid: '嵌入模型核验未通过，已回退词法',
-    history_budget_pruned: '部分历史片段已按预算裁剪',
-    memory_budget_pruned: '部分低相关记忆已按预算裁剪',
-    summary_budget_exceeded: '摘要超出上下文预算，已回退原窗口',
-    summary_generation_failed: '摘要生成未完成，已回退原窗口',
-    memory_retrieval_failed: '记忆检索异常，已跳过',
-    history_retrieval_failed: '跨会话历史检索异常，已跳过',
+    memory_vector_index_empty: bi('记忆向量未索引，已回退词法', 'Memory vectors empty; using lexical'),
+    memory_semantic_unavailable: bi('语义检索不可用，已回退词法', 'Semantic unavailable; using lexical'),
+    rag_model_not_configured: bi('未配置本地嵌入模型，已回退词法', 'Embedding model unconfigured; lexical only'),
+    rag_model_identity_invalid: bi('嵌入模型核验未通过，已回退词法', 'Embedding mismatch; lexical only'),
+    history_budget_pruned: bi('部分历史片段已按预算裁剪', 'History snippets pruned to budget'),
+    memory_budget_pruned: bi('部分低相关记忆已按预算裁剪', 'Memory items pruned to budget'),
+    summary_budget_exceeded: bi('摘要超出上下文预算，已回退原窗口', 'Summary exceeded budget; fell back'),
+    summary_generation_failed: bi('摘要生成未完成，已回退原窗口', 'Summary generation failed; fell back'),
+    memory_retrieval_failed: bi('记忆检索异常，已跳过', 'Memory retrieval error; skipped'),
+    history_retrieval_failed: bi('跨会话历史检索异常，已跳过', 'History retrieval error; skipped'),
   }
   return labels[code] || code
 }
@@ -190,12 +194,12 @@ const hasErrorSpan = computed(() =>
     <summary class="turn-trace-summary">
       <span class="turn-trace-summary-left">
         <span class="turn-trace-dot" :class="{ 'is-error': hasErrorSpan, 'is-muted': !trace }" aria-hidden="true" />
-        <strong class="turn-trace-label">运行追踪</strong>
+        <strong class="turn-trace-label">{{ bi('运行追踪', 'Run Trace') }}</strong>
         <template v-if="trace">
           <span class="turn-trace-inline-meta">
             <span class="turn-trace-mono">{{ formatDuration(trace.duration_ms) }}</span>
             <span class="turn-trace-sep" aria-hidden="true">·</span>
-            <span>{{ traceSpans.length }} 阶段</span>
+            <span>{{ traceSpans.length }} {{ bi('阶段', 'spans') }}</span>
             <template v-if="displaySkillTitle">
               <span class="turn-trace-sep" aria-hidden="true">·</span>
               <span class="turn-trace-transport is-mcp">
@@ -211,12 +215,12 @@ const hasErrorSpan = computed(() =>
             <template v-if="hasMemoryActivity && memoryCtx">
               <span class="turn-trace-sep" aria-hidden="true">·</span>
               <span class="turn-trace-transport">
-                <template v-if="memoryCtx.memory_count">记忆 {{ memoryCtx.memory_count }}</template>
+                <template v-if="memoryCtx.memory_count">{{ bi('记忆', 'Mem') }} {{ memoryCtx.memory_count }}</template>
                 <template v-if="memoryCtx.memory_count && (memoryCtx.history_count || memoryCtx.summary_covered_count)"> / </template>
-                <template v-if="memoryCtx.history_count">历史 {{ memoryCtx.history_count }}</template>
+                <template v-if="memoryCtx.history_count">{{ bi('历史', 'Hist') }} {{ memoryCtx.history_count }}</template>
                 <template v-if="memoryCtx.history_count && memoryCtx.summary_covered_count"> / </template>
-                <template v-if="memoryCtx.summary_covered_count">摘要 {{ memoryCtx.summary_covered_count }} 轮</template>
-                <template v-if="!memoryCtx.memory_count && !memoryCtx.history_count && !memoryCtx.summary_covered_count">记忆降级</template>
+                <template v-if="memoryCtx.summary_covered_count">{{ bi('摘要', 'Sum') }} {{ memoryCtx.summary_covered_count }}</template>
+                <template v-if="!memoryCtx.memory_count && !memoryCtx.history_count && !memoryCtx.summary_covered_count">{{ bi('记忆降级', 'Mem fallback') }}</template>
               </span>
             </template>
             <template v-if="trace.usage?.usage_source === 'reported'">
@@ -228,55 +232,55 @@ const hasErrorSpan = computed(() =>
             {{ statusLabel(trace.status) }}
           </span>
         </template>
-        <span v-else class="small muted">追踪记录已过期或不可用</span>
+        <span v-else class="small muted">{{ bi('追踪记录已过期或不可用', 'Trace expired or unavailable') }}</span>
       </span>
       <span class="turn-trace-chevron" aria-hidden="true">
-        <span>详情</span>
+        <span>{{ bi('详情', 'Details') }}</span>
         <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
       </span>
     </summary>
 
     <div v-if="trace" class="turn-trace-body">
       <div class="turn-trace-overview">
-        <span>追踪编号 <code>{{ trace.trace_id.slice(0, 8) }}</code></span>
+        <span>{{ bi('追踪编号', 'Trace ID') }} <code>{{ trace.trace_id.slice(0, 8) }}</code></span>
         <span v-if="trace.skill_id || displaySkillTitle">
-          技能 <b>{{ displaySkillTitle || trace.skill_id }}</b>
+          {{ bi('技能', 'Skill') }} <b>{{ displaySkillTitle || trace.skill_id }}</b>
           <template v-if="trace.skill_version && !(trace.skill_titles && trace.skill_titles.length > 1)"> <code>v{{ trace.skill_version }}</code></template>
         </span>
         <span v-if="trace.tool_manifest_sha256">
-          工具目录摘要 <code>{{ trace.tool_manifest_sha256.slice(0, 10) }}</code>
+          {{ bi('工具目录摘要', 'Tool Manifest') }} <code>{{ trace.tool_manifest_sha256.slice(0, 10) }}</code>
         </span>
         <span>
-          Token 用量：
+          {{ bi('Token 用量：', 'Tokens: ') }}
           <template v-if="trace.usage?.usage_source === 'reported'">
-            输入 <b>{{ trace.usage?.input_tokens ?? '未知' }}</b> · 输出 <b>{{ trace.usage?.output_tokens ?? '未知' }}</b> · 总计 <b>{{ trace.usage?.total_tokens ?? '未知' }}</b>
+            {{ bi('输入', 'In') }} <b>{{ trace.usage?.input_tokens ?? bi('未知', '?') }}</b> · {{ bi('输出', 'Out') }} <b>{{ trace.usage?.output_tokens ?? bi('未知', '?') }}</b> · {{ bi('总计', 'Total') }} <b>{{ trace.usage?.total_tokens ?? bi('未知', '?') }}</b>
           </template>
-          <template v-else>模型接口未报告 Token 用量</template>
+          <template v-else>{{ bi('模型接口未报告 Token 用量', 'Not reported by provider') }}</template>
         </span>
         <span>
-          估算费用：<b>{{ costSummaryText }}</b>
+          {{ bi('估算费用：', 'Est. Cost: ') }}<b>{{ costSummaryText }}</b>
           <RouterLink
             v-if="needsPricingConfig && canConfigurePricing"
             class="turn-trace-price-link"
             to="/settings?section=models"
           >
-            配置单价 →
+            {{ bi('配置单价 →', 'Set Pricing →') }}
           </RouterLink>
         </span>
       </div>
 
       <div v-if="hasMemoryActivity && memoryCtx" class="turn-trace-memory">
         <div class="turn-trace-memory-meta">
-          <strong>上下文与记忆</strong>
+          <strong>{{ bi('上下文与记忆', 'Context & Memory') }}</strong>
           <span class="ui-pill ui-pill-neutral">{{ retrievalModeLabel(memoryCtx.retrieval_mode) }}</span>
           <span v-if="memoryCtx.memory_count" class="ui-pill ui-pill-accent">
-            已引用记忆 {{ memoryCtx.memory_count }} 条
+            {{ bi(`已引用记忆 ${memoryCtx.memory_count} 条`, `${memoryCtx.memory_count} memory item(s)`) }}
           </span>
           <span v-if="memoryCtx.skill_assisted_by_memory" class="ui-pill ui-pill-success">
-            辅助技能匹配
+            {{ bi('辅助技能匹配', 'Memory-assisted skill') }}
           </span>
           <span v-if="memoryCtx.summary_covered_count" class="ui-pill ui-pill-neutral">
-            已压缩较早 {{ memoryCtx.summary_covered_count }} 轮（{{ memoryCtx.summary_bytes }} B）
+            {{ bi(`已压缩较早 ${memoryCtx.summary_covered_count} 轮（${memoryCtx.summary_bytes} B）`, `Summarized ${memoryCtx.summary_covered_count} turn(s) (${memoryCtx.summary_bytes} B)`) }}
           </span>
           <span
             v-for="reason in memoryCtx.degraded_reasons || []"
@@ -286,11 +290,11 @@ const hasErrorSpan = computed(() =>
             {{ degradedReasonLabel(reason) }}
           </span>
           <RouterLink v-if="memoryCtx.memory_count" class="turn-trace-price-link" to="/settings?section=memory">
-            查看记忆摘要 →
+            {{ bi('查看记忆摘要 →', 'View Memory →') }}
           </RouterLink>
         </div>
         <div v-if="memoryCtx.history_refs?.length" class="turn-trace-history-refs">
-          <span class="small muted">跨会话引用：</span>
+          <span class="small muted">{{ bi('跨会话引用：', 'Cross-chat refs:') }}</span>
           <RouterLink
             v-for="href in memoryCtx.history_refs"
             :key="`${href.conversation_id}:${href.turn_id}`"
@@ -321,9 +325,9 @@ const hasErrorSpan = computed(() =>
           </div>
 
           <div class="turn-trace-span-meta">
-            <span v-if="span.result_count != null">返回 {{ span.result_count }} 项</span>
-            <span v-if="span.truncated" class="ui-pill ui-pill-warning">已截断</span>
-            <span v-if="span.correlation_id">MCP 关联号 <code>{{ span.correlation_id }}</code></span>
+            <span v-if="span.result_count != null">{{ bi(`返回 ${span.result_count} 项`, `${span.result_count} item(s)`) }}</span>
+            <span v-if="span.truncated" class="ui-pill ui-pill-warning">{{ bi('已截断', 'Truncated') }}</span>
+            <span v-if="span.correlation_id">{{ bi('MCP 关联号', 'Correlation ID') }} <code>{{ span.correlation_id }}</code></span>
             <span v-if="span.usage?.usage_source === 'reported'">
               Tokens {{ span.usage.total_tokens ?? `${span.usage.input_tokens ?? '?'}/${span.usage.output_tokens ?? '?'}` }}
             </span>
@@ -341,12 +345,12 @@ const hasErrorSpan = computed(() =>
           </div>
         </li>
       </ol>
-      <p v-else class="small muted" style="margin: 0;">本轮未记录工具或模型阶段。</p>
+      <p v-else class="small muted" style="margin: 0;">{{ bi('本轮未记录工具或模型阶段。', 'No tool or model spans recorded.') }}</p>
     </div>
 
     <div v-else class="turn-trace-body">
       <p class="small muted" style="margin: 0;">
-        该轮次的运行追踪记录未能保存或已超出保留窗口，原始回答与查询结果不受影响。
+        {{ bi('该轮次的运行追踪记录未能保存或已超出保留窗口，原始回答与查询结果不受影响。', 'Trace unavailable or pruned beyond retention; answers and query results remain unaffected.') }}
       </p>
     </div>
   </details>

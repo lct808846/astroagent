@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+    "/api/v1/admin/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Applications */
+        get: operations["list_applications_api_v1_admin_applications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/applications/{application_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Application */
+        post: operations["review_application_api_v1_admin_applications__application_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -391,7 +425,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete User */
+        delete: operations["delete_user_api_v1_admin_users__user_id__delete"];
         options?: never;
         head?: never;
         /** Update User */
@@ -501,6 +536,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/application-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Application Status */
+        get: operations["get_application_status_api_v1_auth_application_status_get"];
+        put?: never;
+        /** Lookup Application Status */
+        post: operations["lookup_application_status_api_v1_auth_application_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/avatar": {
         parameters: {
             query?: never;
@@ -569,6 +622,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/delete-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete Account */
+        post: operations["delete_account_api_v1_auth_delete_account_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -631,23 +701,6 @@ export interface paths {
         put?: never;
         /** Update Profile */
         post: operations["update_profile_api_v1_auth_profile_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/reauthenticate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reauthenticate */
-        post: operations["reauthenticate_api_v1_auth_reauthenticate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1772,6 +1825,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/literature/import/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Import */
+        post: operations["confirm_import_api_v1_literature_import_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Import */
+        post: operations["preview_import_api_v1_literature_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/literature/items": {
         parameters: {
             query?: never;
@@ -1940,6 +2027,601 @@ export interface paths {
         get: operations["catalog_api_v1_models_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Papers */
+        get: operations["list_papers_api_v1_papers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/from-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Paper From Template */
+        post: operations["create_paper_from_template_api_v1_papers_from_template_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/handoff/create-from-research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Paper From Research */
+        post: operations["create_paper_from_research_api_v1_papers_handoff_create_from_research_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Paper Zip */
+        post: operations["import_paper_zip_api_v1_papers_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/import/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect Paper Zip */
+        post: operations["inspect_paper_zip_api_v1_papers_import_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/invitations/{invitation_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Invitation */
+        post: operations["accept_invitation_api_v1_papers_invitations__invitation_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/invitations/{invitation_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline Invitation */
+        post: operations["decline_invitation_api_v1_papers_invitations__invitation_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Paper Detail */
+        get: operations["get_paper_detail_api_v1_papers__paper_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Paper */
+        delete: operations["delete_paper_api_v1_papers__paper_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Paper */
+        patch: operations["update_paper_api_v1_papers__paper_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/ai/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stream Paper Ai Turn */
+        post: operations["stream_paper_ai_turn_api_v1_papers__paper_id__ai_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/ai/thread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Paper Ai Thread */
+        get: operations["get_paper_ai_thread_api_v1_papers__paper_id__ai_thread_get"];
+        put?: never;
+        post?: never;
+        /** Clear Paper Ai Thread */
+        delete: operations["clear_paper_ai_thread_api_v1_papers__paper_id__ai_thread_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Comments */
+        get: operations["list_comments_api_v1_papers__paper_id__comments_get"];
+        put?: never;
+        /** Create Comment */
+        post: operations["create_comment_api_v1_papers__paper_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/comments/{comment_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Suggestion */
+        post: operations["decide_suggestion_api_v1_papers__paper_id__comments__comment_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/comments/{comment_id}/history-anchor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Comment History Anchor */
+        get: operations["get_comment_history_anchor_api_v1_papers__paper_id__comments__comment_id__history_anchor_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/comments/{comment_id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Comment Reply */
+        post: operations["add_comment_reply_api_v1_papers__paper_id__comments__comment_id__replies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/comments/{comment_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Comment */
+        post: operations["resolve_comment_api_v1_papers__paper_id__comments__comment_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/compiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Compiles */
+        get: operations["list_compiles_api_v1_papers__paper_id__compiles_get"];
+        put?: never;
+        /** Trigger Compile */
+        post: operations["trigger_compile_api_v1_papers__paper_id__compiles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/compiles/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Compile Detail */
+        get: operations["get_compile_detail_api_v1_papers__paper_id__compiles__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/compiles/{job_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Compile Pdf
+         * @description Downloadable PDF strictly enforcing owner / authorized editor download permission.
+         */
+        get: operations["download_compile_pdf_api_v1_papers__paper_id__compiles__job_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/compiles/{job_id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Compile Pdf
+         * @description Inline PDF preview accessible to all paper members (owner, editor, reviewer).
+         */
+        get: operations["preview_compile_pdf_api_v1_papers__paper_id__compiles__job_id__pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/download/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Source Zip
+         * @description Downloadable source ZIP strictly enforcing owner / authorized editor download permission.
+         */
+        get: operations["download_source_zip_api_v1_papers__paper_id__download_source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Paper File */
+        post: operations["create_paper_file_api_v1_papers__paper_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/files/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Paper File */
+        post: operations["upload_paper_file_api_v1_papers__paper_id__files_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Paper File */
+        get: operations["get_paper_file_api_v1_papers__paper_id__files__file_id__get"];
+        /** Save Paper File */
+        put: operations["save_paper_file_api_v1_papers__paper_id__files__file_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/files/{file_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete Paper File */
+        post: operations["delete_paper_file_api_v1_papers__paper_id__files__file_id__delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/files/{file_id}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Paper File Raw */
+        get: operations["get_paper_file_raw_api_v1_papers__paper_id__files__file_id__raw_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/files/{file_id}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename Paper File */
+        patch: operations["rename_paper_file_api_v1_papers__paper_id__files__file_id__rename_patch"];
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/handoff/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Paper Handoff */
+        post: operations["apply_paper_handoff_api_v1_papers__paper_id__handoff_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invite Member */
+        post: operations["invite_member_api_v1_papers__paper_id__invitations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Invitation */
+        delete: operations["revoke_invitation_api_v1_papers__paper_id__invitations__invitation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/members/{member_user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Member */
+        delete: operations["revoke_member_api_v1_papers__paper_id__members__member_user_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Member */
+        patch: operations["update_member_api_v1_papers__paper_id__members__member_user_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update User State */
+        put: operations["update_user_state_api_v1_papers__paper_id__state_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Versions */
+        get: operations["list_versions_api_v1_papers__paper_id__versions_get"];
+        put?: never;
+        /** Create Version */
+        post: operations["create_version_api_v1_papers__paper_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/versions/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Diff Versions */
+        get: operations["diff_versions_api_v1_papers__paper_id__versions_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/papers/{paper_id}/versions/{version_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Version */
+        post: operations["restore_version_api_v1_papers__paper_id__versions__version_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2286,6 +2968,23 @@ export interface paths {
         };
         /** Snapshots */
         get: operations["snapshots_api_v1_projects__project_id__compute_tasks__task_id__snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/conversation-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Conversation Results */
+        get: operations["conversation_results_api_v1_projects__project_id__conversation_results_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3105,6 +3804,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/tables/{dataset_id}/explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Explore Dataset */
+        post: operations["explore_dataset_api_v1_projects__project_id__tables__dataset_id__explore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/tables/{dataset_id}/explore/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Explore Dataset */
+        post: operations["export_explore_dataset_api_v1_projects__project_id__tables__dataset_id__explore_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/tables/{dataset_id}/export": {
         parameters: {
             query?: never;
@@ -3591,6 +4324,54 @@ export interface components {
             preview_rows?: (string | null)[][];
             run: components["schemas"]["AnalysisRunRecord"];
         };
+        /** ApplicationStatusLookupInput */
+        ApplicationStatusLookupInput: {
+            /** Email */
+            email: string;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+        };
+        /** ApplicationStatusResponse */
+        ApplicationStatusResponse: {
+            /**
+             * Applicant Note
+             * @default
+             */
+            applicant_note: string;
+            /** Application Id */
+            application_id?: string | null;
+            /** Email */
+            email: string;
+            /** Email Verified At */
+            email_verified_at?: string | null;
+            /**
+             * Invite Code
+             * @default
+             */
+            invite_code: string;
+            /**
+             * Review Note
+             * @default
+             */
+            review_note: string;
+            /** Reviewed At */
+            reviewed_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_email" | "pending_review" | "approved" | "rejected";
+            /**
+             * Submitted At
+             * Format: date-time
+             */
+            submitted_at: string;
+            /** Username */
+            username: string;
+        };
         /** ArchivedConversation */
         ArchivedConversation: {
             /** Archived At */
@@ -3661,6 +4442,31 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** Body_import_paper_zip_api_v1_papers_import_post */
+        Body_import_paper_zip_api_v1_papers_import_post: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** File */
+            file: string;
+            /**
+             * Main File
+             * @default
+             */
+            main_file: string;
+            /**
+             * Project Id
+             * @default
+             */
+            project_id: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
         /** Body_inspect_api_v1_catalogs_groups__group_id__inspect_post */
         Body_inspect_api_v1_catalogs_groups__group_id__inspect_post: {
             /** File */
@@ -3668,6 +4474,11 @@ export interface components {
         };
         /** Body_inspect_api_v1_catalogs_inspect_post */
         Body_inspect_api_v1_catalogs_inspect_post: {
+            /** File */
+            file: string;
+        };
+        /** Body_inspect_paper_zip_api_v1_papers_import_inspect_post */
+        Body_inspect_paper_zip_api_v1_papers_import_inspect_post: {
             /** File */
             file: string;
         };
@@ -3720,6 +4531,21 @@ export interface components {
         Body_upload_avatar_api_v1_profile_avatar_post: {
             /** File */
             file: string;
+        };
+        /** Body_upload_paper_file_api_v1_papers__paper_id__files_upload_post */
+        Body_upload_paper_file_api_v1_papers__paper_id__files_upload_post: {
+            /**
+             * Expected Tree Version
+             * @default 1
+             */
+            expected_tree_version: number;
+            /** File */
+            file: string;
+            /**
+             * Path
+             * @default
+             */
+            path: string;
         };
         /** CatalogAssetUpdate */
         CatalogAssetUpdate: {
@@ -3783,6 +4609,8 @@ export interface components {
         };
         /** CatalogCopy */
         CatalogCopy: {
+            /** Conversation Id */
+            conversation_id?: string | null;
             /**
              * Project Id
              * Format: uuid
@@ -4041,6 +4869,8 @@ export interface components {
         };
         /** CatalogMatchCopy */
         CatalogMatchCopy: {
+            /** Conversation Id */
+            conversation_id?: string | null;
             match: components["schemas"]["CatalogMatchRequest"];
             /**
              * Project Id
@@ -4753,6 +5583,8 @@ export interface components {
             memory_receipts?: components["schemas"]["MemorySaveReceipt"][];
             /** Nbody Proposals */
             nbody_proposals?: components["schemas"]["NBodyProposalResult"][];
+            /** Paper Actions */
+            paper_actions?: components["schemas"]["PaperWorkbenchCard"][];
             /** Plot Proposals */
             plot_proposals?: components["schemas"]["PlotProposalResult"][];
             /** Results */
@@ -5118,6 +5950,11 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** DeleteAccountInput */
+        DeleteAccountInput: {
+            /** Confirm Email */
+            confirm_email: string;
+        };
         /** DiscoveredExternalTool */
         DiscoveredExternalTool: {
             /**
@@ -5431,6 +6268,236 @@ export interface components {
             /** Warning */
             warning: string;
         };
+        /** ExploreCategoryFacet */
+        ExploreCategoryFacet: {
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            };
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "number" | "integer" | "identifier" | "text" | "boolean" | "empty";
+            /** Missing */
+            missing: number;
+            /** Name */
+            name: string;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /** Unit */
+            unit?: string | null;
+            /** Values */
+            values?: string[];
+        };
+        /** ExploreCategoryFilter */
+        ExploreCategoryFilter: {
+            /** Column */
+            column: string;
+            /** Values */
+            values: string[];
+        };
+        /** ExploreColumnStat */
+        ExploreColumnStat: {
+            /** Iqr */
+            iqr?: number | null;
+            /** Mad */
+            mad?: number | null;
+            /** Max */
+            max?: number | null;
+            /** Mean */
+            mean?: number | null;
+            /** Median */
+            median?: number | null;
+            /** Min */
+            min?: number | null;
+            /** Missing */
+            missing: number;
+            /** Name */
+            name: string;
+            /** P25 */
+            p25?: number | null;
+            /** P75 */
+            p75?: number | null;
+            /** Range Span */
+            range_span?: number | null;
+            /** Sigma Mad */
+            sigma_mad?: number | null;
+            /** Std */
+            std?: number | null;
+            /** Total */
+            total: number;
+            /** Unit */
+            unit?: string | null;
+            /** Valid */
+            valid: number;
+        };
+        /** ExploreFilterSpec */
+        ExploreFilterSpec: {
+            /** Category Filters */
+            category_filters?: components["schemas"]["ExploreCategoryFilter"][];
+            /**
+             * Exclude Axis Missing
+             * @default false
+             */
+            exclude_axis_missing: boolean;
+            /** Group Column */
+            group_column?: string | null;
+            /** Missing Rules */
+            missing_rules?: components["schemas"]["ExploreMissingRule"][];
+            /** Numeric Ranges */
+            numeric_ranges?: components["schemas"]["ExploreNumericRangeFilter"][];
+            /** Selected Groups */
+            selected_groups?: string[] | null;
+        };
+        /** ExploreGroupItem */
+        ExploreGroupItem: {
+            /** Color Index */
+            color_index: number;
+            /** Count */
+            count: number;
+            /** Label */
+            label: string;
+        };
+        /** ExploreGroupStat */
+        ExploreGroupStat: {
+            /** Columns */
+            columns?: components["schemas"]["ExploreColumnStat"][];
+            /** Count */
+            count: number;
+            /** Group */
+            group: string;
+        };
+        /** ExploreMissingRule */
+        ExploreMissingRule: {
+            /** Column */
+            column: string;
+            /**
+             * Mode
+             * @default not_null
+             * @enum {string}
+             */
+            mode: "not_null" | "is_null";
+        };
+        /** ExploreNumericFacet */
+        ExploreNumericFacet: {
+            /** Max */
+            max?: number | null;
+            /** Min */
+            min?: number | null;
+            /** Missing */
+            missing: number;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit?: string | null;
+            /** Valid */
+            valid: number;
+        };
+        /** ExploreNumericRangeFilter */
+        ExploreNumericRangeFilter: {
+            /** Column */
+            column: string;
+            /** Max Value */
+            max_value?: number | null;
+            /** Min Value */
+            min_value?: number | null;
+        };
+        /** ExplorePlotPayload */
+        ExplorePlotPayload: {
+            /** Axis Missing Rows */
+            axis_missing_rows: number;
+            /**
+             * Bins
+             * @default 20
+             */
+            bins: number;
+            /** Color Col */
+            color_col?: string | null;
+            /** Color Unit */
+            color_unit?: string | null;
+            /** Color Values */
+            color_values?: (number | null)[] | null;
+            /**
+             * Downsampled
+             * @default false
+             */
+            downsampled: boolean;
+            /** Group Col */
+            group_col?: string | null;
+            /** Group Indices */
+            group_indices?: number[] | null;
+            /** Groups */
+            groups?: components["schemas"]["ExploreGroupItem"][];
+            /** Has Valid 3D */
+            has_valid_3d: boolean;
+            /**
+             * Invert Y
+             * @default false
+             */
+            invert_y: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "3d_scatter" | "3d_trajectory" | "2d_scatter" | "2d_line" | "2d_hist";
+            /** Order Col */
+            order_col?: string | null;
+            /** Plotted Rows */
+            plotted_rows: number;
+            /** Rendered Points */
+            rendered_points: number;
+            /** Row Indices */
+            row_indices?: number[];
+            /** X */
+            x?: number[];
+            /** X Col */
+            x_col?: string | null;
+            /** X Unit */
+            x_unit?: string | null;
+            /** Y */
+            y?: number[];
+            /** Y Col */
+            y_col?: string | null;
+            /** Y Unit */
+            y_unit?: string | null;
+            /** Z */
+            z?: number[] | null;
+            /** Z Col */
+            z_col?: string | null;
+            /** Z Unit */
+            z_unit?: string | null;
+        };
+        /** ExploreProvenance */
+        ExploreProvenance: {
+            /** Coordinate Frame */
+            coordinate_frame?: string | null;
+            /** Data Sha256 */
+            data_sha256: string;
+            /** Dataset Id */
+            dataset_id: string;
+            /** Dataset Name */
+            dataset_name: string;
+            /** Filter Summary */
+            filter_summary?: string[];
+            /** Generated At */
+            generated_at: string;
+            /** Ref Epoch */
+            ref_epoch?: string | null;
+            /** Software */
+            software?: {
+                [key: string]: string;
+            };
+            /** Source */
+            source: string;
+            /** Statistical Basis */
+            statistical_basis: string;
+            /** Warnings */
+            warnings?: string[];
+        };
         /** ExportCatalogCondition */
         ExportCatalogCondition: {
             /** Column */
@@ -5603,6 +6670,8 @@ export interface components {
             memory_receipts?: components["schemas"]["ExportMemorySaveReceipt"][];
             /** Nbody Proposals */
             nbody_proposals?: components["schemas"]["ExportNBodyProposalResult"][];
+            /** Paper Actions */
+            paper_actions?: components["schemas"]["ExportPaperWorkbenchCard"][];
             /** Plot Proposals */
             plot_proposals?: components["schemas"]["ExportPlotProposalResult"][];
             /** Results */
@@ -5992,7 +7061,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "added" | "already_saved" | "rejected" | "unverified";
+            status: "added" | "already_saved" | "updated" | "rejected" | "unverified";
             /** Title */
             title: string | null;
             /** Year */
@@ -6206,6 +7275,68 @@ export interface components {
             title: string | null;
             /** Year */
             year: number | null;
+        };
+        /** ExportPaperWorkbenchCard */
+        ExportPaperWorkbenchCard: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "sync_bibtex" | "insert_latex_draft" | "attach_plot_figure" | "post_review_note" | "create_paper_from_research";
+            /** Bibtex Entries */
+            bibtex_entries: string;
+            /** Comment Body */
+            comment_body: string;
+            /**
+             * Comment Kind
+             * @enum {string}
+             */
+            comment_kind: "comment" | "suggestion";
+            /** Figure Caption */
+            figure_caption: string;
+            /** Figure Label */
+            figure_label: string;
+            /** Figure Target Path */
+            figure_target_path: string;
+            /**
+             * Insert Mode
+             * @enum {string}
+             */
+            insert_mode: "append" | "before_end_document" | "review_suggestion";
+            /** Latex Snippet */
+            latex_snippet: string;
+            /** New Paper Description */
+            new_paper_description: string;
+            /** New Paper Title */
+            new_paper_title: string;
+            /** Paper Id */
+            paper_id: string | null;
+            /** Paper Title */
+            paper_title: string | null;
+            /**
+             * Plot File Name
+             * @enum {string}
+             */
+            plot_file_name: "figure.pdf" | "figure.png";
+            /** Plot Project Id */
+            plot_project_id: string | null;
+            /** Plot Run Id */
+            plot_run_id: string | null;
+            /** Quote Text */
+            quote_text: string;
+            /** Source Notes */
+            source_notes: string[];
+            /** Summary */
+            summary: string;
+            /** Target File */
+            target_file: string;
+            /**
+             * Template Key
+             * @enum {string}
+             */
+            template_key: "aa" | "zh_astro";
+            /** Title */
+            title: string;
         };
         /** ExportPlotProposalResult */
         ExportPlotProposalResult: {
@@ -7405,6 +8536,152 @@ export interface components {
              */
             type: "conversation_turn" | "snapshot" | "workflow_run";
         };
+        /** LiteratureDuplicateMatch */
+        LiteratureDuplicateMatch: {
+            /** Conflicts */
+            conflicts?: components["schemas"]["LiteratureFieldConflict"][];
+            existing_item: components["schemas"]["LiteratureItem"];
+            /**
+             * Match Kind
+             * @enum {string}
+             */
+            match_kind: "exact_bibcode" | "exact_doi" | "suspected_title_year";
+            /** Summary */
+            summary: string;
+        };
+        /** LiteratureFieldConflict */
+        LiteratureFieldConflict: {
+            /** Existing Value */
+            existing_value: string;
+            /** Field */
+            field: string;
+            /** Incoming Value */
+            incoming_value: string;
+            /** Label */
+            label: string;
+        };
+        /** LiteratureImportCandidate */
+        LiteratureImportCandidate: {
+            /** Abstract */
+            abstract?: string | null;
+            /** Authors */
+            authors?: string[];
+            /** Bibcode */
+            bibcode?: string | null;
+            /** Citation Count */
+            citation_count?: number | null;
+            /** Doi */
+            doi?: string[];
+            /** Doi Urls */
+            doi_urls?: string[];
+            /** Import Identifier */
+            import_identifier?: string | null;
+            /**
+             * Import Source
+             * @enum {string}
+             */
+            import_source: "manual_bibcode" | "manual_doi" | "manual_form";
+            /**
+             * Provider
+             * @default ADS
+             * @enum {string}
+             */
+            provider: "ADS" | "manual";
+            /** Publication */
+            publication?: string | null;
+            source?: components["schemas"]["Source"] | null;
+            /** Title */
+            title?: string | null;
+            /** Year */
+            year?: number | null;
+        };
+        /** LiteratureImportConfirmRequest */
+        LiteratureImportConfirmRequest: {
+            candidate: components["schemas"]["LiteratureImportCandidate"];
+            /** Client Request Id */
+            client_request_id: string;
+            /**
+             * Duplicate Resolution
+             * @default skip
+             * @enum {string}
+             */
+            duplicate_resolution: "skip" | "update_metadata" | "save_as_new";
+            /** Existing Item Id */
+            existing_item_id?: string | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Import Identifier */
+            import_identifier?: string | null;
+            /**
+             * Import Source
+             * @enum {string}
+             */
+            import_source: "manual_bibcode" | "manual_doi" | "manual_form";
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "identifier" | "manual";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Tags */
+            tags?: string[];
+        };
+        /** LiteratureImportPreviewRequest */
+        LiteratureImportPreviewRequest: {
+            /** Abstract */
+            abstract?: string | null;
+            /** Authors */
+            authors?: string[];
+            /** Bibcode */
+            bibcode?: string | null;
+            /** Doi */
+            doi?: string | null;
+            /** Identifier */
+            identifier?: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "identifier" | "manual";
+            /** Publication */
+            publication?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Year */
+            year?: number | null;
+        };
+        /** LiteratureImportPreviewResponse */
+        LiteratureImportPreviewResponse: {
+            /**
+             * Allow Manual Fallback
+             * @default false
+             */
+            allow_manual_fallback: boolean;
+            candidate?: components["schemas"]["LiteratureImportCandidate"] | null;
+            /** Detected Kind */
+            detected_kind?: ("bibcode" | "doi") | null;
+            duplicate?: components["schemas"]["LiteratureDuplicateMatch"] | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Message */
+            message?: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "identifier" | "manual";
+            /** Normalized Identifier */
+            normalized_identifier?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "not_found" | "lookup_error";
+        };
         /** LiteratureItem */
         LiteratureItem: {
             /** Abstract */
@@ -7434,9 +8711,9 @@ export interface components {
             /**
              * Provider
              * @default ADS
-             * @constant
+             * @enum {string}
              */
-            provider: "ADS";
+            provider: "ADS" | "manual";
             /** Publication */
             publication?: string | null;
             /**
@@ -7444,7 +8721,7 @@ export interface components {
              * @default 1
              */
             revision: number;
-            source: components["schemas"]["Source"];
+            source?: components["schemas"]["Source"] | null;
             /** Tags */
             tags?: string[];
             /** Title */
@@ -7576,7 +8853,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "added" | "already_saved" | "rejected" | "unverified";
+            status: "added" | "already_saved" | "updated" | "rejected" | "unverified";
             /** Title */
             title?: string | null;
             /** Year */
@@ -7628,6 +8905,10 @@ export interface components {
             batch_index?: number | null;
             /** Conversation Id */
             conversation_id?: string | null;
+            /** Import Identifier */
+            import_identifier?: string | null;
+            /** Import Source */
+            import_source?: ("conversation_manual" | "conversation_agent" | "project_snapshot" | "manual_bibcode" | "manual_doi" | "manual_form") | null;
             /** Paper Index */
             paper_index?: number | null;
             /** Project Id */
@@ -8164,6 +9445,11 @@ export interface components {
             /** Output Tokens */
             output_tokens?: number | null;
             /**
+             * Paper Calls
+             * @default 0
+             */
+            paper_calls: number;
+            /**
              * Plot Calls
              * @default 0
              */
@@ -8291,6 +9577,579 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
+        /** PaperAiAction */
+        PaperAiAction: {
+            /**
+             * Applied
+             * @default false
+             */
+            applied: boolean;
+            /** Applied Mode */
+            applied_mode?: string | null;
+            /**
+             * Bibtex Entries
+             * @default
+             */
+            bibtex_entries: string;
+            /**
+             * Comment Body
+             * @default
+             */
+            comment_body: string;
+            /** End Line */
+            end_line?: number | null;
+            /** File Path */
+            file_path: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rewrite_suggestion" | "insert_snippet" | "append_bibtex" | "create_review_comment";
+            /**
+             * Quote Text
+             * @default
+             */
+            quote_text: string;
+            /**
+             * Rationale
+             * @default
+             */
+            rationale: string;
+            /**
+             * Snippet
+             * @default
+             */
+            snippet: string;
+            /** Start Line */
+            start_line?: number | null;
+            /**
+             * Suggested Text
+             * @default
+             */
+            suggested_text: string;
+            /** Title */
+            title: string;
+        };
+        /** PaperAiChatRequest */
+        PaperAiChatRequest: {
+            /** Active File Content */
+            active_file_content?: string | null;
+            /** Active File Path */
+            active_file_path?: string | null;
+            /**
+             * Allow External Search
+             * @default true
+             */
+            allow_external_search: boolean;
+            /**
+             * Edit Preference
+             * @default review_first
+             * @enum {string}
+             */
+            edit_preference: "review_first" | "direct_first";
+            /**
+             * Language Pref
+             * @default auto
+             * @enum {string}
+             */
+            language_pref: "auto" | "zh" | "en_academic";
+            /** Message */
+            message: string;
+            /** Model */
+            model?: string | null;
+            selection?: components["schemas"]["PaperAiSelectionContext"] | null;
+        };
+        /** PaperAiMessage */
+        PaperAiMessage: {
+            /** Actions */
+            actions?: components["schemas"]["PaperAiAction"][];
+            /** Content */
+            content: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Model */
+            model?: string | null;
+            /** Model Label */
+            model_label?: string | null;
+            /** Model Usage */
+            model_usage?: {
+                [key: string]: number;
+            } | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            selection?: components["schemas"]["PaperAiSelectionContext"] | null;
+            /** Tool Traces */
+            tool_traces?: components["schemas"]["PaperAiToolTrace"][];
+        };
+        /** PaperAiSelectionContext */
+        PaperAiSelectionContext: {
+            /** End Line */
+            end_line: number;
+            /** End Offset */
+            end_offset?: number | null;
+            /** File Path */
+            file_path: string;
+            /**
+             * Prefix Context
+             * @default
+             */
+            prefix_context: string;
+            /** Quote Text */
+            quote_text: string;
+            /** Start Line */
+            start_line: number;
+            /** Start Offset */
+            start_offset?: number | null;
+            /**
+             * Suffix Context
+             * @default
+             */
+            suffix_context: string;
+        };
+        /** PaperAiThreadResponse */
+        PaperAiThreadResponse: {
+            /** Last Model */
+            last_model?: string | null;
+            /** Messages */
+            messages?: components["schemas"]["PaperAiMessage"][];
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** PaperAiToolTrace */
+        PaperAiToolTrace: {
+            /** Label */
+            label: string;
+            /**
+             * Status
+             * @default ok
+             * @enum {string}
+             */
+            status: "ok" | "error";
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Tool */
+            tool: string;
+        };
+        /** PaperCommentCreateRequest */
+        PaperCommentCreateRequest: {
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /** End Line */
+            end_line: number;
+            /** End Offset */
+            end_offset: number;
+            /** File Path */
+            file_path: string;
+            /**
+             * Kind
+             * @default comment
+             * @enum {string}
+             */
+            kind: "comment" | "suggestion";
+            /**
+             * Prefix Context
+             * @default
+             */
+            prefix_context: string;
+            /** Quote Text */
+            quote_text: string;
+            /** Start Line */
+            start_line: number;
+            /** Start Offset */
+            start_offset: number;
+            /**
+             * Suffix Context
+             * @default
+             */
+            suffix_context: string;
+            /** Suggested Text */
+            suggested_text?: string | null;
+        };
+        /** PaperCommentHistoryAnchor */
+        PaperCommentHistoryAnchor: {
+            /**
+             * Base Version Id
+             * Format: uuid
+             */
+            base_version_id: string;
+            /** Base Version Number */
+            base_version_number: number;
+            /**
+             * Comment Id
+             * Format: uuid
+             */
+            comment_id: string;
+            /** End Line */
+            end_line: number;
+            /** Excerpt End Line */
+            excerpt_end_line: number;
+            /** Excerpt Start Line */
+            excerpt_start_line: number;
+            /** File Path */
+            file_path: string;
+            /** Quote Text */
+            quote_text: string;
+            /** Start Line */
+            start_line: number;
+            /** Surrounding Excerpt */
+            surrounding_excerpt: string;
+        };
+        /** PaperCommentItem */
+        PaperCommentItem: {
+            /**
+             * Anchor State
+             * @default exact
+             * @enum {string}
+             */
+            anchor_state: "exact" | "shifted" | "detached";
+            /** Applied Version Id */
+            applied_version_id?: string | null;
+            /** Applied Version Number */
+            applied_version_number?: number | null;
+            /**
+             * Author Avatar Url
+             * @default
+             */
+            author_avatar_url: string;
+            /** Author Email */
+            author_email: string;
+            /** Author Id */
+            author_id: string;
+            /** Author Name */
+            author_name: string;
+            /**
+             * Base Version Id
+             * Format: uuid
+             */
+            base_version_id: string;
+            /** Base Version Number */
+            base_version_number: number;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** End Line */
+            end_line: number;
+            /** End Offset */
+            end_offset: number;
+            /** File Id */
+            file_id?: string | null;
+            /** File Path */
+            file_path: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "comment" | "suggestion";
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /**
+             * Prefix Context
+             * @default
+             */
+            prefix_context: string;
+            /** Quote Text */
+            quote_text: string;
+            /** Replies */
+            replies?: components["schemas"]["PaperCommentReply"][];
+            /** Resolved At */
+            resolved_at?: string | null;
+            /** Resolved By */
+            resolved_by?: string | null;
+            /** Resolved By Name */
+            resolved_by_name?: string | null;
+            /** Resolved End Line */
+            resolved_end_line?: number | null;
+            /** Resolved End Offset */
+            resolved_end_offset?: number | null;
+            /** Resolved Start Line */
+            resolved_start_line?: number | null;
+            /** Resolved Start Offset */
+            resolved_start_offset?: number | null;
+            /** Start Line */
+            start_line: number;
+            /** Start Offset */
+            start_offset: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved" | "accepted" | "rejected";
+            /**
+             * Suffix Context
+             * @default
+             */
+            suffix_context: string;
+            /** Suggested Text */
+            suggested_text?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** PaperCommentReply */
+        PaperCommentReply: {
+            /**
+             * Author Avatar Url
+             * @default
+             */
+            author_avatar_url: string;
+            /** Author Email */
+            author_email: string;
+            /** Author Id */
+            author_id: string;
+            /** Author Name */
+            author_name: string;
+            /** Body */
+            body: string;
+            /**
+             * Comment Id
+             * Format: uuid
+             */
+            comment_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
+        /** PaperCommentReplyRequest */
+        PaperCommentReplyRequest: {
+            /** Body */
+            body: string;
+        };
+        /** PaperCommentResolveRequest */
+        PaperCommentResolveRequest: {
+            /** Resolved */
+            resolved: boolean;
+        };
+        /** PaperCompileDiagnostic */
+        PaperCompileDiagnostic: {
+            /** Code */
+            code: string;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** File */
+            file: string;
+            /** Line */
+            line?: number | null;
+            /** Message */
+            message: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "error" | "warning";
+        };
+        /** PaperCompileJobDetail */
+        PaperCompileJobDetail: {
+            /** Compiler Meta */
+            compiler_meta?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diagnostics */
+            diagnostics?: components["schemas"]["PaperCompileDiagnostic"][];
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /**
+             * Engine
+             * @default xelatex
+             * @constant
+             */
+            engine: "xelatex";
+            /**
+             * Error Summary
+             * @default
+             */
+            error_summary: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Has Pdf
+             * @default false
+             */
+            has_pdf: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Log Text
+             * @default
+             */
+            log_text: string;
+            /** Main File */
+            main_file: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Pdf Sha256 */
+            pdf_sha256?: string | null;
+            /** Pdf Size Bytes */
+            pdf_size_bytes?: number | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "timeout";
+            /** Triggered By */
+            triggered_by: string;
+            /** Triggered By Name */
+            triggered_by_name: string;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+            /** Version Number */
+            version_number: number;
+        };
+        /** PaperCompileJobSummary */
+        PaperCompileJobSummary: {
+            /** Compiler Meta */
+            compiler_meta?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Diagnostics */
+            diagnostics?: components["schemas"]["PaperCompileDiagnostic"][];
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /**
+             * Engine
+             * @default xelatex
+             * @constant
+             */
+            engine: "xelatex";
+            /**
+             * Error Summary
+             * @default
+             */
+            error_summary: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Has Pdf
+             * @default false
+             */
+            has_pdf: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Main File */
+            main_file: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Pdf Sha256 */
+            pdf_sha256?: string | null;
+            /** Pdf Size Bytes */
+            pdf_size_bytes?: number | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "timeout";
+            /** Triggered By */
+            triggered_by: string;
+            /** Triggered By Name */
+            triggered_by_name: string;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+            /** Version Number */
+            version_number: number;
+        };
+        /** PaperCompileTriggerRequest */
+        PaperCompileTriggerRequest: {
+            /** Main File */
+            main_file?: string | null;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
+        };
+        /** PaperCreateFromTemplateRequest */
+        PaperCreateFromTemplateRequest: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Project Id */
+            project_id?: string | null;
+            /**
+             * Template Key
+             * @default aa
+             */
+            template_key: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
         /** PaperData */
         PaperData: {
             /** Abstract */
@@ -8310,6 +10169,792 @@ export interface components {
             title?: string | null;
             /** Year */
             year?: number | null;
+        };
+        /** PaperDetail */
+        PaperDetail: {
+            /**
+             * Compiler Ready
+             * @default false
+             */
+            compiler_ready: boolean;
+            current_version?: components["schemas"]["PaperVersionSummary"] | null;
+            /** Files */
+            files: components["schemas"]["PaperFileEntry"][];
+            /** Invitations */
+            invitations?: components["schemas"]["PaperInvitationSummary"][];
+            /** Last Opened File Path */
+            last_opened_file_path?: string | null;
+            last_successful_compile?: components["schemas"]["PaperCompileJobSummary"] | null;
+            latest_compile?: components["schemas"]["PaperCompileJobSummary"] | null;
+            /** Members */
+            members: components["schemas"]["PaperMemberSummary"][];
+            paper: components["schemas"]["PaperSummary"];
+        };
+        /** PaperFileContent */
+        PaperFileContent: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "binary";
+            /** Mime Type */
+            mime_type: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Text Content */
+            text_content?: string | null;
+            /** Tree Version */
+            tree_version: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by?: string | null;
+            /**
+             * Yjs Seq
+             * @default 0
+             */
+            yjs_seq: number;
+        };
+        /** PaperFileCreateRequest */
+        PaperFileCreateRequest: {
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /** Expected Tree Version */
+            expected_tree_version: number;
+            /** Path */
+            path: string;
+        };
+        /** PaperFileDeleteRequest */
+        PaperFileDeleteRequest: {
+            /** Expected Tree Version */
+            expected_tree_version: number;
+        };
+        /** PaperFileEntry */
+        PaperFileEntry: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Main
+             * @default false
+             */
+            is_main: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "binary";
+            /** Mime Type */
+            mime_type: string;
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by?: string | null;
+        };
+        /** PaperFileMutationResponse */
+        PaperFileMutationResponse: {
+            affected_file?: components["schemas"]["PaperFileEntry"] | null;
+            /** Files */
+            files: components["schemas"]["PaperFileEntry"][];
+            paper: components["schemas"]["PaperSummary"];
+        };
+        /** PaperFileRenameRequest */
+        PaperFileRenameRequest: {
+            /** Expected Tree Version */
+            expected_tree_version: number;
+            /** New Path */
+            new_path: string;
+        };
+        /** PaperFileSaveRequest */
+        PaperFileSaveRequest: {
+            /** Content */
+            content: string;
+            /** Expected Sha256 */
+            expected_sha256?: string | null;
+        };
+        /** PaperHandoffApplyRequest */
+        PaperHandoffApplyRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "sync_bibtex" | "insert_latex_draft" | "attach_plot_figure" | "post_review_note";
+            /** Ai Action Id */
+            ai_action_id?: string | null;
+            /** Ai Applied Mode */
+            ai_applied_mode?: string | null;
+            /**
+             * Bibtex Entries
+             * @default
+             */
+            bibtex_entries: string;
+            /**
+             * Comment Body
+             * @default
+             */
+            comment_body: string;
+            /**
+             * Comment Kind
+             * @default comment
+             * @enum {string}
+             */
+            comment_kind: "comment" | "suggestion";
+            /**
+             * Figure Caption
+             * @default
+             */
+            figure_caption: string;
+            /**
+             * Figure Label
+             * @default
+             */
+            figure_label: string;
+            /**
+             * Figure Target Path
+             * @default
+             */
+            figure_target_path: string;
+            /**
+             * Insert Mode
+             * @default before_end_document
+             * @enum {string}
+             */
+            insert_mode: "append" | "before_end_document" | "review_suggestion";
+            /**
+             * Latex Snippet
+             * @default
+             */
+            latex_snippet: string;
+            /**
+             * Plot File Name
+             * @default figure.pdf
+             * @enum {string}
+             */
+            plot_file_name: "figure.pdf" | "figure.png";
+            /** Plot Project Id */
+            plot_project_id?: string | null;
+            /** Plot Run Id */
+            plot_run_id?: string | null;
+            /**
+             * Quote Text
+             * @default
+             */
+            quote_text: string;
+            /**
+             * Target File
+             * @default main.tex
+             */
+            target_file: string;
+        };
+        /** PaperHandoffApplyResponse */
+        PaperHandoffApplyResponse: {
+            /** Action */
+            action: string;
+            /** Added Keys */
+            added_keys?: string[];
+            /** Comment Id */
+            comment_id?: string | null;
+            /** Message */
+            message: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Paper Title */
+            paper_title: string;
+            /** Skipped Keys */
+            skipped_keys?: string[];
+            /**
+             * Status
+             * @default applied
+             * @constant
+             */
+            status: "applied";
+            /** Target File */
+            target_file: string;
+            /** Tree Version */
+            tree_version?: number | null;
+            /** Uploaded Figure Path */
+            uploaded_figure_path?: string | null;
+        };
+        /** PaperHandoffCreateRequest */
+        PaperHandoffCreateRequest: {
+            /**
+             * Bibtex Entries
+             * @default
+             */
+            bibtex_entries: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Figure Caption
+             * @default
+             */
+            figure_caption: string;
+            /**
+             * Figure Label
+             * @default
+             */
+            figure_label: string;
+            /**
+             * Figure Target Path
+             * @default
+             */
+            figure_target_path: string;
+            /**
+             * Latex Snippet
+             * @default
+             */
+            latex_snippet: string;
+            /**
+             * Plot File Name
+             * @default figure.pdf
+             * @enum {string}
+             */
+            plot_file_name: "figure.pdf" | "figure.png";
+            /** Plot Project Id */
+            plot_project_id?: string | null;
+            /** Plot Run Id */
+            plot_run_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /**
+             * Template Key
+             * @default aa
+             * @enum {string}
+             */
+            template_key: "aa" | "zh_astro";
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /** PaperImportInspectEntry */
+        PaperImportInspectEntry: {
+            /**
+             * Candidate Score
+             * @default 0
+             */
+            candidate_score: number;
+            /**
+             * Has Begin Document
+             * @default false
+             */
+            has_begin_document: boolean;
+            /**
+             * Has Documentclass
+             * @default false
+             */
+            has_documentclass: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "binary";
+            /** Mime Type */
+            mime_type: string;
+            /** Path */
+            path: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /** PaperImportInspectResponse */
+        PaperImportInspectResponse: {
+            /** Candidate Main Files */
+            candidate_main_files: string[];
+            /** Entries */
+            entries: components["schemas"]["PaperImportInspectEntry"][];
+            /** Recommended Main File */
+            recommended_main_file: string;
+            /** Suggested Title */
+            suggested_title: string;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Total Files */
+            total_files: number;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** PaperInvitationSummary */
+        PaperInvitationSummary: {
+            /** Can Download */
+            can_download: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invitee Email */
+            invitee_email: string;
+            /** Invitee Id */
+            invitee_id: string;
+            /** Invitee Name */
+            invitee_name: string;
+            /** Inviter Email */
+            inviter_email: string;
+            /** Inviter Id */
+            inviter_id: string;
+            /** Inviter Name */
+            inviter_name: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Paper Title */
+            paper_title: string;
+            /** Responded At */
+            responded_at?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "editor" | "reviewer";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "declined" | "revoked";
+        };
+        /** PaperInviteCreateRequest */
+        PaperInviteCreateRequest: {
+            /** Account */
+            account: string;
+            /**
+             * Can Download
+             * @default false
+             */
+            can_download: boolean;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Role
+             * @default reviewer
+             * @enum {string}
+             */
+            role: "editor" | "reviewer";
+        };
+        /** PaperListResponse */
+        PaperListResponse: {
+            /** Compiler Ready */
+            compiler_ready: boolean;
+            /** Papers */
+            papers: components["schemas"]["PaperSummary"][];
+            /** Pending Invitations */
+            pending_invitations: components["schemas"]["PaperInvitationSummary"][];
+            /** Templates */
+            templates: components["schemas"]["PaperTemplateInfo"][];
+        };
+        /** PaperMemberSummary */
+        PaperMemberSummary: {
+            /**
+             * Avatar Url
+             * @default
+             */
+            avatar_url: string;
+            /** Can Download */
+            can_download: boolean;
+            /** Email */
+            email: string;
+            /**
+             * Joined At
+             * Format: date-time
+             */
+            joined_at: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "editor" | "reviewer";
+            /** User Id */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
+        /** PaperMemberUpdateRequest */
+        PaperMemberUpdateRequest: {
+            /** Can Download */
+            can_download?: boolean | null;
+            /** Role */
+            role?: ("editor" | "reviewer") | null;
+        };
+        /** PaperSuggestionDecisionRequest */
+        PaperSuggestionDecisionRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accept" | "reject";
+            /**
+             * Force Replace
+             * @default false
+             */
+            force_replace: boolean;
+            /** Manual End Offset */
+            manual_end_offset?: number | null;
+            /** Manual Start Offset */
+            manual_start_offset?: number | null;
+        };
+        /** PaperSummary */
+        PaperSummary: {
+            /** Can Download */
+            can_download: boolean;
+            /**
+             * Compiler
+             * @default xelatex
+             * @constant
+             */
+            compiler: "xelatex";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Current Version Number
+             * @default 1
+             */
+            current_version_number: number;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Successful Compile Id */
+            last_successful_compile_id?: string | null;
+            /** Last Successful Version Number */
+            last_successful_version_number?: number | null;
+            /** Main File */
+            main_file: string;
+            /**
+             * Member Count
+             * @default 1
+             */
+            member_count: number;
+            /**
+             * Open Comment Count
+             * @default 0
+             */
+            open_comment_count: number;
+            /** Owner Id */
+            owner_id: string;
+            /** Owner Name */
+            owner_name: string;
+            /** Owner Project Id */
+            owner_project_id?: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "editor" | "reviewer";
+            /**
+             * Template Key
+             * @default
+             */
+            template_key: string;
+            /** Title */
+            title: string;
+            /** Tree Version */
+            tree_version: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** PaperTemplateInfo */
+        PaperTemplateInfo: {
+            /** Badge */
+            badge: string;
+            /** Description */
+            description: string;
+            /** Description En */
+            description_en: string;
+            /**
+             * Engine
+             * @default xelatex
+             * @constant
+             */
+            engine: "xelatex";
+            /** Files */
+            files: string[];
+            /** Key */
+            key: string;
+            /** Main File */
+            main_file: string;
+            /** Name */
+            name: string;
+            /** Name En */
+            name_en: string;
+        };
+        /** PaperUpdateRequest */
+        PaperUpdateRequest: {
+            /** Description */
+            description?: string | null;
+            /** Expected Tree Version */
+            expected_tree_version?: number | null;
+            /** Main File */
+            main_file?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** PaperUserStateUpdateRequest */
+        PaperUserStateUpdateRequest: {
+            /** Last File Path */
+            last_file_path: string;
+        };
+        /** PaperVersionCreateRequest */
+        PaperVersionCreateRequest: {
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+        };
+        /** PaperVersionDiffResponse */
+        PaperVersionDiffResponse: {
+            /** Files */
+            files: components["schemas"]["PaperVersionFileDiff"][];
+            from_version: components["schemas"]["PaperVersionSummary"];
+            to_version: components["schemas"]["PaperVersionSummary"];
+        };
+        /** PaperVersionFileDiff */
+        PaperVersionFileDiff: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "text" | "binary";
+            /** New Size Bytes */
+            new_size_bytes?: number | null;
+            /** New Text */
+            new_text?: string | null;
+            /** Old Size Bytes */
+            old_size_bytes?: number | null;
+            /** Old Text */
+            old_text?: string | null;
+            /** Path */
+            path: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "added" | "removed" | "modified" | "unchanged";
+            /**
+             * Unified Diff
+             * @default
+             */
+            unified_diff: string;
+        };
+        /** PaperVersionRestoreRequest */
+        PaperVersionRestoreRequest: {
+            /** Expected Tree Version */
+            expected_tree_version?: number | null;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+        };
+        /** PaperVersionSummary */
+        PaperVersionSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Created By Name */
+            created_by_name: string;
+            /**
+             * File Count
+             * @default 0
+             */
+            file_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /** Main File */
+            main_file: string;
+            /**
+             * Paper Id
+             * Format: uuid
+             */
+            paper_id: string;
+            /** Parent Version Id */
+            parent_version_id?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "init" | "import" | "manual" | "compile" | "restore" | "suggestion";
+            /** Tree Sha256 */
+            tree_sha256: string;
+            /** Tree Version */
+            tree_version: number;
+            /** Version Number */
+            version_number: number;
+        };
+        /** PaperWorkbenchCard */
+        PaperWorkbenchCard: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "sync_bibtex" | "insert_latex_draft" | "attach_plot_figure" | "post_review_note" | "create_paper_from_research";
+            /**
+             * Bibtex Entries
+             * @default
+             */
+            bibtex_entries: string;
+            /**
+             * Comment Body
+             * @default
+             */
+            comment_body: string;
+            /**
+             * Comment Kind
+             * @default comment
+             * @enum {string}
+             */
+            comment_kind: "comment" | "suggestion";
+            /**
+             * Figure Caption
+             * @default
+             */
+            figure_caption: string;
+            /**
+             * Figure Label
+             * @default
+             */
+            figure_label: string;
+            /**
+             * Figure Target Path
+             * @default
+             */
+            figure_target_path: string;
+            /**
+             * Insert Mode
+             * @default before_end_document
+             * @enum {string}
+             */
+            insert_mode: "append" | "before_end_document" | "review_suggestion";
+            /**
+             * Latex Snippet
+             * @default
+             */
+            latex_snippet: string;
+            /**
+             * New Paper Description
+             * @default
+             */
+            new_paper_description: string;
+            /**
+             * New Paper Title
+             * @default
+             */
+            new_paper_title: string;
+            /** Paper Id */
+            paper_id?: string | null;
+            /** Paper Title */
+            paper_title?: string | null;
+            /**
+             * Plot File Name
+             * @default figure.pdf
+             * @enum {string}
+             */
+            plot_file_name: "figure.pdf" | "figure.png";
+            /** Plot Project Id */
+            plot_project_id?: string | null;
+            /** Plot Run Id */
+            plot_run_id?: string | null;
+            /**
+             * Quote Text
+             * @default
+             */
+            quote_text: string;
+            /** Source Notes */
+            source_notes?: string[];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Target File
+             * @default main.tex
+             */
+            target_file: string;
+            /**
+             * Template Key
+             * @default aa
+             * @enum {string}
+             */
+            template_key: "aa" | "zh_astro";
+            /** Title */
+            title: string;
         };
         /** Particle */
         Particle: {
@@ -8842,6 +11487,15 @@ export interface components {
              */
             knowledge_mode: "full" | "metadata";
         };
+        /** ProjectChatResults */
+        ProjectChatResults: {
+            /** Conversation Id */
+            conversation_id: string;
+            /** Items */
+            items?: components["schemas"]["ProjectResultItem"][];
+            /** Title */
+            title: string;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /**
@@ -9050,6 +11704,40 @@ export interface components {
             /** Workflows */
             workflows: components["schemas"]["LinkTarget"][];
         };
+        /** ProjectResultItem */
+        ProjectResultItem: {
+            /** Count */
+            count?: number | null;
+            /**
+             * Index
+             * @default 0
+             */
+            index: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "gaia" | "vizier" | "ads" | "simbad" | "files" | "compute" | "plot" | "tables" | "export";
+            /**
+             * Project Id
+             * @default
+             */
+            project_id: string;
+            /**
+             * Resource Id
+             * @default
+             */
+            resource_id: string;
+            /**
+             * Status
+             * @default
+             */
+            status: string;
+            /** Title */
+            title: string;
+            /** Turn Id */
+            turn_id: string;
+        };
         /** ProjectTablesPage */
         ProjectTablesPage: {
             /** Datasets */
@@ -9068,19 +11756,6 @@ export interface components {
             expected_revision: number;
             /** Name */
             name: string;
-        };
-        /** ProofInput */
-        ProofInput: {
-            /**
-             * Code
-             * @default
-             */
-            code: string;
-            /**
-             * Password
-             * Format: password
-             */
-            password: string;
         };
         /** ProviderInput */
         ProviderInput: {
@@ -9182,6 +11857,10 @@ export interface components {
             index_id: string | null;
             /** Model */
             model: string;
+            /** Model Usage */
+            model_usage?: {
+                [key: string]: number | null;
+            };
             /** Model Version */
             model_version?: string | null;
             /** Original Id */
@@ -9325,10 +12004,84 @@ export interface components {
             /** Invite Code */
             invite_code: string;
             /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
              * Request Id
              * Format: uuid
              */
             request_id: string;
+        };
+        /** RegistrationApplicationItem */
+        RegistrationApplicationItem: {
+            /** Applicant Note */
+            applicant_note: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Email Verified At */
+            email_verified_at: string | null;
+            /** Id */
+            id: string;
+            /** Invite Code */
+            invite_code: string;
+            /** Review Note */
+            review_note: string;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Reviewed By */
+            reviewed_by: string | null;
+            /** Reviewer Email */
+            reviewer_email: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending_email" | "pending_review" | "approved" | "rejected";
+            /** User Id */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
+        /** RegistrationReviewInput */
+        RegistrationReviewInput: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+        };
+        /** RegistrationReviewResponse */
+        RegistrationReviewResponse: {
+            /**
+             * Already Processed
+             * @default false
+             */
+            already_processed: boolean;
+            application: components["schemas"]["RegistrationApplicationItem"];
+            /** Message */
+            message: string;
+            /**
+             * Notification Queued
+             * @default false
+             */
+            notification_queued: boolean;
         };
         /** Rerun */
         Rerun: {
@@ -9480,7 +12233,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "turn" | "rag_context" | "memory_context" | "conversation_summary" | "model" | "tool_simbad" | "tool_ads" | "tool_gaia" | "tool_vizier" | "tool_project_tables" | "tool_shared_catalog" | "tool_table_analysis_proposal" | "tool_literature_save" | "tool_nbody_proposal" | "tool_plot_proposal" | "tool_external_mcp" | "compute_task" | "plot_run";
+            kind: "turn" | "rag_context" | "memory_context" | "conversation_summary" | "model" | "tool_simbad" | "tool_ads" | "tool_gaia" | "tool_vizier" | "tool_project_tables" | "tool_shared_catalog" | "tool_paper_collab" | "tool_table_analysis_proposal" | "tool_literature_save" | "tool_nbody_proposal" | "tool_plot_proposal" | "tool_external_mcp" | "compute_task" | "plot_run";
             /** Model */
             model?: string | null;
             /** Name */
@@ -9669,16 +12422,6 @@ export interface components {
         };
         /** SessionRevokeInput */
         SessionRevokeInput: {
-            /**
-             * Code
-             * @default
-             */
-            code: string;
-            /**
-             * Password
-             * Format: password
-             */
-            password: string;
             /** Session Id */
             session_id: string;
         };
@@ -10195,6 +12938,97 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /** TableExploreExportRequest */
+        TableExploreExportRequest: {
+            /**
+             * Bins
+             * @default 20
+             */
+            bins: number;
+            /**
+             * Camera Azim
+             * @default -52
+             */
+            camera_azim: number;
+            /**
+             * Camera Elev
+             * @default 24
+             */
+            camera_elev: number;
+            /** Color Col */
+            color_col?: string | null;
+            filters?: components["schemas"]["ExploreFilterSpec"];
+            /**
+             * Format
+             * @default bundle
+             * @enum {string}
+             */
+            format: "bundle" | "csv" | "json" | "png";
+            /** Invert Y */
+            invert_y?: boolean | null;
+            /** Mode */
+            mode?: ("3d_scatter" | "3d_trajectory" | "2d_scatter" | "2d_line" | "2d_hist") | null;
+            /** Order Col */
+            order_col?: string | null;
+            /** Stat Columns */
+            stat_columns?: string[] | null;
+            /** Title */
+            title?: string | null;
+            /** X Col */
+            x_col?: string | null;
+            /** Y Col */
+            y_col?: string | null;
+            /** Z Col */
+            z_col?: string | null;
+        };
+        /** TableExploreRequest */
+        TableExploreRequest: {
+            /**
+             * Bins
+             * @default 20
+             */
+            bins: number;
+            /** Color Col */
+            color_col?: string | null;
+            filters?: components["schemas"]["ExploreFilterSpec"];
+            /** Invert Y */
+            invert_y?: boolean | null;
+            /** Mode */
+            mode?: ("3d_scatter" | "3d_trajectory" | "2d_scatter" | "2d_line" | "2d_hist") | null;
+            /** Order Col */
+            order_col?: string | null;
+            /** Stat Columns */
+            stat_columns?: string[] | null;
+            /** X Col */
+            x_col?: string | null;
+            /** Y Col */
+            y_col?: string | null;
+            /** Z Col */
+            z_col?: string | null;
+        };
+        /** TableExploreResponse */
+        TableExploreResponse: {
+            /** Category Facets */
+            category_facets?: components["schemas"]["ExploreCategoryFacet"][];
+            /** Dataset Total Rows */
+            dataset_total_rows: number;
+            /** Excluded Rows */
+            excluded_rows: number;
+            /** Fallback Reason */
+            fallback_reason?: string | null;
+            /** Filtered Rows */
+            filtered_rows: number;
+            /** Group Statistics */
+            group_statistics?: components["schemas"]["ExploreGroupStat"][];
+            /** Has Valid 3D */
+            has_valid_3d: boolean;
+            /** Numeric Facets */
+            numeric_facets?: components["schemas"]["ExploreNumericFacet"][];
+            plot: components["schemas"]["ExplorePlotPayload"];
+            provenance: components["schemas"]["ExploreProvenance"];
+            /** Statistics */
+            statistics?: components["schemas"]["ExploreColumnStat"][];
+        };
         /** TableHduInfo */
         TableHduInfo: {
             /** Columns */
@@ -10447,6 +13281,10 @@ export interface components {
             message: string;
             /** Model */
             model?: string | null;
+            /** Model Usage */
+            model_usage?: {
+                [key: string]: number | null;
+            };
             /** Received At */
             received_at: string;
             response?: components["schemas"]["ChatResponse"] | null;
@@ -10530,6 +13368,15 @@ export interface components {
             action: "enable" | "disable" | "grant_admin" | "revoke_admin";
             /**
              * Reason
+             * @enum {string}
+             */
+            reason: "user_request" | "security_incident" | "role_assignment" | "account_review";
+        };
+        /** UserDeleteInput */
+        UserDeleteInput: {
+            /**
+             * Reason
+             * @default account_review
              * @enum {string}
              */
             reason: "user_request" | "security_incident" | "role_assignment" | "account_review";
@@ -10962,6 +13809,73 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_applications_api_v1_admin_applications_get: {
+        parameters: {
+            query?: {
+                status?: "all" | "pending_email" | "pending_review" | "approved" | "rejected";
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationApplicationItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_application_api_v1_admin_applications__application_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrationReviewInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistrationReviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     audit_api_v1_admin_audit_get: {
         parameters: {
             query?: {
@@ -12038,6 +14952,41 @@ export interface operations {
             };
         };
     };
+    delete_user_api_v1_admin_users__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UserDeleteInput"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_user_api_v1_admin_users__user_id__patch: {
         parameters: {
             query?: never;
@@ -12407,6 +15356,59 @@ export interface operations {
             };
         };
     };
+    get_application_status_api_v1_auth_application_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationStatusResponse"];
+                };
+            };
+        };
+    };
+    lookup_application_status_api_v1_auth_application_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationStatusLookupInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_avatar_api_v1_auth_avatar_get: {
         parameters: {
             query?: never;
@@ -12513,6 +15515,39 @@ export interface operations {
             };
         };
     };
+    delete_account_api_v1_auth_delete_account_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     forgot_api_v1_auth_forgot_password_post: {
         parameters: {
             query?: never;
@@ -12609,39 +15644,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProfileInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    reauthenticate_api_v1_auth_reauthenticate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProofInput"];
             };
         };
         responses: {
@@ -12844,11 +15846,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProofInput"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -12857,15 +15855,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12877,11 +15866,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProofInput"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -12890,15 +15875,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RevokeOthersResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12943,11 +15919,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProofInput"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -12956,15 +15928,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12976,11 +15939,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProofInput"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -12989,15 +15948,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -15932,6 +18882,198 @@ export interface operations {
             };
         };
     };
+    confirm_import_api_v1_literature_import_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiteratureImportConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteratureSaveReceipt"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_import_api_v1_literature_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiteratureImportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteratureImportPreviewResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_items_api_v1_literature_items_get: {
         parameters: {
             query?: {
@@ -17029,6 +20171,3671 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatModelCatalog"];
+                };
+            };
+        };
+    };
+    list_papers_api_v1_papers_get: {
+        parameters: {
+            query?: {
+                project_id?: string | null;
+                scope?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperListResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_paper_from_template_api_v1_papers_from_template_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperCreateFromTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_paper_from_research_api_v1_papers_handoff_create_from_research_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperHandoffCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    import_paper_zip_api_v1_papers_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_paper_zip_api_v1_papers_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    inspect_paper_zip_api_v1_papers_import_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_inspect_paper_zip_api_v1_papers_import_inspect_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperImportInspectResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    accept_invitation_api_v1_papers_invitations__invitation_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperInvitationSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decline_invitation_api_v1_papers_invitations__invitation_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperInvitationSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_paper_detail_api_v1_papers__paper_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_paper_api_v1_papers__paper_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_paper_api_v1_papers__paper_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    stream_paper_ai_turn_api_v1_papers__paper_id__ai_stream_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperAiChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_paper_ai_thread_api_v1_papers__paper_id__ai_thread_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperAiThreadResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clear_paper_ai_thread_api_v1_papers__paper_id__ai_thread_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperAiThreadResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_comments_api_v1_papers__paper_id__comments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCommentItem"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_comment_api_v1_papers__paper_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperCommentCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCommentItem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decide_suggestion_api_v1_papers__paper_id__comments__comment_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperSuggestionDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCommentItem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_comment_history_anchor_api_v1_papers__paper_id__comments__comment_id__history_anchor_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCommentHistoryAnchor"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_comment_reply_api_v1_papers__paper_id__comments__comment_id__replies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperCommentReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCommentItem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolve_comment_api_v1_papers__paper_id__comments__comment_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperCommentResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCommentItem"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_compiles_api_v1_papers__paper_id__compiles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCompileJobSummary"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    trigger_compile_api_v1_papers__paper_id__compiles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PaperCompileTriggerRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCompileJobSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_compile_detail_api_v1_papers__paper_id__compiles__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperCompileJobDetail"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_compile_pdf_api_v1_papers__paper_id__compiles__job_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_compile_pdf_api_v1_papers__paper_id__compiles__job_id__pdf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_source_zip_api_v1_papers__paper_id__download_source_get: {
+        parameters: {
+            query?: {
+                version_id?: string | null;
+            };
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_paper_file_api_v1_papers__paper_id__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperFileCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperFileMutationResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    upload_paper_file_api_v1_papers__paper_id__files_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_paper_file_api_v1_papers__paper_id__files_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperFileMutationResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_paper_file_api_v1_papers__paper_id__files__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperFileContent"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_paper_file_api_v1_papers__paper_id__files__file_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperFileSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperFileContent"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_paper_file_api_v1_papers__paper_id__files__file_id__delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperFileDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperFileMutationResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_paper_file_raw_api_v1_papers__paper_id__files__file_id__raw_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    rename_paper_file_api_v1_papers__paper_id__files__file_id__rename_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperFileRenameRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperFileMutationResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    apply_paper_handoff_api_v1_papers__paper_id__handoff_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperHandoffApplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperHandoffApplyResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    invite_member_api_v1_papers__paper_id__invitations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperInviteCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperInvitationSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revoke_invitation_api_v1_papers__paper_id__invitations__invitation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                invitation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revoke_member_api_v1_papers__paper_id__members__member_user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                member_user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_member_api_v1_papers__paper_id__members__member_user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                member_user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperMemberUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperMemberSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_user_state_api_v1_papers__paper_id__state_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperUserStateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_versions_api_v1_papers__paper_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperVersionSummary"][];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_version_api_v1_papers__paper_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperVersionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperVersionSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    diff_versions_api_v1_papers__paper_id__versions_diff_get: {
+        parameters: {
+            query: {
+                from_version_id: string;
+                to_version_id?: string | null;
+            };
+            header?: never;
+            path: {
+                paper_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperVersionDiffResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    restore_version_api_v1_papers__paper_id__versions__version_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                paper_id: string;
+                version_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperVersionRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperVersionSummary"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -18986,6 +25793,82 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    conversation_results_api_v1_projects__project_id__conversation_results_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectChatResults"][];
                 };
             };
             /** @description Not Found */
@@ -23561,6 +30444,186 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    explore_dataset_api_v1_projects__project_id__tables__dataset_id__explore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableExploreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableExploreResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    export_explore_dataset_api_v1_projects__project_id__tables__dataset_id__explore_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableExploreExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Unauthorized */
             401: {

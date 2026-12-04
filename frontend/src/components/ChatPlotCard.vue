@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { readResultLink, saveResultLink } from '../conversation-panel-state'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ApiError } from '../api'
 import { plottingApi, savePlotFile, type PlotOperation } from '../api/plotting'
 import { tablesApi } from '../api/tables'
 import { useAttachments } from '../stores/attachments'
+import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import type { ChatAttachment, PlotProposalResult, Turn } from '../types'
 import StatusNotice from './StatusNotice.vue'
@@ -28,6 +30,7 @@ const emit = defineEmits<{
   'open-result': [payload: PlotResultPayload]
 }>()
 
+const { bi } = useI18n()
 const projectsStore = useProjects()
 const attachmentsStore = useAttachments()
 const storageKey = computed(() => `astroagent.chat_plot.${props.turn.turn_id}.${props.proposalIndex}`)
@@ -45,12 +48,12 @@ const runProjectId = ref('')
 const figureUrl = ref('')
 const zoomDialog = ref<HTMLDialogElement | null>(null)
 
-const chartLabels: Record<string, string> = {
-  scatter: '散点图',
-  line: '折线图',
-  histogram: '直方图',
-  errorbar: '误差棒图',
-}
+const chartLabels = computed<Record<string, string>>(() => ({
+  scatter: bi('散点图', 'Scatter'),
+  line: bi('折线图', 'Line'),
+  histogram: bi('直方图', 'Histogram'),
+  errorbar: bi('误差棒图', 'Errorbar'),
+}))
 
 const proposalNotes = computed(() => (props.proposal.warnings || []).filter(item => item && item.trim()))
 
@@ -103,29 +106,29 @@ const resolvedAttachment = computed<ChatAttachment | null>(() => {
 })
 
 const sourceSummary = computed(() => {
-  if (localCsvFile.value) return `本地数据：${localCsvFile.value.name}`
+  if (localCsvFile.value) return bi(`本地数据：${localCsvFile.value.name}`, `Local file: ${localCsvFile.value.name}`)
   if (props.proposal.data_source_kind === 'attachment_csv') {
     return resolvedAttachment.value
-      ? `附件数据：${resolvedAttachment.value.filename}`
+      ? bi(`附件数据：${resolvedAttachment.value.filename}`, `Attachment: ${resolvedAttachment.value.filename}`)
       : props.proposal.attachment_filename
-        ? `附件数据：${props.proposal.attachment_filename}（请重新选择原 CSV/TSV 文件）`
-        : '本地 CSV / TSV 数据'
+        ? bi(`附件数据：${props.proposal.attachment_filename}（请重新选择原 CSV/TSV 文件）`, `Attachment: ${props.proposal.attachment_filename} (please re-pick CSV/TSV)`)
+        : bi('本地 CSV / TSV 数据', 'Local CSV / TSV data')
   }
   if (props.proposal.data_source_kind === 'project_table' && props.proposal.dataset_id) {
-    return `项目数据表：${props.proposal.dataset_id.slice(0, 8)}`
+    return bi(`项目数据表：${props.proposal.dataset_id.slice(0, 8)}`, `Project table: ${props.proposal.dataset_id.slice(0, 8)}`)
   }
   if (props.proposal.data_source_kind === 'project_dataset' && props.proposal.dataset_id) {
-    return `项目数据集：${props.proposal.dataset_id.slice(0, 8)}`
+    return bi(`项目数据集：${props.proposal.dataset_id.slice(0, 8)}`, `Project dataset: ${props.proposal.dataset_id.slice(0, 8)}`)
   }
   if (resolvedGaiaTurn.value) {
-    return `Gaia DR3 查询数据（${resolvedGaiaTurn.value.count} 行）`
+    return bi(`Gaia DR3 查询数据（${resolvedGaiaTurn.value.count} 行）`, `Gaia DR3 query (${resolvedGaiaTurn.value.count} rows)`)
   }
-  return '待指定数据源（可附加 CSV/TSV 或先查询 Gaia）'
+  return bi('待指定数据源（可附加 CSV/TSV 或先查询 Gaia）', 'Data source pending (attach CSV/TSV or query Gaia first)')
 })
 
 const spaceLabel = computed(() => {
   const id = runProjectId.value || props.projectId || ''
-  if (!id || id === projectsStore.defaultProjectId) return '个人空间（默认）'
+  if (!id || id === projectsStore.defaultProjectId) return bi('个人空间（默认）', 'Personal Space (Default)')
   return projectsStore.labelFor(id)
 })
 
@@ -168,7 +171,7 @@ async function loadFigure(projectId: string, runId: string) {
     const blob = await plottingApi.output(projectId, runId, 'figure.png')
     figureUrl.value = URL.createObjectURL(blob)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取生成图像失败。'
+    error.value = e instanceof Error ? e.message : bi('读取生成图像失败。', 'Failed to load rendered figure.')
   }
 }
 
@@ -180,7 +183,7 @@ async function initializePlotStorage() {
     await plottingApi.initialize()
     needsStorageInit.value = false
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '初始化绘图存储失败。'
+    error.value = e instanceof Error ? e.message : bi('初始化绘图存储失败。', 'Failed to initialize plot storage.')
   } finally {
     initializing.value = false
   }
@@ -189,7 +192,7 @@ async function initializePlotStorage() {
 async function confirmAndExecute() {
   if (busy.value) return
   if (!props.proposal.script.trim()) {
-    error.value = '绘图脚本不能为空。'
+    error.value = bi('绘图脚本不能为空。', 'Plot script cannot be empty.')
     return
   }
   busy.value = true
@@ -214,7 +217,7 @@ async function confirmAndExecute() {
     } else if (props.proposal.data_source_kind === 'attachment_csv') {
       const att = resolvedAttachment.value
       if (!att) {
-        error.value = '未找到对应的 CSV/TSV 附件，请点击「选择本地 CSV/TSV」后重试。'
+        error.value = bi('未找到对应的 CSV/TSV 附件，请点击「选择本地 CSV/TSV」后重试。', 'CSV/TSV attachment not found; pick a local CSV/TSV file.')
         return
       }
       const raw = attachmentsStore.rawFile(att.sha256)
@@ -224,7 +227,7 @@ async function confirmAndExecute() {
       } else if (!att.truncated) {
         fileToUpload = new File([att.text], att.filename, { type: att.media_type })
       } else {
-        error.value = `附件「${att.filename}」原始文件超过会话文本缓存，请点击「选择本地 CSV/TSV」重新选取原文件。`
+        error.value = bi(`附件「${att.filename}」原始文件超过会话文本缓存，请点击「选择本地 CSV/TSV」重新选取原文件。`, `Attachment "${att.filename}" exceeded cached text limit; re-select the original CSV/TSV file.`)
         return
       }
       const uploaded = await plottingApi.upload(targetProject, crypto.randomUUID(), fileToUpload)
@@ -237,7 +240,7 @@ async function confirmAndExecute() {
       })
       datasetId = frozen.id
     } else {
-      error.value = '当前会话没有可直接绘图的 Gaia 结果或 CSV/TSV 数据，请点击「选择本地 CSV/TSV」或先让模型查询数据。'
+      error.value = bi('当前会话没有可直接绘图的 Gaia 结果或 CSV/TSV 数据，请点击「选择本地 CSV/TSV」或先让模型查询数据。', 'No Gaia result or CSV/TSV found in this turn; select a local CSV/TSV or query data first.')
       return
     }
 
@@ -265,7 +268,7 @@ async function confirmAndExecute() {
     runProjectId.value = targetProject
     runOp.value = executed
     try {
-      sessionStorage.setItem(storageKey.value, JSON.stringify({ projectId: targetProject, runId: executed.id }))
+      saveResultLink(storageKey.value, JSON.stringify({ projectId: targetProject, runId: executed.id }))
     } catch { /* Ignore storage restrictions. */ }
 
     if (executed.state === 'completed') {
@@ -280,13 +283,13 @@ async function confirmAndExecute() {
         files: [...(executed.files || [])],
       })
     } else if (executed.state === 'failed') {
-      error.value = executed.error || '隔离容器执行绘图脚本失败。'
+      error.value = executed.error || bi('隔离容器执行绘图脚本失败。', 'Isolated plotting container failed to execute script.')
     }
   } catch (e) {
     if (e instanceof ApiError && e.code === 'plot_storage_not_initialized') {
       needsStorageInit.value = true
     }
-    error.value = e instanceof Error ? e.message : '执行绘图失败，请检查脚本或数据源。'
+    error.value = e instanceof Error ? e.message : bi('执行绘图失败，请检查脚本或数据源。', 'Failed to generate plot. Check script or dataset.')
   } finally {
     busy.value = false
   }
@@ -298,7 +301,7 @@ async function downloadFile(filename: string) {
     const blob = await plottingApi.output(runProjectId.value, runOp.value.id, filename)
     savePlotFile(blob, filename)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : `下载 ${filename} 失败。`
+    error.value = e instanceof Error ? e.message : bi(`下载 ${filename} 失败。`, `Failed to download ${filename}.`)
   }
 }
 
@@ -310,22 +313,22 @@ async function downloadBundle() {
     const blob = await plottingApi.bundle(runProjectId.value, runOp.value.id, files)
     savePlotFile(blob, `astroagent-plot-${runOp.value.id.slice(0, 8)}.zip`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '打包下载失败。'
+    error.value = e instanceof Error ? e.message : bi('打包下载失败。', 'Failed to download bundle.')
   }
 }
 
 function askModelToRefine() {
-  emit('refine', `针对刚才「${props.proposal.title}」的科研绘图方案，请帮我继续微调：`)
+  emit('refine', bi(`针对刚才「${props.proposal.title}」的科研绘图方案，请帮我继续微调：`, `Please refine the plotting proposal "${props.proposal.title}":`))
 }
 
 function askModelToFix() {
   const reason = [error.value, diagnosticText.value].filter(Boolean).join('\n').slice(0, 1200)
-  emit('refine', `刚才「${props.proposal.title}」的绘图脚本在隔离容器中执行失败，请根据以下报错修复脚本并重新生成方案：\n${reason}`)
+  emit('refine', bi(`刚才「${props.proposal.title}」的绘图脚本在隔离容器中执行失败，请根据以下报错修复脚本并重新生成方案：\n${reason}`, `The plotting script for "${props.proposal.title}" failed in the container. Please fix based on this error:\n${reason}`))
 }
 
 onMounted(async () => {
   try {
-    const saved = sessionStorage.getItem(storageKey.value)
+    const saved = readResultLink(storageKey.value)
     if (!saved) return
     const parsed = JSON.parse(saved) as { projectId?: string; runId?: string }
     if (!parsed.projectId || !parsed.runId) return
@@ -349,30 +352,30 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="ui-card chat-tool-card chat-plot-card" aria-label="科研绘图方案">
+  <section class="ui-card chat-tool-card chat-plot-card" :aria-label="bi('科研绘图方案', 'Scientific plotting proposal')">
     <header class="tool-card-head">
       <div class="tool-card-title-row">
-        <span class="ui-pill ui-pill-gaia">科研绘图</span>
+        <span class="ui-pill ui-pill-gaia">{{ bi('科研绘图', 'Plot') }}</span>
         <h3>{{ proposal.title }}</h3>
         <span class="ui-pill ui-pill-neutral">{{ proposalEngine === 'gnuplot' ? 'Gnuplot' : 'Python · Matplotlib' }}</span>
         <span class="ui-pill ui-pill-neutral">{{ chartLabels[proposal.chart] || proposal.chart }}</span>
         <span v-if="runOp" class="ui-pill" :class="runOp.state === 'completed' ? 'ui-pill-success' : runOp.state === 'failed' ? 'ui-pill-danger' : 'ui-pill-warning'">
-          {{ runOp.state === 'completed' ? '已出图' : runOp.state === 'failed' ? '执行失败' : runOp.state }}
+          {{ runOp.state === 'completed' ? bi('已出图', 'Completed') : runOp.state === 'failed' ? bi('执行失败', 'Failed') : runOp.state }}
         </span>
       </div>
       <div class="tool-card-head-actions">
-        <button type="button" class="tool-card-ghost" @click="askModelToRefine">让模型微调</button>
+        <button type="button" class="tool-card-ghost" @click="askModelToRefine">{{ bi('让模型微调', 'Refine') }}</button>
       </div>
     </header>
 
     <div class="plot-meta-bar">
-      <span class="plot-meta-item"><b>数据源</b>{{ sourceSummary }}</span>
+      <span class="plot-meta-item"><b>{{ bi('数据源', 'Source') }}</b>{{ sourceSummary }}</span>
       <span class="plot-meta-item">
-        <b>使用列</b>
+        <b>{{ bi('使用列', 'Columns') }}</b>
         <code v-for="col in proposal.columns" :key="col" class="plot-col-chip">{{ col }}</code>
       </span>
       <button type="button" class="tool-card-ghost plot-pick-btn" :disabled="busy" @click="csvPicker?.click()">
-        {{ localCsvFile ? '更换 CSV/TSV' : '选择本地 CSV/TSV' }}
+        {{ localCsvFile ? bi('更换 CSV/TSV', 'Replace CSV/TSV') : bi('选择本地 CSV/TSV', 'Pick CSV/TSV') }}
       </button>
       <input ref="csvPicker" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" class="sr-only" @change="onPickCsv">
     </div>
@@ -382,14 +385,14 @@ onBeforeUnmount(() => {
     </div>
 
     <details class="plot-script-preview">
-      <summary>审阅将执行的 {{ proposalEngine === 'gnuplot' ? 'Gnuplot' : 'Python' }} 绘图脚本</summary>
+      <summary>{{ bi(`审阅将执行的 ${proposalEngine === 'gnuplot' ? 'Gnuplot' : 'Python'} 绘图脚本`, `Review ${proposalEngine === 'gnuplot' ? 'Gnuplot' : 'Python'} Script`) }}</summary>
       <pre>{{ proposal.script }}</pre>
     </details>
 
     <!-- Compact Collapsible Notes -->
     <details v-if="proposalNotes.length" class="tool-notes-disclosure">
       <summary>
-        <span class="notes-badge">绘图说明与注意事项 · {{ proposalNotes.length }} 条</span>
+        <span class="notes-badge">{{ bi(`绘图说明与注意事项 · ${proposalNotes.length} 条`, `Plot Notes · ${proposalNotes.length}`) }}</span>
         <span class="notes-preview">{{ proposalNotes[0] }}</span>
       </summary>
       <ul class="tool-notes-list">
@@ -398,29 +401,29 @@ onBeforeUnmount(() => {
     </details>
 
     <div v-if="needsStorageInit" class="tool-inline-alert is-info" role="status">
-      <p>尚未初始化绘图扩展数据表，请先确认创建后再执行绘图。</p>
+      <p>{{ bi('尚未初始化绘图扩展数据表，请先确认创建后再执行绘图。', 'Plot storage not initialized yet. Confirm initialization before executing.') }}</p>
       <button type="button" class="button-primary" :disabled="initializing" @click="initializePlotStorage">
-        {{ initializing ? '正在初始化…' : '确认初始化绘图存储表' }}
+        {{ initializing ? bi('正在初始化…', 'Initializing…') : bi('确认初始化绘图存储表', 'Initialize Plot Storage') }}
       </button>
     </div>
 
-    <StatusNotice v-if="error" title="绘图操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('绘图操作未完成', 'Plot Incomplete')" :message="error" @dismiss="error = ''" />
 
     <div v-if="diagnosticText || runOp?.state === 'failed'" class="tool-inline-alert is-info">
       <details v-if="diagnosticText" class="plot-diag-details">
-        <summary>查看容器运行日志</summary>
+        <summary>{{ bi('查看容器运行日志', 'Container Log') }}</summary>
         <pre>{{ diagnosticText }}</pre>
       </details>
       <button v-if="runOp?.state === 'failed'" type="button" class="tool-card-ghost plot-fix-btn" @click="askModelToFix">
-        把报错发给模型修复脚本
+        {{ bi('把报错发给模型修复脚本', 'Ask Model to Fix Script') }}
       </button>
     </div>
 
     <footer class="tool-card-footer">
-      <span class="tool-space-meta">空间 <b>{{ spaceLabel }}</b> · 隔离只读容器出图</span>
+      <span class="tool-space-meta">{{ bi('空间', 'Space') }} <b>{{ spaceLabel }}</b> · {{ bi('隔离只读容器出图', 'Isolated read-only sandbox') }}</span>
       <div class="tool-card-actions">
         <button type="button" class="button-primary" :disabled="busy || initializing" @click="confirmAndExecute">
-          {{ busy ? '正在隔离容器中出图…' : runOp?.state === 'completed' ? '重新执行出图' : '确认执行隔离绘图' }}
+          {{ busy ? bi('正在隔离容器中出图…', 'Rendering in sandbox…') : runOp?.state === 'completed' ? bi('重新执行出图', 'Re-render') : bi('确认执行隔离绘图', 'Confirm & Render') }}
         </button>
       </div>
     </footer>
@@ -428,16 +431,16 @@ onBeforeUnmount(() => {
     <!-- Rendered High-DPI Figure -->
     <div v-if="figureUrl && runOp?.state === 'completed'" class="tool-result-section">
       <figure class="plot-figure-box">
-        <button type="button" class="plot-figure-zoom" aria-label="放大查看科研图形" @click="zoomDialog?.showModal()">
+        <button type="button" class="plot-figure-zoom" :aria-label="bi('放大查看科研图形', 'Zoom plot preview')" @click="zoomDialog?.showModal()">
           <img :src="figureUrl" :alt="proposal.title">
         </button>
         <figcaption class="plot-figure-caption">
-          <span>点击可全屏放大（支持 PNG / PDF / 脚本预览）</span>
+          <span>{{ bi('点击可全屏放大（支持 PNG / PDF / 脚本预览）', 'Click to zoom (PNG / PDF / script supported)') }}</span>
           <button
             type="button"
             class="tool-card-ghost plot-open-icon-btn"
-            aria-label="展开产物与脚本详情"
-            title="展开产物与脚本详情"
+            :aria-label="bi('展开产物与脚本详情', 'Open outputs in Results panel')"
+            :title="bi('展开产物与脚本详情', 'Open outputs in Results panel')"
             @click="openInResultPanel"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg>
@@ -445,18 +448,18 @@ onBeforeUnmount(() => {
         </figcaption>
       </figure>
       <div class="plot-download-bar">
-        <button v-if="(runOp.files || []).includes('figure.png')" type="button" class="tool-card-ghost" @click="downloadFile('figure.png')">下载 PNG</button>
-        <button v-if="(runOp.files || []).includes('figure.pdf')" type="button" class="tool-card-ghost" @click="downloadFile('figure.pdf')">下载 PDF</button>
-        <button v-if="(runOp.files || []).includes('script.py')" type="button" class="tool-card-ghost" @click="downloadFile('script.py')">下载 script.py</button>
-        <button v-if="(runOp.files || []).includes('script.plt')" type="button" class="tool-card-ghost" @click="downloadFile('script.plt')">下载 script.plt</button>
-        <button v-if="(runOp.files || []).length" type="button" class="button-secondary tool-card-ghost" @click="downloadBundle">打包下载 ZIP</button>
+        <button v-if="(runOp.files || []).includes('figure.png')" type="button" class="tool-card-ghost" @click="downloadFile('figure.png')">{{ bi('下载 PNG', 'PNG') }}</button>
+        <button v-if="(runOp.files || []).includes('figure.pdf')" type="button" class="tool-card-ghost" @click="downloadFile('figure.pdf')">{{ bi('下载 PDF', 'PDF') }}</button>
+        <button v-if="(runOp.files || []).includes('script.py')" type="button" class="tool-card-ghost" @click="downloadFile('script.py')">{{ bi('下载 script.py', 'script.py') }}</button>
+        <button v-if="(runOp.files || []).includes('script.plt')" type="button" class="tool-card-ghost" @click="downloadFile('script.plt')">{{ bi('下载 script.plt', 'script.plt') }}</button>
+        <button v-if="(runOp.files || []).length" type="button" class="button-secondary tool-card-ghost" @click="downloadBundle">{{ bi('打包下载 ZIP', 'Download ZIP') }}</button>
       </div>
     </div>
 
     <dialog ref="zoomDialog" class="plot-zoom plot-lightbox" @click.self="zoomDialog?.close()">
       <div class="plot-lightbox-head">
         <b>{{ proposal.title }}</b>
-        <button type="button" class="dialog-close" aria-label="关闭大图预览" @click="zoomDialog?.close()">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭大图预览', 'Close lightbox')" @click="zoomDialog?.close()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>

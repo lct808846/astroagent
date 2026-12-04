@@ -33,6 +33,7 @@ def _strict_type(annotation):
                         "plot_proposals",
                         "table_analysis_proposals",
                         "catalog_actions",
+                        "paper_actions",
                         "literature_receipts",
                         "vizier_results",
                         "skill_resolution",

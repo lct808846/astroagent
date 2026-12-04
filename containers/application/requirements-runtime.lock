@@ -129,3 +129,5 @@ pyjwt==2.15.1
 referencing==0.37.0
 rpds-py==2026.9.1
 sse-starlette==3.7.0
+# Paper collaboration Yjs CRDT runtime (Rust wheel for Linux x86_64 / CPython 3.12).
+pycrdt==0.14.13

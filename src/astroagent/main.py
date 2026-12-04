@@ -31,6 +31,7 @@ from astroagent.api.local_titles import router as local_titles_router
 from astroagent.api.memory import router as memory_router
 from astroagent.api.model_providers import router as model_providers_router
 from astroagent.api.models import router as models_router
+from astroagent.api.papers import router as papers_router
 from astroagent.api.plotting import router as plotting_router
 from astroagent.api.profile import router as profile_router
 from astroagent.api.projects import router as projects_router
@@ -129,6 +130,7 @@ app.include_router(profile_router)
 app.include_router(tables_router)
 app.include_router(catalogs_router)
 app.include_router(admin_catalogs_router)
+app.include_router(papers_router)
 app.add_middleware(ExportBodyLimit)
 app.add_middleware(LocalAccess)
 app.add_middleware(IdentityAccess)
@@ -166,7 +168,7 @@ app.openapi = export_openapi
 @app.exception_handler(ServiceError)
 async def service_error_handler(request: Request, exc: ServiceError):
     content = {"error": exc.error.model_dump()}
-    for name in ("conversation_id", "turn_id"):
+    for name in ("conversation_id", "turn_id", "conflict"):
         if hasattr(exc, name):
             content[name] = getattr(exc, name)
     return JSONResponse(status_code=exc.status_code, content=content)
@@ -247,6 +249,17 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
                 "error": {
                     "code": "invalid_table_request",
                     "message": "天文数据表或 VizieR 查询参数无效，请核对输入。",
+                    "retryable": False,
+                }
+            },
+        )
+    if request.url.path.startswith("/api/v1/papers"):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "invalid_paper_request",
+                    "message": "论文协作请求参数无效，请核对路径、角色或输入内容。",
                     "retryable": False,
                 }
             },

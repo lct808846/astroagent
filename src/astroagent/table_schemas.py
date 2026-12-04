@@ -634,3 +634,198 @@ class TableAnalysisProposalQuery(StrictRequestModel):
 class TableAnalysisProposalResult(TableAnalysisProposalQuery):
     status: Literal["proposed"] = "proposed"
     project_id: Identifier | None = None
+
+
+ExploreChartMode = Literal["3d_scatter", "3d_trajectory", "2d_scatter", "2d_line", "2d_hist"]
+
+
+class ExploreNumericRangeFilter(StrictRequestModel):
+    column: str = Field(min_length=1, max_length=128)
+    min_value: FiniteNumber | None = None
+    max_value: FiniteNumber | None = None
+
+    @model_validator(mode="after")
+    def check_bounds(self):
+        if (
+            self.min_value is not None
+            and self.max_value is not None
+            and self.min_value > self.max_value
+        ):
+            raise ValueError(f"列「{self.column}」的数值下限不能大于上限。")
+        return self
+
+
+class ExploreCategoryFilter(StrictRequestModel):
+    column: str = Field(min_length=1, max_length=128)
+    values: list[str] = Field(min_length=1, max_length=64)
+
+
+class ExploreMissingRule(StrictRequestModel):
+    column: str = Field(min_length=1, max_length=128)
+    mode: Literal["not_null", "is_null"] = "not_null"
+
+
+class ExploreFilterSpec(StrictRequestModel):
+    numeric_ranges: list[ExploreNumericRangeFilter] = Field(default_factory=list, max_length=12)
+    category_filters: list[ExploreCategoryFilter] = Field(default_factory=list, max_length=12)
+    missing_rules: list[ExploreMissingRule] = Field(default_factory=list, max_length=16)
+    exclude_axis_missing: StrictBool = False
+    group_column: str | None = Field(default=None, max_length=128)
+    selected_groups: list[str] | None = Field(default=None, max_length=64)
+
+    @field_validator("group_column", mode="before")
+    @classmethod
+    def normalize_group_column(cls, value: Any) -> Any:
+        return _empty_to_none(value)
+
+
+class TableExploreRequest(StrictRequestModel):
+    mode: ExploreChartMode | None = None
+    x_col: str | None = Field(default=None, max_length=128)
+    y_col: str | None = Field(default=None, max_length=128)
+    z_col: str | None = Field(default=None, max_length=128)
+    color_col: str | None = Field(default=None, max_length=128)
+    order_col: str | None = Field(default=None, max_length=128)
+    bins: StrictInt = Field(default=20, ge=5, le=80)
+    invert_y: StrictBool | None = None
+    filters: ExploreFilterSpec = Field(default_factory=ExploreFilterSpec)
+    stat_columns: list[str] | None = Field(default=None, max_length=32)
+
+    @field_validator("x_col", "y_col", "z_col", "color_col", "order_col", mode="before")
+    @classmethod
+    def normalize_optional_cols(cls, value: Any) -> Any:
+        return _empty_to_none(value)
+
+
+class TableExploreExportRequest(TableExploreRequest):
+    format: Literal["bundle", "csv", "json", "png"] = "bundle"
+    title: str | None = Field(default=None, max_length=160)
+    camera_elev: Annotated[FiniteNumber, Field(ge=-90, le=90)] = 24.0
+    camera_azim: Annotated[FiniteNumber, Field(ge=-360, le=360)] = -52.0
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def normalize_title(cls, value: Any) -> Any:
+        return _empty_to_none(value)
+
+
+class ExploreColumnStat(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    name: str
+    unit: str | None = None
+    total: int = Field(ge=0)
+    valid: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    min: float | None = None
+    max: float | None = None
+    range_span: float | None = None
+    median: float | None = None
+    mean: float | None = None
+    std: float | None = None
+    p25: float | None = None
+    p75: float | None = None
+    iqr: float | None = None
+    mad: float | None = None
+    sigma_mad: float | None = None
+
+
+class ExploreGroupStat(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    group: str
+    count: int = Field(ge=0)
+    columns: list[ExploreColumnStat] = Field(default_factory=list)
+
+
+class ExploreNumericFacet(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    name: str
+    unit: str | None = None
+    min: float | None = None
+    max: float | None = None
+    valid: int = Field(ge=0)
+    missing: int = Field(ge=0)
+
+
+class ExploreCategoryFacet(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    name: str
+    kind: ColumnKind
+    unit: str | None = None
+    values: list[str] = Field(default_factory=list)
+    counts: dict[str, int] = Field(default_factory=dict)
+    missing: int = Field(ge=0)
+    truncated: bool = False
+
+
+class ExploreGroupItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    label: str
+    count: int = Field(ge=0)
+    color_index: int = Field(ge=0)
+
+
+class ExplorePlotPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    mode: ExploreChartMode
+    has_valid_3d: bool
+    x_col: str | None = None
+    y_col: str | None = None
+    z_col: str | None = None
+    color_col: str | None = None
+    group_col: str | None = None
+    order_col: str | None = None
+    x_unit: str | None = None
+    y_unit: str | None = None
+    z_unit: str | None = None
+    color_unit: str | None = None
+    invert_y: bool = False
+    bins: int = 20
+    plotted_rows: int = Field(ge=0)
+    rendered_points: int = Field(ge=0)
+    axis_missing_rows: int = Field(ge=0)
+    downsampled: bool = False
+    x: list[float] = Field(default_factory=list)
+    y: list[float] = Field(default_factory=list)
+    z: list[float] | None = None
+    group_indices: list[int] | None = None
+    color_values: list[float | None] | None = None
+    row_indices: list[int] = Field(default_factory=list)
+    groups: list[ExploreGroupItem] = Field(default_factory=list)
+
+
+class ExploreProvenance(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    dataset_id: str
+    dataset_name: str
+    source: str
+    data_sha256: str
+    coordinate_frame: str | None = None
+    ref_epoch: str | None = None
+    filter_summary: list[str] = Field(default_factory=list)
+    statistical_basis: str
+    warnings: list[str] = Field(default_factory=list)
+    software: dict[str, str] = Field(default_factory=dict)
+    generated_at: str
+
+
+class TableExploreResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    dataset_total_rows: int = Field(ge=0)
+    filtered_rows: int = Field(ge=0)
+    excluded_rows: int = Field(ge=0)
+    has_valid_3d: bool
+    fallback_reason: str | None = None
+    plot: ExplorePlotPayload
+    statistics: list[ExploreColumnStat] = Field(default_factory=list)
+    group_statistics: list[ExploreGroupStat] = Field(default_factory=list)
+    numeric_facets: list[ExploreNumericFacet] = Field(default_factory=list)
+    category_facets: list[ExploreCategoryFacet] = Field(default_factory=list)
+    provenance: ExploreProvenance

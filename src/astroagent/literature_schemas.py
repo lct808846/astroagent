@@ -1,8 +1,9 @@
 """天文文献库数据结构、DOI 校验、保存回执与内部入库工具参数。"""
 
 import re
+import unicodedata
 from typing import Literal
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
@@ -11,24 +12,94 @@ from astroagent.source_schemas import Source
 
 DOI_PATTERN = re.compile(r"^10\.\d{4,9}/[^\s\"<>\\]+$")
 BIBCODE_PATTERN = re.compile(r"^[A-Za-z0-9.&+_-]{4,40}$")
+_ADS_ABS_URL_RE = re.compile(
+    r"^https?://(?:ui\.)?adsabs\.harvard\.edu/abs/([^/?#]+)", re.IGNORECASE
+)
+_TITLE_PUNCT_RE = re.compile(r"[\W_]+", re.UNICODE)
 MAX_LITERATURE_BATCH = 10
 MAX_LITERATURE_TAGS = 20
 MAX_LITERATURE_TAG_LENGTH = 40
 MAX_LITERATURE_NOTE_LENGTH = 4000
 MAX_LITERATURE_ITEMS_PER_ACCOUNT = 5000
 
+LiteratureImportSource = Literal[
+    "conversation_manual",
+    "conversation_agent",
+    "project_snapshot",
+    "manual_bibcode",
+    "manual_doi",
+    "manual_form",
+]
+
 
 def validate_doi(value: str) -> str | None:
     cleaned = value.strip()
-    if cleaned.lower().startswith("https://doi.org/"):
-        cleaned = cleaned[16:].strip()
-    elif cleaned.lower().startswith("http://doi.org/"):
-        cleaned = cleaned[15:].strip()
-    elif cleaned.lower().startswith("doi:"):
-        cleaned = cleaned[4:].strip()
+    lower = cleaned.lower()
+    for prefix in (
+        "https://doi.org/",
+        "http://doi.org/",
+        "https://dx.doi.org/",
+        "http://dx.doi.org/",
+        "doi:",
+    ):
+        if lower.startswith(prefix):
+            cleaned = cleaned[len(prefix) :].strip()
+            break
+    if "%" in cleaned:
+        cleaned = unquote(cleaned).strip()
+    cleaned = cleaned.rstrip(".,;")
     if not cleaned or len(cleaned) > 256 or not DOI_PATTERN.fullmatch(cleaned):
         return None
     return cleaned
+
+
+def normalize_bibcode(value: str) -> str | None:
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    match = _ADS_ABS_URL_RE.match(cleaned)
+    if match:
+        cleaned = unquote(match.group(1)).strip()
+    elif cleaned.lower().startswith("bibcode:"):
+        cleaned = cleaned[8:].strip()
+    if "%" in cleaned:
+        cleaned = unquote(cleaned).strip()
+    if not cleaned or not BIBCODE_PATTERN.fullmatch(cleaned):
+        return None
+    return cleaned
+
+
+def normalize_title_key(title: str | None) -> str:
+    if not title:
+        return ""
+    folded = unicodedata.normalize("NFKC", title).casefold()
+    return _TITLE_PUNCT_RE.sub(" ", folded).strip()
+
+
+def detect_identifier(raw: str) -> tuple[Literal["bibcode", "doi"], str] | None:
+    cleaned = (raw or "").strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if lower.startswith(
+        (
+            "10.",
+            "doi:",
+            "http://doi.org/",
+            "https://doi.org/",
+            "http://dx.doi.org/",
+            "https://dx.doi.org/",
+        )
+    ):
+        doi = validate_doi(cleaned)
+        return ("doi", doi) if doi else None
+    bib = normalize_bibcode(cleaned)
+    if bib:
+        return ("bibcode", bib)
+    doi = validate_doi(cleaned)
+    if doi:
+        return ("doi", doi)
+    return None
 
 
 def verified_doi_urls(dois: list[str]) -> list[str]:
@@ -73,12 +144,14 @@ class LiteratureSourceRef(BaseModel):
     paper_index: int | None = None
     query: str | None = None
     added_via: Literal["manual", "agent"] = "manual"
+    import_source: LiteratureImportSource | None = None
+    import_identifier: str | None = None
     source_available: bool = True
 
 
 class LiteratureItem(BaseModel):
     id: str
-    provider: Literal["ADS"] = "ADS"
+    provider: Literal["ADS", "manual"] = "ADS"
     bibcode: str = Field(min_length=1, max_length=64)
     title: str | None = None
     authors: list[str] = Field(default_factory=list)
@@ -88,7 +161,7 @@ class LiteratureItem(BaseModel):
     doi_urls: list[str] = Field(default_factory=list)
     abstract: str | None = None
     citation_count: int | None = Field(default=None, ge=0)
-    source: Source
+    source: Source | None = None
     tags: list[str] = Field(default_factory=list)
     note: str = ""
     model_explanation: str | None = None
@@ -207,8 +280,153 @@ class LiteratureSaveReceiptItem(BaseModel):
     year: int | None = None
     authors: list[str] = Field(default_factory=list)
     source_url: str | None = None
-    status: Literal["added", "already_saved", "rejected", "unverified"]
+    status: Literal["added", "already_saved", "updated", "rejected", "unverified"]
     reason: str | None = None
+
+
+class LiteratureImportCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    provider: Literal["ADS", "manual"] = "ADS"
+    bibcode: str | None = Field(default=None, max_length=64)
+    title: str | None = Field(default=None, max_length=500)
+    authors: list[str] = Field(default_factory=list, max_length=100)
+    year: StrictInt | None = Field(default=None, ge=1, le=9999)
+    publication: str | None = Field(default=None, max_length=300)
+    doi: list[str] = Field(default_factory=list, max_length=10)
+    doi_urls: list[str] = Field(default_factory=list, max_length=10)
+    abstract: str | None = Field(default=None, max_length=20000)
+    citation_count: StrictInt | None = Field(default=None, ge=0)
+    source: Source | None = None
+    import_source: Literal["manual_bibcode", "manual_doi", "manual_form"]
+    import_identifier: str | None = Field(default=None, max_length=300)
+
+
+class LiteratureFieldConflict(BaseModel):
+    field: str
+    label: str
+    existing_value: str
+    incoming_value: str
+
+
+class LiteratureDuplicateMatch(BaseModel):
+    match_kind: Literal["exact_bibcode", "exact_doi", "suspected_title_year"]
+    existing_item: LiteratureItem
+    conflicts: list[LiteratureFieldConflict] = Field(default_factory=list)
+    summary: str
+
+
+class LiteratureImportPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    mode: Literal["identifier", "manual"]
+    identifier: str | None = Field(default=None, max_length=300)
+    title: str | None = Field(default=None, max_length=500)
+    authors: list[str] = Field(default_factory=list, max_length=100)
+    year: StrictInt | None = Field(default=None, ge=1, le=9999)
+    publication: str | None = Field(default=None, max_length=300)
+    bibcode: str | None = Field(default=None, max_length=120)
+    doi: str | None = Field(default=None, max_length=256)
+    abstract: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("authors")
+    @classmethod
+    def clean_authors(cls, values: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for raw in values:
+            item = " ".join(raw.strip().split())
+            if not item:
+                continue
+            if "\x00" in item or len(item) > 120:
+                raise ValueError("作者姓名格式无效或过长。")
+            cleaned.append(item)
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_by_mode(self):
+        if self.mode == "identifier":
+            if not self.identifier or not self.identifier.strip():
+                raise ValueError("请输入 ADS bibcode、ADS 链接或 DOI。")
+            if detect_identifier(self.identifier) is None:
+                raise ValueError("无法识别该标识，请检查 ADS bibcode 或 DOI 格式。")
+            return self
+        if not self.title or not self.title.strip():
+            raise ValueError("手工录入文献必须填写标题。")
+        if (
+            "\x00" in self.title
+            or (self.publication and "\x00" in self.publication)
+            or (self.abstract and "\x00" in self.abstract)
+        ):
+            raise ValueError("书目文本不能包含非法空字符。")
+        if self.bibcode:
+            norm_bib = normalize_bibcode(self.bibcode)
+            if norm_bib is None:
+                raise ValueError("可选 ADS bibcode 格式无效。")
+            self.bibcode = norm_bib
+        else:
+            self.bibcode = None
+        if self.doi:
+            norm_doi = validate_doi(self.doi)
+            if norm_doi is None:
+                raise ValueError("可选 DOI 格式无效（应以 10.xxxx/ 开头）。")
+            self.doi = norm_doi
+        else:
+            self.doi = None
+        return self
+
+
+class LiteratureImportPreviewResponse(BaseModel):
+    status: Literal["ready", "not_found", "lookup_error"]
+    mode: Literal["identifier", "manual"]
+    detected_kind: Literal["bibcode", "doi"] | None = None
+    normalized_identifier: str | None = None
+    candidate: LiteratureImportCandidate | None = None
+    duplicate: LiteratureDuplicateMatch | None = None
+    allow_manual_fallback: bool = False
+    message: str | None = None
+    error_code: str | None = None
+
+
+class LiteratureImportConfirmRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    client_request_id: str
+    mode: Literal["identifier", "manual"]
+    import_source: Literal["manual_bibcode", "manual_doi", "manual_form"]
+    import_identifier: str | None = Field(default=None, max_length=300)
+    candidate: LiteratureImportCandidate
+    tags: list[str] = Field(default_factory=list, max_length=MAX_LITERATURE_TAGS)
+    note: str = Field(default="", max_length=MAX_LITERATURE_NOTE_LENGTH)
+    duplicate_resolution: Literal["skip", "update_metadata", "save_as_new"] = "skip"
+    existing_item_id: str | None = None
+    expected_revision: StrictInt | None = Field(default=None, ge=1)
+
+    @field_validator("client_request_id")
+    @classmethod
+    def check_request_id(cls, value: str) -> str:
+        return str(UUID(value))
+
+    @field_validator("existing_item_id")
+    @classmethod
+    def check_existing_id(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return str(UUID(value))
+
+    @field_validator("tags")
+    @classmethod
+    def check_tags(cls, values: list[str]) -> list[str]:
+        return normalize_tags(values)
+
+    @model_validator(mode="after")
+    def validate_confirm(self):
+        if "\x00" in self.note:
+            raise ValueError("备注不能包含空字符。")
+        if self.mode == "manual" and not (self.candidate.title and self.candidate.title.strip()):
+            raise ValueError("手工录入文献必须提供标题。")
+        if self.mode == "identifier" and not self.candidate.bibcode:
+            raise ValueError("ADS 标识导入必须提供核验后的 bibcode。")
+        return self
 
 
 class LiteratureSaveReceipt(BaseModel):

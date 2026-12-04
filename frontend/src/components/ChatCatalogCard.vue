@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogEntry, CatalogGroup, CatalogTask, CatalogWorkbenchCard } from '../api/catalogs'
 import { tablesApi } from '../api/tables'
+import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import type { AnalysisDataset, ChatAttachment } from '../types'
 import CatalogComparison from './CatalogComparison.vue'
@@ -16,21 +17,24 @@ import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 
+const { bi } = useI18n()
+
 const props = defineProps<{
   card: CatalogWorkbenchCard
   initialOpen?: boolean
   projectId?: string
+  conversationId?: string
   turnAttachments?: ChatAttachment[]
 }>()
-const emit = defineEmits<{ copied: [{ projectId: string; datasetId: string }] }>()
-const titles = {
-  directory: '天文星表目录',
-  query: '天文星表查询',
-  import: '导入星表',
-  manage: '星表维护',
-  region: '跨库天区查询',
-  match: '星表交叉匹配',
-}
+const emit = defineEmits<{ copied: [{ projectId: string; conversationId: string; datasetId: string }] }>()
+const titles = computed(() => ({
+  directory: bi('天文星表目录', 'Catalog Directory'),
+  query: bi('天文星表查询', 'Catalog Query'),
+  import: bi('导入星表', 'Import Catalog'),
+  manage: bi('星表维护', 'Catalog Maintenance'),
+  region: bi('跨库天区查询', 'Cross-Catalog Sky Query'),
+  match: bi('星表交叉匹配', 'Catalog Cross-Match'),
+}))
 const open = ref(false), busy = ref(false)
 const entries = ref<CatalogEntry[]>([]), groups = ref<CatalogGroup[]>([])
 const detail = ref<CatalogDetail | null>(null)
@@ -54,13 +58,16 @@ const selectedSourceDataset = computed(
   () => spaceDatasets.value.find(item => item.id === selectedSourceDatasetId.value) || null,
 )
 const quickGroupOptions = computed<UiSelectOption<string>[]>(() => [
-  { value: '', label: '未分类' },
+  { value: '', label: bi('未分类', 'Uncategorized') },
   ...groups.value.filter(g => g.name !== '公共天文数据库').map(g => ({ value: g.id, label: g.name })),
 ])
 const spaceDatasetOptions = computed<UiSelectOption<string>[]>(() =>
   spaceDatasets.value.map(ds => ({
     value: ds.id,
-    label: `${ds.name} (${ds.row_count} 行 × ${ds.column_count} 列 · ${ds.format.toUpperCase()})`,
+    label: bi(
+      `${ds.name} (${ds.row_count} 行 × ${ds.column_count} 列 · ${ds.format.toUpperCase()})`,
+      `${ds.name} (${ds.row_count} rows × ${ds.column_count} cols · ${ds.format.toUpperCase()})`,
+    ),
   })),
 )
 
@@ -80,7 +87,7 @@ const importStatus = computed<'idle' | 'active' | 'failed' | 'imported'>(() => {
 })
 
 function handleError(failure: unknown) {
-  error.value = failure instanceof Error ? failure.message : '天文数据库操作未完成。'
+  error.value = failure instanceof Error ? failure.message : bi('天文数据库操作未完成。', 'Catalog operation failed.')
 }
 
 async function readDirectory() {
@@ -110,7 +117,7 @@ function onImportSubmitted(task: CatalogTask) {
   if (!cardImportTasks.value.some(item => item.id === task.id)) {
     cardImportTasks.value = [task, ...cardImportTasks.value]
   }
-  success.value = '已提交导入任务。'
+  success.value = bi('已提交导入任务。', 'Import task submitted.')
   void taskCenterRef.value?.reload()
 }
 
@@ -221,7 +228,7 @@ function showPublished(value: CatalogDetail) {
   detail.value = value
   importing.value = false
   published.value = true
-  success.value = `已发布第 ${value.data.version} 版。`
+  success.value = bi(`已发布第 ${value.data.version} 版。`, `Published version v${value.data.version}.`)
 }
 
 function policyChanged() {
@@ -231,7 +238,7 @@ function policyChanged() {
   void run(async () => {
     detail.value = null
     detail.value = await catalogsApi.detail(id, version)
-    success.value = '已更新星表设置。'
+    success.value = bi('已更新星表设置。', 'Catalog settings updated.')
   })
 }
 
@@ -242,13 +249,13 @@ onMounted(() => { if (props.initialOpen) void reveal() })
   <section class="ui-card catalog-card chat-catalog-card" :aria-busy="busy">
     <div class="catalog-heading">
       <h2>{{ titles[card.action] }}</h2>
-      <button v-if="open" type="button" @click="open = false">收起</button>
-      <button v-else type="button" @click="reveal">{{ busy ? '正在读取…' : '打开操作' }}</button>
+      <button v-if="open" type="button" @click="open = false">{{ bi('收起', 'Collapse') }}</button>
+      <button v-else type="button" @click="reveal">{{ busy ? bi('正在读取…', 'Loading…') : bi('打开操作', 'Open') }}</button>
     </div>
     <template v-if="open && (!busy || detail || entries.length || Boolean(card.remote_imports?.length) || card.action === 'import')">
       <div v-if="detail" class="catalog-heading">
-        <strong>{{ detail.entry.name }} · 第 {{ detail.data.version }} 版</strong>
-        <RouterLink :to="{ path: `/catalogs/${detail.entry.id}`, query: { version: detail.data.version } }">在天文数据库打开 →</RouterLink>
+        <strong>{{ detail.entry.name }} · {{ bi(`第 ${detail.data.version} 版`, `v${detail.data.version}`) }}</strong>
+        <RouterLink :to="{ path: `/catalogs/${detail.entry.id}`, query: { version: detail.data.version } }">{{ bi('在天文数据库打开 →', 'Open in Catalog Archive →') }}</RouterLink>
       </div>
 
       <CatalogQueryPane
@@ -257,6 +264,8 @@ onMounted(() => { if (props.initialOpen) void reveal() })
         :detail="detail"
         :initial-query="published ? undefined : card.query"
         :initial-statement="published ? undefined : card.statement"
+        :project-id="props.projectId"
+        :conversation-id="props.conversationId"
         @error="handleError"
         @notice="success = $event"
         @copied="emit('copied', $event)"
@@ -264,19 +273,19 @@ onMounted(() => { if (props.initialOpen) void reveal() })
 
       <template v-else-if="card.action === 'query' || card.action === 'directory'">
         <form class="catalog-actions catalog-inline-form" @submit.prevent="changePage(1)">
-          <label>搜索星表<input v-model="search" type="search" maxlength="128" /></label>
-          <button type="submit" :disabled="busy">搜索</button>
+          <label>{{ bi('搜索星表', 'Search catalogs') }}<input v-model="search" type="search" maxlength="128" /></label>
+          <button type="submit" :disabled="busy">{{ bi('搜索', 'Search') }}</button>
         </form>
         <ul v-if="entries.length" class="catalog-members">
           <li v-for="entry in entries" :key="entry.id">
             <span>{{ entry.name }} · {{ entry.group_name }}</span>
-            <button type="button" :disabled="busy" @click="select(entry)">查询此表</button>
+            <button type="button" :disabled="busy" @click="select(entry)">{{ bi('查询此表', 'Query') }}</button>
           </li>
         </ul>
-        <p v-else class="ui-empty-inline">没有符合条件的星表。</p>
+        <p v-else class="ui-empty-inline">{{ bi('没有符合条件的星表。', 'No matching catalogs.') }}</p>
         <div v-if="page > 1 || hasMore" class="catalog-actions">
-          <button type="button" :disabled="busy || page <= 1" @click="changePage(page - 1)">上一页</button>
-          <button type="button" :disabled="busy || !hasMore" @click="changePage(page + 1)">下一页</button>
+          <button type="button" :disabled="busy || page <= 1" @click="changePage(page - 1)">{{ bi('上一页', 'Prev') }}</button>
+          <button type="button" :disabled="busy || !hasMore" @click="changePage(page + 1)">{{ bi('下一页', 'Next') }}</button>
         </div>
       </template>
 
@@ -286,6 +295,8 @@ onMounted(() => { if (props.initialOpen) void reveal() })
         :entries="entries"
         :initial-region="card.region"
         :initial-match="card.match"
+        :preferred-project-id="props.projectId"
+        :preferred-conversation-id="props.conversationId"
         @error="handleError"
         @notice="success = $event"
         @copied="emit('copied', $event)"
@@ -298,7 +309,7 @@ onMounted(() => { if (props.initialOpen) void reveal() })
         @notice="success = $event"
         @changed="policyChanged"
         @publish="importing = true"
-        @archived="detail = null; success = '已归档星表。'"
+        @archived="detail = null; success = bi('已归档星表。', 'Catalog archived.')"
       />
       <template v-else-if="card.action === 'import' && card.remote_imports?.length">
         <CatalogOnlineImport
@@ -309,7 +320,7 @@ onMounted(() => { if (props.initialOpen) void reveal() })
           @submitted="onImportSubmitted"
         />
         <div v-if="importedEntries.length" class="chat-import-done">
-          <span class="ui-pill ui-pill-accent">已入库</span>
+          <span class="ui-pill ui-pill-accent">{{ bi('已入库', 'Imported') }}</span>
           <div class="chat-import-done-links">
             <RouterLink
               v-for="entry in importedEntries"
@@ -335,26 +346,26 @@ onMounted(() => { if (props.initialOpen) void reveal() })
           <UiSelect
             v-if="spaceDatasets.length > 1"
             v-model="selectedSourceDatasetId"
-            aria-label="选择空间数据表"
+            :aria-label="bi('选择空间数据表', 'Select space table')"
             :options="spaceDatasetOptions"
             :disabled="quickPublishing"
             @update:model-value="() => { if (!props.card.import_name && selectedSourceDataset) quickImportName = selectedSourceDataset.name }"
           />
           <div v-else-if="selectedSourceDataset" class="chat-quick-publish-meta">
             <strong>{{ selectedSourceDataset.name }}</strong>
-            <span>{{ selectedSourceDataset.row_count }} 行 × {{ selectedSourceDataset.column_count }} 列 · {{ selectedSourceDataset.format.toUpperCase() }}</span>
+            <span>{{ bi(`${selectedSourceDataset.row_count} 行 × ${selectedSourceDataset.column_count} 列 · ${selectedSourceDataset.format.toUpperCase()}`, `${selectedSourceDataset.row_count} rows × ${selectedSourceDataset.column_count} cols · ${selectedSourceDataset.format.toUpperCase()}`) }}</span>
           </div>
         </div>
         <div class="catalog-input-row">
           <label>
-            星表名称
-            <input v-model.trim="quickImportName" maxlength="128" placeholder="例如：M45 测试样本" :disabled="quickPublishing" />
+            {{ bi('星表名称', 'Catalog Name') }}
+            <input v-model.trim="quickImportName" maxlength="128" :placeholder="bi('例如：M45 测试样本', 'e.g. M45 test sample')" :disabled="quickPublishing" />
           </label>
           <label>
-            目标分类
+            {{ bi('目标分类', 'Target Group') }}
             <UiSelect
               v-model="quickImportGroupId"
-              aria-label="选择目标分类"
+              :aria-label="bi('选择目标分类', 'Select target group')"
               :options="quickGroupOptions"
               :disabled="quickPublishing"
             />
@@ -367,7 +378,7 @@ onMounted(() => { if (props.initialOpen) void reveal() })
             :disabled="quickPublishing || !selectedSourceDatasetId"
             @click="publishSpaceDataset"
           >
-            {{ quickPublishing ? '正在转存…' : '一键转存到天文数据库' }}
+            {{ quickPublishing ? bi('正在转存…', 'Publishing…') : bi('一键转存到天文数据库', 'Publish to Catalog Archive') }}
           </button>
           <button
             type="button"
@@ -375,13 +386,13 @@ onMounted(() => { if (props.initialOpen) void reveal() })
             :disabled="quickPublishing"
             @click="manualUploadMode = true"
           >
-            改为手动上传本地文件
+            {{ bi('改为手动上传本地文件', 'Upload Local File Instead') }}
           </button>
         </div>
       </div>
       <template v-else>
         <div v-if="card.action === 'import' && !card.reference && manualUploadMode && spaceDatasets.length" class="catalog-actions">
-          <button type="button" class="button-secondary" @click="manualUploadMode = false">返回空间表一键转存</button>
+          <button type="button" class="button-secondary" @click="manualUploadMode = false">{{ bi('返回空间表一键转存', 'Back to One-Click Space Publish') }}</button>
         </div>
         <CatalogManagement
           :groups="groups"
@@ -395,7 +406,7 @@ onMounted(() => { if (props.initialOpen) void reveal() })
         />
       </template>
     </template>
-    <StatusNotice v-if="error" title="天文数据库操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('天文数据库操作未完成', 'Catalog Operation Failed')" :message="error" @dismiss="error = ''" />
     <SuccessToast v-model:message="success" />
   </section>
 </template>

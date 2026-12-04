@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { BAND_OPTIONS, catalogsApi } from '../api/catalogs'
+import { bandOptions, catalogsApi } from '../api/catalogs'
 import type {
   CatalogBand,
   CatalogDetail,
@@ -10,7 +10,11 @@ import type {
   CatalogPublish,
 } from '../api/catalogs'
 import { identityUser } from '../identity-state'
+import { useI18n } from '../stores/locale'
 import UiSelect from './UiSelect.vue'
+
+const { bi, locale } = useI18n()
+const bandOptionItems = computed(() => bandOptions(locale.value))
 
 const props = defineProps<{
   groups: CatalogGroup[]
@@ -32,7 +36,7 @@ const emit = defineEmits<{
 }>()
 
 const groupOptions = computed(() => [
-  { value: '', label: '未分类' },
+  { value: '', label: bi('未分类', 'Uncategorized') },
   ...props.groups.filter(group => group.name !== '公共天文数据库').map(group => ({ value: group.id, label: group.name })),
 ])
 const initialGroup = props.existing?.entry.group_id || props.initialGroupId || ''
@@ -49,19 +53,19 @@ const hdu = ref<number | undefined>()
 const tableHduOptions = computed(() =>
   (report.value?.hdus || [])
     .filter(item => item.selectable)
-    .map(item => ({ value: item.index, label: `${item.name} · ${item.rows} 行` })),
+    .map(item => ({ value: item.index, label: bi(`${item.name} · ${item.rows} 行`, `${item.name} · ${item.rows} rows`) })),
 )
 const selectedTableHdu = computed(() => (report.value?.hdus || []).find(item => item.index === hdu.value))
 
 const fields = computed(() =>
   (selectedTableHdu.value?.columns || []).map(column => ({ value: column.name, label: column.name })),
 )
-const coordinateFields = computed(() => [{ value: '', label: '未登记' }, ...fields.value])
-const frameOptions = [
+const coordinateFields = computed(() => [{ value: '', label: bi('未登记', 'Unregistered') }, ...fields.value])
+const frameOptions = computed(() => [
   { value: 'icrs', label: 'ICRS' },
-  { value: 'fk5', label: 'FK5（J2000）' },
-  { value: 'galactic', label: '银道坐标' },
-] as const
+  { value: 'fk5', label: 'FK5 (J2000)' },
+  { value: 'galactic', label: bi('银道坐标', 'Galactic') },
+] as const)
 
 const seed = props.existing
 const form = reactive({
@@ -230,18 +234,18 @@ function optionalNumber(raw: string): number | null {
 function publish() {
   return perform(async () => {
     if (!file.value || !report.value || !selectedTableHdu.value) {
-      throw new Error('请先选择有效星表文件并完成预检。')
+      throw new Error(bi('请先选择有效星表文件并完成预检。', 'Select a valid catalog file and inspect it first.'))
     }
     if (!fields.value.some(field => field.value === form.source_id_column)) {
-      throw new Error('请选择有效的原表源编号列。')
+      throw new Error(bi('请选择有效的原表源编号列。', 'Select a valid source ID column.'))
     }
     if (Boolean(form.longitude) !== Boolean(form.latitude)) {
-      throw new Error('请同时登记经度和纬度列。')
+      throw new Error(bi('请同时登记经度和纬度列。', 'Provide both longitude and latitude columns.'))
     }
     const raVal = optionalNumber(form.icrs_ra)
     const decVal = optionalNumber(form.icrs_dec)
     if ((raVal === null) !== (decVal === null)) {
-      throw new Error('中心赤经和赤纬须成对填写或同时留空。')
+      throw new Error(bi('中心赤经和赤纬须成对填写或同时留空。', 'Center RA and Dec must both be provided or both omitted.'))
     }
     const payload: CatalogPublish = {
       group_id: groupId.value || null,
@@ -287,7 +291,7 @@ function createCollection() {
     groupName.value = ''
     emit('changed')
     emit('projectCreated', created)
-    emit('notice', `已创建数据分类「${created.name}」。`)
+    emit('notice', bi(`已创建数据分类「${created.name}」。`, `Created group "${created.name}".`))
   })
 }
 </script>
@@ -297,31 +301,31 @@ function createCollection() {
     <template v-if="showCollectionCreator">
       <form class="catalog-form catalog-modal-section" @submit.prevent="createCollection">
         <div class="catalog-modal-section-head">
-          <h3>新建数据分类</h3>
-          <small>按巡天计划或科研方向对星表进行分类组织，所有登录用户均可查看。</small>
+          <h3>{{ bi('新建数据分类', 'New Catalog Group') }}</h3>
+          <small>{{ bi('按巡天计划或科研方向对星表进行分类组织，所有登录用户均可查看。', 'Organize catalogs by survey or research topic. Visible to all signed-in users.') }}</small>
         </div>
         <div class="catalog-actions catalog-inline-form">
           <label>
-            分类名称
-            <input v-model.trim="groupName" maxlength="128" placeholder="例如：Gaia DR3 疏散星团 / 2MASS 近红外巡天" required />
+            {{ bi('分类名称', 'Group Name') }}
+            <input v-model.trim="groupName" maxlength="128" :placeholder="bi('例如：Gaia DR3 疏散星团 / 2MASS 近红外巡天', 'e.g. Gaia DR3 Open Clusters / 2MASS NIR')" required />
           </label>
-          <button type="submit" class="button-primary" :disabled="busy || !groupName">创建分类</button>
+          <button type="submit" class="button-primary" :disabled="busy || !groupName">{{ bi('创建分类', 'Create Group') }}</button>
         </div>
       </form>
     </template>
 
     <form v-else-if="showImportSection" class="catalog-form" @submit.prevent="publish">
-      <div class="catalog-import-steps" aria-label="导入步骤">
+      <div class="catalog-import-steps" :aria-label="bi('导入步骤', 'Import steps')">
         <span class="catalog-import-step" :class="{ 'is-active': !report, 'is-done': Boolean(report) }">
-          <b>1</b> 上传与预检
+          <b>1</b> {{ bi('上传与预检', 'Upload & Inspect') }}
         </span>
         <span class="catalog-import-step-line" aria-hidden="true" />
         <span class="catalog-import-step" :class="{ 'is-active': Boolean(report) }">
-          <b>2</b> 分类、波段与出处
+          <b>2</b> {{ bi('分类、波段与出处', 'Group, Band & Provenance') }}
         </span>
         <span class="catalog-import-step-line" aria-hidden="true" />
         <span class="catalog-import-step" :class="{ 'is-active': Boolean(report) }">
-          <b>3</b> 坐标与发布
+          <b>3</b> {{ bi('坐标与发布', 'Coordinates & Publish') }}
         </span>
       </div>
 
@@ -332,7 +336,7 @@ function createCollection() {
           type="file"
           accept=".csv,.ecsv,.tsv,.vot,.xml,.votable,.fits,.fit,.fts"
           :disabled="busy"
-          aria-label="选择星表文件"
+          :aria-label="bi('选择星表文件', 'Select catalog file')"
           @change="changeFile"
         />
 
@@ -359,8 +363,8 @@ function createCollection() {
               </svg>
             </span>
             <span class="catalog-upload-copy">
-              <strong>点击选择或拖入星表文件</strong>
-              <span>选定后将自动预检字段、推断源编号与天区坐标</span>
+              <strong>{{ bi('点击选择或拖入星表文件', 'Click or drop a catalog file') }}</strong>
+              <span>{{ bi('选定后将自动预检字段、推断源编号与天区坐标', 'Columns, source ID, and sky coordinates will be inspected automatically') }}</span>
             </span>
             <span class="ui-pill-list catalog-upload-formats">
               <span class="ui-pill ui-pill-neutral">CSV</span>
@@ -368,7 +372,7 @@ function createCollection() {
               <span class="ui-pill ui-pill-neutral">FITS</span>
               <span class="ui-pill ui-pill-neutral">VOTable</span>
               <span class="ui-pill ui-pill-neutral">TSV</span>
-              <span class="ui-pill ui-pill-mono">≤ 25 MiB · 250,000 行</span>
+              <span class="ui-pill ui-pill-mono">{{ bi('≤ 25 MiB · 250,000 行', '≤ 25 MiB · 250,000 rows') }}</span>
             </span>
           </button>
 
@@ -378,16 +382,16 @@ function createCollection() {
               <strong>{{ file.name }}</strong>
               <div class="ui-pill-list">
                 <span class="ui-pill ui-pill-mono">{{ fileSizeText }}</span>
-                <span v-if="inspecting" class="ui-pill ui-pill-warning">正在预检字段…</span>
+                <span v-if="inspecting" class="ui-pill ui-pill-warning">{{ bi('正在预检字段…', 'Inspecting columns…') }}</span>
                 <span v-else-if="selectedTableHdu" class="ui-pill ui-pill-success">
-                  预检通过 · {{ selectedTableHdu.rows }} 行 · {{ selectedTableHdu.columns?.length || 0 }} 列
+                  {{ bi(`预检通过 · ${selectedTableHdu.rows} 行 · ${selectedTableHdu.columns?.length || 0} 列`, `Inspected · ${selectedTableHdu.rows} rows · ${selectedTableHdu.columns?.length || 0} cols`) }}
                 </span>
-                <span v-else-if="report" class="ui-pill ui-pill-danger">未检测到可用数据表</span>
+                <span v-else-if="report" class="ui-pill ui-pill-danger">{{ bi('未检测到可用数据表', 'No valid table detected') }}</span>
               </div>
             </div>
             <div class="catalog-actions">
               <button type="button" class="button-secondary catalog-mini-btn" :disabled="busy" @click="triggerFileDialog">
-                更换文件
+                {{ bi('更换文件', 'Change File') }}
               </button>
               <button
                 v-if="!report && !inspecting"
@@ -396,7 +400,7 @@ function createCollection() {
                 :disabled="busy"
                 @click="inspect"
               >
-                重新预检
+                {{ bi('重新预检', 'Re-inspect') }}
               </button>
             </div>
           </div>
@@ -406,25 +410,25 @@ function createCollection() {
       <template v-if="report">
         <div class="catalog-modal-section">
           <div class="catalog-modal-section-head">
-            <h3>目录信息与字段预检</h3>
+            <h3>{{ bi('目录信息与字段预检', 'Catalog Info & Schema Inspection') }}</h3>
           </div>
 
           <div v-if="!existing" class="catalog-input-row">
             <label>
-              所属分类
-              <UiSelect v-model="groupId" :options="groupOptions" aria-label="所属数据分类" :disabled="busy || lockGroup" />
+              {{ bi('所属分类', 'Group') }}
+              <UiSelect v-model="groupId" :options="groupOptions" :aria-label="bi('所属数据分类', 'Catalog group')" :disabled="busy || lockGroup" />
             </label>
           </div>
 
           <label v-if="tableHduOptions.length > 1">
-            数据表分区
-            <UiSelect v-model="hdu" :options="tableHduOptions" aria-label="文件中的数据表" />
+            {{ bi('数据表分区', 'Table Extension (HDU)') }}
+            <UiSelect v-model="hdu" :options="tableHduOptions" :aria-label="bi('文件中的数据表', 'Table in file')" />
           </label>
-          <p v-else-if="!tableHduOptions.length" class="ui-empty-inline">文件没有符合容量与字段要求的数据表。</p>
+          <p v-else-if="!tableHduOptions.length" class="ui-empty-inline">{{ bi('文件没有符合容量与字段要求的数据表。', 'File has no table matching size and column requirements.') }}</p>
           <ul v-if="report.warnings?.length" class="catalog-warnings"><li v-for="warning in report.warnings" :key="warning">{{ warning }}</li></ul>
 
           <details v-if="selectedTableHdu?.columns?.length" class="catalog-disclosure">
-            <summary>查看已识别字段（{{ selectedTableHdu.columns.length }} 列 · {{ selectedTableHdu.rows }} 行）</summary>
+            <summary>{{ bi(`查看已识别字段（${selectedTableHdu.columns.length} 列 · ${selectedTableHdu.rows} 行）`, `Inspect Detected Columns (${selectedTableHdu.columns.length} cols · ${selectedTableHdu.rows} rows)`) }}</summary>
             <div class="catalog-disclosure-body">
               <ul class="ui-pill-list catalog-inspect-fields">
                 <li v-for="column in selectedTableHdu.columns" :key="column.name" class="ui-pill ui-pill-neutral">
@@ -435,61 +439,61 @@ function createCollection() {
           </details>
 
           <div class="catalog-input-row">
-            <label>星表名称<input v-model.trim="form.name" maxlength="128" placeholder="例如：2MASS M67 近红外样本" required /></label>
-            <label>查询名称（SQL 表名）<input v-model.trim="form.key" pattern="[a-z][a-z0-9_]{0,47}" :readonly="Boolean(existing)" placeholder="小写字母、数字和下划线" required /></label>
-            <label>标签（逗号分隔）<input v-model.trim="form.tags" maxlength="480" placeholder="M67, 2MASS, 近红外" /></label>
+            <label>{{ bi('星表名称', 'Catalog Name') }}<input v-model.trim="form.name" maxlength="128" :placeholder="bi('例如：2MASS M67 近红外样本', 'e.g. 2MASS M67 NIR Sample')" required /></label>
+            <label>{{ bi('查询名称（SQL 表名）', 'Query Key (SQL Table)') }}<input v-model.trim="form.key" pattern="[a-z][a-z0-9_]{0,47}" :readonly="Boolean(existing)" :placeholder="bi('小写字母、数字和下划线', 'lowercase, digits, underscores')" required /></label>
+            <label>{{ bi('标签（逗号分隔）', 'Tags (comma-separated)') }}<input v-model.trim="form.tags" maxlength="480" :placeholder="bi('M67, 2MASS, 近红外', 'M67, 2MASS, NIR')" /></label>
           </div>
 
           <div class="catalog-input-row">
-            <label>波段<UiSelect v-model="form.band" :options="BAND_OPTIONS" aria-label="波段分类" /></label>
-            <label>望远镜 / 巡天 / 仪器<input v-model.trim="form.facility" maxlength="128" placeholder="例如：Gaia DR3 / 2MASS" /></label>
-            <label>天体目标名<input v-model.trim="form.target_name" maxlength="128" placeholder="例如：M67 / NGC 2682" /></label>
+            <label>{{ bi('波段', 'Band') }}<UiSelect v-model="form.band" :options="bandOptionItems" :aria-label="bi('波段分类', 'Band category')" /></label>
+            <label>{{ bi('望远镜 / 巡天 / 仪器', 'Facility / Survey / Instrument') }}<input v-model.trim="form.facility" maxlength="128" :placeholder="bi('例如：Gaia DR3 / 2MASS', 'e.g. Gaia DR3 / 2MASS')" /></label>
+            <label>{{ bi('天体目标名', 'Target Name') }}<input v-model.trim="form.target_name" maxlength="128" :placeholder="bi('例如：M67 / NGC 2682', 'e.g. M67 / NGC 2682')" /></label>
           </div>
 
-          <label>星表说明<textarea v-model.trim="form.description" maxlength="2000" rows="2" placeholder="说明样本目标、波段或适用场景" required /></label>
+          <label>{{ bi('星表说明', 'Description') }}<textarea v-model.trim="form.description" maxlength="2000" rows="2" :placeholder="bi('说明样本目标、波段或适用场景', 'Describe targets, bandpasses, and intended use')" required /></label>
         </div>
 
         <div class="catalog-modal-section">
           <div class="catalog-modal-section-head">
-            <h3>科学出处与覆盖范围</h3>
+            <h3>{{ bi('科学出处与覆盖范围', 'Scientific Provenance & Coverage') }}</h3>
           </div>
           <div class="catalog-input-row">
-            <label>来源机构<input v-model.trim="form.institution" maxlength="128" placeholder="例如：NASA/IPAC IRSA" required /></label>
-            <label>原表标识<input v-model.trim="form.source_table" maxlength="128" placeholder="例如：fp_psc" required /></label>
-            <label>取得日期<input v-model="form.collected_on" type="date" required /></label>
+            <label>{{ bi('来源机构', 'Institution') }}<input v-model.trim="form.institution" maxlength="128" :placeholder="bi('例如：NASA/IPAC IRSA', 'e.g. NASA/IPAC IRSA')" required /></label>
+            <label>{{ bi('原表标识', 'Source Table ID') }}<input v-model.trim="form.source_table" maxlength="128" :placeholder="bi('例如：fp_psc', 'e.g. fp_psc')" required /></label>
+            <label>{{ bi('取得日期', 'Collected On') }}<input v-model="form.collected_on" type="date" required /></label>
           </div>
           <div class="catalog-input-row">
-            <label>引用<input v-model.trim="form.citation" maxlength="1000" placeholder="例如：Skrutskie et al. 2006, AJ, 131, 1163" required /></label>
-            <label>来源链接（选填）<input v-model.trim="form.source_url" type="url" maxlength="2048" placeholder="https://..." /></label>
+            <label>{{ bi('引用', 'Citation') }}<input v-model.trim="form.citation" maxlength="1000" :placeholder="bi('例如：Skrutskie et al. 2006, AJ, 131, 1163', 'e.g. Skrutskie et al. 2006, AJ, 131, 1163')" required /></label>
+            <label>{{ bi('来源链接（选填）', 'Source URL (optional)') }}<input v-model.trim="form.source_url" type="url" maxlength="2048" placeholder="https://..." /></label>
           </div>
-          <label>覆盖范围与原始检索条件<textarea v-model.trim="form.coverage" maxlength="2000" rows="2" placeholder="例如：M67 中心 (132.83°, 11.82°)，半径 3 角分" required /></label>
+          <label>{{ bi('覆盖范围与原始检索条件', 'Coverage & Query Scope') }}<textarea v-model.trim="form.coverage" maxlength="2000" rows="2" :placeholder="bi('例如：M67 中心 (132.83°, 11.82°)，半径 3 角分', 'e.g. M67 centered (132.83°, 11.82°), radius 3 arcmin')" required /></label>
         </div>
 
         <div class="catalog-modal-section">
           <div class="catalog-modal-section-head">
-            <h3>源编号、坐标登记与访问策略</h3>
+            <h3>{{ bi('源编号、坐标登记与访问策略', 'Source ID, Coordinates & Access Policy') }}</h3>
           </div>
 
           <div class="catalog-input-row">
-            <label>原表源编号<UiSelect v-model="form.source_id_column" :options="fields" aria-label="原表源编号" /></label>
-            <label>经度列（度）<UiSelect v-model="form.longitude" :options="coordinateFields" aria-label="经度列" /></label>
-            <label>纬度列（度）<UiSelect v-model="form.latitude" :options="coordinateFields" aria-label="纬度列" /></label>
+            <label>{{ bi('原表源编号', 'Source ID Column') }}<UiSelect v-model="form.source_id_column" :options="fields" :aria-label="bi('原表源编号', 'Source ID column')" /></label>
+            <label>{{ bi('经度列（度）', 'Longitude (deg)') }}<UiSelect v-model="form.longitude" :options="coordinateFields" :aria-label="bi('经度列', 'Longitude column')" /></label>
+            <label>{{ bi('纬度列（度）', 'Latitude (deg)') }}<UiSelect v-model="form.latitude" :options="coordinateFields" :aria-label="bi('纬度列', 'Latitude column')" /></label>
           </div>
           <div v-if="form.longitude" class="catalog-input-row">
-            <label>原表坐标系<UiSelect v-model="form.frame" :options="frameOptions" aria-label="原表坐标系" /></label>
-            <label>参考历元<input v-model.trim="form.epoch" maxlength="80" placeholder="例如：J2016.0（未知可留空）" /></label>
+            <label>{{ bi('原表坐标系', 'Coordinate Frame') }}<UiSelect v-model="form.frame" :options="frameOptions" :aria-label="bi('原表坐标系', 'Coordinate frame')" /></label>
+            <label>{{ bi('参考历元', 'Reference Epoch') }}<input v-model.trim="form.epoch" maxlength="80" :placeholder="bi('例如：J2016.0（未知可留空）', 'e.g. J2016.0 (optional)')" /></label>
           </div>
 
           <div v-if="!existing" class="catalog-checks">
-            <label class="catalog-check-chip"><input v-model="policy.allow_download" type="checkbox" /><span>允许所有用户下载</span></label>
-            <label class="catalog-check-chip"><input v-model="policy.allow_copy" type="checkbox" :disabled="!policy.allow_download" /><span>允许复制到个人研究项目</span></label>
-            <label class="catalog-check-chip"><input v-model="policy.allow_model_summary" type="checkbox" /><span>允许 AI 助手读取说明与查询统计</span></label>
-            <label class="catalog-check-chip"><input v-model="policy.allow_model_rows" type="checkbox" :disabled="!policy.allow_model_summary" /><span>允许 AI 助手读取查询样本</span></label>
+            <label class="catalog-check-chip"><input v-model="policy.allow_download" type="checkbox" /><span>{{ bi('允许所有用户下载', 'Allow download for all users') }}</span></label>
+            <label class="catalog-check-chip"><input v-model="policy.allow_copy" type="checkbox" :disabled="!policy.allow_download" /><span>{{ bi('允许送入项目对话', 'Allow send to project chats') }}</span></label>
+            <label class="catalog-check-chip"><input v-model="policy.allow_model_summary" type="checkbox" /><span>{{ bi('允许 AI 助手读取说明与查询统计', 'Allow AI to read notes & query stats') }}</span></label>
+            <label class="catalog-check-chip"><input v-model="policy.allow_model_rows" type="checkbox" :disabled="!policy.allow_model_summary" /><span>{{ bi('允许 AI 助手读取查询样本', 'Allow AI to inspect query rows') }}</span></label>
           </div>
 
           <div class="catalog-actions catalog-modal-submit">
             <button type="submit" class="button-primary" :disabled="busy || !selectedTableHdu">
-              {{ busy ? '发布中…' : existing ? '发布新版本' : '发布星表到数据库' }}
+              {{ busy ? bi('发布中…', 'Publishing…') : existing ? bi('发布新版本', 'Publish New Version') : bi('发布星表到数据库', 'Publish to Catalog Archive') }}
             </button>
           </div>
         </div>

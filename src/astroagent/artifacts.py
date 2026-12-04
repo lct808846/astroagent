@@ -36,6 +36,15 @@ class ArtifactCache:
                 while len(self.expired) > 128:
                     self.expired.popitem(last=False)
 
+    def conversation_exports(self, conversation_ids):
+        with self.lock:
+            self.purge()
+            return [
+                item["info"]
+                for item in self.items.values()
+                if not item.get("owner") and item["info"].conversation_id in conversation_ids
+            ]
+
     def remove_conversation(self, identifier):
         with self.lock:
             for key in [

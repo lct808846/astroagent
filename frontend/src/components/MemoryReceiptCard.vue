@@ -1,16 +1,19 @@
 <script setup lang="ts">
+import { useI18n } from '../stores/locale'
 import type { MemorySaveReceipt } from '../types'
 
 defineProps<{
   receipt: MemorySaveReceipt
 }>()
 
+const { bi } = useI18n()
+
 function statusLabel(action: MemorySaveReceipt['action']) {
-  if (action === 'saved') return '已保存记忆'
-  if (action === 'already_saved') return '已存在'
-  if (action === 'conflict_candidate') return '待解决冲突'
-  if (action === 'limit_reached') return '记忆已达上限'
-  return '需补充确认'
+  if (action === 'saved') return bi('已保存记忆', 'Memory Saved')
+  if (action === 'already_saved') return bi('已存在', 'Already Saved')
+  if (action === 'conflict_candidate') return bi('待解决冲突', 'Conflict Candidate')
+  if (action === 'limit_reached') return bi('记忆已达上限', 'Memory Limit Reached')
+  return bi('需补充确认', 'Confirmation Needed')
 }
 
 function statusPillClass(action: MemorySaveReceipt['action']) {
@@ -21,15 +24,15 @@ function statusPillClass(action: MemorySaveReceipt['action']) {
 </script>
 
 <template>
-  <section class="memory-receipt-card ui-card" aria-label="记忆保存回执">
+  <section class="memory-receipt-card ui-card" :aria-label="bi('记忆保存回执', 'Memory Save Receipt')">
     <div class="memory-receipt-top">
       <div class="memory-receipt-meta">
         <span class="ui-pill" :class="statusPillClass(receipt.action)">{{ statusLabel(receipt.action) }}</span>
-        <span class="ui-pill ui-pill-neutral">{{ receipt.scope === 'project' ? '项目记忆' : '全局个人' }}</span>
+        <span class="ui-pill ui-pill-neutral">{{ receipt.scope === 'project' ? bi('项目记忆', 'Project Memory') : bi('全局个人', 'Global') }}</span>
         <strong class="memory-receipt-summary">{{ receipt.summary }}</strong>
       </div>
       <RouterLink class="memory-receipt-link" to="/settings?section=memory">
-        查看记忆摘要 →
+        {{ bi('查看记忆摘要 →', 'View Memory →') }}
       </RouterLink>
     </div>
     <p class="memory-receipt-message">{{ receipt.message }}</p>

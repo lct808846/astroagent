@@ -1,12 +1,16 @@
 <div align="center">
   <img src="frontend/public/siderfolio-logo.png" alt="Siderfolio Logo" width="88" height="88" />
   <h1>Siderfolio</h1>
-  <p><strong>面向天文学研究者与科研课题组的 AI 辅助科研工作台</strong></p>
+  <p><strong>面向天文学研究者与高校课程实验的 AI 辅助科研工作台</strong></p>
   <p>
-    在线访问：<a href="https://www.siderfolio.com/login">https://www.siderfolio.com/login</a>
+    依托单位：<strong>大理大学天文与信息研究院</strong>（<a href="https://www.dali.edu.cn/twy/">Institute of Astronomy and Information, Dali University</a>）
   </p>
   <p>
-    天文数据库实时检索 · 星表交叉匹配与拟合 · 文献库与项目 RAG · 隔离科研绘图 · N 体模拟 · 科研技能与长期记忆
+    平台首页：<a href="https://www.siderfolio.com/">https://www.siderfolio.com/</a> ·
+    在线登录：<a href="https://www.siderfolio.com/login">https://www.siderfolio.com/login</a>
+  </p>
+  <p>
+    天文数据库实时检索 · 星表交叉匹配与拟合 · 文献库与项目 RAG · 隔离科研绘图 · N 体模拟 · 中英文双语界面
   </p>
 </div>
 

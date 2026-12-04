@@ -46,6 +46,7 @@ class ConversationService:
         self.external_mcp = None
         self.tables = None
         self.catalog_agent = None
+        self.paper_agent = None
 
     def delete(self, identifier):
         with self.gate:
@@ -462,6 +463,7 @@ class ConversationService:
                 astronomy_transport=astro_transport,
                 include_literature_save=literature_saver is not None,
                 include_shared_catalogs=self.catalog_agent is not None,
+                include_paper_collab=self.paper_agent is not None,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
             )
@@ -494,6 +496,7 @@ class ConversationService:
                 astronomy_transport=astro_transport,
                 include_literature_save=literature_saver is not None,
                 include_shared_catalogs=self.catalog_agent is not None,
+                include_paper_collab=self.paper_agent is not None,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
                 external_max_calls_per_turn=getattr(
@@ -587,7 +590,7 @@ class ConversationService:
                         current_turn_id=turn.turn_id,
                         current_results=current_results,
                     )
-                    return self.tables.list_tables_for_agent(target_pid)
+                    return self.tables.list_tables_for_agent(target_pid, conversation_id=identifier)
 
             converse_params = inspect.signature(agent.converse).parameters
             converse_kwargs = {}
@@ -616,9 +619,18 @@ class ConversationService:
                     return self.catalog_agent.run(name, arguments, catalog_cards)
 
                 converse_kwargs["catalog_tool"] = catalog_tool
+            paper_cards = []
+            if self.paper_agent is not None and "paper_tool" in converse_params:
+
+                def paper_tool(name, arguments):
+                    return self.paper_agent.run(name, arguments, paper_cards)
+
+                converse_kwargs["paper_tool"] = paper_tool
             turn.response = agent.converse(request.message, context, **converse_kwargs)
             if catalog_cards:
                 turn.response.catalog_actions = catalog_cards
+            if paper_cards:
+                turn.response.paper_actions = paper_cards
             if turn.response is not None and turn.response.skill_resolution is None:
                 turn.response.skill_resolution = skill_resolution
             turn.execution_status = "completed"
@@ -662,30 +674,37 @@ class ConversationService:
                 except Exception:
                     pass
             saved_trace = None
-            if self.traces is not None:
-                trace_overall = (
-                    "error"
-                    if turn.execution_status != "completed"
-                    else "partial"
-                    if (turn.response is not None and turn.response.status == "partial")
-                    else "error"
-                    if (turn.response is not None and turn.response.status == "error")
-                    else "ok"
+            trace_overall = (
+                "error"
+                if turn.execution_status != "completed"
+                else "partial"
+                if (turn.response is not None and turn.response.status == "partial")
+                else "error"
+                if (turn.response is not None and turn.response.status == "error")
+                else "ok"
+            )
+            try:
+                built_trace = recorder.finalize(
+                    status=trace_overall,
+                    error_code=turn.error.code if turn.error is not None else None,
                 )
-                try:
-                    built_trace = recorder.finalize(
-                        status=trace_overall,
-                        error_code=turn.error.code if turn.error is not None else None,
-                    )
+                if built_trace.usage is not None and built_trace.usage.usage_source == "reported":
+                    turn.model_usage = {
+                        "input_tokens": built_trace.usage.input_tokens,
+                        "output_tokens": built_trace.usage.output_tokens,
+                        "total_tokens": built_trace.usage.total_tokens,
+                    }
+                if self.traces is not None:
                     self.traces.save(built_trace)
                     saved_trace = built_trace
                     turn.trace_status = "available"
-                except Exception as exc:
-                    LOGGER.warning(
-                        "Failed to finalize or persist run trace for turn %s: %s",
-                        turn.turn_id,
-                        type(exc).__name__,
-                    )
+            except Exception as exc:
+                LOGGER.warning(
+                    "Failed to finalize or persist run trace for turn %s: %s",
+                    turn.turn_id,
+                    type(exc).__name__,
+                )
+                if self.traces is not None:
                     turn.trace_status = "unavailable"
             turn.run_trace = None
             turn.completed_at = utc_now()

@@ -4,8 +4,10 @@ import { RouterLink } from 'vue-router'
 import { catalogsApi, type CatalogDetail, type CatalogGroup } from '../api/catalogs'
 import { tablesApi } from '../api/tables'
 import { identityUser } from '../identity-state'
+import { useI18n } from '../stores/locale'
 import type { AnalysisDataset, AnalysisRunRecord, TablePreviewResponse } from '../types'
 import DirectPlotDialog from './DirectPlotDialog.vue'
+import ProjectExplorePanel from './ProjectExplorePanel.vue'
 import type { DirectPlotJob } from '../stores/directPlots'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -13,6 +15,7 @@ import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 
 const props = defineProps<{
   projectId: string
+  conversationId?: string
   datasetId?: string
   runId?: string
 }>()
@@ -22,6 +25,7 @@ const emit = defineEmits<{
   'select-run': [runId: string]
 }>()
 
+const { bi } = useI18n()
 const directPlotDialog = ref<InstanceType<typeof DirectPlotDialog> | null>(null)
 
 const loading = ref(false)
@@ -35,7 +39,7 @@ const publishGroupId = ref('')
 const publishingCatalog = ref(false)
 const publishedByDataset = ref<Record<string, CatalogDetail>>({})
 const publishGroupOptions = computed<UiSelectOption<string>[]>(() => [
-  { value: '', label: '未分类' },
+  { value: '', label: bi('未分类', 'Uncategorized') },
   ...catalogGroups.value.filter(g => g.name !== '公共天文数据库').map(g => ({ value: g.id, label: g.name })),
 ])
 
@@ -43,7 +47,7 @@ const datasets = ref<AnalysisDataset[]>([])
 const runs = ref<AnalysisRunRecord[]>([])
 const selectedDatasetId = ref('')
 const activeRunId = ref('')
-const activeSubView = ref<'preview' | 'runs'>('preview')
+const activeSubView = ref<'preview' | 'explore' | 'runs'>('preview')
 
 const preview = ref<TablePreviewResponse | null>(null)
 const previewOffset = ref(0)
@@ -65,13 +69,13 @@ const runOutputDataset = computed(
   () => datasets.value.find(d => d.id === activeRun.value?.output_dataset_id) || null,
 )
 
-const sourceLabels: Record<string, string> = {
-  upload: '本地上传',
+const sourceLabels = computed<Record<string, string>>(() => ({
+  upload: bi('本地上传', 'Local Upload'),
   gaia_turn: 'Gaia DR3',
-  gaia_snapshot: 'Gaia 快照',
+  gaia_snapshot: bi('Gaia 快照', 'Gaia Snapshot'),
   vizier: 'VizieR',
-  derived: '派生表',
-}
+  derived: bi('派生表', 'Derived'),
+}))
 const sourcePillClass: Record<string, string> = {
   upload: 'ui-pill-neutral',
   gaia_turn: 'ui-pill-gaia',
@@ -79,18 +83,18 @@ const sourcePillClass: Record<string, string> = {
   vizier: 'ui-pill-accent',
   derived: 'ui-pill-success',
 }
-const operatorLabels: Record<string, string> = {
-  stats: '统计与检验',
-  filter_derive: '筛选与派生列',
-  coordinates: '天球坐标变换',
-  crossmatch: '天空交叉匹配',
-  fit: '科学曲线拟合',
-}
-const pageSizeOptions: UiSelectOption<number>[] = [
-  { value: 25, label: '25 行/页' },
-  { value: 50, label: '50 行/页' },
-  { value: 100, label: '100 行/页' },
-]
+const operatorLabels = computed<Record<string, string>>(() => ({
+  stats: bi('统计与检验', 'Statistics'),
+  filter_derive: bi('筛选与派生列', 'Filter & Derive'),
+  coordinates: bi('天球坐标变换', 'Coordinates'),
+  crossmatch: bi('天空交叉匹配', 'Cross-Match'),
+  fit: bi('科学曲线拟合', 'Curve Fit'),
+}))
+const pageSizeOptions = computed<UiSelectOption<number>[]>(() => [
+  { value: 25, label: bi('25 行/页', '25 rows/page') },
+  { value: 50, label: bi('50 行/页', '50 rows/page') },
+  { value: 100, label: bi('100 行/页', '100 rows/page') },
+])
 
 function formatNum(value: unknown, digits = 4): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
@@ -127,7 +131,16 @@ async function refresh() {
   try {
     const page = await tablesApi.list(pid)
     if (seq !== loadSeq) return
-    datasets.value = page.datasets || []
+    const allDatasets = page.datasets || []
+    const scopedCid = props.conversationId && props.conversationId !== 'draft' ? props.conversationId : ''
+    datasets.value = scopedCid
+      ? allDatasets.filter(ds => {
+          if (props.datasetId && ds.id === props.datasetId) return true
+          const origin = ds.lineage?.origin as Record<string, unknown> | undefined
+          const dsCid = typeof origin?.conversation_id === 'string' ? origin.conversation_id : ''
+          return !dsCid || dsCid === scopedCid
+        })
+      : allDatasets
     runs.value = page.runs || []
     if (props.runId && runs.value.some(r => r.id === props.runId)) {
       activeRunId.value = props.runId
@@ -148,7 +161,7 @@ async function refresh() {
     }
   } catch (e) {
     if (seq === loadSeq) {
-      error.value = e instanceof Error ? e.message : '读取项目数据表失败。'
+      error.value = e instanceof Error ? e.message : bi('读取项目数据表失败。', 'Failed to load project tables.')
     }
   } finally {
     if (seq === loadSeq) loading.value = false
@@ -173,13 +186,13 @@ async function loadPreview() {
   } catch (e) {
     if (seq === previewSeq) {
       preview.value = null
-      error.value = e instanceof Error ? e.message : '读取数据表预览失败。'
+      error.value = e instanceof Error ? e.message : bi('读取数据表预览失败。', 'Failed to load table preview.')
     }
   }
 }
 
 watch(
-  () => props.projectId,
+  [() => props.projectId, () => props.conversationId],
   () => {
     previewOffset.value = 0
     void refresh()
@@ -248,10 +261,10 @@ async function confirmDeleteDataset() {
     const deletedName = deleteTarget.value.name
     deleteDialog.value?.close()
     deleteTarget.value = null
-    toastMessage.value = `已删除数据表「${deletedName}」`
+    toastMessage.value = bi(`已删除数据表「${deletedName}」`, `Deleted table "${deletedName}"`)
     await refresh()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除数据表失败。'
+    error.value = e instanceof Error ? e.message : bi('删除数据表失败。', 'Failed to delete table.')
   } finally {
     busy.value = false
   }
@@ -265,7 +278,7 @@ async function openDirectPlot() {
 }
 
 function onDirectPlotSubmitted(job: DirectPlotJob) {
-  toastMessage.value = `已提交绘图「${job.title}」，完成后将自动显示在结果栏`
+  toastMessage.value = bi(`已提交绘图「${job.title}」，完成后将自动显示在结果栏`, `Plot "${job.title}" submitted; outputs appear automatically in Results`)
 }
 
 async function exportTable(fmt: 'csv' | 'ecsv' | 'fits', targetId?: string) {
@@ -276,7 +289,7 @@ async function exportTable(fmt: 'csv' | 'ecsv' | 'fits', targetId?: string) {
   try {
     await tablesApi.exportTable(props.projectId, dsid, fmt)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : `导出 ${fmt.toUpperCase()} 失败。`
+    error.value = e instanceof Error ? e.message : bi(`导出 ${fmt.toUpperCase()} 失败。`, `Failed to export ${fmt.toUpperCase()}.`)
   } finally {
     busy.value = false
   }
@@ -296,9 +309,9 @@ async function publishToCatalog() {
       ...publishedByDataset.value,
       [selectedDataset.value.id]: detail,
     }
-    toastMessage.value = `已转存到天文数据库「${detail.entry.name}」· 第 ${detail.data.version} 版`
+    toastMessage.value = bi(`已转存到天文数据库「${detail.entry.name}」· 第 ${detail.data.version} 版`, `Published to catalog "${detail.entry.name}" · v${detail.data.version}`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '转存到天文数据库失败。'
+    error.value = e instanceof Error ? e.message : bi('转存到天文数据库失败。', 'Failed to publish to astronomy catalogs.')
   } finally {
     publishingCatalog.value = false
   }
@@ -311,7 +324,7 @@ async function downloadBundle(runId: string) {
   try {
     await tablesApi.exportBundle(props.projectId, runId)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '下载 ZIP 分析包失败。'
+    error.value = e instanceof Error ? e.message : bi('下载 ZIP 分析包失败。', 'Failed to download analysis ZIP bundle.')
   } finally {
     busy.value = false
   }
@@ -320,19 +333,19 @@ async function downloadBundle(runId: string) {
 
 <template>
   <div class="table-result-panel">
-    <StatusNotice v-if="error" title="数据表操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('数据表操作未完成', 'Table Operation Failed')" :message="error" @dismiss="error = ''" />
     <SuccessToast v-model:message="toastMessage" />
 
     <p v-if="loading && !datasets.length && !runs.length" class="small muted" role="status">
-      正在读取当前空间数据表与分析记录…
+      {{ bi('正在读取当前空间数据表与分析记录…', 'Loading space tables and analysis runs…') }}
     </p>
 
     <div v-else-if="!datasets.length && !runs.length" class="ui-empty-inline">
       <div class="ui-empty-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 4v16" /></svg>
       </div>
-      <h3>当前空间尚无数据表记录</h3>
-      <p>在对话中上传 FITS / VOTable / ECSV / CSV / TSV 表格，或让助手检索 Gaia / VizieR 星表后，数据预览与分析产物会自动同步到这里。</p>
+      <h3>{{ bi('当前空间尚无数据表记录', 'No tables in this space yet') }}</h3>
+      <p>{{ bi('在对话中上传 FITS / VOTable / ECSV / CSV / TSV 表格，或让助手检索 Gaia / VizieR 星表后，数据预览与分析产物会自动同步到这里。', 'Upload FITS / VOTable / ECSV / CSV / TSV files in chat or ask the assistant to query Gaia / VizieR catalogs; previews and outputs sync here automatically.') }}</p>
     </div>
 
     <template v-else>
@@ -343,7 +356,7 @@ async function downloadBundle(runId: string) {
             class="table-dataset-select"
             variant="compact"
             :model-value="selectedDatasetId"
-            aria-label="切换本项目数据表"
+            :aria-label="bi('切换本项目数据表', 'Switch project table')"
             :options="datasets.map(ds => ({ value: ds.id, label: `${ds.name} (${ds.row_count}×${ds.column_count})` }))"
             @update:model-value="chooseDataset(String($event))"
           />
@@ -351,8 +364,8 @@ async function downloadBundle(runId: string) {
           <button
             type="button"
             class="table-icon-danger"
-            aria-label="删除当前数据表"
-            title="删除当前数据表"
+            :aria-label="bi('删除当前数据表', 'Delete current table')"
+            :title="bi('删除当前数据表', 'Delete current table')"
             :disabled="busy"
             @click="askDeleteDataset(selectedDataset)"
           >
@@ -365,14 +378,14 @@ async function downloadBundle(runId: string) {
             {{ sourceLabels[selectedDataset.source] || selectedDataset.source }}
           </span>
           <span class="table-meta-text">
-            {{ selectedDataset.row_count }} 行 × {{ selectedDataset.column_count }} 列
+            {{ bi(`${selectedDataset.row_count} 行 × ${selectedDataset.column_count} 列`, `${selectedDataset.row_count} rows × ${selectedDataset.column_count} cols`) }}
             <template v-if="selectedDataset.coordinate_frame"> · {{ selectedDataset.coordinate_frame }}</template>
             <template v-if="selectedDataset.ref_epoch"> · {{ selectedDataset.ref_epoch }}</template>
           </span>
         </div>
       </header>
 
-      <div class="table-segmented" role="tablist" aria-label="数据表视图切换">
+      <div class="table-segmented" role="tablist" :aria-label="bi('数据表视图切换', 'Table view tabs')">
         <button
           type="button"
           role="tab"
@@ -380,7 +393,16 @@ async function downloadBundle(runId: string) {
           :aria-selected="activeSubView === 'preview'"
           @click="activeSubView = 'preview'"
         >
-          数据预览
+          {{ bi('数据预览', 'Preview') }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :class="{ 'is-active': activeSubView === 'explore' }"
+          :aria-selected="activeSubView === 'explore'"
+          @click="activeSubView = 'explore'"
+        >
+          {{ bi('绘图与统计', 'Plot & Stats') }}
         </button>
         <button
           type="button"
@@ -389,7 +411,7 @@ async function downloadBundle(runId: string) {
           :aria-selected="activeSubView === 'runs'"
           @click="activeSubView = 'runs'"
         >
-          分析记录
+          {{ bi('分析记录', 'Runs') }}
           <em v-if="runs.length">{{ runs.length }}</em>
         </button>
       </div>
@@ -400,18 +422,18 @@ async function downloadBundle(runId: string) {
           <div class="table-data-card">
             <div class="table-data-head">
               <span class="table-data-range">
-                第 {{ previewOffset + 1 }}–{{ Math.min(previewOffset + previewLimit, selectedDataset.row_count) }} / {{ selectedDataset.row_count }} 行
+                {{ bi(`第 ${previewOffset + 1}–${Math.min(previewOffset + previewLimit, selectedDataset.row_count)} / ${selectedDataset.row_count} 行`, `Rows ${previewOffset + 1}–${Math.min(previewOffset + previewLimit, selectedDataset.row_count)} / ${selectedDataset.row_count}`) }}
               </span>
               <UiSelect
                 v-model="previewLimit"
                 variant="compact"
-                aria-label="每页显示行数"
+                :aria-label="bi('每页显示行数', 'Rows per page')"
                 :options="pageSizeOptions"
                 @update:model-value="previewOffset = 0"
               />
             </div>
 
-            <div v-if="preview" class="table-data-scroll" tabindex="0" aria-label="数据表分页预览">
+            <div v-if="preview" class="table-data-scroll" tabindex="0" :aria-label="bi('数据表分页预览', 'Paginated table preview')">
               <table class="table-compact">
                 <thead>
                   <tr>
@@ -430,7 +452,7 @@ async function downloadBundle(runId: string) {
                 </tbody>
               </table>
             </div>
-            <p v-else class="table-data-loading">正在加载数据表内容…</p>
+            <p v-else class="table-data-loading">{{ bi('正在加载数据表内容…', 'Loading table rows…') }}</p>
 
             <div v-if="selectedDataset.row_count > previewLimit" class="table-pagination">
               <button
@@ -439,7 +461,7 @@ async function downloadBundle(runId: string) {
                 :disabled="previewOffset === 0"
                 @click="previewOffset = Math.max(0, previewOffset - previewLimit)"
               >
-                上一页
+                {{ bi('上一页', 'Prev') }}
               </button>
               <span class="table-page-info">
                 {{ Math.floor(previewOffset / previewLimit) + 1 }} / {{ Math.max(1, Math.ceil(selectedDataset.row_count / previewLimit)) }}
@@ -450,7 +472,7 @@ async function downloadBundle(runId: string) {
                 :disabled="previewOffset + previewLimit >= selectedDataset.row_count"
                 @click="previewOffset += previewLimit"
               >
-                下一页
+                {{ bi('下一页', 'Next') }}
               </button>
             </div>
           </div>
@@ -458,8 +480,8 @@ async function downloadBundle(runId: string) {
           <div class="table-disclosure-group">
             <details class="table-disclosure">
               <summary>
-                <span>列结构与单位</span>
-                <span class="table-disclosure-meta">{{ selectedDataset.columns.length }} 列</span>
+                <span>{{ bi('列结构与单位', 'Schema & Units') }}</span>
+                <span class="table-disclosure-meta">{{ bi(`${selectedDataset.columns.length} 列`, `${selectedDataset.columns.length} cols`) }}</span>
               </summary>
               <div class="table-disclosure-body">
                 <div class="table-col-grid">
@@ -473,7 +495,7 @@ async function downloadBundle(runId: string) {
                     <span>
                       <template v-if="col.unit">{{ col.unit }} · </template>
                       {{ col.kind }}
-                      <template v-if="col.missing"> · 缺 {{ col.missing }}</template>
+                      <template v-if="col.missing"> · {{ bi(`缺 ${col.missing}`, `${col.missing} missing`) }}</template>
                     </span>
                   </div>
                 </div>
@@ -482,21 +504,24 @@ async function downloadBundle(runId: string) {
           </div>
 
           <div class="table-export-card">
-            <span class="table-export-title">导出数据表</span>
+            <span class="table-export-title">{{ bi('导出数据表', 'Export Table') }}</span>
             <div class="table-export-pills">
               <button type="button" :disabled="busy" @click="exportTable('csv')">CSV</button>
               <button type="button" :disabled="busy" @click="exportTable('ecsv')">ECSV</button>
               <button type="button" :disabled="busy" @click="exportTable('fits')">FITS</button>
+              <button type="button" class="button-primary" @click="activeSubView = 'explore'">
+                {{ bi('绘图与统计 →', 'Plot & Stats →') }}
+              </button>
             </div>
           </div>
 
           <div v-if="isAdmin" class="table-export-card table-publish-card">
-            <span class="table-export-title">转存到天文数据库</span>
+            <span class="table-export-title">{{ bi('转存到天文数据库', 'Publish to Catalog Archive') }}</span>
             <div class="table-publish-controls">
               <UiSelect
                 v-model="publishGroupId"
                 variant="compact"
-                aria-label="选择目标分类"
+                :aria-label="bi('选择目标分类', 'Select target group')"
                 :options="publishGroupOptions"
                 :disabled="busy || publishingCatalog"
               />
@@ -506,7 +531,7 @@ async function downloadBundle(runId: string) {
                 :disabled="busy || publishingCatalog"
                 @click="publishToCatalog"
               >
-                {{ publishingCatalog ? '正在转存…' : '一键转存' }}
+                {{ publishingCatalog ? bi('正在转存…', 'Publishing…') : bi('一键转存', 'Publish') }}
               </button>
             </div>
             <RouterLink
@@ -514,15 +539,15 @@ async function downloadBundle(runId: string) {
               class="table-publish-link"
               :to="{ path: `/catalogs/${publishedCatalog.entry.id}`, query: { version: publishedCatalog.data.version } }"
             >
-              已入库：{{ publishedCatalog.entry.name }} · v{{ publishedCatalog.data.version }} →
+              {{ bi(`已入库：${publishedCatalog.entry.name} · v${publishedCatalog.data.version} →`, `Published: ${publishedCatalog.entry.name} · v${publishedCatalog.data.version} →`) }}
             </RouterLink>
           </div>
 
           <footer v-if="selectedDataset.warnings?.length" class="table-footer-card">
             <details class="table-caveats">
               <summary>
-                <span>未自动校正消光、零点或系统误差</span>
-                <em>{{ selectedDataset.warnings.length }} 条口径说明</em>
+                <span>{{ bi('未自动校正消光、零点或系统误差', 'Extinction, zero-points & systematics not auto-corrected') }}</span>
+                <em>{{ bi(`${selectedDataset.warnings.length} 条口径说明`, `${selectedDataset.warnings.length} caveats`) }}</em>
               </summary>
               <ul class="table-caveat-list">
                 <li v-for="w in selectedDataset.warnings" :key="w">{{ w }}</li>
@@ -531,23 +556,37 @@ async function downloadBundle(runId: string) {
           </footer>
         </template>
         <div v-else class="ui-empty-inline">
-          <h3>暂无可预览的数据表</h3>
-          <p>请切换至「分析记录」查看历史摘要，或在对话中上传新数据表。</p>
+          <h3>{{ bi('暂无可预览的数据表', 'No table selected') }}</h3>
+          <p>{{ bi('请切换至「分析记录」查看历史摘要，或在对话中上传新数据表。', 'Switch to "Runs" for history summaries or upload a table in chat.') }}</p>
         </div>
       </section>
 
-      <!-- SUB-VIEW 2: ANALYSIS RUNS & RESULTS -->
+      <!-- SUB-VIEW 2: INTERACTIVE 3D/2D PLOTTING & STATISTICS -->
+      <section v-else-if="activeSubView === 'explore'" class="table-section-stack">
+        <ProjectExplorePanel
+          v-if="selectedDataset"
+          :project-id="projectId"
+          :dataset="selectedDataset"
+          @open-direct-plot="openDirectPlot"
+        />
+        <div v-else class="ui-empty-inline">
+          <h3>{{ bi('暂无可绘图的数据表', 'No table available to plot') }}</h3>
+          <p>{{ bi('请先导入或上传数据表后再进行三维/二维绘图与统计分析。', 'Import or upload a table first for 3D/2D plotting and statistics.') }}</p>
+        </div>
+      </section>
+
+      <!-- SUB-VIEW 3: ANALYSIS RUNS & RESULTS -->
       <section v-else class="table-section-stack">
         <div v-if="!runs.length" class="ui-empty-inline">
-          <h3>暂无分析运行记录</h3>
-          <p>在对话中提出统计、筛选、坐标变换、交叉匹配或曲线拟合需求，确认执行后结果与可复现包会保存在这里。</p>
+          <h3>{{ bi('暂无分析运行记录', 'No analysis runs yet') }}</h3>
+          <p>{{ bi('在对话中提出统计、筛选、坐标变换、交叉匹配或曲线拟合需求，确认执行后结果与可复现包会保存在这里。', 'Request statistics, filtering, coordinate transforms, cross-matching, or curve fitting in chat; approved outputs and reproducibility bundles are stored here.') }}</p>
         </div>
         <template v-else>
           <UiSelect
             v-if="runs.length > 1"
             variant="compact"
             :model-value="activeRun?.id || ''"
-            aria-label="切换分析运行记录"
+            :aria-label="bi('切换分析运行记录', 'Switch analysis run')"
             :options="runs.map(r => ({ value: r.id, label: `${operatorLabels[r.operator] || r.operator} · ${formatShortTime(r.created_at)}` }))"
             @update:model-value="activeRunId = String($event); emit('select-run', String($event))"
           />
@@ -557,7 +596,7 @@ async function downloadBundle(runId: string) {
               <div class="ui-pill-list">
                 <span class="ui-pill ui-pill-gaia">{{ operatorLabels[activeRun.operator] || activeRun.operator }}</span>
                 <span class="ui-pill" :class="isRunSuccess(activeRun.state) ? 'ui-pill-success' : 'ui-pill-danger'">
-                  {{ isRunSuccess(activeRun.state) ? '已完成' : '失败' }}
+                  {{ isRunSuccess(activeRun.state) ? bi('已完成', 'Done') : bi('失败', 'Failed') }}
                 </span>
               </div>
               <small class="table-run-time">{{ formatShortTime(activeRun.created_at) }}</small>
@@ -565,7 +604,7 @@ async function downloadBundle(runId: string) {
 
             <div v-if="activeRun.operator === 'fit' && activeRun.summary" class="table-run-kpis">
               <div class="table-run-kpi">
-                <span>决定系数 R²</span>
+                <span>{{ bi('决定系数 R²', 'R²') }}</span>
                 <strong>{{ formatNum(activeRun.summary.r2, 5) }}</strong>
                 <small>RMSE {{ formatNum(activeRun.summary.rmse, 4) }} · dof {{ activeRun.summary.dof }}</small>
               </div>
@@ -582,22 +621,50 @@ async function downloadBundle(runId: string) {
 
             <div v-else-if="activeRun.operator === 'crossmatch' && activeRun.summary" class="table-run-kpis">
               <div class="table-run-kpi">
-                <span>匹配源数</span>
+                <span>{{ bi('匹配源数', 'Matched Sources') }}</span>
                 <strong>{{ activeRun.summary.matched_left_rows }}</strong>
-                <small>匹配率 {{ formatNum(Number(activeRun.summary.match_rate) * 100, 1) }}% · 输出 {{ activeRun.summary.output_rows }} 行</small>
+                <small>{{ bi(`匹配率 ${formatNum(Number(activeRun.summary.match_rate) * 100, 1)}% · 输出 ${activeRun.summary.output_rows} 行`, `Rate ${formatNum(Number(activeRun.summary.match_rate) * 100, 1)}% · ${activeRun.summary.output_rows} output rows`) }}</small>
               </div>
               <div class="table-run-kpi">
-                <span>角距中位 / P90</span>
+                <span>{{ bi('角距中位 / P90', 'Median / P90 Sep.') }}</span>
                 <strong>{{ formatNum(activeRun.summary.sep_median_arcsec, 3) }}"</strong>
-                <small>P90 {{ formatNum(activeRun.summary.sep_p90_arcsec, 3) }}" · 半径 {{ activeRun.summary.radius_arcsec }}"</small>
+                <small>{{ bi(`P90 ${formatNum(activeRun.summary.sep_p90_arcsec, 3)}" · 半径 ${activeRun.summary.radius_arcsec}"`, `P90 ${formatNum(activeRun.summary.sep_p90_arcsec, 3)}" · radius ${activeRun.summary.radius_arcsec}"`) }}</small>
               </div>
             </div>
 
+            <div v-else-if="activeRun.operator === 'stats' && activeRun.summary?.column_stats" class="table-data-scroll">
+              <table class="table-compact">
+                <thead>
+                  <tr>
+                    <th>{{ bi('字段', 'Column') }}</th>
+                    <th>{{ bi('单位', 'Unit') }}</th>
+                    <th>{{ bi('有效 / 缺失', 'Valid / Missing') }}</th>
+                    <th>{{ bi('范围', 'Range') }}</th>
+                    <th>{{ bi('中位数', 'Median') }}</th>
+                    <th>{{ bi('标准差 / IQR', 'Std / IQR') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="(st, colName) in (activeRun.summary.column_stats as Record<string, Record<string, unknown>>)"
+                    :key="colName"
+                  >
+                    <td><strong>{{ colName }}</strong></td>
+                    <td>{{ st.unit || '—' }}</td>
+                    <td class="num">{{ st.valid }} / {{ st.missing }}</td>
+                    <td class="num">{{ formatNum(st.min) }} ~ {{ formatNum(st.max) }}</td>
+                    <td class="num">{{ formatNum(st.median) }}</td>
+                    <td class="num">{{ formatNum(st.std) }} / {{ formatNum(st.iqr) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
             <div class="table-disclosure-group">
-              <details class="table-disclosure" :open="!['fit', 'crossmatch'].includes(activeRun.operator)">
+              <details class="table-disclosure" :open="!['fit', 'crossmatch', 'stats'].includes(activeRun.operator)">
                 <summary>
-                  <span>完整摘要与参数 JSON</span>
-                  <span class="table-disclosure-meta">结果</span>
+                  <span>{{ bi('完整摘要与参数 JSON', 'Full Summary & Parameters JSON') }}</span>
+                  <span class="table-disclosure-meta">{{ bi('结果', 'Output') }}</span>
                 </summary>
                 <div class="table-disclosure-body">
                   <pre class="table-json-pre">{{ JSON.stringify(activeRun.summary, null, 2) }}</pre>
@@ -606,8 +673,8 @@ async function downloadBundle(runId: string) {
 
               <details v-if="activeRun.software && Object.keys(activeRun.software).length" class="table-disclosure">
                 <summary>
-                  <span>科学计算版本与哈希</span>
-                  <span class="table-disclosure-meta">溯源</span>
+                  <span>{{ bi('科学计算版本与哈希', 'Software Versions & Hash') }}</span>
+                  <span class="table-disclosure-meta">{{ bi('溯源', 'Provenance') }}</span>
                 </summary>
                 <div class="table-disclosure-body">
                   <pre class="table-json-pre">{{ JSON.stringify({ request_sha256: activeRun.request_sha256, software: activeRun.software }, null, 2) }}</pre>
@@ -617,8 +684,8 @@ async function downloadBundle(runId: string) {
 
             <details v-if="activeRun.warnings?.length" class="table-footer-card table-run-caveats">
               <summary class="table-run-caveats-summary">
-                <span>边界与口径说明</span>
-                <em>{{ activeRun.warnings.length }} 条</em>
+                <span>{{ bi('边界与口径说明', 'Scope & Method Caveats') }}</span>
+                <em>{{ bi(`${activeRun.warnings.length} 条`, `${activeRun.warnings.length}`) }}</em>
               </summary>
               <ul class="table-caveat-list">
                 <li v-for="w in activeRun.warnings" :key="w">{{ w }}</li>
@@ -633,7 +700,7 @@ async function downloadBundle(runId: string) {
                 :disabled="busy"
                 @click="chooseDataset(runOutputDataset.id)"
               >
-                查看派生表
+                {{ bi('查看派生表', 'View Derived Table') }}
               </button>
               <button
                 type="button"
@@ -641,7 +708,7 @@ async function downloadBundle(runId: string) {
                 :disabled="busy"
                 @click="downloadBundle(activeRun.id)"
               >
-                ↓ ZIP 复现包
+                {{ bi('↓ ZIP 复现包', '↓ ZIP Repro Bundle') }}
               </button>
             </div>
           </article>
@@ -658,8 +725,8 @@ async function downloadBundle(runId: string) {
             <svg viewBox="0 0 24 24"><path d="M4 19h16M7 15l3.5-4.5 3.5 2.5 4.5-6" /></svg>
           </span>
           <span class="table-action-copy">
-            <strong>科研绘图</strong>
-            <small>使用当前选中的数据表</small>
+            <strong>{{ bi('科研绘图', 'Scientific Plot') }}</strong>
+            <small>{{ bi('使用当前选中的数据表', 'Use currently selected table') }}</small>
           </span>
         </button>
       </section>
@@ -668,18 +735,18 @@ async function downloadBundle(runId: string) {
     <DirectPlotDialog ref="directPlotDialog" @submitted="onDirectPlotSubmitted" />
 
     <Teleport to="body">
-      <dialog ref="deleteDialog" class="project-dialog" aria-label="删除数据表">
+      <dialog ref="deleteDialog" class="project-dialog" :aria-label="bi('删除数据表', 'Delete table')">
         <div class="dialog-header">
-          <div class="dialog-header-copy"><h2>删除数据表「{{ deleteTarget?.name }}」？</h2></div>
-          <button type="button" class="dialog-close" aria-label="关闭" :disabled="busy" @click="deleteDialog?.close()">
+          <div class="dialog-header-copy"><h2>{{ bi(`删除数据表「${deleteTarget?.name}」？`, `Delete table "${deleteTarget?.name}"?`) }}</h2></div>
+          <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="deleteDialog?.close()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
           </button>
         </div>
-        <p class="small">将从当前项目中移除该数据表，历史分析运行记录摘要与原对话快照不受影响。</p>
+        <p class="small">{{ bi('将从当前项目中移除该数据表，历史分析运行记录摘要与原对话快照不受影响。', 'Removes this table from the current project. Historical run summaries and original conversation snapshots remain intact.') }}</p>
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="deleteDialog?.close()">取消</button>
+          <button type="button" :disabled="busy" @click="deleteDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
           <button type="button" class="button-danger" :disabled="busy" @click="confirmDeleteDataset">
-            {{ busy ? '删除中…' : '确认删除' }}
+            {{ busy ? bi('删除中…', 'Deleting…') : bi('确认删除', 'Delete') }}
           </button>
         </div>
       </dialog>

@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue'
 
 const devProxyToken = process.env.ASTROAGENT_DEV_PROXY_TOKEN
 const apiTarget = devProxyToken ? 'http://backend:8000' : 'http://127.0.0.1:8000'
-const apiProxy = { target: apiTarget, changeOrigin: false }
+const apiProxy = { target: apiTarget, changeOrigin: false, ws: true }
 const untrustedClientHeaders = [
   'x-astroagent-client-address',
   'x-astroagent-client-country',
@@ -26,14 +26,16 @@ export default defineConfig({
       '/api': devProxyToken ? {
         ...apiProxy,
         configure(proxy) {
-          proxy.on('proxyReq', (request, req) => {
+          const injectProxyHeaders = (request: { removeHeader(name: string): void; setHeader(name: string, value: string): void }, req: { socket?: { remoteAddress?: string } }) => {
             for (const header of untrustedClientHeaders) {
               request.removeHeader(header)
             }
             const peer = (req.socket?.remoteAddress || '').replace(/^::ffff:/, '')
             if (peer) request.setHeader('x-astroagent-client-address', peer)
             request.setHeader('x-astroagent-proxy', devProxyToken)
-          })
+          }
+          proxy.on('proxyReq', (request, req) => injectProxyHeaders(request, req))
+          proxy.on('proxyReqWs', (request, req) => injectProxyHeaders(request, req))
         },
       } : apiProxy,
       '/health': apiProxy,

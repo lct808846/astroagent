@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from '../stores/locale'
 
 const route = useRoute()
+const { bi } = useI18n()
 const tooltipId = `astro-hint-${useId()}`
 const tooltip = ref<HTMLElement | null>(null)
 const visible = ref(false), text = ref(''), x = ref(0), y = ref(0), placement = ref('below')
@@ -30,7 +32,7 @@ function formatTooltip(element: HTMLElement, rawText: string) {
   const normalized = rawText.replace(/\s+/g, ' ').trim()
   if (!normalized) return ''
   const shortened = normalized.length > 160 ? `${normalized.slice(0, 159)}…` : normalized
-  return element.matches(':disabled, [aria-disabled="true"]') ? `${shortened}（当前不可用）` : shortened
+  return element.matches(':disabled, [aria-disabled="true"]') ? `${shortened}${bi('（当前不可用）', ' (unavailable)')}` : shortened
 }
 function label(element: HTMLElement) {
   const explicit = element.getAttribute('data-tooltip')
@@ -46,7 +48,7 @@ function label(element: HTMLElement) {
   const labelled = (element.getAttribute('aria-labelledby') || '').split(/\s+/)
     .map(id => document.getElementById(id)?.textContent || '').join(' ')
   const fallback = element.getAttribute('aria-label') || labelled
-    || (element instanceof HTMLInputElement && element.type === 'file' ? '选择要导入的文件' : '')
+    || (element instanceof HTMLInputElement && element.type === 'file' ? bi('选择要导入的文件', 'Choose file to import') : '')
   return formatTooltip(element, fallback)
 }
 function removeDescription() {

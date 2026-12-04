@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import { useI18n } from '../stores/locale'
+
 defineProps<{ from: string; to: string }>()
+const { bi } = useI18n()
 </script>
 
 <template>
   <div class="model-change-notice" role="note">
     <span class="model-change-copy">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zm0 9 8-4.5M12 12 4 7.5M12 12v9" /></svg>
-      <span>模型已从 <b>{{ from }}</b> 更改为 <b>{{ to }}</b></span>
+      <span v-if="bi('1', '2') === '1'">模型已从 <b>{{ from }}</b> 更改为 <b>{{ to }}</b></span>
+      <span v-else>Model changed from <b>{{ from }}</b> to <b>{{ to }}</b></span>
     </span>
   </div>
 </template>

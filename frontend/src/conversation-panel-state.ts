@@ -159,3 +159,29 @@ export function deleteConversationResultViews(conversationIds: string[]): void {
   }
   if (changed) flushViewCache(cache)
 }
+
+// Older chat cards stored their result links for the lifetime of one tab.
+// The identity store clears both private storage areas on account changes.
+export function readResultLink(key: string): string | null {
+  try {
+    const value = localStorage.getItem(key)
+    if (value) return value
+  } catch { /* Session storage may still be available. */ }
+  const legacy = sessionStorage.getItem(key)
+  if (legacy) saveResultLink(key, legacy)
+  return legacy
+}
+
+export function saveResultLink(key: string, value: string) {
+  try { localStorage.setItem(key, value) }
+  catch { sessionStorage.setItem(key, value) }
+}
+
+export function readStoredTool(key: string): { projectId?: string; taskId?: string; runId?: string; datasetId?: string } | null {
+  try {
+    const raw = readResultLink(key)
+    return raw ? (JSON.parse(raw) as { projectId?: string; taskId?: string; runId?: string; datasetId?: string }) : null
+  } catch {
+    return null
+  }
+}

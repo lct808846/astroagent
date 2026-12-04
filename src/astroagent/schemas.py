@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_
 from astroagent.catalog_schemas import CatalogWorkbenchCard
 from astroagent.literature_schemas import LiteratureSaveReceipt
 from astroagent.memory_schemas import MemorySaveReceipt
+from astroagent.paper_schemas import PaperWorkbenchCard
 from astroagent.skill_schemas import SkillResolution
 from astroagent.source_schemas import ErrorInfo, Source
 from astroagent.table_schemas import TableAnalysisProposalResult, VizierQueryResult
@@ -636,6 +637,7 @@ class ChatResponse(BaseModel):
     plot_proposals: list[PlotProposalResult] = Field(default_factory=list)
     table_analysis_proposals: list[TableAnalysisProposalResult] = Field(default_factory=list)
     catalog_actions: list[CatalogWorkbenchCard] = Field(default_factory=list)
+    paper_actions: list[PaperWorkbenchCard] = Field(default_factory=list)
     literature_receipts: list[LiteratureSaveReceipt] = Field(default_factory=list)
     memory_receipts: list[MemorySaveReceipt] = Field(default_factory=list)
     skill_resolution: SkillResolution | None = None

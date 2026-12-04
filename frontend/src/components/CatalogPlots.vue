@@ -2,15 +2,18 @@
 import { computed, ref } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogPlotRequest, CatalogPlotResult, CatalogQuery } from '../api/catalogs'
+import { useI18n } from '../stores/locale'
 import UiSelect from './UiSelect.vue'
+
+const { bi, intlLocale } = useI18n()
 
 const props = defineProps<{ detail: CatalogDetail; selection?: CatalogQuery | null }>()
 const emit = defineEmits<{ error: [unknown] }>()
-const kinds = [
-  { value: 'stats', label: '列统计' }, { value: 'sky', label: '天区分布' },
-  { value: 'cmd', label: '色星等图' }, { value: 'scatter', label: '散点图' },
-  { value: 'hist', label: '直方图' }, { value: 'density', label: '二维密度' },
-] as const
+const kinds = computed(() => [
+  { value: 'stats', label: bi('列统计', 'Column Stats') }, { value: 'sky', label: bi('天区分布', 'Sky Distribution') },
+  { value: 'cmd', label: bi('色星等图', 'CMD') }, { value: 'scatter', label: bi('散点图', 'Scatter') },
+  { value: 'hist', label: bi('直方图', 'Histogram') }, { value: 'density', label: bi('二维密度', '2D Density') },
+] as const)
 const fields = computed(() => (props.detail.data.columns || [])
   .filter(col => col.kind === 'integer' || col.kind === 'number')
   .map(col => ({ value: col.name, label: `${col.name}${col.unit ? ` (${col.unit})` : ''}` })))
@@ -43,7 +46,7 @@ async function run() {
     axisLabels.value = request.kind === 'sky'
       ? [`${frame} ${props.detail.data.coordinates?.longitude || ''} (°)`, `${props.detail.data.coordinates?.latitude || ''} (°)`]
       : [fields.value.find(field => field.value === x.value)?.label || x.value,
-          request.kind === 'hist' ? '样本数' : fields.value.find(field => field.value === y.value)?.label || y.value]
+          request.kind === 'hist' ? bi('样本数', 'Count') : fields.value.find(field => field.value === y.value)?.label || y.value]
   } catch (failure) { emit('error', failure) } finally { busy.value = false }
 }
 
@@ -68,7 +71,7 @@ const graph = computed(() => {
     x0, x1, y0, y1, inverted: current.value === 'cmd' }
 })
 const num = (value: number | null | undefined) =>
-  value == null ? '—' : Number(value).toLocaleString('zh-CN', { maximumSignificantDigits: 6 })
+  value == null ? '—' : Number(value).toLocaleString(intlLocale.value, { maximumSignificantDigits: 6 })
 
 async function downloadPlot(format: 'png' | 'svg') {
   const original = figure.value
@@ -103,10 +106,10 @@ async function downloadPlot(format: 'png' | 'svg') {
         canvas.width = width * 2
         canvas.height = height * 2
         const context = canvas.getContext('2d')
-        if (!context) throw new Error('无法生成 PNG，请尝试下载 SVG。')
+        if (!context) throw new Error(bi('无法生成 PNG，请尝试下载 SVG。', 'Could not render PNG; try downloading SVG.'))
         context.drawImage(image, 0, 0, canvas.width, canvas.height)
         const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
-        if (!png) throw new Error('无法生成 PNG，请尝试下载 SVG。')
+        if (!png) throw new Error(bi('无法生成 PNG，请尝试下载 SVG。', 'Could not render PNG; try downloading SVG.'))
         file = png
       } finally { URL.revokeObjectURL(imageUrl) }
     }
@@ -119,7 +122,7 @@ async function downloadPlot(format: 'png' | 'svg') {
   } catch (failure) {
     emit('error', failure instanceof Error && failure.message.includes('PNG')
       ? failure
-      : new Error(`图表保存失败，请重试下载 ${format.toUpperCase()}。`))
+      : new Error(bi(`图表保存失败，请重试下载 ${format.toUpperCase()}。`, `Failed to save figure; try downloading ${format.toUpperCase()} again.`)))
   } finally { saving.value = false }
 }
 </script>
@@ -128,21 +131,21 @@ async function downloadPlot(format: 'png' | 'svg') {
   <div class="catalog-form">
     <form class="catalog-form" @submit.prevent="run">
       <div class="catalog-input-row">
-        <label>分析类型<UiSelect v-model="kind" :options="kinds" aria-label="分析类型" /></label>
-        <label v-if="kind !== 'stats' && kind !== 'sky'">X 轴<UiSelect v-model="x" :options="fields" aria-label="X 轴字段" /></label>
-        <label v-if="kind !== 'stats' && kind !== 'sky' && kind !== 'hist'">Y 轴<UiSelect v-model="y" :options="fields" aria-label="Y 轴字段" /></label>
+        <label>{{ bi('分析类型', 'Analysis Type') }}<UiSelect v-model="kind" :options="kinds" :aria-label="bi('分析类型', 'Analysis type')" /></label>
+        <label v-if="kind !== 'stats' && kind !== 'sky'">{{ bi('X 轴', 'X Axis') }}<UiSelect v-model="x" :options="fields" :aria-label="bi('X 轴字段', 'X axis column')" /></label>
+        <label v-if="kind !== 'stats' && kind !== 'sky' && kind !== 'hist'">{{ bi('Y 轴', 'Y Axis') }}<UiSelect v-model="y" :options="fields" :aria-label="bi('Y 轴字段', 'Y axis column')" /></label>
       </div>
       <div class="catalog-actions">
         <button type="submit" class="button-primary" :disabled="busy">
-          {{ busy ? '正在处理…' : kind === 'stats' ? '计算统计' : '开始绘图' }}
+          {{ busy ? bi('正在处理…', 'Processing…') : kind === 'stats' ? bi('计算统计', 'Compute Stats') : bi('开始绘图', 'Plot') }}
         </button>
       </div>
     </form>
     <template v-if="result">
-      <p>{{ num(result.samples) }} 条记录参与分析 · 筛选命中 {{ num(result.total_rows) }} 条</p>
+      <p>{{ bi(`${num(result.samples)} 条记录参与分析 · 筛选命中 ${num(result.total_rows)} 条`, `${num(result.samples)} samples analyzed · ${num(result.total_rows)} rows matched`) }}</p>
       <div v-if="current === 'stats'" class="catalog-result-scroll">
         <table class="catalog-plot-stat-table">
-          <thead><tr><th>字段</th><th>有效</th><th>缺失</th><th>均值</th><th>标准差</th><th>最小值</th><th>25%</th><th>中位数</th><th>75%</th><th>最大值</th></tr></thead>
+          <thead><tr><th>{{ bi('字段', 'Column') }}</th><th>{{ bi('有效', 'Valid') }}</th><th>{{ bi('缺失', 'Missing') }}</th><th>{{ bi('均值', 'Mean') }}</th><th>{{ bi('标准差', 'Std') }}</th><th>{{ bi('最小值', 'Min') }}</th><th>25%</th><th>{{ bi('中位数', 'Median') }}</th><th>75%</th><th>{{ bi('最大值', 'Max') }}</th></tr></thead>
           <tbody>
             <tr v-for="(stats, field) in result.stats" :key="field">
               <th>{{ field }}</th>
@@ -162,12 +165,12 @@ async function downloadPlot(format: 'png' | 'svg') {
         <g v-if="current === 'hist'">
           <rect
 v-for="(count, index) in graph.bars" :key="index" :x="64 + index * 23.3" :y="319 - 294 * count / graph.maxBin"
-            width="22" :height="294 * count / graph.maxBin"><title>{{ count }} 个样本</title></rect>
+            width="22" :height="294 * count / graph.maxBin"><title>{{ bi(`${count} 个样本`, `${count} samples`) }}</title></rect>
         </g>
         <g v-else-if="current === 'density'">
           <rect
 v-for="tile in graph.counts" :key="`${tile.x}:${tile.y}`" :x="64 + tile.x * 23.3" :y="319 - (tile.y + 1) * 12.25"
-            width="23.3" height="12.25" :opacity="Math.min(1, .25 + Math.sqrt(tile.count / graph.maxBin))"><title>{{ tile.count }} 个样本</title></rect>
+            width="23.3" height="12.25" :opacity="Math.min(1, .25 + Math.sqrt(tile.count / graph.maxBin))"><title>{{ bi(`${tile.count} 个样本`, `${tile.count} samples`) }}</title></rect>
         </g>
         <g v-else>
           <circle
@@ -177,10 +180,10 @@ v-for="([px, py], index) in graph.points" :key="index" :cx="64 + px * 560"
           </circle>
         </g>
       </svg>
-      <p v-else class="ui-empty-inline">没有可绘制的有效数值。</p>
+      <p v-else class="ui-empty-inline">{{ bi('没有可绘制的有效数值。', 'No plottable numeric values.') }}</p>
       <div v-if="graph && detail.entry.policy.allow_download" class="catalog-actions">
-        <button type="button" class="button-secondary" :disabled="saving" @click="downloadPlot('png')">下载 PNG</button>
-        <button type="button" class="button-secondary" :disabled="saving" @click="downloadPlot('svg')">下载 SVG</button>
+        <button type="button" class="button-secondary" :disabled="saving" @click="downloadPlot('png')">{{ bi('下载 PNG', 'Download PNG') }}</button>
+        <button type="button" class="button-secondary" :disabled="saving" @click="downloadPlot('svg')">{{ bi('下载 SVG', 'Download SVG') }}</button>
       </div>
     </template>
   </div>

@@ -7,12 +7,13 @@ defineProps<{
 
 function itemStatusLabel(status: LiteratureSaveReceiptItem['status']) {
   if (status === 'added') return '已新增入库'
+  if (status === 'updated') return '已更新书目'
   if (status === 'already_saved') return '已在文献库'
   return '未入库'
 }
 
 function itemStatusClass(status: LiteratureSaveReceiptItem['status']) {
-  if (status === 'added') return 'ui-pill-success'
+  if (status === 'added' || status === 'updated') return 'ui-pill-success'
   if (status === 'already_saved') return 'ui-pill-ads'
   return 'ui-pill-danger'
 }

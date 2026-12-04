@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { ComputeTask } from '../api/compute'
+import { useI18n } from '../stores/locale'
 
 const props = defineProps<{
   state: ComputeTask['state']
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   cancel: []
 }>()
 
+const { bi } = useI18n()
 const nowMs = ref(Date.now())
 let ticker: ReturnType<typeof setInterval> | undefined
 
@@ -73,21 +75,21 @@ const stageIndex = computed(() => {
 })
 
 const stages = computed(() => [
-  { key: 'queue', label: '排队认领' },
-  { key: 'integrate', label: '数值积分' },
-  { key: 'verify', label: '守恒校验' },
-  { key: 'render', label: '产出图表' },
+  { key: 'queue', label: bi('排队认领', 'Queued') },
+  { key: 'integrate', label: bi('数值积分', 'Integrating') },
+  { key: 'verify', label: bi('守恒校验', 'Checking Invariants') },
+  { key: 'render', label: bi('产出图表', 'Rendering Plots') },
 ].map((stage, idx) => ({
   ...stage,
   status: idx < stageIndex.value ? 'done' : idx === stageIndex.value && isActive.value ? 'active' : 'pending',
 })))
 
 const headline = computed(() => {
-  if (props.state === 'queued') return '等待计算 Worker 认领任务'
-  if (props.state === 'cancelling') return '正在安全终止积分器进程'
-  if (props.state === 'succeeded') return '模拟计算与守恒校验已完成'
-  if (stageIndex.value >= 2) return '正在校验能量 / 角动量守恒并汇总快照'
-  return `正在执行 ${props.engine === 'petar' ? 'PeTar' : 'REBOUND'} N 体数值积分`
+  if (props.state === 'queued') return bi('等待计算 Worker 认领任务', 'Waiting for compute worker')
+  if (props.state === 'cancelling') return bi('正在安全终止积分器进程', 'Safely stopping integrator')
+  if (props.state === 'succeeded') return bi('模拟计算与守恒校验已完成', 'Simulation & checks complete')
+  if (stageIndex.value >= 2) return bi('正在校验能量 / 角动量守恒并汇总快照', 'Verifying energy & angular momentum conservation')
+  return bi(`正在执行 ${props.engine === 'petar' ? 'PeTar' : 'REBOUND'} N 体数值积分`, `Running ${props.engine === 'petar' ? 'PeTar' : 'REBOUND'} integration`)
 })
 </script>
 
@@ -131,7 +133,7 @@ const headline = computed(() => {
             :disabled="cancelling"
             @click="emit('cancel')"
           >
-            {{ cancelling ? '取消中…' : '取消' }}
+            {{ cancelling ? bi('取消中…', 'Cancelling…') : bi('取消', 'Cancel') }}
           </button>
         </div>
 
@@ -141,26 +143,26 @@ const headline = computed(() => {
 
         <div class="nbody-telemetry-row">
           <span class="nbody-telemetry-chip">
-            <em>采样</em>
+            <em>{{ bi('采样', 'Steps') }}</em>
             <strong>{{ samplesCompleted }} / {{ sampleCount }}</strong>
           </span>
           <span v-if="particleCount" class="nbody-telemetry-chip">
-            <em>粒子</em>
+            <em>{{ bi('粒子', 'Bodies') }}</em>
             <strong>{{ particleCount }}</strong>
           </span>
           <span v-if="durationYr" class="nbody-telemetry-chip">
-            <em>时长</em>
+            <em>{{ bi('时长', 'Duration') }}</em>
             <strong>{{ durationYr }} yr</strong>
           </span>
           <span class="nbody-telemetry-chip">
-            <em>耗时</em>
+            <em>{{ bi('耗时', 'Elapsed') }}</em>
             <strong>{{ elapsedLabel }}</strong>
           </span>
         </div>
       </div>
     </div>
 
-    <ol class="nbody-stage-rail" aria-label="计算执行阶段">
+    <ol class="nbody-stage-rail" :aria-label="bi('计算执行阶段', 'Execution stages')">
       <li v-for="stage in stages" :key="stage.key" class="nbody-stage-step" :class="`is-${stage.status}`">
         <span class="nbody-stage-dot" aria-hidden="true" />
         <span class="nbody-stage-label">{{ stage.label }}</span>

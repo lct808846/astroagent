@@ -140,25 +140,19 @@ test('ordinary user settings expose only account controls and no admin link', as
   expect(privilegedReads).toBe(0)
 })
 
-test('RAG and automatic naming failures remain readable without starting model jobs', async ({ page, request }, info) => {
-  const created = await request.post('/api/v1/projects', { data: { name: 'Synthetic status layout' } })
-  expect(created.status()).toBe(201)
-  const project = await created.json()
+test('automatic naming failures remain readable without starting model jobs', async ({ page }, info) => {
   let jobs = 0
   page.on('request', value => { if (value.method() !== 'GET' && /\/jobs\/|\/rag\/answers/.test(value.url())) jobs++ })
-  await page.route('**/api/v1/projects/*/rag/**', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'synthetic_unavailable', message: 'Synthetic RAG status unavailable' } }) }))
   await page.route('**/api/v1/local-titles', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'synthetic_unavailable', message: 'Synthetic local status unavailable' } }) }))
-  for (const [url, message] of [[`/projects/${project.id}/rag`, 'Synthetic RAG status unavailable'], ['/settings?section=assistant', 'Synthetic local status unavailable']]) {
-    await page.goto(url!)
-    await expect(page.getByRole('alert').filter({ hasText: message! })).toBeVisible()
-    for (const width of [1440, 1024, 768, 390, 320]) {
-      await page.setViewportSize({ width, height: 900 })
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    }
-    if (process.env.ASTROAGENT_RECORD_DIR) {
-      mkdirSync(process.env.ASTROAGENT_RECORD_DIR, { recursive: true })
-      await page.screenshot({ path: path.join(process.env.ASTROAGENT_RECORD_DIR, info.project.name + (url!.includes('/rag') ? '-rag-error.png' : '-local-titles-error.png')), fullPage: true })
-    }
+  await page.goto('/settings?section=assistant')
+  await expect(page.getByRole('alert').filter({ hasText: 'Synthetic local status unavailable' })).toBeVisible()
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  if (process.env.ASTROAGENT_RECORD_DIR) {
+    mkdirSync(process.env.ASTROAGENT_RECORD_DIR, { recursive: true })
+    await page.screenshot({ path: path.join(process.env.ASTROAGENT_RECORD_DIR, info.project.name + '-local-titles-error.png'), fullPage: true })
   }
   expect(jobs).toBe(0)
 })

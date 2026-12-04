@@ -4,15 +4,19 @@ import { useRoute } from 'vue-router'
 import { identityRequest } from '../identity-state'
 import { sessionFetch } from '../session-http'
 import StatusNotice from './StatusNotice.vue'
+import SuccessToast from './SuccessToast.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 import type { components } from '../types/generated'
+import { useI18n } from '../stores/locale'
+
+const { bi, intlLocale } = useI18n()
 
 type Detail = components['schemas']['FeedbackDetail']
 type Page = components['schemas']['FeedbackPage']
 type Category = Detail['category']
 type Status = Detail['status']
 
-const props = defineProps<{ admin?: boolean; canHandle?: boolean }>()
+const props = defineProps<{ admin?: boolean }>()
 const route = useRoute()
 
 const idPrefix = useId()
@@ -27,21 +31,21 @@ const filterToId = `${idPrefix}-filter-to`
 const replyStatusId = `${idPrefix}-reply-status`
 const replyBodyId = `${idPrefix}-reply-body`
 
-const categories: Record<Category, string> = {
-  bug: 'Bug 报告',
-  suggestion: '功能建议',
-  usage: '使用问题',
-  calculation: '科研计算问题',
-  other: '其他',
-}
+const categories = computed<Record<Category, string>>(() => ({
+  bug: bi('Bug 报告', 'Bug Report'),
+  suggestion: bi('功能建议', 'Feature Request'),
+  usage: bi('使用问题', 'Usage Question'),
+  calculation: bi('科研计算问题', 'Scientific Computing'),
+  other: bi('其他', 'Other'),
+}))
 
-const categoryHints: Record<Category, string> = {
-  bug: '请尽量附上触发步骤、页面位置与预期行为，便于快速定位修复。',
-  suggestion: '欢迎分享希望新增的能力、工作流优化或界面交互改进思路。',
-  usage: '说明当前所在页面与操作流程，我们会尽快协助解答。',
-  calculation: '可说明涉及的天体目标、星表查询、绘图脚本或 N 体计算参数。',
-  other: '账号、协作、文档或其他方面的意见与建议。',
-}
+const categoryHints = computed<Record<Category, string>>(() => ({
+  bug: bi('请尽量附上触发步骤、页面位置与预期行为，便于快速定位修复。', 'Include reproduction steps, page route, and expected behavior.'),
+  suggestion: bi('欢迎分享希望新增的能力、工作流优化或界面交互改进思路。', 'Share ideas for new capabilities, workflow improvements, or UI polish.'),
+  usage: bi('说明当前所在页面与操作流程，我们会尽快协助解答。', 'Describe the page and steps you tried so we can help quickly.'),
+  calculation: bi('可说明涉及的天体目标、星表查询、绘图脚本或 N 体计算参数。', 'Include target objects, catalog queries, plotting scripts, or N-body setup.'),
+  other: bi('账号、协作、文档或其他方面的意见与建议。', 'Feedback on accounts, collaboration, docs, or anything else.'),
+}))
 
 const categoryTones: Record<Category, string> = {
   bug: 'ui-pill-danger',
@@ -51,22 +55,22 @@ const categoryTones: Record<Category, string> = {
   other: 'ui-pill-neutral',
 }
 
-const statuses: Record<Status, string> = {
-  pending: '待处理',
-  in_progress: '处理中',
-  resolved: '已解决',
-  closed: '已关闭',
-}
+const statuses = computed<Record<Status, string>>(() => ({
+  pending: bi('待处理', 'Pending'),
+  in_progress: bi('处理中', 'In Progress'),
+  resolved: bi('已解决', 'Resolved'),
+  closed: bi('已关闭', 'Closed'),
+}))
 
-const categoryFilterOptions: UiSelectOption<string>[] = [
-  { value: '', label: '全部类型' },
-  ...(Object.entries(categories) as [Category, string][]).map(([value, label]) => ({ value, label })),
-]
+const categoryFilterOptions = computed<UiSelectOption<string>[]>(() => [
+  { value: '', label: bi('全部类型', 'All Categories') },
+  ...(Object.entries(categories.value) as [Category, string][]).map(([value, label]) => ({ value, label })),
+])
 
-const statusFilterOptions: UiSelectOption<string>[] = [
-  { value: '', label: '全部状态' },
-  ...(Object.entries(statuses) as [Status, string][]).map(([value, label]) => ({ value, label })),
-]
+const statusFilterOptions = computed<UiSelectOption<string>[]>(() => [
+  { value: '', label: bi('全部状态', 'All Statuses') },
+  ...(Object.entries(statuses.value) as [Status, string][]).map(([value, label]) => ({ value, label })),
+])
 
 const tones: Record<Status, string> = {
   pending: 'ui-pill-warning',
@@ -130,7 +134,7 @@ onBeforeUnmount(() => {
 })
 
 function dateTime(value: string) {
-  return new Date(value).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+  return new Date(value).toLocaleString(intlLocale.value, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 function dateBoundary(value: string, followingDay = false) {
@@ -163,7 +167,7 @@ async function run(action: () => Promise<void>) {
   try {
     await action()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '暂时无法处理反馈，请重试。'
+    error.value = cause instanceof Error ? cause.message : bi('暂时无法处理反馈，请重试。', 'Unable to process feedback right now. Please retry.')
   } finally {
     busy.value = false
   }
@@ -181,7 +185,7 @@ async function open(id: string) {
 function applyScreenshotFile(file: File | null, input?: HTMLInputElement | null) {
   fileError.value = ''
   if (file && (file.size > 5 * 1024 ** 2 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type))) {
-    fileError.value = '请选择不超过 5 MiB 的 PNG、JPEG 或 WebP 截图。'
+    fileError.value = bi('请选择不超过 5 MiB 的 PNG、JPEG 或 WebP 截图。', 'Choose a PNG, JPEG, or WebP screenshot up to 5 MiB.')
     if (input) input.value = ''
     else if (fileInput.value) fileInput.value.value = ''
     screenshot.value = null
@@ -239,17 +243,17 @@ async function submit() {
   if (screenshot.value) body.set('screenshot', screenshot.value)
   const response = await sessionFetch('/api/v1/feedback', { method: 'POST', body, cache: 'no-store' })
   const result = await response.json()
-  if (!response.ok) throw new Error(result.error?.message || '反馈提交失败，请重试。')
+  if (!response.ok) throw new Error(result.error?.message || bi('反馈提交失败，请重试。', 'Failed to submit feedback; please retry.'))
   detail.value = result as Detail
   title.value = ''
   description.value = ''
   clearScreenshot()
-  message.value = '反馈已提交，可以在历史记录中查看处理进度。'
+  message.value = bi('反馈已提交，可以在历史记录中查看处理进度。', 'Feedback submitted. Track progress in your submission list.')
   await load(1)
 }
 
 async function save() {
-  if (!detail.value || !props.canHandle) return
+  if (!detail.value || !props.admin) return
   if (!replyId) replyId = crypto.randomUUID()
   detail.value = await identityRequest<Detail>(endpoint + '/' + detail.value.id, 'PATCH', {
     status: status.value,
@@ -259,7 +263,7 @@ async function save() {
   })
   replyId = ''
   reply.value = ''
-  message.value = '反馈已更新。'
+  message.value = bi('反馈已更新。', 'Feedback updated.')
   await load()
 }
 
@@ -275,50 +279,47 @@ onMounted(() => {
 
 <template>
   <div class="feedback-panel">
-    <StatusNotice v-if="error" title="反馈操作未完成" :message="error" @dismiss="error = ''" />
-    <div v-if="message" class="notice success feedback-banner" role="status">
-      <span>{{ message }}</span>
-      <button type="button" class="feedback-banner-close" aria-label="关闭状态提示" @click="message = ''">×</button>
-    </div>
+    <SuccessToast v-model:message="message" />
+    <StatusNotice v-if="error" :title="bi('反馈操作未完成', 'Feedback Operation Failed')" :message="error" @dismiss="error = ''" />
 
-    <form v-if="admin" class="feedback-filter-bar" aria-label="反馈筛选" @submit.prevent="run(() => load(1))">
+    <form v-if="admin" class="feedback-filter-bar" :aria-label="bi('反馈筛选', 'Feedback filters')" @submit.prevent="run(() => load(1))">
       <div class="feedback-filter-field">
-        <label :for="filterCategoryId">类型</label>
+        <label :for="filterCategoryId">{{ bi('类型', 'Category') }}</label>
         <UiSelect
           :id="filterCategoryId"
           v-model="filterCategory"
           variant="compact"
-          aria-label="按类型筛选"
+          :aria-label="bi('按类型筛选', 'Filter by category')"
           :disabled="busy"
           :options="categoryFilterOptions"
         />
       </div>
 
       <div class="feedback-filter-field">
-        <label :for="filterStatusId">状态</label>
+        <label :for="filterStatusId">{{ bi('状态', 'Status') }}</label>
         <UiSelect
           :id="filterStatusId"
           v-model="filterStatus"
           variant="compact"
-          aria-label="按状态筛选"
+          :aria-label="bi('按状态筛选', 'Filter by status')"
           :disabled="busy"
           :options="statusFilterOptions"
         />
       </div>
 
       <div class="feedback-filter-field">
-        <label :for="filterFromId">开始日期</label>
+        <label :for="filterFromId">{{ bi('开始日期', 'From') }}</label>
         <input :id="filterFromId" v-model="from" type="date" :max="to || undefined" :disabled="busy" />
       </div>
 
       <div class="feedback-filter-field">
-        <label :for="filterToId">结束日期</label>
+        <label :for="filterToId">{{ bi('结束日期', 'To') }}</label>
         <input :id="filterToId" v-model="to" type="date" :min="from || undefined" :disabled="busy" />
       </div>
 
       <div class="feedback-filter-actions">
-        <button type="submit" class="button-primary" :disabled="busy">应用筛选</button>
-        <button v-if="hasActiveFilters" type="button" class="button-secondary" :disabled="busy" @click="resetFilters">重置</button>
+        <button type="submit" class="button-primary" :disabled="busy">{{ bi('应用筛选', 'Apply') }}</button>
+        <button v-if="hasActiveFilters" type="button" class="button-secondary" :disabled="busy" @click="resetFilters">{{ bi('重置', 'Reset') }}</button>
       </div>
     </form>
 
@@ -333,8 +334,8 @@ onMounted(() => {
               </svg>
             </span>
             <div class="feedback-card-copy">
-              <h2>提交反馈</h2>
-              <p>清晰的问题描述与截图能帮助团队更快复现与处理</p>
+              <h2>{{ bi('提交反馈', 'Submit Feedback') }}</h2>
+              <p>{{ bi('清晰的问题描述与截图能帮助团队更快复现与处理', 'Clear steps and screenshots help us reproduce and resolve issues faster') }}</p>
             </div>
           </div>
         </header>
@@ -343,13 +344,13 @@ onMounted(() => {
           <fieldset :disabled="busy">
             <div class="feedback-field">
               <div class="feedback-field-head">
-                <label :for="categoryId">反馈类型</label>
+                <label :for="categoryId">{{ bi('反馈类型', 'Category') }}</label>
                 <span class="ui-pill feedback-category-tag" :class="categoryTones[category]">{{ categories[category] }}</span>
               </div>
               <UiSelect
                 :id="categoryId"
                 v-model="category"
-                aria-label="反馈类型"
+                :aria-label="bi('反馈类型', 'Category')"
                 :disabled="busy"
                 :options="(Object.entries(categories) as [Category, string][]).map(([value, label]) => ({ value, label })) as UiSelectOption<Category>[]"
               />
@@ -358,7 +359,7 @@ onMounted(() => {
 
             <div class="feedback-field">
               <div class="feedback-field-head">
-                <label :for="titleId">标题</label>
+                <label :for="titleId">{{ bi('标题', 'Title') }}</label>
                 <span class="feedback-counter">{{ title.length }} / 120</span>
               </div>
               <input
@@ -366,13 +367,13 @@ onMounted(() => {
                 v-model="title"
                 required
                 maxlength="120"
-                placeholder="用一句话概括遇到的情况或改进建议"
+                :placeholder="bi('用一句话概括遇到的情况或改进建议', 'Summarize the issue or suggestion in one sentence')"
               />
             </div>
 
             <div class="feedback-field">
               <div class="feedback-field-head">
-                <label :for="descriptionId">详细描述</label>
+                <label :for="descriptionId">{{ bi('详细描述', 'Description') }}</label>
                 <span class="feedback-counter">{{ description.length }} / 4000</span>
               </div>
               <textarea
@@ -381,13 +382,13 @@ onMounted(() => {
                 required
                 maxlength="4000"
                 rows="5"
-                placeholder="请描述遇到的情况和希望改进的地方"
+                :placeholder="bi('请描述遇到的情况和希望改进的地方', 'Describe what happened and what you expected')"
               />
             </div>
 
             <div class="feedback-field">
               <div class="feedback-field-head">
-                <label :for="screenshotId">截图附件（选填）</label>
+                <label :for="screenshotId">{{ bi('截图附件（选填）', 'Screenshot (optional)') }}</label>
                 <span class="feedback-counter">PNG / JPEG / WebP · ≤ 5 MiB</span>
               </div>
 
@@ -417,8 +418,8 @@ onMounted(() => {
                     </svg>
                   </span>
                   <div class="feedback-dropzone-copy">
-                    <strong>点击选择或拖拽截图到此处</strong>
-                    <span>附带界面或报错截图有助于快速排查</span>
+                    <strong>{{ bi('点击选择或拖拽截图到此处', 'Click or drop a screenshot here') }}</strong>
+                    <span>{{ bi('附带界面或报错截图有助于快速排查', 'Attaching UI or error screenshots speeds up troubleshooting') }}</span>
                   </div>
                 </div>
 
@@ -429,33 +430,33 @@ onMounted(() => {
                     <span class="feedback-file-size">{{ formattedFileSize }}</span>
                   </div>
                   <div class="feedback-file-actions">
-                    <button type="button" class="feedback-chip-btn" @click="fileInput?.click()">更换</button>
-                    <button type="button" class="feedback-chip-btn is-danger" @click="clearScreenshot">移除截图</button>
+                    <button type="button" class="feedback-chip-btn" @click="fileInput?.click()">{{ bi('更换', 'Replace') }}</button>
+                    <button type="button" class="feedback-chip-btn is-danger" @click="clearScreenshot">{{ bi('移除截图', 'Remove') }}</button>
                   </div>
                 </div>
               </div>
 
-              <StatusNotice v-if="fileError" title="截图校验未通过" :message="fileError" @dismiss="fileError = ''" />
+              <StatusNotice v-if="fileError" :title="bi('截图校验未通过', 'Invalid Screenshot')" :message="fileError" @dismiss="fileError = ''" />
               <p class="feedback-privacy-note">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 3 5 6v6c0 4.5 3 7.7 7 9 4-1.3 7-4.5 7-9V6l-7-3Z" />
                   <path d="M12 9v4" />
                   <path d="M12 16h.01" />
                 </svg>
-                <span>PNG、JPEG 或 WebP，最多 5 MiB。上传前请遮盖密钥、密码和私人内容。</span>
+                <span>{{ bi('PNG、JPEG 或 WebP，最多 5 MiB。上传前请遮盖密钥、密码和私人内容。', 'PNG, JPEG, or WebP up to 5 MiB. Mask keys, passwords, and private data before uploading.') }}</span>
               </p>
             </div>
 
             <div class="feedback-form-footer">
-              <span class="feedback-footer-tip">提交后可在右侧实时查看进度与回复</span>
+              <span class="feedback-footer-tip">{{ bi('提交后可在右侧实时查看进度与回复', 'Track status updates and replies on the right') }}</span>
               <div class="feedback-actions">
-                <button v-if="fileError" type="button" @click="clearScreenshot">移除截图</button>
+                <button v-if="fileError" type="button" @click="clearScreenshot">{{ bi('移除截图', 'Remove Screenshot') }}</button>
                 <button class="button-primary feedback-submit-btn" type="submit" :disabled="busy || !formReady">
                   <svg v-if="!busy" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M22 2 11 13" />
                     <path d="M22 2 15 22l-4-9-9-4 20-7Z" />
                   </svg>
-                  <span>{{ busy ? '请稍候…' : '提交反馈' }}</span>
+                  <span>{{ busy ? bi('请稍候…', 'Submitting…') : bi('提交反馈', 'Submit Feedback') }}</span>
                 </button>
               </div>
             </div>
@@ -475,12 +476,12 @@ onMounted(() => {
             </span>
             <div class="feedback-card-copy">
               <div class="feedback-card-title-row">
-                <h2>{{ admin ? '反馈列表' : '我的反馈' }}</h2>
+                <h2>{{ admin ? bi('反馈列表', 'Feedback Queue') : bi('我的反馈', 'My Submissions') }}</h2>
                 <span v-if="list" class="ui-pill ui-pill-neutral feedback-count-pill">
-                  {{ list.items.length }} 条
+                  {{ bi(`${list.items.length} 条`, `${list.items.length}`) }}
                 </span>
               </div>
-              <p>{{ admin ? '点击任意记录查看完整内容、截图并回复用户' : '跟踪已提交反馈的处理状态与管理员回复' }}</p>
+              <p>{{ admin ? bi('点击任意记录查看完整内容、截图并回复用户', 'Select an entry to inspect details, screenshot, and reply') : bi('跟踪已提交反馈的处理状态与管理员回复', 'Follow status updates and administrator replies') }}</p>
             </div>
           </div>
         </header>
@@ -488,7 +489,7 @@ onMounted(() => {
         <div v-if="!list && busy" class="feedback-loading" role="status">
           <div class="feedback-skeleton-row" aria-hidden="true" />
           <div class="feedback-skeleton-row" aria-hidden="true" />
-          <p class="feedback-loading-label">正在加载反馈…</p>
+          <p class="feedback-loading-label">{{ bi('正在加载反馈…', 'Loading feedback…') }}</p>
         </div>
 
         <div v-else-if="list && !list.items.length" class="feedback-empty">
@@ -497,14 +498,14 @@ onMounted(() => {
               <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z" />
             </svg>
           </span>
-          <h3>暂无反馈记录</h3>
-          <p>{{ admin ? '当前筛选条件下没有匹配的用户反馈记录。' : '在左侧填写并提交后，记录会显示在这里，并同步展示处理进度与管理员回复。' }}</p>
+          <h3>{{ bi('暂无反馈记录', 'No Feedback Entries') }}</h3>
+          <p>{{ admin ? bi('当前筛选条件下没有匹配的用户反馈记录。', 'No user feedback matches the active filters.') : bi('在左侧填写并提交后，记录会显示在这里，并同步展示处理进度与管理员回复。', 'Submitted feedback appears here with live status updates and replies.') }}</p>
           <div v-if="!admin" class="feedback-flow-rail" aria-hidden="true">
-            <span class="feedback-flow-step"><b>1</b> 提交问题</span>
+            <span class="feedback-flow-step"><b>1</b> {{ bi('提交问题', 'Submit') }}</span>
             <span class="feedback-flow-sep">→</span>
-            <span class="feedback-flow-step"><b>2</b> 排查处理</span>
+            <span class="feedback-flow-step"><b>2</b> {{ bi('排查处理', 'Triage') }}</span>
             <span class="feedback-flow-sep">→</span>
-            <span class="feedback-flow-step"><b>3</b> 回复通知</span>
+            <span class="feedback-flow-step"><b>3</b> {{ bi('回复通知', 'Reply') }}</span>
           </div>
         </div>
 
@@ -535,10 +536,10 @@ onMounted(() => {
           </li>
         </ul>
 
-        <nav v-if="page > 1 || list?.has_more" class="feedback-pagination" aria-label="反馈分页">
-          <button type="button" :disabled="busy || page === 1" @click="run(() => load(page - 1))">上一页</button>
-          <span class="feedback-page-indicator">第 {{ page }} 页</span>
-          <button type="button" :disabled="busy || !list?.has_more" @click="run(() => load(page + 1))">下一页</button>
+        <nav v-if="page > 1 || list?.has_more" class="feedback-pagination" :aria-label="bi('反馈分页', 'Feedback pagination')">
+          <button type="button" :disabled="busy || page === 1" @click="run(() => load(page - 1))">{{ bi('上一页', 'Prev') }}</button>
+          <span class="feedback-page-indicator">{{ bi(`第 ${page} 页`, `Page ${page}`) }}</span>
+          <button type="button" :disabled="busy || !list?.has_more" @click="run(() => load(page + 1))">{{ bi('下一页', 'Next') }}</button>
         </nav>
       </section>
 
@@ -554,14 +555,14 @@ onMounted(() => {
               </svg>
             </span>
             <div class="feedback-card-copy">
-              <h2>反馈详情</h2>
-              <p>查看原始描述、截图附件及处理记录</p>
+              <h2>{{ bi('反馈详情', 'Feedback Detail') }}</h2>
+              <p>{{ bi('查看原始描述、截图附件及处理记录', 'Original description, screenshot, and response thread') }}</p>
             </div>
           </div>
 
           <button type="button" class="feedback-back-btn" :disabled="busy" @click="detail = null; error = ''">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-            <span>返回列表</span>
+            <span>{{ bi('返回列表', 'Back to List') }}</span>
           </button>
         </header>
 
@@ -581,19 +582,19 @@ onMounted(() => {
 
           <div class="feedback-identifiers">
             <p class="feedback-number">
-              <span>反馈编号</span>
+              <span>{{ bi('反馈编号', 'Ticket ID') }}</span>
               <code>{{ detail.id }}</code>
               <button
                 type="button"
                 class="feedback-copy-btn"
-                :aria-label="copiedId ? '已复制反馈编号' : '复制反馈编号'"
+                :aria-label="copiedId ? bi('已复制反馈编号', 'Copied ticket ID') : bi('复制反馈编号', 'Copy ticket ID')"
                 @click="copyRecordId(detail.id)"
               >
-                {{ copiedId ? '已复制' : '复制' }}
+                {{ copiedId ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}
               </button>
             </p>
             <p v-if="admin" class="feedback-number">
-              <span>用户编号</span>
+              <span>{{ bi('用户编号', 'User ID') }}</span>
               <code>{{ detail.user_id }}</code>
             </p>
           </div>
@@ -611,24 +612,24 @@ onMounted(() => {
           rel="noopener noreferrer"
         >
           <span class="feedback-screenshot-frame">
-            <img :src="'/api/v1/' + endpoint + '/' + detail.id + '/screenshot'" alt="用户上传的截图" loading="lazy" />
+            <img :src="'/api/v1/' + endpoint + '/' + detail.id + '/screenshot'" :alt="bi('用户上传的截图', 'User-uploaded screenshot')" loading="lazy" />
           </span>
           <span class="feedback-screenshot-caption">
-            <span>截图附件</span>
-            <strong>查看原图 ↗</strong>
+            <span>{{ bi('截图附件', 'Screenshot') }}</span>
+            <strong>{{ bi('查看原图 ↗', 'View Full Size ↗') }}</strong>
           </span>
         </a>
 
         <div class="feedback-replies">
           <div class="feedback-section-subhead">
-            <h3>管理员回复</h3>
-            <span v-if="detail.replies.length" class="ui-pill ui-pill-neutral">{{ detail.replies.length }} 条</span>
+            <h3>{{ bi('管理员回复', 'Admin Replies') }}</h3>
+            <span v-if="detail.replies.length" class="ui-pill ui-pill-neutral">{{ bi(`${detail.replies.length} 条`, `${detail.replies.length}`) }}</span>
           </div>
-          <p v-if="!detail.replies.length" class="feedback-empty-reply">暂无回复，团队跟进后将同步显示于此。</p>
+          <p v-if="!detail.replies.length" class="feedback-empty-reply">{{ bi('暂无回复，团队跟进后将同步显示于此。', 'No replies yet. Updates from the team will appear here.') }}</p>
           <div v-else class="feedback-reply-list">
             <article v-for="item in detail.replies" :key="item.id" class="feedback-reply">
               <div class="feedback-reply-meta">
-                <span class="ui-pill ui-pill-accent feedback-mini-pill">管理员</span>
+                <span class="ui-pill ui-pill-accent feedback-mini-pill">{{ bi('管理员', 'Admin') }}</span>
                 <time :datetime="item.created_at">{{ dateTime(item.created_at) }}</time>
               </div>
               <p class="feedback-body">{{ item.body }}</p>
@@ -638,15 +639,15 @@ onMounted(() => {
 
         <form v-if="admin" class="feedback-form feedback-admin-reply-form" @submit.prevent="run(save)">
           <div class="feedback-section-subhead">
-            <h3>处理与回复</h3>
+            <h3>{{ bi('处理与回复', 'Handle & Reply') }}</h3>
           </div>
           <fieldset :disabled="busy">
             <div class="feedback-field">
-              <label :for="replyStatusId">处理状态</label>
+              <label :for="replyStatusId">{{ bi('处理状态', 'Status') }}</label>
               <UiSelect
                 :id="replyStatusId"
                 v-model="status"
-                aria-label="处理状态"
+                :aria-label="bi('处理状态', 'Status')"
                 :disabled="busy"
                 :options="(Object.entries(statuses) as [Status, string][]).map(([value, label]) => ({ value, label })) as UiSelectOption<Status>[]"
               />
@@ -654,7 +655,7 @@ onMounted(() => {
 
             <div class="feedback-field">
               <div class="feedback-field-head">
-                <label :for="replyBodyId">给用户的回复</label>
+                <label :for="replyBodyId">{{ bi('给用户的回复', 'Reply to User') }}</label>
                 <span class="feedback-counter">{{ reply.length }} / 2000</span>
               </div>
               <textarea
@@ -662,21 +663,17 @@ onMounted(() => {
                 v-model="reply"
                 rows="3"
                 maxlength="2000"
-                placeholder="填写处理进展、定位说明或解决方案（可选）"
+                :placeholder="bi('填写处理进展、定位说明或解决方案（可选）', 'Optional status note, root cause, or resolution')"
               />
             </div>
-
-            <p v-if="!canHandle" class="notice warning feedback-reauth-tip">
-              请先在上方完成管理员身份确认，再保存处理结果。
-            </p>
 
             <div class="feedback-actions">
               <button
                 type="submit"
                 class="button-primary"
-                :disabled="!canHandle || busy || (status === detail.status && !reply.trim())"
+                :disabled="busy || (status === detail.status && !reply.trim())"
               >
-                {{ reply.trim() ? '保存并回复' : '保存状态' }}
+                {{ reply.trim() ? bi('保存并回复', 'Save & Reply') : bi('保存状态', 'Save Status') }}
               </button>
             </div>
           </fieldset>
@@ -1615,10 +1612,6 @@ onMounted(() => {
 .feedback-admin-reply-form {
   padding-top: 16px;
   border-top: 1px solid var(--line);
-}
-
-.feedback-reauth-tip {
-  margin: 0;
 }
 
 /* Responsive */

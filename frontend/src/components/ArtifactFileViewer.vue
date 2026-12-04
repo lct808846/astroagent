@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { sessionFetch } from '../session-http'
+import { useI18n } from '../stores/locale'
 import StatusNotice from './StatusNotice.vue'
 
 export interface ArtifactPreviewItem {
@@ -22,6 +23,7 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
+const { bi } = useI18n()
 const activeId = ref('')
 const loading = ref(false)
 const loadError = ref('')
@@ -157,7 +159,7 @@ async function resolveActive(item: ArtifactPreviewItem | null) {
         blob = await item.loadBlob()
       } else if (!blob && item.url) {
         const res = await sessionFetch(item.url, { cache: 'no-store' })
-        if (!res.ok) throw new Error(`读取文件失败（${res.status}）`)
+        if (!res.ok) throw new Error(bi(`读取文件失败（${res.status}）`, `Failed to load file (${res.status})`))
         blob = await res.blob()
       }
       if (token !== loadToken || !blob) return
@@ -174,7 +176,7 @@ async function resolveActive(item: ArtifactPreviewItem | null) {
     } catch (e) {
       if (token === loadToken) {
         if (item.text) resolvedText.value = item.text
-        else loadError.value = e instanceof Error ? e.message : '加载预览内容失败。'
+        else loadError.value = e instanceof Error ? e.message : bi('加载预览内容失败。', 'Failed to load preview.')
       }
     } finally {
       if (token === loadToken) loading.value = false
@@ -250,7 +252,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="afv-shell" :class="{ 'is-compact': compact }">
-    <div v-if="items.length > 1" class="afv-tabs" role="tablist" aria-label="产物与文件列表">
+    <div v-if="items.length > 1" class="afv-tabs" role="tablist" :aria-label="bi('产物与文件列表', 'Artifact & file list')">
       <button
         v-for="item in items"
         :key="item.id"
@@ -276,23 +278,23 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="afv-actions">
-          <button v-if="effectiveImageSrc" type="button" class="afv-action-btn" @click="zoomDialog?.showModal()">放大</button>
-          <a v-if="activeCategory === 'pdf' && objectUrl" :href="objectUrl" target="_blank" rel="noopener noreferrer" class="afv-action-btn afv-link-btn">新窗口 ↗</a>
-          <button v-if="formattedText" type="button" class="afv-action-btn" @click="copyText">{{ copied ? '已复制' : '复制' }}</button>
-          <button type="button" class="afv-action-btn afv-download-btn" @click="triggerDownload">下载</button>
+          <button v-if="effectiveImageSrc" type="button" class="afv-action-btn" @click="zoomDialog?.showModal()">{{ bi('放大', 'Zoom') }}</button>
+          <a v-if="activeCategory === 'pdf' && objectUrl" :href="objectUrl" target="_blank" rel="noopener noreferrer" class="afv-action-btn afv-link-btn">{{ bi('新窗口 ↗', 'New Tab ↗') }}</a>
+          <button v-if="formattedText" type="button" class="afv-action-btn" @click="copyText">{{ copied ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}</button>
+          <button type="button" class="afv-action-btn afv-download-btn" @click="triggerDownload">{{ bi('下载', 'Download') }}</button>
         </div>
       </header>
 
-      <StatusNotice v-if="loadError" title="文件预览加载失败" :message="loadError" @dismiss="loadError = ''" />
+      <StatusNotice v-if="loadError" :title="bi('文件预览加载失败', 'Preview Failed')" :message="loadError" @dismiss="loadError = ''" />
 
       <div v-if="loading" class="afv-loading" role="status">
-        <span class="thinking-shimmer-text">正在加载文件预览…</span>
+        <span class="thinking-shimmer-text">{{ bi('正在加载文件预览…', 'Loading file preview…') }}</span>
       </div>
 
-      <p v-else-if="loadError" class="small muted">文件暂时无法预览，可尝试直接下载查看。</p>
+      <p v-else-if="loadError" class="small muted">{{ bi('文件暂时无法预览，可尝试直接下载查看。', 'Preview unavailable; download to view the raw file.') }}</p>
 
       <div v-else-if="activeCategory === 'image' && effectiveImageSrc" class="afv-image-wrap">
-        <button type="button" class="afv-image-trigger" aria-label="点击放大查看图片" @click="zoomDialog?.showModal()">
+        <button type="button" class="afv-image-trigger" :aria-label="bi('点击放大查看图片', 'Click to zoom image')" @click="zoomDialog?.showModal()">
           <img :src="effectiveImageSrc" :alt="activeItem.name">
         </button>
       </div>
@@ -302,14 +304,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else-if="activeCategory === 'pdf' && formattedText" class="afv-text-wrap">
-        <p class="afv-fallback-note">当前展示为已解析的 PDF 文本内容（原始 PDF 仅在本次上传会话内存中保留）。</p>
+        <p class="afv-fallback-note">{{ bi('当前展示为已解析的 PDF 文本内容（原始 PDF 仅在本次上传会话内存中保留）。', 'Showing parsed PDF text (raw PDF is kept in session memory only).') }}</p>
         <pre class="afv-code">{{ formattedText }}</pre>
       </div>
 
       <div v-else-if="activeCategory === 'table' && parsedTable && parsedTable.headers.length" class="afv-table-wrap">
         <div class="afv-table-summary">
-          <span>{{ parsedTable.rows.length }} 行 × {{ parsedTable.headers.length }} 列</span>
-          <span v-if="parsedTable.rows.length >= 400">预览前 400 行 · 点击右上角下载完整文件</span>
+          <span>{{ parsedTable.rows.length }} {{ bi('行', 'rows') }} × {{ parsedTable.headers.length }} {{ bi('列', 'cols') }}</span>
+          <span v-if="parsedTable.rows.length >= 400">{{ bi('预览前 400 行 · 点击右上角下载完整文件', 'Showing first 400 rows · Download for full file') }}</span>
         </div>
         <div class="table-scroll afv-table-scroll" tabindex="0">
           <table>
@@ -320,15 +322,15 @@ onBeforeUnmount(() => {
             </thead>
             <tbody>
               <tr v-for="(row, rIdx) in pagedTableRows" :key="rIdx">
-                <td v-for="(header, cIdx) in parsedTable.headers" :key="cIdx">{{ row[cIdx] ?? '' }}</td>
+                <td v-for="(_header, cIdx) in parsedTable.headers" :key="cIdx">{{ row[cIdx] ?? '' }}</td>
               </tr>
             </tbody>
           </table>
         </div>
         <div v-if="parsedTable.rows.length > 25" class="pagination afv-pagination">
-          <button type="button" :disabled="tablePage === 0" @click="tablePage--">上一页</button>
+          <button type="button" :disabled="tablePage === 0" @click="tablePage--">{{ bi('上一页', 'Prev') }}</button>
           <span>{{ tablePage + 1 }} / {{ Math.ceil(parsedTable.rows.length / 25) }}</span>
-          <button type="button" :disabled="(tablePage + 1) * 25 >= parsedTable.rows.length" @click="tablePage++">下一页</button>
+          <button type="button" :disabled="(tablePage + 1) * 25 >= parsedTable.rows.length" @click="tablePage++">{{ bi('下一页', 'Next') }}</button>
         </div>
       </div>
 
@@ -337,14 +339,14 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else class="afv-binary-empty">
-        <p class="small muted">此格式暂不支持直接内联渲染，点击右上角「下载」即可获取原始文件。</p>
+        <p class="small muted">{{ bi('此格式暂不支持直接内联渲染，点击右上角「下载」即可获取原始文件。', 'Inline preview unavailable for this format; click Download above.') }}</p>
       </div>
     </div>
 
     <dialog ref="zoomDialog" class="plot-zoom afv-lightbox">
       <div class="afv-lightbox-head">
         <b>{{ activeItem?.name }}</b>
-        <button type="button" class="dialog-close" aria-label="关闭大图预览" @click="zoomDialog?.close()">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭大图预览', 'Close lightbox')" @click="zoomDialog?.close()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>

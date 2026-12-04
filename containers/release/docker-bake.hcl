@@ -1,5 +1,5 @@
 group "default" {
-  targets = ["backend", "frontend", "ingress", "postgres", "compute-worker", "plot-executor", "plot-python", "plot-gnuplot"]
+  targets = ["backend", "frontend", "ingress", "postgres", "compute-worker", "latex-compiler", "plot-executor", "plot-python", "plot-gnuplot"]
 }
 
 target "_linux" {
@@ -76,4 +76,13 @@ target "plot-gnuplot" {
   context = "containers/plotting"
   dockerfile = "gnuplot.Dockerfile"
   tags = ["astroagent-ci-plot-gnuplot:local"]
+}
+
+target "latex-compiler" {
+  inherits = ["_linux"]
+  dockerfile = "containers/latex/Dockerfile"
+  tags = ["astroagent-ci-latex-compiler:local"]
+  args = {
+    PYTHON_IMAGE = "python@sha256:4766d8b510c428e595d74b9cc5bbb2fae8e26316fffb4adc89908d79aacd58a2"
+  }
 }

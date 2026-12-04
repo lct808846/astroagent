@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useI18n } from '../stores/locale'
 import { useSkills } from '../stores/skills'
 import SkillDetailDialog from './SkillDetailDialog.vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
 
 const skillsStore = useSkills()
+const { bi } = useI18n()
 const detailDialog = ref<InstanceType<typeof SkillDetailDialog> | null>(null)
 const notice = ref('')
 
@@ -33,8 +35,8 @@ async function toggleSkill(skillId: string, event: Event) {
   if (ok) {
     const item = skillsStore.byId(skillId)
     notice.value = checked
-      ? `已启用技能「${item?.title || skillId}」。`
-      : `已停用技能「${item?.title || skillId}」。`
+      ? bi(`已启用技能「${item?.title || skillId}」。`, `Enabled skill "${item?.title || skillId}".`)
+      : bi(`已停用技能「${item?.title || skillId}」。`, `Disabled skill "${item?.title || skillId}".`)
   }
 }
 
@@ -48,19 +50,19 @@ onMounted(() => {
     <SuccessToast v-model:message="notice" />
     <StatusNotice
       v-if="skillsStore.error"
-      title="技能设置操作未完成"
+      :title="bi('技能设置操作未完成', 'Skill Settings Action Failed')"
       :message="skillsStore.error"
       @dismiss="skillsStore.error = ''"
     />
 
     <section class="settings-group" aria-labelledby="skills-builtin-title">
       <div class="settings-group-head">
-        <h3 id="skills-builtin-title">内置科研技能</h3>
-        <span class="ui-pill ui-pill-neutral">已启用 {{ enabledCount }} / {{ skillsStore.skills.length }}</span>
+        <h3 id="skills-builtin-title">{{ bi('内置科研技能', 'Built-in Research Skills') }}</h3>
+        <span class="ui-pill ui-pill-neutral">{{ bi(`已启用 ${enabledCount} / ${skillsStore.skills.length}`, `${enabledCount} / ${skillsStore.skills.length} Enabled`) }}</span>
       </div>
 
       <p v-if="skillsStore.loading && !skillsStore.skills.length" class="settings-loading" role="status">
-        正在读取技能目录…
+        {{ bi('正在读取技能目录…', 'Loading skills catalog…') }}
       </p>
 
       <div v-else class="skills-overview-list">
@@ -77,7 +79,7 @@ onMounted(() => {
                 v-if="!skill.required_tools_available"
                 class="ui-pill ui-pill-warning"
               >
-                工具受限
+                {{ bi('工具受限', 'Tools Limited') }}
               </span>
             </span>
             <span class="skill-overview-summary">{{ skill.description }}</span>
@@ -88,7 +90,7 @@ onMounted(() => {
               class="settings-switch"
               type="checkbox"
               role="switch"
-              :aria-label="`启用技能 ${skill.title}`"
+              :aria-label="bi(`启用技能 ${skill.title}`, `Enable skill ${skill.title}`)"
               :checked="skill.enabled !== false"
               :disabled="skillsStore.saving"
               @change="toggleSkill(skill.id, $event)"
@@ -96,10 +98,10 @@ onMounted(() => {
             <button
               type="button"
               class="skill-row-detail-btn"
-              :aria-label="`查看 ${skill.title} 详情`"
+              :aria-label="bi(`查看 ${skill.title} 详情`, `View ${skill.title} details`)"
               @click="openSkillDetail(skill.id)"
             >
-              <span>详情</span>
+              <span>{{ bi('详情', 'Details') }}</span>
               <span aria-hidden="true">›</span>
             </button>
           </div>
@@ -109,16 +111,16 @@ onMounted(() => {
 
     <section class="settings-group" aria-labelledby="skills-tools-entry-title">
       <div class="settings-group-head">
-        <h3 id="skills-tools-entry-title">工具目录</h3>
-        <span class="ui-pill ui-pill-neutral">{{ skillsStore.tools.length }} 项可用</span>
+        <h3 id="skills-tools-entry-title">{{ bi('工具目录', 'Tool Catalog') }}</h3>
+        <span class="ui-pill ui-pill-neutral">{{ bi(`${skillsStore.tools.length} 项可用`, `${skillsStore.tools.length} Available`) }}</span>
       </div>
       <div class="settings-row skill-overview-row">
         <button type="button" class="skill-overview-main" @click="openToolsCatalog">
-          <strong class="skill-overview-title">查看当前获准工具目录与权限边界</strong>
+          <strong class="skill-overview-title">{{ bi('查看当前获准工具目录与权限边界', 'View Approved Tools & Permission Boundaries') }}</strong>
           <span class="skill-overview-summary">
-            内置工具 {{ builtinToolCount }} 项
-            <template v-if="externalToolCount"> · 外部 MCP {{ externalToolCount }} 项</template>
-            <template v-else> · 外部 MCP 未启用或暂无获准工具</template>
+            {{ bi(`内置工具 ${builtinToolCount} 项`, `${builtinToolCount} built-in tools`) }}
+            <template v-if="externalToolCount"> · {{ bi(`外部 MCP ${externalToolCount} 项`, `${externalToolCount} external MCP`) }}</template>
+            <template v-else> · {{ bi('外部 MCP 未启用或暂无获准工具', 'External MCP disabled or no approved tools') }}</template>
           </span>
         </button>
         <button
@@ -126,7 +128,7 @@ onMounted(() => {
           class="skill-row-detail-btn"
           @click="openToolsCatalog"
         >
-          <span>查看全部</span>
+          <span>{{ bi('查看全部', 'View All') }}</span>
           <span aria-hidden="true">›</span>
         </button>
       </div>

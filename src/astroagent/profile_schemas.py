@@ -10,6 +10,7 @@ class ModelUsageEntry(BaseModel):
     succeeded: int
     failed: int
     chat_calls: int = 0
+    paper_calls: int = 0
     plot_calls: int = 0
     rag_calls: int = 0
     local_calls: int = 0

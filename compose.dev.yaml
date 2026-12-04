@@ -76,6 +76,8 @@ services:
       ASTROAGENT_ALLOWED_ORIGINS: '["http://127.0.0.1:5173"]'
       ASTROAGENT_PROXY_TOKEN: "${ASTRO_DEV_PROXY_TOKEN:?Use scripts/dev.ps1}"
       ASTROAGENT_COMPUTE_ENABLED: "${ASTRO_DEV_COMPUTE:-0}"
+      ASTROAGENT_LATEX_ENABLED: "1"
+      ASTROAGENT_LATEX_SPOOL_DIR: /var/lib/astroagent-latex
       ASTROAGENT_PLOT_EXECUTION_ENABLED: "${ASTRO_DEV_PLOTTING_ENABLED:-false}"
       ASTROAGENT_PLOT_EXECUTOR_TOKEN: "${ASTRO_DEV_EXECUTOR_TOKEN:-}"
       ASTROAGENT_PLOT_PYTHON_IMAGE: "${ASTRO_DEV_PLOT_PYTHON_IMAGE:-}"
@@ -95,6 +97,7 @@ services:
       - ./scripts/dev_identity.py:/devtools/dev_identity.py:ro
       - app_data:/var/lib/astroagent
       - compute_spool:/var/lib/astroagent-compute
+      - latex_spool:/var/lib/astroagent-latex
       - type: bind
         source: "${ASTRO_DEV_EMBEDDING_DIR:-./.astroagent/dev/empty-models}"
         target: /models/embedding
@@ -132,6 +135,7 @@ services:
     ports: ["127.0.0.1:5173:5173"]
     volumes:
       - ./frontend/src:/app/src:ro
+      - ./frontend/public:/app/public:ro
       - ./frontend/index.html:/app/index.html:ro
       - ./frontend/vite.config.ts:/app/vite.config.ts:ro
       - ./frontend/tsconfig.json:/app/tsconfig.json:ro
@@ -239,10 +243,37 @@ services:
       timeout: 3s
       retries: 12
 
+  latex-compiler:
+    <<: *service
+    build:
+      context: .
+      dockerfile: containers/latex/Dockerfile
+      args:
+        PYTHON_IMAGE: python@sha256:4766d8b510c428e595d74b9cc5bbb2fae8e26316fffb4adc89908d79aacd58a2
+    image: "astroagent-dev-latex:${ASTRO_DEV_LATEX_KEY:?Use scripts/dev.ps1}"
+    environment:
+      ASTROAGENT_LATEX_SPOOL_DIR: /var/lib/astroagent-latex
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+    cpus: 2
+    mem_limit: 1536m
+    pids_limit: 64
+    stop_grace_period: 30s
+    volumes:
+      - latex_spool:/var/lib/astroagent-latex
+    healthcheck:
+      test: [CMD, python, -c, "import sys; sys.path.insert(0, '/app/worker'); from latex_diagnostics import heartbeat_fresh; raise SystemExit(not heartbeat_fresh())"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
 volumes:
   postgres_data: { labels: *owner }
   app_data: { labels: *owner }
   compute_spool: { labels: *owner }
+  latex_spool: { labels: *owner }
   executor_ledger: { labels: *owner }
 networks:
   database: { internal: true, labels: *owner }

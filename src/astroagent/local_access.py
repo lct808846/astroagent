@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from astroagent.catalog_media import MAX_CATALOG_UPLOAD_BYTES
 from astroagent.config import LocalSettings
+from astroagent.paper_archive import MAX_SINGLE_BINARY_BYTES, MAX_ZIP_UPLOAD_BYTES
 from astroagent.table_schemas import MAX_TABLE_UPLOAD_BYTES
 
 CONVERSATION_BODY_LIMIT = 32 * 1024
@@ -41,6 +42,32 @@ class LocalAccess:
         return settings
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "websocket":
+            settings = self._settings()
+            headers = {k.lower(): v.decode("latin1") for k, v in scope.get("headers", [])}
+            host = headers.get(b"host", "")
+            hostname = (
+                host.split("]", 1)[0] + "]" if host.startswith("[") else host.split(":", 1)[0]
+            )
+            origin = headers.get(b"origin")
+            if hostname.lower() not in settings.allowed_hosts:
+                return await send({"type": "websocket.close", "code": 4400})
+            if settings.deployment_mode == "container":
+                token = settings.proxy_token.get_secret_value()
+                if not token or not secrets.compare_digest(
+                    headers.get(b"x-astroagent-proxy", ""), token
+                ):
+                    return await send({"type": "websocket.close", "code": 4403})
+                try:
+                    address = str(
+                        ipaddress.ip_address(headers.get(b"x-astroagent-client-address", ""))
+                    )
+                    scope.setdefault("state", {})["trusted_client_address"] = address
+                except ValueError:
+                    pass
+            if origin is not None and origin not in settings.allowed_origins:
+                return await send({"type": "websocket.close", "code": 4403})
+            return await self.app(scope, receive, send)
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         settings = self._settings()
@@ -143,6 +170,14 @@ class LocalAccess:
             r"/api/v1/projects/[0-9a-fA-F-]{36}/tables/(?:inspect|upload)",
             scope["path"],
         )
+        paper_zip_uploading = scope["method"] == "POST" and scope["path"] in {
+            "/api/v1/papers/import",
+            "/api/v1/papers/import/inspect",
+        }
+        paper_file_uploading = scope["method"] == "POST" and re.fullmatch(
+            r"/api/v1/papers/[0-9a-fA-F-]{36}/files/upload",
+            scope["path"],
+        )
         uploading = (
             uploading
             or chat_uploading
@@ -151,6 +186,8 @@ class LocalAccess:
             or feedback_uploading
             or catalog_uploading
             or table_uploading
+            or paper_zip_uploading
+            or paper_file_uploading
         )
         if uploading:
             if (
@@ -166,6 +203,10 @@ class LocalAccess:
                 if catalog_uploading
                 else MAX_TABLE_UPLOAD_BYTES
                 if table_uploading
+                else MAX_ZIP_UPLOAD_BYTES
+                if paper_zip_uploading
+                else MAX_SINGLE_BINARY_BYTES
+                if paper_file_uploading
                 else 5 * 1024**2
                 if (plot_uploading or avatar_uploading or feedback_uploading)
                 else 10 * 1024**2

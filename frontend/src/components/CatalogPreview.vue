@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import type { CatalogColumn } from '../api/catalogs'
+import { useI18n } from '../stores/locale'
+
+const { bi } = useI18n()
 
 defineProps<{ columns: CatalogColumn[]; rows: (string | null)[][]; label: string }>()
 </script>
 
 <template>
-  <p v-if="!rows.length" class="ui-empty-inline">当前条件下没有记录。</p>
+  <p v-if="!rows.length" class="ui-empty-inline">{{ bi('当前条件下没有记录。', 'No records match current filters.') }}</p>
   <div v-else class="catalog-table-wrap" tabindex="0" :aria-label="label">
     <table class="catalog-data-table">
       <thead>

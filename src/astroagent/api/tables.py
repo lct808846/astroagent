@@ -24,6 +24,9 @@ from astroagent.table_schemas import (
     OperatorName,
     ProjectTablesPage,
     SendToPlotRequest,
+    TableExploreExportRequest,
+    TableExploreRequest,
+    TableExploreResponse,
     TableImportGaiaRequest,
     TableImportVizierTurnRequest,
     TableInspectResponse,
@@ -190,6 +193,45 @@ def preview_dataset(
 def delete_dataset(project_id: UUID, dataset_id: UUID, service: Tables):
     service.delete_dataset(str(project_id), str(dataset_id))
     return Response(status_code=204)
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/tables/{dataset_id}/explore",
+    response_model=TableExploreResponse,
+)
+async def explore_dataset(
+    project_id: UUID,
+    dataset_id: UUID,
+    request: TableExploreRequest,
+    service: Tables,
+):
+    return await run_in_threadpool(
+        service.explore_dataset, str(project_id), str(dataset_id), request
+    )
+
+
+@router.post("/api/v1/projects/{project_id}/tables/{dataset_id}/explore/export")
+async def export_explore_dataset(
+    project_id: UUID,
+    dataset_id: UUID,
+    request: TableExploreExportRequest,
+    service: Tables,
+):
+    data, media, filename = await run_in_threadpool(
+        service.export_explore, str(project_id), str(dataset_id), request
+    )
+    fallback = filename if filename.isascii() else f"explore.{request.format}"
+    return Response(
+        data,
+        media_type=media,
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.post(

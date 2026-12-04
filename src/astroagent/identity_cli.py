@@ -15,6 +15,7 @@ from astroagent.catalog_store import CatalogStore, install_catalog_schema
 from astroagent.config import LocalSettings
 from astroagent.errors import ServiceError
 from astroagent.feedback import install_feedback_schema
+from astroagent.paper_store import install_paper_schema
 from astroagent.postgres import COLUMNS, LOCK_ID
 
 BUSINESS_TABLES = set(COLUMNS) | {
@@ -76,7 +77,7 @@ def main():
     sub.add_parser("generate-key")
     sub.add_parser("initialize")
     sub.add_parser("install-feedback")
-    for operation in ("install-catalogs", "catalog-manifest"):
+    for operation in ("install-catalogs", "catalog-manifest", "install-papers"):
         sub.add_parser(operation).add_argument("--expect-database", required=True)
     for name in ("bootstrap-admin", "recover-admin-totp", "claim-legacy"):
         entry = sub.add_parser(name)
@@ -97,7 +98,7 @@ def main():
         return
     local = LocalSettings()
     store = AuthStore(local, AuthSettings())
-    if args.action in {"install-catalogs", "catalog-manifest"}:
+    if args.action in {"install-catalogs", "catalog-manifest", "install-papers"}:
         store.check()
         with store.connect() as db:
             if (
@@ -109,6 +110,15 @@ def main():
                 db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
                 install_catalog_schema(db)
                 print("共享天文星表结构已就绪。")
+                return
+            if args.action == "install-papers":
+                db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+                created = install_paper_schema(db)
+                print(
+                    "论文协作数据表结构已安装。"
+                    if created
+                    else "论文协作数据表结构已存在并已校验。"
+                )
                 return
             if not db.execute(
                 "SELECT pg_try_advisory_xact_lock(%s) AS ok", (AUTH_LOCK + 1,)

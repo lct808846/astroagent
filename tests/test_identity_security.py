@@ -206,7 +206,14 @@ def test_revocation_between_download_chunks_stops_delivery():
 
     from astroagent.auth_access import IdentityAccess
 
-    principal = {"id": "synthetic", "namespace": "aa_" + "0" * 32, "admin": False}
+    principal = {
+        "id": "synthetic",
+        "namespace": "aa_" + "0" * 32,
+        "admin": False,
+        "active": True,
+        "disabled": False,
+        "approval_status": "approved",
+    }
     revoked = False
     store = SimpleNamespace(authenticate=lambda *args: None if revoked else principal)
     identity = SimpleNamespace(
@@ -240,3 +247,75 @@ def test_revocation_between_download_chunks_stops_delivery():
         b"authorized chunk",
         b"",
     ]
+
+
+def test_unapproved_principals_blocked_from_business_and_allowed_status_only():
+    import json
+    from types import SimpleNamespace
+
+    from astroagent.auth_access import IdentityAccess
+
+    for status, expected_code in (
+        ("pending_review", "registration_pending_review"),
+        ("rejected", "registration_rejected"),
+    ):
+        principal = {
+            "id": "pending-user",
+            "namespace": "aa_" + "1" * 32,
+            "admin": False,
+            "active": False,
+            "disabled": False,
+            "approval_status": status,
+        }
+        store = SimpleNamespace(authenticate=lambda *args, p=principal: p)
+        identity = SimpleNamespace(
+            store=store,
+            ensure_control_lock=lambda: None,
+            settings=SimpleNamespace(origin="https://example.org"),
+            csrf=lambda s: "csrf-ok",
+        )
+
+        async def run_req(method, path, identity=identity):
+            msgs = []
+            scope = {
+                "type": "http",
+                "path": path,
+                "method": method,
+                "headers": [
+                    (b"cookie", b"astroagent_session=tok"),
+                    (b"origin", b"https://example.org"),
+                    (b"x-csrf-token", b"csrf-ok"),
+                    (b"content-type", b"application/json"),
+                ],
+                "app": SimpleNamespace(state=SimpleNamespace(identity=identity)),
+            }
+
+            async def app_ok(s, r, send):
+                await send({"type": "http.response.start", "status": 200, "headers": []})
+                await send({"type": "http.response.body", "body": b"{}", "more_body": False})
+
+            async def send(m):
+                msgs.append(m)
+
+            async def receive():
+                return {"type": "http.request", "body": b"{}", "more_body": False}
+
+            await IdentityAccess(app_ok)(scope, receive, send)
+            start = next(m for m in msgs if m["type"] == "http.response.start")
+            body = b"".join(m.get("body", b"") for m in msgs if m["type"] == "http.response.body")
+            return start["status"], json.loads(body or b"{}")
+
+        for biz_method, biz_path in (
+            ("GET", "/api/v1/conversations"),
+            ("GET", "/api/v1/projects"),
+            ("GET", "/api/v1/literature/items"),
+            ("GET", "/api/v1/admin/overview"),
+        ):
+            code, payload = asyncio.run(run_req(biz_method, biz_path))
+            assert code == 403
+            assert payload["error"]["code"] == expected_code
+
+        code_status, _ = asyncio.run(run_req("GET", "/api/v1/auth/application-status"))
+        assert code_status == 200
+        code_logout, _ = asyncio.run(run_req("POST", "/api/v1/auth/logout"))
+        assert code_logout == 200

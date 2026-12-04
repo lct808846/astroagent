@@ -16,7 +16,7 @@ if (backend.protocol !== 'http:' || backend.username || backend.password || back
 const proxyToken = containerMode ? (await readFile('/run/secrets/proxy_token', 'utf8')).trim() : ''
 const site = new URL(process.env.ASTROAGENT_SITE_ORIGIN || 'http://127.0.0.1:5173')
 if (site.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(site.hostname)) throw new Error('Remote site requires HTTPS')
-const publicPages = new Set(['/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password'])
+const publicPages = new Set(['/', '/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/application-status'])
 let ingressCache = { addresses: new Set(), expiresAt: 0 }
 async function ingressAddresses() {
   const now = Date.now()
@@ -67,9 +67,14 @@ async function signedIn(req) {
             }
           : {}),
       },
-    }, reply => { reply.resume(); resolve(reply.statusCode || 503) })
+    }, reply => {
+      reply.resume()
+      const rawStatus = reply.headers['x-astroagent-approval-status']
+      const approvalStatus = typeof rawStatus === 'string' ? rawStatus : 'approved'
+      resolve({ status: reply.statusCode || 503, approvalStatus })
+    })
     check.setTimeout(5000, () => check.destroy())
-    check.on('error', () => resolve(503)); check.end()
+    check.on('error', () => resolve({ status: 503, approvalStatus: 'approved' })); check.end()
   })
 }
 if (containerMode && !/^[0-9a-f]{64}$/.test(proxyToken)) throw new Error('Proxy credential is missing')
@@ -95,14 +100,10 @@ const server = http.createServer(async (req, res) => {
   try { url = new URL(req.url || '/', 'http://127.0.0.1') } catch { res.writeHead(400); return res.end() }
   // Email links are cross-site document navigations. Loading their public page
   // must not activate/reset anything; writes still require same-origin CSRF.
-  const publicBrandAsset = ['GET', 'HEAD'].includes(req.method) && ['/siderfolio-logo.png', '/favicon.svg', '/favicon.ico'].includes(url.pathname)
+  const publicBrandAsset = ['GET', 'HEAD'].includes(req.method) && ['/siderfolio-logo.png', '/siderfolio-bimi.svg', '/favicon.svg', '/favicon.ico'].includes(url.pathname)
   const documentNavigation = ['GET', 'HEAD'].includes(req.method)
     && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document'
   if (req.headers['sec-fetch-site'] === 'cross-site') {
-    if (documentNavigation && url.pathname === '/') {
-      res.writeHead(302, { Location: '/login', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
-      return res.end()
-    }
     if (!publicBrandAsset && !(documentNavigation && publicPages.has(url.pathname))) {
       res.writeHead(403)
       return res.end('Unsupported request origin')
@@ -154,9 +155,10 @@ const server = http.createServer(async (req, res) => {
     if (!path.extname(pathname)) file = path.join(root, 'index.html')
     const isHtmlEntry = file === path.join(root, 'index.html')
     if (isHtmlEntry && !publicPages.has(pathname)) {
-      const status = await signedIn(req)
-      if (status === 401) { res.writeHead(302, { Location: '/login?next=' + encodeURIComponent(url.pathname + url.search), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return res.end() }
-      if (status !== 200) { res.writeHead(503, { 'Cache-Control': 'no-store' }); return res.end('Identity service unavailable') }
+      const authState = await signedIn(req)
+      if (authState.status === 401) { res.writeHead(302, { Location: '/login?next=' + encodeURIComponent(url.pathname + url.search), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return res.end() }
+      if (authState.status === 200 && authState.approvalStatus !== 'approved') { res.writeHead(302, { Location: '/application-status', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return res.end() }
+      if (authState.status !== 200) { res.writeHead(503, { 'Cache-Control': 'no-store' }); return res.end('Identity service unavailable') }
     }
     const asset = await loadStaticAsset(file)
     if (!asset) { res.writeHead(404); return res.end() }
@@ -171,9 +173,49 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': isImmutableBundle ? 'public, max-age=31536000, immutable' : publicBrandAsset ? 'public, max-age=86400' : 'no-store',
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; frame-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; frame-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     })
     res.end(req.method === 'HEAD' ? undefined : body)
   } catch { res.writeHead(404); res.end('Not found') }
+})
+const paperWsPattern = /^\/api\/v1\/papers\/[0-9a-fA-F-]{36}\/ws$/
+server.on('upgrade', async (req, socket, head) => {
+  const host = req.headers.host?.split(':')[0]
+  if (!['127.0.0.1', 'localhost', site.hostname].includes(host)) { socket.destroy(); return }
+  if (req.headers['sec-fetch-site'] === 'cross-site') { socket.destroy(); return }
+  let url
+  try { url = new URL(req.url || '/', 'http://127.0.0.1') } catch { socket.destroy(); return }
+  if (!paperWsPattern.test(url.pathname)) { socket.destroy(); return }
+  const headers = { ...req.headers, host: '127.0.0.1:8000' }
+  for (const name of ['x-astroagent-proxy', 'x-astroagent-client-address', 'x-astroagent-client-country', 'x-astroagent-client-region', 'x-astroagent-client-city', 'x-astroagent-edge-client', 'x-astroagent-edge-country', 'x-astroagent-edge-region', 'x-astroagent-edge-city', 'forwarded', 'x-forwarded-host', 'x-forwarded-for', 'x-forwarded-proto', 'proxy-authorization']) delete headers[name]
+  if (containerMode) {
+    const meta = await clientMeta(req)
+    headers['x-astroagent-proxy'] = proxyToken
+    headers['x-astroagent-client-address'] = meta.address
+    if (meta.country) headers['x-astroagent-client-country'] = meta.country
+    if (meta.region) headers['x-astroagent-client-region'] = meta.region
+    if (meta.city) headers['x-astroagent-client-city'] = meta.city
+  }
+  const upstream = http.request(new URL(url.pathname + url.search, backend), { method: 'GET', headers })
+  upstream.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
+    const rawHeaders = [`HTTP/1.1 ${upstreamRes.statusCode || 101} ${upstreamRes.statusMessage || 'Switching Protocols'}`]
+    for (let i = 0; i < upstreamRes.rawHeaders.length; i += 2) {
+      rawHeaders.push(`${upstreamRes.rawHeaders[i]}: ${upstreamRes.rawHeaders[i + 1]}`)
+    }
+    rawHeaders.push('', '')
+    socket.write(rawHeaders.join('\r\n'))
+    if (upstreamHead?.length) socket.write(upstreamHead)
+    if (head?.length) upstreamSocket.write(head)
+    upstreamSocket.pipe(socket)
+    socket.pipe(upstreamSocket)
+    upstreamSocket.on('error', () => socket.destroy())
+    socket.on('error', () => upstreamSocket.destroy())
+  })
+  upstream.on('response', upstreamRes => {
+    socket.write(`HTTP/1.1 ${upstreamRes.statusCode || 403} ${upstreamRes.statusMessage || 'Forbidden'}\r\nConnection: close\r\n\r\n`)
+    socket.destroy()
+  })
+  upstream.on('error', () => socket.destroy())
+  upstream.end()
 })
 server.listen(port, containerMode ? '0.0.0.0' : '127.0.0.1', () => console.log(`AstroAgent frontend port ${port}`))

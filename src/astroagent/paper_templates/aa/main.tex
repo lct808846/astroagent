@@ -1,0 +1,93 @@
+\documentclass{aa}
+
+\usepackage{graphicx}
+\usepackage{txfonts}
+\usepackage{natbib}
+\bibpunct{(}{)}{;}{a}{}{,}
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{multirow}
+\newcommand{\rev}[1]{\textbf{#1}}
+
+\begin{document}
+
+\titlerunning{Systematic study of open clusters based on Gaia DR3}
+\authorrunning{Zhang et al.}
+
+\title{Systematic analysis of stellar associations based on Gaia DR3}
+
+\author{Zhang\inst{1}
+\and
+Liu\inst{1}
+\and
+Li\inst{1}}
+
+\institute{Institute of Astronomy and Information, Dali University, Dali 671003, People's Republic of China\\
+\email{author@dali.edu.cn}
+}
+
+\date{Received ...; accepted ...}
+
+\abstract
+{Establishing homogeneous membership catalogs for Galactic star clusters is essential for constraining their dynamical evolution.}
+{Based on high-precision astrometry and photometry, we characterize candidate members and physical properties of the target cluster.}
+{We combine parallax, proper motion, and color-magnitude diagnostics derived from Gaia survey releases.}
+{The resulting sample yields clean cluster sequences and consistent structural parameters across the analyzed field.}
+{Our methodology provides a reproducible baseline for follow-up spectroscopic and dynamical studies.}
+
+\keywords{open clusters and associations: general -- astrometry -- parallaxes -- proper motions}
+
+\maketitle
+
+\section{Introduction}
+\label{sec:intro}
+
+High-precision space astrometry has transformed studies of Galactic star clusters and stellar populations \citep{2018A&A...616A...1G}. Recent analyses of cluster kinematics and membership probabilities demonstrate the importance of uniform quality cuts and systematic validation \cite{2021MNRAS.505.5978V}.
+
+\section{Data and sample selection}
+\label{sec:data}
+
+\subsection{Astrometric and photometric data}
+
+We collect five-parameter astrometric measurements and multi-band photometry for stars within the target field. Figure~\ref{fig:Fig1} illustrates the diagnostic distribution of candidate members.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.48\textwidth]{Fig1.pdf}
+  \caption{Diagnostic distribution of candidate cluster members shown in red and blue, respectively.}
+  \label{fig:Fig1}
+\end{figure}
+
+\section{Method and results}
+\label{sec:method}
+
+Candidate membership probabilities from multiple estimators are summarized in Table~\ref{tab:members}.
+
+\begin{table*}
+\centering
+\caption{Summary of representative candidate cluster members.}
+\label{tab:members}
+\begin{tabular}{ccccccc}
+\hline\hline
+Name & Type & Gaia DR3 ID & $P_{\mathrm{this\ work}}$ & $P_R$ & $P_{C2}$ & Cluster \\
+\hline
+669 & H & 415502379679 & 1.0 & 1.0 & 0.8 & NGC 2219 \\
+\hline\hline
+\multicolumn{7}{l}{{\sc Notes:} $P_{C2}$ indicates the secondary cross-check membership probability.} \\
+\end{tabular}
+\end{table*}
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+We present a reproducible A\&A manuscript template preconfigured for Siderfolio collaborative writing, review, and isolated XeLaTeX compilation.
+
+\begin{acknowledgements}
+This work is supported by the National Natural Science Foundation of China (NSFC) under grants No. 12403044.
+\end{acknowledgements}
+
+\bibliographystyle{aa}
+\bibliography{references}
+
+\end{document}

@@ -1,6 +1,7 @@
 """Identity runtime and per-account service graphs, including background workers."""
 
 import re
+import shutil
 import threading
 from uuid import UUID
 
@@ -15,15 +16,21 @@ from astroagent.catalog_store import CatalogStore
 from astroagent.catalog_tasks import CatalogTasks
 from astroagent.errors import ServiceError
 from astroagent.mcp_registry_store import ExternalMcpRegistryService
+from astroagent.paper_agent import PaperAgent
+from astroagent.paper_collab_hub import PaperCollabHub
+from astroagent.paper_compiler import PaperCompileDispatcher
+from astroagent.paper_store import PaperStore
 from astroagent.postgres import PostgresRepository
+from astroagent.usage import limits_key
 
 
 class TenantServices:
-    def __init__(self, store, local, control_guard, external_mcp=None, catalogs=None):
+    def __init__(self, store, local, control_guard, external_mcp=None, catalogs=None, papers=None):
         self.store, self.local = store, local
         self.control_guard = control_guard
         self.external_mcp = external_mcp
         self.catalogs = catalogs
+        self.papers = papers
         self.services = {}
         self.lock = threading.RLock()
 
@@ -52,7 +59,7 @@ class TenantServices:
                 if not db.execute(
                     (
                         "SELECT 1 FROM public.auth_users WHERE id=%s AND active "
-                        "AND NOT disabled AND namespace=%s"
+                        "AND NOT disabled AND approval_status='approved' AND namespace=%s"
                     ),
                     (identifier, namespace),
                 ).fetchone():
@@ -92,6 +99,8 @@ class TenantServices:
                 service.external_mcp = self.external_mcp
                 if self.catalogs is not None:
                     service.catalog_agent = CatalogAgent(self.catalogs, user)
+                if self.papers is not None:
+                    service.paper_agent = PaperAgent(self.papers, user)
             except BaseException:
                 repository.close()
                 raise
@@ -110,6 +119,10 @@ class TenantServices:
             if service and service.identity_generation != generation:
                 self._close(identifier)
 
+    def evict(self, identifier: str) -> None:
+        with self.lock:
+            self._close(identifier)
+
     def close(self):
         with self.lock:
             for identifier in list(self.services):
@@ -121,6 +134,9 @@ class IdentityRuntime:
         self.settings = AuthSettings()
         self.store = AuthStore(local, self.settings)
         self.catalogs = CatalogStore(self.store, local.data_dir)
+        self.papers = PaperStore(self.store, local.data_dir)
+        self.paper_hub = PaperCollabHub(self.papers)
+        self.paper_compiler = PaperCompileDispatcher(self.papers, hub=self.paper_hub)
         self.store.check()
         # This lifetime lock makes the offline ownership command refuse live migration.
         self.lock_connection = self.store.connect()
@@ -141,6 +157,7 @@ class IdentityRuntime:
                 self.ensure_control_lock,
                 external_mcp=self.external_mcp,
                 catalogs=self.catalogs,
+                papers=self.papers,
             )
             self.mail = MailWorker(self.store, self.ensure_control_lock)
             self.mail.start()
@@ -187,9 +204,130 @@ class IdentityRuntime:
     def source_hash(self, value):
         return keyed(self.settings, "source", normalize_client_source(value))[:24]
 
+    def finish_account_purge(self, user_id: str) -> None:
+        """Close cached tenant services and remove per-account files after DB commit."""
+        identifier = str(UUID(user_id))
+        self.tenants.evict(identifier)
+        accounts_root = (self.tenants.local.data_dir / "accounts").resolve()
+        target_dir = (accounts_root / identifier).resolve()
+        if target_dir.parent == accounts_root and target_dir.exists():
+            shutil.rmtree(target_dir, ignore_errors=True)
+
     def close(self):
+        self.paper_compiler.close()
         self.catalog_tasks.close()
         self.mail.close()
         self.tenants.close()
         self.store.close()
         self.lock_connection.__exit__(None, None, None)
+
+
+def _table_exists(db, relation: str) -> bool:
+    row = db.execute("SELECT to_regclass(%s) AS relation", (relation,)).fetchone()
+    return bool(row and row["relation"])
+
+
+def purge_user_account(
+    service: IdentityRuntime,
+    db,
+    target: dict,
+    *,
+    actor_id: str,
+    event: str,
+    reason: str | None = None,
+    source_hash: str | None = None,
+) -> str:
+    """Atomically purge an account and all of its database data inside an open transaction.
+
+    Caller must hold AUTH_LOCK and have locked the target auth_users row FOR UPDATE.
+    Caller must invoke ``service.finish_account_purge(user_id)`` after the transaction commits.
+    """
+    from astroagent import compute_tasks
+
+    user_id = str(UUID(target["id"]))
+    namespace = str(target["namespace"])
+    if not re.fullmatch(r"aa_[0-9a-f]{32}", namespace):
+        raise ServiceError(503, "ownership_invalid", "数据归属配置无效，无法执行删除。")
+
+    if target["admin"] and target["active"] and not target["disabled"]:
+        count = db.execute(
+            "SELECT count(*) AS n FROM public.auth_users WHERE admin AND active AND NOT disabled"
+        ).fetchone()["n"]
+        if count <= 1:
+            raise ServiceError(
+                409,
+                "last_administrator",
+                "不能删除或注销最后一位有效管理员，请先授予其他账号管理员权限。",
+            )
+
+    # Allow enough time to cascade-drop large tenant schemas with vector indexes.
+    db.execute("SET LOCAL statement_timeout = '60000'")
+    db.execute("SET LOCAL lock_timeout = '10000'")
+
+    # Close any live tenant connection pool so DROP SCHEMA does not contend with idle sockets.
+    service.tenants.evict(user_id)
+
+    if _table_exists(db, "public.compute_tasks"):
+        compute_tasks.lock(db)
+        db.execute(
+            "DELETE FROM public.compute_tasks WHERE account_id=%s OR namespace=%s",
+            (user_id, namespace),
+        )
+
+    db.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(namespace)))
+
+    # Clean up control-plane and cross-module references before deleting auth_users.
+    db.execute("DELETE FROM public.auth_tokens WHERE user_id=%s", (user_id,))
+    db.execute("DELETE FROM public.auth_sessions WHERE user_id=%s", (user_id,))
+    db.execute("DELETE FROM public.auth_recovery WHERE user_id=%s", (user_id,))
+    db.execute("DELETE FROM public.auth_outbox WHERE user_id=%s", (user_id,))
+    db.execute("DELETE FROM public.auth_avatars WHERE user_id=%s", (user_id,))
+
+    if _table_exists(db, "public.auth_feedback_replies"):
+        db.execute("DELETE FROM public.auth_feedback_replies WHERE admin_id=%s", (user_id,))
+    if _table_exists(db, "public.auth_feedback"):
+        db.execute("DELETE FROM public.auth_feedback WHERE user_id=%s", (user_id,))
+    if _table_exists(db, "astronomy_catalog.members"):
+        db.execute("DELETE FROM astronomy_catalog.members WHERE user_id=%s", (user_id,))
+    if _table_exists(db, "astronomy_catalog.tasks"):
+        db.execute("DELETE FROM astronomy_catalog.tasks WHERE owner=%s", (user_id,))
+    if _table_exists(db, "public.mcp_external_servers"):
+        db.execute(
+            "UPDATE public.mcp_external_servers SET updated_by=NULL WHERE updated_by=%s", (user_id,)
+        )
+    if _table_exists(db, "public.mcp_external_tool_approvals"):
+        db.execute(
+            "UPDATE public.mcp_external_tool_approvals SET approved_by=NULL WHERE approved_by=%s",
+            (user_id,),
+        )
+        db.execute(
+            "UPDATE public.mcp_external_tool_approvals SET revoked_by=NULL WHERE revoked_by=%s",
+            (user_id,),
+        )
+
+    db.execute("DELETE FROM public.auth_meta WHERE key=%s", (limits_key(user_id),))
+    db.execute(
+        "DELETE FROM public.auth_rates WHERE key IN (%s, %s)",
+        (
+            keyed(service.settings, "usage-v2:model_requests", user_id),
+            keyed(service.settings, "usage-v2:astronomy_queries", user_id),
+        ),
+    )
+    email_key = target.get("email_key")
+    if email_key:
+        db.execute(
+            "DELETE FROM public.auth_attempts WHERE key=%s",
+            (keyed(service.settings, "login-backoff", "account:" + email_key),),
+        )
+
+    db.execute("DELETE FROM public.auth_users WHERE id=%s", (user_id,))
+    service.store.audit(
+        db,
+        actor_id,
+        event,
+        "ok",
+        target=user_id,
+        source=source_hash,
+        reason=reason,
+    )
+    return user_id

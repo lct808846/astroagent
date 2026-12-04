@@ -159,12 +159,12 @@ def test_profile_summary_counts_private_assets_and_known_model_usage(identity_cl
     assert value["workspace"]["completed_turns"] == 1
     assert value["workspace"]["failed_turns"] == 1
     assert value["workspace"]["simbad_queries"] == 1
-    assert value["total_model_calls"] == 4
-    assert value["known_total_tokens"] == 20
+    assert value["total_model_calls"] == 3
+    assert value["known_total_tokens"] == 15
     models = {m["model"]: m for m in value["models"]}
     assert models["synthetic-chat"]["calls"] == 2
     assert models["synthetic-plot"]["plot_calls"] == 1
-    assert models["synthetic-local"]["local_calls"] == 1
+    assert "synthetic-local" not in models
     assert models["synthetic-chat"]["total_tokens"] is None
     other = client.fresh()
     other.store = client.store

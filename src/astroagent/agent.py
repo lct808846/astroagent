@@ -29,6 +29,7 @@ from astroagent.mcp_client import (
     last_mcp_call_meta,
 )
 from astroagent.model_client import chat_model, invoke_model
+from astroagent.paper_schemas import PAPER_TOOL_NAMES
 from astroagent.schemas import (
     ChatResponse,
     GaiaQueryResult,
@@ -154,6 +155,9 @@ prepare_shared_catalog_action 的 import 与 remote_imports 准备任务。按�
 站内读表问题可从授权样本和统计直接回答。
 用户给出星表名称时可直接按名称查询。将用户给出的筛选条件传给查询卡片，不猜测编号或字段。
 卡片自行授权并显示可见的数据。导入、下载、保存或权限修改待用户在卡片内确认，勿宣称这些操作已经完成。
+涉及协作 LaTeX 论文、投稿体检、BibTeX 或科研成果入稿时，先调用
+list_collaborative_papers 或 inspect_collaborative_paper 读取真实论文和协作记录。
+按需调用 prepare_paper_handoff 生成确认卡片。写入前必须由用户确认，严禁编造原文、记录或引文。
 严禁模型在回复中自行口算或编造拟合系数、相关系数、KS 检验 p 值或匹配率。
 """
 
@@ -323,6 +327,7 @@ class AstroAgent:
         external_mcp_proposer=None,
         project_tables_lister=None,
         catalog_tool=None,
+        paper_tool=None,
         active_project_id: str | None = None,
     ) -> ChatResponse:
         return self._run(
@@ -337,6 +342,7 @@ class AstroAgent:
             external_mcp_proposer=external_mcp_proposer,
             project_tables_lister=project_tables_lister,
             catalog_tool=catalog_tool,
+            paper_tool=paper_tool,
             active_project_id=active_project_id,
         )
 
@@ -357,6 +363,7 @@ class AstroAgent:
         external_mcp_proposer=None,
         project_tables_lister=None,
         catalog_tool=None,
+        paper_tool=None,
         active_project_id: str | None = None,
     ) -> ChatResponse:
         astro_transport = (
@@ -368,6 +375,7 @@ class AstroAgent:
             astronomy_transport=astro_transport,
             include_literature_save=literature_saver is not None,
             include_shared_catalogs=catalog_tool is not None,
+            include_paper_collab=paper_tool is not None,
             max_calls_per_turn=self.settings.agent_max_tool_calls,
         )
         if self.model is None:
@@ -453,6 +461,7 @@ class AstroAgent:
         literature_receipts: list[LiteratureSaveReceipt] = []
         external_mcp_proposals: list[ExternalMcpProposal] = []
         catalog_actions_count = 0
+        paper_actions_count = 0
         calls = 0
         external_calls = 0
         call_ids = set()
@@ -466,6 +475,7 @@ class AstroAgent:
                 or literature_receipts
                 or external_mcp_proposals
                 or catalog_actions_count > 0
+                or paper_actions_count > 0
             )
 
         for round_index in range(self.settings.agent_max_rounds):
@@ -651,7 +661,7 @@ class AstroAgent:
                     skill_resolution,
                     external_mcp_proposals,
                     table_analysis_proposals,
-                    has_catalog_actions=catalog_actions_count > 0,
+                    has_catalog_actions=(catalog_actions_count > 0 or paper_actions_count > 0),
                 )
             # 先按统一服务端工具目录验证整个批次，再执行，避免未知工具或越权参数触发任意操作。
             validated = []
@@ -918,6 +928,48 @@ class AstroAgent:
                     messages.append(
                         ToolMessage(
                             content=json.dumps(value, ensure_ascii=False),
+                            tool_call_id=call["id"],
+                            name=name,
+                        )
+                    )
+                    continue
+                if name in PAPER_TOOL_NAMES:
+                    span = (
+                        trace_recorder.start_span(kind="tool_paper_collab", name=entry.title)
+                        if trace_recorder
+                        else None
+                    )
+                    code = None
+                    try:
+                        if paper_tool is None:
+                            raise ServiceError(
+                                503, "paper_tool_unavailable", "论文协作工具暂不可用。"
+                            )
+                        value, _ = paper_tool(name, arguments)
+                        paper_actions_count += 1
+                    except ServiceError as exc:
+                        code = exc.error.code
+                        value = {"status": "error", "code": code, "message": exc.error.message}
+                    if trace_recorder is not None and span is not None:
+                        trace_recorder.record_span(
+                            span_id=span[0],
+                            started_at=span[1],
+                            started_mono=span[2],
+                            kind="tool_paper_collab",
+                            name=entry.title,
+                            status="error" if code else "ok",
+                            transport="internal",
+                            error_code=code,
+                            result_ref={
+                                "type": "paper",
+                                "paper_id": str(value.get("paper_id") or ""),
+                            }
+                            if isinstance(value, dict) and value.get("paper_id")
+                            else None,
+                        )
+                    messages.append(
+                        ToolMessage(
+                            content=json.dumps(value, ensure_ascii=False, default=str),
                             tool_call_id=call["id"],
                             name=name,
                         )
@@ -1507,7 +1559,7 @@ class AstroAgent:
             skill_resolution,
             external_mcp_proposals,
             table_analysis_proposals,
-            has_catalog_actions=catalog_actions_count > 0,
+            has_catalog_actions=(catalog_actions_count > 0 or paper_actions_count > 0),
         )
 
     @staticmethod

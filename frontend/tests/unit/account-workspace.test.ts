@@ -79,14 +79,11 @@ describe('AccountWorkspace QR 2FA & Security UI', () => {
     expect(wrapper.text()).toContain('observer@example.org')
     expect(wrapper.text()).toContain('多因素身份验证 (MFA)')
 
-    // Enter password in the 2FA enroll form and submit
+    // Opening the enrollment dialog fetches the QR code using the current session.
     await wrapper.find('#account-mfa-switch').trigger('change')
     await flushPromises()
-    const enrollForm = wrapper.find('dialog form')
-    expect(enrollForm.exists()).toBe(true)
-    await enrollForm.find('input[type="password"]').setValue('CurrentStrongPass123')
-    await enrollForm.trigger('submit')
-    await flushPromises()
+    expect(identityState.identityRequest).toHaveBeenCalledWith('auth/totp/enroll', 'POST', {})
+    expect(wrapper.find('dialog input[type="password"]').exists()).toBe(false)
 
     // Verify QR Code SVG is rendered and raw secret string is not exposed as manual text
     const qrSvg = wrapper.find('svg[aria-label="身份验证器绑定二维码"]')

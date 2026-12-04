@@ -377,10 +377,36 @@ def export_bundle(table, fmt, metadata):
         return buffer.getvalue()
 
 
-def copy_to_project(tenant, project_id, name, table, metadata):
+def copy_to_project(tenant, project_id, name, table, metadata, *, conversation_id=None):
     if not table.rows:
         raise _invalid("没有可保存的记录。")
-    source = sha256_hex(json.dumps(metadata, ensure_ascii=False, sort_keys=True).encode())
+    origin_metadata = dict(metadata)
+    if conversation_id is not None:
+        conv_id = str(conversation_id)
+        proj_id = str(project_id)
+        with tenant.projects.repository.repo.connection() as proj_db:
+            tenant.projects.repository._project(proj_db, proj_id)
+            conv = tenant.projects.repository.repo._conversation(proj_db, conv_id)
+            if conv.get("archived_at"):
+                raise ServiceError(
+                    409, "conversation_archived", "所选对话已归档，请先恢复或选择其他对话。"
+                )
+            default_id = tenant.projects.repository._default_id(proj_db)
+            row = proj_db.execute(
+                "SELECT project_id FROM project_conversations WHERE conversation_id=?",
+                (conv_id,),
+            ).fetchone()
+            owner_pid = row[0] if row else None
+            if (owner_pid is None and proj_id != default_id) or (
+                owner_pid is not None and owner_pid != proj_id
+            ):
+                raise ServiceError(
+                    409,
+                    "conversation_project_mismatch",
+                    "所选对话不属于该项目，请重新选择项目与对话。",
+                )
+        origin_metadata["conversation_id"] = conv_id
+    source = sha256_hex(json.dumps(origin_metadata, ensure_ascii=False, sort_keys=True).encode())
     copy_id = uuid5(NAMESPACE_URL, f"siderfolio:catalog-copy:{project_id}:{source}")
     return tenant.tables.store.save_dataset(
         dataset_id=str(copy_id),
@@ -392,7 +418,7 @@ def copy_to_project(tenant, project_id, name, table, metadata):
         lineage=TableLineage(
             source="derived",
             origin={
-                **metadata,
+                **origin_metadata,
                 "copied_at": datetime.now(UTC).isoformat(),
             },
         ),

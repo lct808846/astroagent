@@ -21,6 +21,9 @@ NOTICE_SUBJECTS = {
     "security": "Siderfolio 安全通知",
     "feedback_received": "Siderfolio 收到新反馈",
     "feedback_reply": "Siderfolio 反馈已回复",
+    "registration_submitted": "Siderfolio 注册申请已提交",
+    "registration_approved": "Siderfolio 注册申请已通过",
+    "registration_rejected": "Siderfolio 注册申请未通过",
 }
 
 
@@ -134,7 +137,8 @@ class MailWorker:
                 "SELECT * FROM public.auth_outbox WHERE ((state IN ('pending','failed') AND "
                 "available_at<=now()) OR (state='sending' AND lease_until<now())) AND "
                 "attempts<5 AND payload<>'' "
-                "ORDER BY (purpose NOT IN ('activate','reset','security')), "
+                "ORDER BY (purpose NOT IN ('activate','reset','security',"
+                "'registration_submitted','registration_approved','registration_rejected')), "
                 "created_at FOR UPDATE SKIP LOCKED LIMIT 1"
             ).fetchone()
             if row:

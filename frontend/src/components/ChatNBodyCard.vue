@@ -1,17 +1,14 @@
 <script setup lang="ts">
+import { readResultLink, saveResultLink } from '../conversation-panel-state'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { computeApi, type ComputeParameters, type ComputeResult, type ComputeStatus, type ComputeTask, type PlotKind } from '../api/compute'
 import { centerOfMassReset, systemDiagnostics } from '../compute-presets'
+import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import type { NBodyProposalResult } from '../types'
 import NBodyProgressVisual from './NBodyProgressVisual.vue'
 import StatusNotice from './StatusNotice.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
-
-const nbodyEngineOptions: readonly UiSelectOption<'rebound' | 'petar'>[] = [
-  { value: 'rebound', label: 'REBOUND（IAS15 高精度少体）' },
-  { value: 'petar', label: 'PeTar（Tree + Hermite + SDAR）' },
-]
 
 export interface ComputeResultPayload {
   kind: 'compute'
@@ -32,7 +29,12 @@ const emit = defineEmits<{
   'open-result': [payload: ComputeResultPayload]
 }>()
 
+const { bi } = useI18n()
 const projectsStore = useProjects()
+const nbodyEngineOptions = computed<readonly UiSelectOption<'rebound' | 'petar'>[]>(() => [
+  { value: 'rebound', label: bi('REBOUND（IAS15 高精度少体）', 'REBOUND (IAS15 high-order few-body)') },
+  { value: 'petar', label: bi('PeTar（Tree + Hermite + SDAR）', 'PeTar (Tree + Hermite + SDAR)') },
+])
 const storageKey = computed(() => `astroagent.chat_nbody.${props.turnId}.${props.proposalIndex}`)
 
 function cloneParams(source: NBodyProposalResult): ComputeParameters {
@@ -65,28 +67,28 @@ const plotFailed = ref(false)
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let alive = true
 
-const plotTabs: ReadonlyArray<{ kind: PlotKind; label: string }> = [
-  { kind: 'trajectory', label: '轨道轨迹' },
-  { kind: 'snapshot', label: '位置快照' },
-  { kind: 'energy', label: '能量偏差' },
-]
+const plotTabs = computed<ReadonlyArray<{ kind: PlotKind; label: string }>>(() => [
+  { kind: 'trajectory', label: bi('轨道轨迹', 'Trajectories') },
+  { kind: 'snapshot', label: bi('位置快照', 'Snapshots') },
+  { kind: 'energy', label: bi('能量偏差', 'Energy Drift') },
+])
 
-const stateLabels: Record<ComputeTask['state'], string> = {
-  draft: '待确认',
-  queued: '排队中',
-  running: '运行中',
-  cancelling: '正在取消',
-  succeeded: '已完成',
-  failed: '运行失败',
-  cancelled: '已取消',
-  interrupted: '已中断',
-}
+const stateLabels = computed<Record<ComputeTask['state'], string>>(() => ({
+  draft: bi('待确认', 'Draft'),
+  queued: bi('排队中', 'Queued'),
+  running: bi('运行中', 'Running'),
+  cancelling: bi('正在取消', 'Cancelling'),
+  succeeded: bi('已完成', 'Succeeded'),
+  failed: bi('运行失败', 'Failed'),
+  cancelled: bi('已取消', 'Cancelled'),
+  interrupted: bi('已中断', 'Interrupted'),
+}))
 
 const isActive = computed(() => !!task.value && ['queued', 'running', 'cancelling'].includes(task.value.state))
 const diagnostics = computed(() => systemDiagnostics(draftParams.value.particles))
 const spaceLabel = computed(() => {
   const id = taskProjectId.value || props.projectId || ''
-  if (!id || id === projectsStore.defaultProjectId) return '个人空间（默认）'
+  if (!id || id === projectsStore.defaultProjectId) return bi('个人空间（默认）', 'Personal Space (Default)')
   return projectsStore.labelFor(id)
 })
 const computeDisabled = computed(() => props.computeStatus !== null && props.computeStatus !== undefined && !props.computeStatus.enabled)
@@ -99,27 +101,27 @@ const engineAvailable = computed(() => {
 const proposalNotes = computed(() => (props.proposal.warnings || []).filter(item => item && item.trim()))
 
 const validationError = computed(() => {
-  if (!draftName.value.trim()) return '请填写实验名称。'
+  if (!draftName.value.trim()) return bi('请填写实验名称。', 'Please enter a simulation name.')
   const d = Number(draftParams.value.duration)
-  if (!Number.isFinite(d) || d < 1e-6 || d > 1e4) return '模拟时长须在 1e-6 至 1e4 yr 之间。'
+  if (!Number.isFinite(d) || d < 1e-6 || d > 1e4) return bi('模拟时长须在 1e-6 至 1e4 yr 之间。', 'Duration must be between 1e-6 and 1e4 yr.')
   const s = Number(draftParams.value.samples)
-  if (!Number.isInteger(s) || s < 2 || s > 512) return '采样帧数须为 2 至 512 的整数。'
+  if (!Number.isInteger(s) || s < 2 || s > 512) return bi('采样帧数须为 2 至 512 的整数。', 'Samples must be an integer between 2 and 512.')
   const list = draftParams.value.particles
-  if (list.length < 2 || list.length > 128) return '粒子数须在 2 至 128 之间。'
+  if (list.length < 2 || list.length > 128) return bi('粒子数须在 2 至 128 之间。', 'Particle count must be between 2 and 128.')
   const seen = new Set<string>()
   for (let i = 0; i < list.length; i++) {
     const p = list[i]!
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(p.id.trim())) {
-      return `第 ${i + 1} 个粒子 ID「${p.id}」须以字母或数字开头，仅含字母/数字/_/-。`
+      return bi(`第 ${i + 1} 个粒子 ID「${p.id}」须以字母或数字开头，仅含字母/数字/_/-。`, `Body #${i + 1} ID "${p.id}" must start with alphanumeric and use A-Z, 0-9, _, -.`)
     }
-    if (seen.has(p.id.trim())) return `粒子 ID「${p.id}」重复。`
+    if (seen.has(p.id.trim())) return bi(`粒子 ID「${p.id}」重复。`, `Duplicate body ID "${p.id}".`)
     seen.add(p.id.trim())
     if (!Number.isFinite(Number(p.mass)) || Number(p.mass) < 1e-9 || Number(p.mass) > 1e6) {
-      return `粒子「${p.id}」的质量须在 1e-9 至 1e6 M_sun 之间。`
+      return bi(`粒子「${p.id}」的质量须在 1e-9 至 1e6 M_sun 之间。`, `Body "${p.id}" mass must be between 1e-9 and 1e6 M_sun.`)
     }
     const coords = [...p.position, ...p.velocity]
     if (coords.some(v => !Number.isFinite(Number(v)) || Math.abs(Number(v)) > 1e6)) {
-      return `粒子「${p.id}」存在超出范围或非有限坐标/速度。`
+      return bi(`粒子「${p.id}」存在超出范围或非有限坐标/速度。`, `Body "${p.id}" has out-of-range or non-finite coordinates/velocity.`)
     }
     for (let j = 0; j < i; j++) {
       const other = list[j]!
@@ -128,7 +130,7 @@ const validationError = computed(() => {
         Number(p.position[1]) - Number(other.position[1]),
         Number(p.position[2]) - Number(other.position[2]),
       )
-      if (dist <= 1e-5) return `粒子「${p.id}」与「${other.id}」初始间距过小（需 > 1e-5 AU）。`
+      if (dist <= 1e-5) return bi(`粒子「${p.id}」与「${other.id}」初始间距过小（需 > 1e-5 AU）。`, `Initial separation between "${p.id}" and "${other.id}" is too small (must be > 1e-5 AU).`)
     }
   }
   return ''
@@ -171,7 +173,7 @@ function fmtNum(v: number, digits = 4) {
   return Number(v.toFixed(digits)).toString()
 }
 function fmtSci(v: number | null | undefined) {
-  return v == null || !Number.isFinite(v) ? '不适用' : v.toExponential(3)
+  return v == null || !Number.isFinite(v) ? bi('不适用', 'N/A') : v.toExponential(3)
 }
 
 function resetProposal() {
@@ -211,7 +213,7 @@ function normalizedParams(): ComputeParameters {
 
 function persistTask(projectId: string, taskId: string) {
   try {
-    sessionStorage.setItem(storageKey.value, JSON.stringify({ projectId, taskId }))
+    saveResultLink(storageKey.value, JSON.stringify({ projectId, taskId }))
   } catch { /* Ignore storage quota restrictions. */ }
 }
 
@@ -223,7 +225,7 @@ async function fetchResult(projectId: string, taskId: string) {
     result.value = data
     selectedSample.value = Math.max(0, data.samples.length - 1)
   } catch (e) {
-    if (alive) resultError.value = e instanceof Error ? e.message : '读取模拟结果失败。'
+    if (alive) resultError.value = e instanceof Error ? e.message : bi('读取模拟结果失败。', 'Failed to load simulation results.')
   }
 }
 
@@ -244,7 +246,7 @@ async function pollTask(projectId: string, taskId: string, notifyOnComplete = fa
       pollTimer = setTimeout(() => void pollTask(projectId, taskId, notifyOnComplete), 1100)
     }
   } catch (e) {
-    if (alive) error.value = e instanceof Error ? e.message : '查询模拟状态失败。'
+    if (alive) error.value = e instanceof Error ? e.message : bi('查询模拟状态失败。', 'Failed to poll simulation status.')
   }
 }
 
@@ -288,7 +290,7 @@ async function confirmAndRun() {
       pollTimer = setTimeout(() => void pollTask(targetProject, confirmed.id, true), 900)
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '提交模拟任务失败，请稍后重试。'
+    error.value = e instanceof Error ? e.message : bi('提交模拟任务失败，请稍后重试。', 'Failed to queue simulation task.')
   } finally {
     busy.value = false
   }
@@ -302,7 +304,7 @@ async function cancelRun() {
     task.value = await computeApi.cancel(taskProjectId.value, task.value.id)
     void pollTask(taskProjectId.value, task.value.id)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '取消运行失败。'
+    error.value = e instanceof Error ? e.message : bi('取消运行失败。', 'Failed to cancel simulation.')
   } finally {
     busy.value = false
   }
@@ -311,17 +313,17 @@ async function cancelRun() {
 async function downloadCsv() {
   if (!task.value || !taskProjectId.value) return
   try { await computeApi.snapshots(taskProjectId.value, task.value.id) }
-  catch (e) { error.value = e instanceof Error ? e.message : '下载 CSV 失败。' }
+  catch (e) { error.value = e instanceof Error ? e.message : bi('下载 CSV 失败。', 'Failed to download CSV.') }
 }
 
 async function downloadZip() {
   if (!task.value || !taskProjectId.value) return
   try { await computeApi.download(taskProjectId.value, task.value.id, ['trajectory', 'snapshot', 'energy'], selectedSample.value) }
-  catch (e) { error.value = e instanceof Error ? e.message : '下载实验 ZIP 失败。' }
+  catch (e) { error.value = e instanceof Error ? e.message : bi('下载实验 ZIP 失败。', 'Failed to download experiment ZIP.') }
 }
 
 function askModelToAdjust() {
-  emit('refine', `针对刚才「${draftName.value}」的 N 体模拟方案，请帮我调整以下参数：`)
+  emit('refine', bi(`针对刚才「${draftName.value}」的 N 体模拟方案，请帮我调整以下参数：`, `Please adjust parameters for the N-body simulation "${draftName.value}":`))
 }
 
 watch(selectedPlot, () => { plotFailed.value = false })
@@ -329,7 +331,7 @@ watch(selectedSample, () => { if (selectedPlot.value === 'snapshot') plotFailed.
 
 onMounted(() => {
   try {
-    const saved = sessionStorage.getItem(storageKey.value)
+    const saved = readResultLink(storageKey.value)
     if (saved) {
       const parsed = JSON.parse(saved) as { projectId?: string; taskId?: string }
       if (parsed.projectId && parsed.taskId) {
@@ -347,64 +349,64 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="ui-card chat-tool-card chat-nbody-card" aria-label="N 体模拟参数方案">
+  <section class="ui-card chat-tool-card chat-nbody-card" :aria-label="bi('N 体模拟参数方案', 'N-body simulation proposal')">
     <header class="tool-card-head">
       <div class="tool-card-title-row">
-        <span class="ui-pill ui-pill-compute">N 体模拟</span>
+        <span class="ui-pill ui-pill-compute">{{ bi('N 体模拟', 'N-Body') }}</span>
         <h3>{{ draftName }}</h3>
-        <span class="ui-pill ui-pill-neutral">{{ (draftParams.engine || 'rebound') === 'petar' ? 'PeTar · 树算法+SDAR' : 'REBOUND · IAS15' }}</span>
+        <span class="ui-pill ui-pill-neutral">{{ (draftParams.engine || 'rebound') === 'petar' ? bi('PeTar · 树算法+SDAR', 'PeTar · Tree+SDAR') : 'REBOUND · IAS15' }}</span>
         <span v-if="task" class="ui-pill" :class="task.state === 'succeeded' ? 'ui-pill-success' : task.state === 'failed' || task.state === 'interrupted' ? 'ui-pill-danger' : isActive ? 'ui-pill-compute' : 'ui-pill-warning'">
           {{ stateLabels[task.state] || task.state }}
         </span>
       </div>
       <div class="tool-card-head-actions">
         <button type="button" class="tool-card-ghost" :disabled="busy || isActive" @click="editing = !editing">
-          {{ editing ? '收起编辑' : '编辑参数' }}
+          {{ editing ? bi('收起编辑', 'Done Editing') : bi('编辑参数', 'Edit Parameters') }}
         </button>
-        <button type="button" class="tool-card-ghost" @click="askModelToAdjust">让模型调整</button>
+        <button type="button" class="tool-card-ghost" @click="askModelToAdjust">{{ bi('让模型调整', 'Refine') }}</button>
       </div>
     </header>
 
     <div class="tool-kpi-bar">
-      <div class="tool-kpi-cell"><small>粒子数</small><b>{{ draftParams.particles.length }} 个</b></div>
-      <div class="tool-kpi-cell"><small>总时长</small><b>{{ fmtNum(draftParams.duration) }} yr</b></div>
-      <div class="tool-kpi-cell"><small>采样帧数</small><b>{{ draftParams.samples }} 帧</b></div>
-      <div class="tool-kpi-cell"><small>总质量</small><b>{{ fmtNum(diagnostics.totalMass) }} M☉</b></div>
-      <div class="tool-kpi-cell"><small>总能量</small><b>{{ fmtNum(diagnostics.totalEnergy, 3) }}</b></div>
+      <div class="tool-kpi-cell"><small>{{ bi('粒子数', 'Bodies') }}</small><b>{{ draftParams.particles.length }}</b></div>
+      <div class="tool-kpi-cell"><small>{{ bi('总时长', 'Duration') }}</small><b>{{ fmtNum(draftParams.duration) }} yr</b></div>
+      <div class="tool-kpi-cell"><small>{{ bi('采样帧数', 'Samples') }}</small><b>{{ draftParams.samples }}</b></div>
+      <div class="tool-kpi-cell"><small>{{ bi('总质量', 'Total Mass') }}</small><b>{{ fmtNum(diagnostics.totalMass) }} M☉</b></div>
+      <div class="tool-kpi-cell"><small>{{ bi('总能量', 'Total E') }}</small><b>{{ fmtNum(diagnostics.totalEnergy, 3) }}</b></div>
     </div>
 
     <!-- Inline Editable Parameter Form -->
     <div v-if="editing" class="tool-edit-panel">
       <div class="tool-edit-grid">
         <label>
-          <span>实验名称</span>
+          <span>{{ bi('实验名称', 'Name') }}</span>
           <input v-model="draftName" maxlength="120" :disabled="busy || isActive">
         </label>
         <label>
-          <span>模拟引擎</span>
+          <span>{{ bi('模拟引擎', 'Engine') }}</span>
           <UiSelect
             v-model="draftParams.engine"
             :options="nbodyEngineOptions"
-            aria-label="模拟引擎"
+            :aria-label="bi('模拟引擎', 'Engine')"
             :disabled="busy || isActive"
           />
         </label>
         <label>
-          <span>总时长 (yr)</span>
+          <span>{{ bi('总时长 (yr)', 'Duration (yr)') }}</span>
           <input v-model.number="draftParams.duration" type="number" step="any" min="0.000001" max="10000" :disabled="busy || isActive">
         </label>
         <label>
-          <span>采样帧数 (2–512)</span>
+          <span>{{ bi('采样帧数 (2–512)', 'Samples (2–512)') }}</span>
           <input v-model.number="draftParams.samples" type="number" step="1" min="2" max="512" :disabled="busy || isActive">
         </label>
       </div>
 
       <div class="tool-table-head">
-        <span>粒子初始条件 <em class="unit-tag">M☉ · AU · AU/yr</em></span>
+        <span>{{ bi('粒子初始条件', 'Initial Conditions') }} <em class="unit-tag">M☉ · AU · AU/yr</em></span>
         <div class="tool-table-actions">
-          <button type="button" class="tool-card-ghost" :disabled="busy || isActive" @click="applyComReset">归零质心系</button>
-          <button type="button" class="tool-card-ghost" :disabled="busy || isActive || draftParams.particles.length >= 128" @click="addParticle">＋ 添加粒子</button>
-          <button type="button" class="tool-card-ghost" :disabled="busy || isActive" @click="resetProposal">恢复建议</button>
+          <button type="button" class="tool-card-ghost" :disabled="busy || isActive" @click="applyComReset">{{ bi('归零质心系', 'Zero COM') }}</button>
+          <button type="button" class="tool-card-ghost" :disabled="busy || isActive || draftParams.particles.length >= 128" @click="addParticle">{{ bi('＋ 添加粒子', '+ Add Body') }}</button>
+          <button type="button" class="tool-card-ghost" :disabled="busy || isActive" @click="resetProposal">{{ bi('恢复建议', 'Reset') }}</button>
         </div>
       </div>
 
@@ -413,20 +415,20 @@ onBeforeUnmount(() => {
           <thead>
             <tr>
               <th>ID</th>
-              <th>质量 (M☉)</th>
+              <th>{{ bi('质量 (M☉)', 'Mass (M☉)') }}</th>
               <th>x (AU)</th>
               <th>y (AU)</th>
               <th>z (AU)</th>
               <th>vx (AU/yr)</th>
               <th>vy (AU/yr)</th>
               <th>vz (AU/yr)</th>
-              <th aria-label="操作" />
+              <th :aria-label="bi('操作', 'Action')" />
             </tr>
           </thead>
           <tbody>
             <tr v-for="(p, idx) in draftParams.particles" :key="idx">
-              <td class="cell-id"><input v-model="p.id" maxlength="32" :disabled="busy || isActive" aria-label="粒子 ID"></td>
-              <td><input v-model.number="p.mass" type="number" step="any" :disabled="busy || isActive" aria-label="质量"></td>
+              <td class="cell-id"><input v-model="p.id" maxlength="32" :disabled="busy || isActive" :aria-label="bi('粒子 ID', 'Body ID')"></td>
+              <td><input v-model.number="p.mass" type="number" step="any" :disabled="busy || isActive" :aria-label="bi('质量', 'Mass')"></td>
               <td><input v-model.number="p.position[0]" type="number" step="any" :disabled="busy || isActive" aria-label="x"></td>
               <td><input v-model.number="p.position[1]" type="number" step="any" :disabled="busy || isActive" aria-label="y"></td>
               <td><input v-model.number="p.position[2]" type="number" step="any" :disabled="busy || isActive" aria-label="z"></td>
@@ -434,7 +436,7 @@ onBeforeUnmount(() => {
               <td><input v-model.number="p.velocity[1]" type="number" step="any" :disabled="busy || isActive" aria-label="vy"></td>
               <td><input v-model.number="p.velocity[2]" type="number" step="any" :disabled="busy || isActive" aria-label="vz"></td>
               <td class="cell-del">
-                <button type="button" class="tool-row-del" :disabled="busy || isActive || draftParams.particles.length <= 2" aria-label="删除粒子" @click="removeParticle(idx)">×</button>
+                <button type="button" class="tool-row-del" :disabled="busy || isActive || draftParams.particles.length <= 2" :aria-label="bi('删除粒子', 'Remove body')" @click="removeParticle(idx)">×</button>
               </td>
             </tr>
           </tbody>
@@ -447,10 +449,10 @@ onBeforeUnmount(() => {
       <table class="particle-sheet readonly">
         <thead>
           <tr>
-            <th>粒子 ID</th>
-            <th>质量 (M☉)</th>
-            <th>位置 (x, y, z) AU</th>
-            <th>速度 (vx, vy, vz) AU/yr</th>
+            <th>{{ bi('粒子 ID', 'Body ID') }}</th>
+            <th>{{ bi('质量 (M☉)', 'Mass (M☉)') }}</th>
+            <th>{{ bi('位置 (x, y, z) AU', 'Position (x, y, z) AU') }}</th>
+            <th>{{ bi('速度 (vx, vy, vz) AU/yr', 'Velocity (vx, vy, vz) AU/yr') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -463,14 +465,14 @@ onBeforeUnmount(() => {
         </tbody>
       </table>
       <p v-if="draftParams.particles.length > 12" class="tool-more-note">
-        共 {{ draftParams.particles.length }} 个粒子，点击上方「编辑参数」可查看或修改全部粒子。
+        {{ bi(`共 ${draftParams.particles.length} 个粒子，点击上方「编辑参数」可查看或修改全部粒子。`, `${draftParams.particles.length} bodies total; click Edit Parameters to inspect all.`) }}
       </p>
     </div>
 
     <!-- Compact Collapsible Assumptions & Notes (Replaces stacked yellow warning boxes) -->
     <details v-if="proposalNotes.length" class="tool-notes-disclosure">
       <summary>
-        <span class="notes-badge">物理假设与说明 · {{ proposalNotes.length }} 条</span>
+        <span class="notes-badge">{{ bi(`物理假设与说明 · ${proposalNotes.length} 条`, `Physics Assumptions · ${proposalNotes.length}`) }}</span>
         <span class="notes-preview">{{ proposalNotes[0] }}</span>
       </summary>
       <ul class="tool-notes-list">
@@ -479,9 +481,9 @@ onBeforeUnmount(() => {
     </details>
 
     <p v-if="validationError" class="tool-inline-alert is-danger" role="alert">{{ validationError }}</p>
-    <p v-if="computeDisabled" class="tool-inline-alert is-info" role="status">当前服务端暂未启用 N 体计算执行器；仍可审阅并调整参数。</p>
-    <p v-else-if="!engineAvailable" class="tool-inline-alert is-info" role="status">当前计算服务暂未就绪所选引擎「{{ draftParams.engine }}」，请切换引擎或检查 compute-worker 容器。</p>
-    <StatusNotice v-if="error" title="N 体模拟操作未完成" :message="error" @dismiss="error = ''" />
+    <p v-if="computeDisabled" class="tool-inline-alert is-info" role="status">{{ bi('当前服务端暂未启用 N 体计算执行器；仍可审阅并调整参数。', 'N-body compute worker is disabled on this server; parameters remain inspectable.') }}</p>
+    <p v-else-if="!engineAvailable" class="tool-inline-alert is-info" role="status">{{ bi(`当前计算服务暂未就绪所选引擎「${draftParams.engine}」，请切换引擎或检查 compute-worker 容器。`, `Engine "${draftParams.engine}" is not ready; switch engine or check compute-worker.`) }}</p>
+    <StatusNotice v-if="error" :title="bi('N 体模拟操作未完成', 'N-Body Simulation Incomplete')" :message="error" @dismiss="error = ''" />
     <p v-if="task?.error" class="tool-inline-alert is-danger" role="alert">{{ task.error }}</p>
 
     <!-- Visual N-Body Progress -->
@@ -503,7 +505,7 @@ onBeforeUnmount(() => {
 
     <!-- Action Bar -->
     <footer class="tool-card-footer">
-      <span class="tool-space-meta">空间 <b>{{ spaceLabel }}</b> · AU / yr / M☉</span>
+      <span class="tool-space-meta">{{ bi('空间', 'Space') }} <b>{{ spaceLabel }}</b> · AU / yr / M☉</span>
       <div class="tool-card-actions">
         <button
           type="button"
@@ -511,7 +513,7 @@ onBeforeUnmount(() => {
           :disabled="busy || isActive || !!validationError || computeDisabled || !engineAvailable"
           @click="confirmAndRun"
         >
-          {{ busy ? '正在提交…' : task?.state === 'succeeded' ? '按当前参数再跑一次' : '确认运行模拟' }}
+          {{ busy ? bi('正在提交…', 'Submitting…') : task?.state === 'succeeded' ? bi('按当前参数再跑一次', 'Run Again') : bi('确认运行模拟', 'Confirm & Run') }}
         </button>
       </div>
     </footer>
@@ -519,20 +521,20 @@ onBeforeUnmount(() => {
     <!-- Compact Inline Result Preview -->
     <div v-if="task?.state === 'succeeded'" class="tool-result-section">
       <div class="tool-result-header">
-        <div class="ui-segmented" role="tablist" aria-label="N 体模拟图表">
+        <div class="ui-segmented" role="tablist" :aria-label="bi('N 体模拟图表', 'N-body charts')">
           <button v-for="tab in plotTabs" :key="tab.kind" type="button" role="tab" :aria-selected="selectedPlot === tab.kind" @click="selectedPlot = tab.kind">
             {{ tab.label }}
           </button>
         </div>
         <div class="tool-result-downloads">
-          <button type="button" class="tool-card-ghost" @click="downloadCsv">快照 CSV</button>
-          <button type="button" class="tool-card-ghost" @click="downloadZip">实验 ZIP</button>
+          <button type="button" class="tool-card-ghost" @click="downloadCsv">{{ bi('快照 CSV', 'Snapshots CSV') }}</button>
+          <button type="button" class="tool-card-ghost" @click="downloadZip">{{ bi('实验 ZIP', 'Experiment ZIP') }}</button>
         </div>
       </div>
 
       <div v-if="selectedPlot === 'snapshot' && result && result.samples.length > 1" class="tool-frame-slider">
         <label>
-          <span>采样帧：第 {{ selectedSample + 1 }} / {{ result.samples.length }} 帧（t = {{ fmtNum(result.samples[selectedSample]?.time ?? 0) }} yr）</span>
+          <span>{{ bi(`采样帧：第 ${selectedSample + 1} / ${result.samples.length} 帧（t = ${fmtNum(result.samples[selectedSample]?.time ?? 0)} yr）`, `Frame ${selectedSample + 1} / ${result.samples.length} (t = ${fmtNum(result.samples[selectedSample]?.time ?? 0)} yr)`) }}</span>
           <input v-model.number="selectedSample" type="range" :min="0" :max="result.samples.length - 1" step="1">
         </label>
       </div>
@@ -540,13 +542,13 @@ onBeforeUnmount(() => {
       <figure v-if="plotSrc && !plotFailed" class="tool-figure">
         <img :src="plotSrc" :alt="`${draftName} - ${selectedPlot}`" @error="plotFailed = true">
       </figure>
-      <p v-else-if="plotFailed" class="tool-inline-alert is-info">图像暂未能加载，可打开右上角结果栏或下载实验 ZIP 查看。</p>
+      <p v-else-if="plotFailed" class="tool-inline-alert is-info">{{ bi('图像暂未能加载，可打开右上角结果栏或下载实验 ZIP 查看。', 'Figure preview unavailable; open Results panel or download the experiment ZIP.') }}</p>
 
       <div v-if="result" class="tool-kpi-bar is-conservation">
-        <div class="tool-kpi-cell"><small>积分器</small><b>{{ result.integrator }}</b></div>
-        <div class="tool-kpi-cell"><small>计算耗时</small><b>{{ result.wall_seconds.toFixed(2) }} s</b></div>
-        <div class="tool-kpi-cell"><small>最大能量漂移</small><b>{{ fmtSci(maxEnergyRel) }}</b></div>
-        <div class="tool-kpi-cell"><small>最大角动量漂移</small><b>{{ fmtSci(maxAngularRel) }}</b></div>
+        <div class="tool-kpi-cell"><small>{{ bi('积分器', 'Integrator') }}</small><b>{{ result.integrator }}</b></div>
+        <div class="tool-kpi-cell"><small>{{ bi('计算耗时', 'Runtime') }}</small><b>{{ result.wall_seconds.toFixed(2) }} s</b></div>
+        <div class="tool-kpi-cell"><small>{{ bi('最大能量漂移', 'Max Energy Drift') }}</small><b>{{ fmtSci(maxEnergyRel) }}</b></div>
+        <div class="tool-kpi-cell"><small>{{ bi('最大角动量漂移', 'Max Ang Mom Drift') }}</small><b>{{ fmtSci(maxAngularRel) }}</b></div>
       </div>
       <p v-if="resultError" class="tool-inline-alert is-info">{{ resultError }}</p>
     </div>

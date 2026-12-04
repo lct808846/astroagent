@@ -45,6 +45,23 @@ MAIL_MONTH_LIMIT=2700
 
 验证邮件每次签发至少间隔 60 秒。注册、重发与找回共用每小时阈值，另按邮箱每日 8 次、来源 IP 每日 20 次限制邮件请求。每个来源 IP 每日最多新建 5 个账号，同时遵循现有注册容量。全站发送按 UTC 小时、日、月限额，SMTP 尝试计入限额，达到 80% 时在管理后台和服务日志提示。达到限额后队列等待重置，过期令牌须重新申请。服务商的实际用量以其控制台为准。
 
+## 发件人品牌头像
+
+收件方决定是否在发件人旁展示品牌标识。邮件正文继续内嵌 Siderfolio 标识。站点预备了 SVG Tiny PS 版标识，随前端发布后可通过 `https://www.siderfolio.com/siderfolio-bimi.svg` 匿名访问。 [BIMI 编制指南](https://bimigroup.org/implementation-guide/)
+
+2026 年 11 月 27 日公开查询显示 `_dmarc.siderfolio.com` 为 `v=DMARC1; p=reject; sp=none`，尚无 `default._bimi.siderfolio.com`。公开查询无法穷举所有实际发信子域。变更前应核对全部合法发信方与子域，并在收件端确认实际邮件通过 DMARC 和对齐的 DKIM。获批后将子域策略设为 `sp=quarantine` 或 `sp=reject`，根域继续使用 `p=reject`，维持 100% 执行比例。
+
+确认正式 SVG 地址返回 `200` 和 `image/svg+xml` 后，支持自声明的邮箱可用以下 Cloudflare TXT 记录。
+
+| 名称 | 值 |
+| --- | --- |
+| `default._bimi` | `v=BIMI1; l=https://www.siderfolio.com/siderfolio-bimi.svg; a=;` |
+
+- Fastmail 接受符合要求的自声明记录。Yahoo 和 AOL 还考察发信量与声誉，单封账号邮件无法保证展示。 [Fastmail](https://www.fastmail.help/hc/en-us/articles/7002542139663-Using-BIMI-in-Fastmail) · [Yahoo Sender Hub](https://senders.yahooinc.com/bimi/)
+- Gmail 需要 CMC 或 VMC。在取得证书并发布公开 HTTPS PEM 地址后，更新同一条 TXT 记录的 `a=`。 [Google Workspace](https://knowledge.workspace.google.com/admin/security/set-up-bimi)
+- Apple Mail 和 iCloud Mail 可走 Apple Business 的 Branded Mail，需要组织、品牌及发信域验证与 DKIM。 [Apple 支持](https://support.apple.com/en-gb/guide/business/abcb761b19d2/web)
+- QQ 邮箱和 Outlook 当前没有核实到对外部发信域可保证展示的通用入口。实际显示情况按收件客户端和界面位置记录。 [BIMI 客户端展示说明](https://bimigroup.org/where-is-my-bimi-logo-displayed/)
+
 ## 反馈与本地迁移
 
 用户从查询工作台的账号菜单进入「帮助与反馈」，提交类型、标题、描述和一张可选截图，并查看自己的历史与管理员回复。控制台的「用户反馈管理」支持按类型、状态和日期筛选，已重新认证的管理员可变更状态和回复。

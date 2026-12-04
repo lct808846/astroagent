@@ -1,0 +1,10 @@
+% Hardened TeX Live configuration for Siderfolio isolated XeLaTeX compilation.
+% Loaded first via TEXMFCNF=/etc/astroagent-latex: so these directives override defaults.
+shell_escape = f
+shell_escape_commands =
+openin_any = p
+openout_any = p
+max_print_line = 1000
+error_line = 254
+half_error_line = 238
+parse_first_line = f

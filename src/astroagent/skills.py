@@ -43,6 +43,21 @@ _INTENT_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
             r"(?:交叉匹配|坐标转换|银道坐标|线性拟合|高斯拟合|幂律拟合|多项式拟合|ks\s*检验|相关性|派生列|数据表)"
         ),
     ),
+    "paper-manuscript-sync": (
+        re.compile(r"\b(?:bibtex|references\.bib|latex|tex|overleaf)\b", re.I),
+        re.compile(
+            r"(?:同步到论文|写入论文|导入论文|写进论文|论文协作|入稿|插图代码|新建.{0,6}论文|起草.{0,6}论文)"
+        ),
+    ),
+    "paper-scientific-review": (
+        re.compile(
+            r"(?:论文写了什么|谁.{0,6}修改.{0,4}论文|修改记录|版本差异|论文体检|检查.{0,6}论文|核查.{0,6}论文|审阅批注|缺漏引用|引文检查)"
+        ),
+    ),
+    "latex-table-and-bib-authoring": (
+        re.compile(r"\b(?:booktabs|toprule|midrule|bottomrule|bibtex|tabular)\b", re.I),
+        re.compile(r"(?:三线表|latex\s*表|论文表格|生成表格|生成\s*bib|参考文献格式|a&a\s*格式)"),
+    ),
 }
 
 

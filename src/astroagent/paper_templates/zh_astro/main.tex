@@ -1,0 +1,86 @@
+% !TEX program = xelatex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xeCJK}
+\setCJKmainfont{Noto Serif CJK SC}[BoldFont=Noto Sans CJK SC Bold,ItalicFont=Noto Serif CJK SC]
+\setCJKsansfont{Noto Sans CJK SC}
+\setCJKmonofont{Noto Sans Mono CJK SC}
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{natbib}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+% NASA ADS 常用天文期刊缩写宏
+\providecommand{\aap}{A\&A}
+\providecommand{\mnras}{MNRAS}
+\providecommand{\apj}{ApJ}
+\providecommand{\apjl}{ApJL}
+\providecommand{\apjs}{ApJS}
+\providecommand{\aj}{AJ}
+\providecommand{\araa}{ARA\&A}
+\providecommand{\pasp}{PASP}
+\providecommand{\nat}{Nature}
+
+\title{基于 Gaia 天体测量数据的疏散星团成员证认与结构分析}
+\author{张某某\textsuperscript{1}，刘某某\textsuperscript{1}，李某某\textsuperscript{1} \\
+\small \textsuperscript{1} 大理大学天文与信息研究院，云南大理 671003}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+本文展示适用于 Siderfolio 论文协作工作区的中文 XeLaTeX 天文论文模板，完整支持中文排版、科学插图、三线表与 BibTeX 参考文献自动交叉引用。基于高精度天体测量星表，可对目标星团开展成员星证认、自行分布统计及动力学结构研究。
+
+\medskip
+\noindent\textbf{关键词：}疏散星团；天体测量；Gaia 星表；成员证认
+\end{abstract}
+
+\section{引言}
+\label{sec:intro}
+
+高精度空间天体测量巡天极大推动了银河系星团成员证认与运动学研究 \citep{2018A&A...616A...1G}。结合视差、自行及色星等图诊断，可以系统刻画星团空间分布与动力学演化特征 \citep{2021MNRAS.505.5978V}。
+
+\section{观测数据与样本筛选}
+\label{sec:data}
+
+我们在目标天区范围内提取具备完整五参数天体测量解的恒星样本，图~\ref{fig:fig1} 给出了样本分布诊断示意。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\textwidth]{Fig1.pdf}
+  \caption{候选星团成员的分布诊断示意图。}
+  \label{fig:fig1}
+\end{figure}
+
+\section{方法与初步结果}
+\label{sec:results}
+
+表~\ref{tab:sample} 给出了代表性候选成员星的证认概率汇总。
+
+\begin{table}[htbp]
+  \centering
+  \caption{代表性候选星团成员参数汇总。}
+  \label{tab:sample}
+  \begin{tabular}{llcccc}
+    \toprule
+    编号 & 类型 & Gaia 源编号 & $P_{\text{本工作}}$ & $P_{R}$ & 所属星团 \\
+    \midrule
+    669 & H & 415502379679 & 1.00 & 1.00 & NGC 2219 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{结论与致谢}
+\label{sec:conclusion}
+
+本模板可直接用于 Siderfolio 论文协作与导师审阅流程，并支持离线隔离环境中的 XeLaTeX 与 BibTeX 编译预览。
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

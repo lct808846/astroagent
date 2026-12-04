@@ -12,6 +12,12 @@ from pydantic import BaseModel
 
 from astroagent.catalog_schemas import CATALOG_TOOL_NAMES, CatalogFindTool, CatalogWorkbenchTool
 from astroagent.literature_schemas import SaveLiteratureQuery
+from astroagent.paper_schemas import (
+    PAPER_TOOL_NAMES,
+    InspectCollaborativePaperQuery,
+    ListCollaborativePapersQuery,
+    PreparePaperHandoffQuery,
+)
 from astroagent.schemas import (
     GaiaQuery,
     LiteratureQuery,
@@ -43,6 +49,7 @@ BUILTIN_TOOL_NAMES = frozenset(
         "prepare_scientific_plot",
         "save_literature",
         *CATALOG_TOOL_NAMES,
+        *PAPER_TOOL_NAMES,
     }
 )
 
@@ -145,6 +152,7 @@ def builtin_tool_entries(
     astronomy_transport: str = "direct",
     include_literature_save: bool = True,
     include_shared_catalogs: bool = False,
+    include_paper_collab: bool = False,
     max_calls_per_turn: int = 6,
 ) -> list[ToolCatalogEntry]:
     astro_source: ToolSource = "local_mcp" if astronomy_transport == "mcp" else "builtin"
@@ -347,6 +355,63 @@ def builtin_tool_entries(
             "正在生成科研绘图方案与脚本…",
             None,
         ),
+        (
+            "list_collaborative_papers",
+            "列出协作 LaTeX 论文",
+            (
+                "只读列出当前账号可访问的论文协作项目（含我创建的与合作者共享的），返回 paper_id、"
+                "标题、主入口文件、角色权限、最新版本号、未解决审阅数与编译状态。"
+            ),
+            "builtin",
+            "account_readonly",
+            "readonly",
+            ListCollaborativePapersQuery,
+            False,
+            ("已登录有效账号",),
+            ("authorization", "not_found"),
+            "正在读取论文协作清单…",
+            None,
+        ),
+        (
+            "inspect_collaborative_paper",
+            "读取与核查协作论文",
+            (
+                "深入读取指定协作论文：focus='overview' 查看结构/大纲/引文键/编译状态；"
+                "focus='file' 读取任意 .tex/.bib 源码；focus='activity' 追踪谁在什么时候修改了论文"
+                "（版本快照、实时 Yjs 协同编辑记录、批注与可选版本 diff）；"
+                "focus='audit' 执行投稿前确定性体检（缺失引文、未定义标签、缺图与占位符）。"
+            ),
+            "builtin",
+            "account_readonly",
+            "readonly",
+            InspectCollaborativePaperQuery,
+            False,
+            ("目标论文在当前账号访问权限内",),
+            ("authorization", "validation", "not_found"),
+            "正在读取协作论文内容与协作记录…",
+            None,
+        ),
+        (
+            "prepare_paper_handoff",
+            "准备论文协作同步卡片",
+            (
+                "在对话中生成交互式论文联动确认卡片，由用户一键执行以下动作之一："
+                "sync_bibtex（将真实 ADS 文献去重写入 references.bib）、"
+                "insert_latex_draft（将三线表/方法/结果等 LaTeX 插入论文或发为多人审阅建议）、"
+                "attach_plot_figure（将科研绘图 figure.pdf/png 导入论文并附带 figure 环境代码）、"
+                "post_review_note（将科学核查意见作为批注/建议发往论文）、"
+                "create_paper_from_research（基于当前研究成果一键新建一篇协作论文初稿）。"
+            ),
+            "builtin",
+            "project_draft",
+            "draft_only",
+            PreparePaperHandoffQuery,
+            True,
+            ("所有引文与数值来自真实工具输出", "仅生成待确认卡片，实际写入由用户在原卡片点击执行"),
+            ("authorization", "validation", "not_found"),
+            "正在准备论文协作同步卡片…",
+            None,
+        ),
     ]
     if include_literature_save:
         specs.append(
@@ -385,6 +450,8 @@ def builtin_tool_entries(
         proto,
     ) in specs:
         if tool_id in CATALOG_TOOL_NAMES and not include_shared_catalogs:
+            continue
+        if tool_id in PAPER_TOOL_NAMES and not include_paper_collab:
             continue
         schema = model_cls.model_json_schema()
         digest = compute_tool_definition_sha256(
@@ -478,6 +545,7 @@ def build_turn_tool_catalog(
     astronomy_transport: str = "direct",
     include_literature_save: bool = False,
     include_shared_catalogs: bool = False,
+    include_paper_collab: bool = False,
     max_calls_per_turn: int = 6,
     external_entries: list[ToolCatalogEntry] | None = None,
     external_max_calls_per_turn: int = 2,
@@ -488,6 +556,7 @@ def build_turn_tool_catalog(
         astronomy_transport=astronomy_transport,
         include_literature_save=include_literature_save,
         include_shared_catalogs=include_shared_catalogs,
+        include_paper_collab=include_paper_collab,
         max_calls_per_turn=max_calls_per_turn,
     )
     if skill_allowed_tools is not None:

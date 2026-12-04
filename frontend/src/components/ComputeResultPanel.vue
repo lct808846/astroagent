@@ -10,6 +10,7 @@ import {
   type PlotKind,
 } from '../api/compute'
 import { sessionFetch } from '../session-http'
+import { useI18n } from '../stores/locale'
 import ArtifactFileViewer, { type ArtifactPreviewItem } from './ArtifactFileViewer.vue'
 import NBodyProgressVisual from './NBodyProgressVisual.vue'
 import StatusNotice from './StatusNotice.vue'
@@ -25,6 +26,7 @@ const emit = defineEmits<{
   'select-task': [taskId: string]
 }>()
 
+const { bi, intlLocale } = useI18n()
 const listing = ref<ComputeList | null>(null)
 const task = ref<ComputeTask | null>(null)
 const result = ref<ComputeResult | null>(null)
@@ -45,35 +47,35 @@ const compared = ref<{ task: ComputeTask; result: ComputeResult } | null>(null)
 const compareError = ref('')
 const deleteArmed = ref(false)
 
-const labels: Record<ComputeTask['state'], string> = {
-  draft: '待确认',
-  queued: '排队中',
-  running: '运行中',
-  cancelling: '正在取消',
-  succeeded: '已完成',
-  failed: '失败',
-  cancelled: '已取消',
-  interrupted: '已中断',
-}
-const sourceLabels: Record<ComputeTask['source'], string> = {
-  manual: '手动录入',
-  template: '双体模板',
-  conversation: '对话参数草稿',
-}
-const plotOptions = [
-  { kind: 'trajectory' as const, label: '轨道轨迹' },
-  { kind: 'snapshot' as const, label: '位置快照' },
-  { kind: 'energy' as const, label: '能量偏差' },
-]
+const labels = computed<Record<ComputeTask['state'], string>>(() => ({
+  draft: bi('待确认', 'Draft'),
+  queued: bi('排队中', 'Queued'),
+  running: bi('运行中', 'Running'),
+  cancelling: bi('正在取消', 'Cancelling'),
+  succeeded: bi('已完成', 'Succeeded'),
+  failed: bi('失败', 'Failed'),
+  cancelled: bi('已取消', 'Cancelled'),
+  interrupted: bi('已中断', 'Interrupted'),
+}))
+const sourceLabels = computed<Record<ComputeTask['source'], string>>(() => ({
+  manual: bi('手动录入', 'Manual'),
+  template: bi('双体模板', 'Two-Body Template'),
+  conversation: bi('对话参数草稿', 'Chat Draft'),
+}))
+const plotOptions = computed(() => [
+  { kind: 'trajectory' as const, label: bi('轨道轨迹', 'Trajectories') },
+  { kind: 'snapshot' as const, label: bi('位置快照', 'Snapshots') },
+  { kind: 'energy' as const, label: bi('能量偏差', 'Energy Drift') },
+])
 
 const selectedTaskId = ref('')
 let generation = 0
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 
 const isActiveState = (state: ComputeTask['state']) => ['queued', 'running', 'cancelling'].includes(state)
-const formatSci = (value: number | null | undefined) => (value == null ? '不适用' : value.toExponential(4))
-const formatSeconds = (value: number | null | undefined) => (value == null ? '未采集' : `${value.toFixed(3)} s`)
-const formatTime = (value: string) => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+const formatSci = (value: number | null | undefined) => (value == null ? bi('不适用', 'N/A') : value.toExponential(4))
+const formatSeconds = (value: number | null | undefined) => (value == null ? bi('未采集', 'N/A') : `${value.toFixed(3)} s`)
+const formatTime = (value: string) => new Date(value).toLocaleString(intlLocale.value, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 function statePillClass(state: ComputeTask['state']) {
   if (state === 'succeeded') return 'ui-pill-success'
@@ -129,7 +131,7 @@ const artifactItems = computed<ArtifactPreviewItem[]>(() => {
       {
         id: 'trajectory.svg',
         name: 'trajectory.svg',
-        subtitle: 'N 体轨道轨迹图（矢量）',
+        subtitle: bi('N 体轨道轨迹图（矢量）', 'N-body trajectory plot (vector)'),
         category: 'image',
         mediaType: 'image/svg+xml',
         url: computeApi.plot(props.projectId, current.id, 'trajectory'),
@@ -137,7 +139,7 @@ const artifactItems = computed<ArtifactPreviewItem[]>(() => {
       {
         id: 'snapshot.svg',
         name: `snapshot-frame-${selectedSample.value}.svg`,
-        subtitle: `第 ${selectedSample.value + 1} 帧空间位置快照`,
+        subtitle: bi(`第 ${selectedSample.value + 1} 帧空间位置快照`, `Spatial snapshot frame #${selectedSample.value + 1}`),
         category: 'image',
         mediaType: 'image/svg+xml',
         url: computeApi.plot(props.projectId, current.id, 'snapshot', selectedSample.value),
@@ -145,7 +147,7 @@ const artifactItems = computed<ArtifactPreviewItem[]>(() => {
       {
         id: 'energy.svg',
         name: 'energy.svg',
-        subtitle: '能量守恒偏差曲线',
+        subtitle: bi('能量守恒偏差曲线', 'Energy conservation drift curve'),
         category: 'image',
         mediaType: 'image/svg+xml',
         url: computeApi.plot(props.projectId, current.id, 'energy'),
@@ -153,7 +155,7 @@ const artifactItems = computed<ArtifactPreviewItem[]>(() => {
       {
         id: 'snapshots.csv',
         name: `astroagent-snapshots-${current.id.slice(0, 8)}.csv`,
-        subtitle: `${result.value.samples.length} 时刻粒子坐标与守恒量表`,
+        subtitle: bi(`${result.value.samples.length} 时刻粒子坐标与守恒量表`, `${result.value.samples.length} timestamps with particle state & invariants`),
         category: 'table',
         mediaType: 'text/csv',
         loadBlob: async () => {
@@ -161,7 +163,7 @@ const artifactItems = computed<ArtifactPreviewItem[]>(() => {
             apiUrl(`/api/v1/projects/${encodeURIComponent(props.projectId)}/compute-tasks/${encodeURIComponent(current.id)}/snapshots`),
             { cache: 'no-store' },
           )
-          if (!resp.ok) throw new Error('无法读取快照 CSV 数据。')
+          if (!resp.ok) throw new Error(bi('无法读取快照 CSV 数据。', 'Failed to load snapshots CSV.'))
           return resp.blob()
         },
         onDownload: () => computeApi.snapshots(props.projectId, current.id),
@@ -232,7 +234,7 @@ async function loadResult(project: string, id: string, token: number) {
     selectedSample.value = Math.max(0, data.samples.length - 1)
   } catch (reason) {
     if (token === generation) {
-      resultError.value = reason instanceof Error ? reason.message : '无法加载模拟结果。'
+      resultError.value = reason instanceof Error ? reason.message : bi('无法加载模拟结果。', 'Failed to load simulation results.')
     }
   }
 }
@@ -269,7 +271,7 @@ async function refresh(token = generation, showLoader = false) {
     }
   } catch (reason) {
     if (token !== generation) return
-    error.value = reason instanceof Error ? reason.message : '读取计算任务失败。'
+    error.value = reason instanceof Error ? reason.message : bi('读取计算任务失败。', 'Failed to load compute tasks.')
     unavailable.value = reason instanceof ApiError && ['compute_disabled', 'compute_schema_missing'].includes(reason.code)
   } finally {
     if (token === generation) {
@@ -297,7 +299,7 @@ async function runAction(fn: () => Promise<void>) {
   try {
     await fn()
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '操作未确认，请稍后重试或重新进入页面核对。'
+    error.value = reason instanceof Error ? reason.message : bi('操作未确认，请稍后重试或重新进入页面核对。', 'Action unverified. Reload page to check.')
   } finally {
     busy.value = false
   }
@@ -385,7 +387,7 @@ watch(compareId, async id => {
     }
   } catch (reason) {
     if (token === generation && id === compareId.value) {
-      compareError.value = reason instanceof Error ? reason.message : '无法加载对照实验。'
+      compareError.value = reason instanceof Error ? reason.message : bi('无法加载对照实验。', 'Failed to load comparison run.')
     }
   }
 })
@@ -422,15 +424,15 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
 
 <template>
   <div class="compute-panel">
-    <StatusNotice v-if="error" title="N 体模拟操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('N 体模拟操作未完成', 'N-Body Action Incomplete')" :message="error" @dismiss="error = ''" />
 
     <div v-if="loading && !task" class="compute-empty-card">
-      <p>正在加载空间 N 体模拟记录…</p>
+      <p>{{ bi('正在加载空间 N 体模拟记录…', 'Loading space N-body runs…') }}</p>
     </div>
 
     <div v-else-if="!task" class="compute-empty-card">
-      <strong>当前空间尚无 N 体模拟记录</strong>
-      <p>在左侧对话中直接描述 N 体模拟需求（或选用「科研绘图与 N 体实验准备」技能），模型会自动生成参数方案，确认运行后在此展示图表与守恒诊断。</p>
+      <strong>{{ bi('当前空间尚无 N 体模拟记录', 'No N-Body Runs Yet') }}</strong>
+      <p>{{ bi('在左侧对话中直接描述 N 体模拟需求（或选用「科研绘图与 N 体实验准备」技能），模型会自动生成参数方案，确认运行后在此展示图表与守恒诊断。', 'Describe an N-body simulation in chat and confirm the proposed initial conditions to view trajectories and conservation diagnostics here.') }}</p>
     </div>
 
     <template v-else>
@@ -442,7 +444,7 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
             class="compute-task-select"
             variant="compact"
             :model-value="task.id"
-            aria-label="切换本次对话 N 体模拟记录"
+            :aria-label="bi('切换本次对话 N 体模拟记录', 'Switch N-body run')"
             :options="visibleTasks.map(item => ({ value: item.id, label: `${item.name} · ${labels[item.state]} (${formatTime(item.updated_at)})` }))"
             @update:model-value="chooseTask(String($event))"
           />
@@ -451,7 +453,7 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
         </div>
 
         <div class="compute-toolbar-meta">
-          <span>{{ engineDisplay(task.parameters.engine) }} · {{ task.parameters.particles.length }} 粒子 · {{ task.sample_count }} 帧 · {{ task.parameters.duration }} yr</span>
+          <span>{{ engineDisplay(task.parameters.engine) }} · {{ task.parameters.particles.length }} {{ bi('粒子', 'bodies') }} · {{ task.sample_count }} {{ bi('帧', 'frames') }} · {{ task.parameters.duration }} yr</span>
           <div class="compute-toolbar-links">
             <button
               v-if="task.state === 'draft'"
@@ -460,9 +462,9 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
               :disabled="busy || !listing?.worker_ready"
               @click="confirmDraft"
             >
-              确认运行
+              {{ bi('确认运行', 'Confirm & Run') }}
             </button>
-            <button type="button" class="compute-inline-link" :disabled="busy" @click="duplicateTask">复制</button>
+            <button type="button" class="compute-inline-link" :disabled="busy" @click="duplicateTask">{{ bi('复制', 'Duplicate') }}</button>
             <button
               v-if="!isActiveState(task.state)"
               type="button"
@@ -471,7 +473,7 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
               :disabled="busy"
               @click="deleteTask"
             >
-              {{ deleteArmed ? '确认移除' : '移除' }}
+              {{ deleteArmed ? bi('确认移除', 'Confirm Remove') : bi('移除', 'Remove') }}
             </button>
           </div>
         </div>
@@ -493,14 +495,14 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
       />
 
       <div v-if="task.error" class="compute-alert" role="alert">{{ task.error }}</div>
-      <StatusNotice v-if="resultError" title="模拟结果读取失败" :message="resultError" @dismiss="resultError = ''" />
+      <StatusNotice v-if="resultError" :title="bi('模拟结果读取失败', 'Failed to Load Result')" :message="resultError" @dismiss="resultError = ''" />
 
       <template v-if="task.state === 'succeeded' && result && metrics">
         <!-- Clean Segmented Mode Switcher -->
         <div class="compute-subtabs" role="tablist">
-          <button type="button" role="tab" :aria-selected="activeSubView === 'plots'" :class="{ active: activeSubView === 'plots' }" @click="activeSubView = 'plots'">诊断图表</button>
-          <button type="button" role="tab" :aria-selected="activeSubView === 'files'" :class="{ active: activeSubView === 'files' }" @click="activeSubView = 'files'">数据表与文件</button>
-          <button v-if="succeededOthers.length" type="button" role="tab" :aria-selected="activeSubView === 'compare'" :class="{ active: activeSubView === 'compare' }" @click="activeSubView = 'compare'">实验对比</button>
+          <button type="button" role="tab" :aria-selected="activeSubView === 'plots'" :class="{ active: activeSubView === 'plots' }" @click="activeSubView = 'plots'">{{ bi('诊断图表', 'Diagnostics') }}</button>
+          <button type="button" role="tab" :aria-selected="activeSubView === 'files'" :class="{ active: activeSubView === 'files' }" @click="activeSubView = 'files'">{{ bi('数据表与文件', 'Tables & Files') }}</button>
+          <button v-if="succeededOthers.length" type="button" role="tab" :aria-selected="activeSubView === 'compare'" :class="{ active: activeSubView === 'compare' }" @click="activeSubView = 'compare'">{{ bi('实验对比', 'Compare') }}</button>
         </div>
 
         <!-- Hero Plot First (Above the Fold!) -->
@@ -518,12 +520,12 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
                 {{ opt.label }}
               </button>
             </div>
-            <button type="button" class="compute-sm-btn" :disabled="plotFailed" @click="zoomDialog?.showModal()">放大</button>
+            <button type="button" class="compute-sm-btn" :disabled="plotFailed" @click="zoomDialog?.showModal()">{{ bi('放大', 'Zoom') }}</button>
           </div>
 
           <div v-if="selectedPlot === 'snapshot'" class="compute-scrubber">
             <label for="compute-sample-range">
-              <span>快照时刻</span>
+              <span>{{ bi('快照时刻', 'Snapshot Time') }}</span>
               <strong>t = {{ result.samples[selectedSample]?.time.toFixed(4) }} yr ({{ selectedSample + 1 }}/{{ result.samples.length }})</strong>
             </label>
             <input
@@ -543,7 +545,7 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
               @click="zoomDialog?.showModal()"
               @error="plotFailed = true"
             />
-            <p v-else class="compute-plot-fallback">图表暂无法加载，可稍后重新切换查看。</p>
+            <p v-else class="compute-plot-fallback">{{ bi('图表暂无法加载，可稍后重新切换查看。', 'Plot preview unavailable; switch tabs to retry.') }}</p>
           </div>
 
           <div class="compute-export-bar">
@@ -554,8 +556,8 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
               </label>
             </div>
             <div class="compute-export-actions">
-              <button type="button" class="compute-sm-btn" :disabled="busy" @click="downloadCsv">快照 CSV</button>
-              <button type="button" class="button-primary compute-sm-btn" :disabled="busy" @click="downloadArchive">导出 ZIP</button>
+              <button type="button" class="compute-sm-btn" :disabled="busy" @click="downloadCsv">{{ bi('快照 CSV', 'Snapshots CSV') }}</button>
+              <button type="button" class="button-primary compute-sm-btn" :disabled="busy" @click="downloadArchive">{{ bi('导出 ZIP', 'Export ZIP') }}</button>
             </div>
           </div>
         </section>
@@ -566,12 +568,12 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
 
         <section v-else-if="activeSubView === 'compare'" class="compute-stage-card">
           <label class="compute-compare-select">
-            <span>选择同空间已完成实验进行对比</span>
+            <span>{{ bi('选择同空间已完成实验进行对比', 'Compare with another completed run') }}</span>
             <UiSelect
               v-model="compareId"
-              aria-label="选择同空间已完成实验进行对比"
+              :aria-label="bi('选择同空间已完成实验进行对比', 'Compare with another completed run')"
               :options="[
-                { value: '', label: '请选择对照实验…' },
+                { value: '', label: bi('请选择对照实验…', 'Select baseline run…') },
                 ...succeededOthers.map(item => ({ value: item.id, label: `${item.name} · ${formatTime(item.updated_at)}` })),
               ]"
             />
@@ -582,11 +584,11 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
               <table class="compute-compare-table">
                 <thead>
                   <tr>
-                    <th>实验</th>
-                    <th>程序 / 积分器</th>
-                    <th>最大相对能量偏差</th>
-                    <th>角动量偏差</th>
-                    <th>耗时</th>
+                    <th>{{ bi('实验', 'Run') }}</th>
+                    <th>{{ bi('程序 / 积分器', 'Engine') }}</th>
+                    <th>{{ bi('最大相对能量偏差', 'Max Rel ΔE/E₀') }}</th>
+                    <th>{{ bi('角动量偏差', 'Ang Mom ΔL/L₀') }}</th>
+                    <th>{{ bi('耗时', 'Wall') }}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -604,52 +606,52 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
               <div class="compute-overlay-legend">
                 <span><i class="legend-a" />{{ comparisonRows[0]?.task.name }}</span>
                 <span><i class="legend-b" />{{ comparisonRows[1]?.task.name }}</span>
-                <span class="mono">尺度 ±{{ formatSci(overlay.scale) }}</span>
+                <span class="mono">{{ bi('尺度', 'Scale') }} ±{{ formatSci(overlay.scale) }}</span>
               </div>
-              <svg viewBox="0 0 580 185" class="compute-overlay-svg" aria-label="相对能量偏差对比曲线">
+              <svg viewBox="0 0 580 185" class="compute-overlay-svg" :aria-label="bi('相对能量偏差对比曲线', 'Relative energy drift comparison')">
                 <line x1="44" y1="100" x2="560" y2="100" class="overlay-axis" />
                 <polyline :points="overlay.lines[0]" class="overlay-line-a" />
                 <polyline :points="overlay.lines[1]" class="overlay-line-b" />
               </svg>
             </div>
-            <p v-else class="compute-compare-note">两组实验的采样时刻序列或参考能量阈值不同，仅展示指标对比表。</p>
+            <p v-else class="compute-compare-note">{{ bi('两组实验的采样时刻序列或参考能量阈值不同，仅展示指标对比表。', 'Sample timelines or reference thresholds differ; showing summary metrics only.') }}</p>
           </template>
         </section>
 
         <!-- Compact Conservation Telemetry Grid -->
         <div class="compute-kpi-grid">
           <div class="compute-kpi">
-            <span>模拟程序与耗时</span>
+            <span>{{ bi('模拟程序与耗时', 'Engine & Runtime') }}</span>
             <strong>{{ programVersion(result) }} · {{ result.integrator }}</strong>
             <small>{{ result.wall_seconds.toFixed(3) }} s · {{ sourceLabels[task.source] }}</small>
           </div>
           <div class="compute-kpi">
-            <span>最大相对能量偏差</span>
+            <span>{{ bi('最大相对能量偏差', 'Max Rel |ΔE/E₀|') }}</span>
             <strong>{{ formatSci(metrics.relative) }}</strong>
-            <small>绝对 {{ formatSci(metrics.energy) }}</small>
+            <small>{{ bi('绝对', 'Abs') }} {{ formatSci(metrics.energy) }}</small>
           </div>
           <div class="compute-kpi">
-            <span>最大角动量偏差</span>
+            <span>{{ bi('最大角动量偏差', 'Max ΔL') }}</span>
             <strong>{{ formatSci(metrics.angular) }}</strong>
             <small>M☉·AU²/yr</small>
           </div>
           <div class="compute-kpi">
-            <span>积分采样与粒子</span>
-            <strong>{{ result.samples.length }} 帧 · {{ task.parameters.particles.length }} 粒子</strong>
-            <small>时长 {{ task.parameters.duration }} yr</small>
+            <span>{{ bi('积分采样与粒子', 'Samples & Bodies') }}</span>
+            <strong>{{ result.samples.length }} {{ bi('帧', 'frames') }} · {{ task.parameters.particles.length }} {{ bi('粒子', 'bodies') }}</strong>
+            <small>{{ bi('时长', 'Duration') }} {{ task.parameters.duration }} yr</small>
           </div>
         </div>
       </template>
 
       <details class="compute-disclosure">
-        <summary>初始条件与执行时间线（{{ task.parameters.particles.length }} 粒子 · {{ task.events.length }} 条状态）</summary>
+        <summary>{{ bi(`初始条件与执行时间线（${task.parameters.particles.length} 粒子 · ${task.events.length} 条状态）`, `Initial Conditions & Timeline (${task.parameters.particles.length} bodies · ${task.events.length} events)`) }}</summary>
         <div class="compute-disclosure-body">
           <div v-if="task.timing" class="compute-timing-grid">
-            <span>排队等待 <b>{{ formatSeconds(task.timing.queue_wait_seconds) }}</b></span>
-            <span>实际执行 <b>{{ formatSeconds(task.timing.execution_seconds) }}</b></span>
-            <span>总耗时 <b>{{ formatSeconds(task.timing.total_seconds) }}</b></span>
+            <span>{{ bi('排队等待', 'Queue wait') }} <b>{{ formatSeconds(task.timing.queue_wait_seconds) }}</b></span>
+            <span>{{ bi('实际执行', 'Execution') }} <b>{{ formatSeconds(task.timing.execution_seconds) }}</b></span>
+            <span>{{ bi('总耗时', 'Total') }} <b>{{ formatSeconds(task.timing.total_seconds) }}</b></span>
           </div>
-          <div class="compute-sha">参数哈希 <code>{{ task.parameter_sha256 }}</code></div>
+          <div class="compute-sha">{{ bi('参数哈希', 'Parameter SHA-256') }} <code>{{ task.parameter_sha256 }}</code></div>
           <ol v-if="task.events.length" class="compute-events">
             <li v-for="(ev, idx) in task.events" :key="idx">
               <span class="mono">{{ formatTime(ev.at) }}</span>
@@ -663,9 +665,9 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
       <dialog ref="zoomDialog" class="compute-zoom-dialog" @click.self="zoomDialog?.close()">
         <div class="compute-zoom-head">
           <strong>{{ task.name }} · {{ plotOptions.find(p => p.kind === selectedPlot)?.label }}</strong>
-          <button type="button" class="compute-sm-btn" @click="zoomDialog?.close()">关闭</button>
+          <button type="button" class="compute-sm-btn" @click="zoomDialog?.close()">{{ bi('关闭', 'Close') }}</button>
         </div>
-        <img v-if="plotUrl" :src="plotUrl" :alt="`${task.name} 放大图`" />
+        <img v-if="plotUrl" :src="plotUrl" :alt="`${task.name} preview`" />
       </dialog>
     </template>
   </div>

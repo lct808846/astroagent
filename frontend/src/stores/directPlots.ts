@@ -1,3 +1,4 @@
+import { readResultLink, saveResultLink } from '../conversation-panel-state'
 import { defineStore } from 'pinia'
 import { plottingApi } from '../api/plotting'
 import { tablesApi } from '../api/tables'
@@ -41,7 +42,7 @@ function storageKey(conversationId: string): string {
 
 function readStored(conversationId: string): StoredDirectPlot[] {
   try {
-    const raw = sessionStorage.getItem(storageKey(conversationId))
+    const raw = readResultLink(storageKey(conversationId))
     if (!raw) return []
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed : []
@@ -54,7 +55,7 @@ function persistCompleted(conversationId: string, entry: StoredDirectPlot) {
   try {
     const existing = readStored(conversationId).filter(item => item.runId !== entry.runId)
     existing.unshift(entry)
-    sessionStorage.setItem(storageKey(conversationId), JSON.stringify(existing.slice(0, 20)))
+    saveResultLink(storageKey(conversationId), JSON.stringify(existing))
   } catch {
     // Ignore storage quota errors.
   }

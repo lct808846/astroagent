@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import FeedbackPanel from '../components/FeedbackPanel.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
+import { useI18n } from '../stores/locale'
+
+const { bi } = useI18n()
 </script>
 
 <template>
   <main class="workspace-panes primary-workspace feedback-workspace">
-    <WorkspaceHeader title="帮助与反馈" />
+    <WorkspaceHeader :title="bi('帮助与反馈', 'Help & Feedback')" />
     <section class="settings-main feedback-shell" aria-labelledby="feedback-heading">
       <header class="workspace-pane-header feedback-pane-header">
         <div class="feedback-header-title-group">
@@ -17,8 +20,8 @@ import WorkspaceHeader from '../components/WorkspaceHeader.vue'
             </svg>
           </span>
           <div class="feedback-header-copy">
-            <h1 id="feedback-heading">帮助与反馈</h1>
-            <p class="feedback-header-subtitle">提交异常报告、功能建议或科研计算问题，并实时查看处理进度与回复。</p>
+            <h1 id="feedback-heading">{{ bi('帮助与反馈', 'Help & Feedback') }}</h1>
+            <p class="feedback-header-subtitle">{{ bi('提交异常报告、功能建议或科研计算问题，并实时查看处理进度与回复。', 'Submit bug reports, feature requests, or research compute questions and track updates.') }}</p>
           </div>
         </div>
         <div class="feedback-header-actions">

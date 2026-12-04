@@ -1,35 +1,204 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import App from './App.vue'
 import InteractionHints from '../components/InteractionHints.vue'
 import AstroBackdrop from '../components/AstroBackdrop.vue'
 import { clearPrivateBrowserData, identityReady, identityUser, isIdentityPage } from '../identity-state'
 import { useAppearance } from '../stores/appearance'
+import { useI18n } from '../stores/locale'
+
+const HomeWorkspace = defineAsyncComponent(() => import('./HomeWorkspace.vue'))
 const IdentityWorkspace = defineAsyncComponent(() => import('./IdentityWorkspace.vue'))
 const SettingsWorkspace = defineAsyncComponent(() => import('./SettingsWorkspace.vue'))
 const AdminWorkspace = defineAsyncComponent(() => import('./AdminWorkspace.vue'))
 const FeedbackWorkspace = defineAsyncComponent(() => import('./FeedbackWorkspace.vue'))
 const route = useRoute()
 const appearance = useAppearance()
-const showAstroBackdrop = computed(() => identityReady.value && !!identityUser.value && !isIdentityPage(route.path) && appearance.astroBackdrop)
+const { t } = useI18n()
+
+type PortalTransition = 'portal-enter' | 'portal-return' | 'portal-switch' | ''
+const transitionName = ref<PortalTransition>('portal-switch')
+const portalVeilActive = ref(false)
+const portalVeilSoft = ref(false)
+let portalVeilTimer: ReturnType<typeof setTimeout> | null = null
+
+const showAstroBackdrop = computed(
+  () => route.path !== '/' && !isIdentityPage(route.path) && appearance.astroBackdrop && identityReady.value && !!identityUser.value,
+)
+
+function triggerPortalVeil(soft = false) {
+  if (appearance.reducedMotion) return
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  portalVeilSoft.value = soft
+  portalVeilActive.value = false
+  if (portalVeilTimer) clearTimeout(portalVeilTimer)
+  requestAnimationFrame(() => {
+    portalVeilActive.value = true
+    portalVeilTimer = setTimeout(() => {
+      portalVeilActive.value = false
+    }, soft ? 460 : 540)
+  })
+}
+
+function routePageKey(path: string): string {
+  if (path === '/') return 'home'
+  if (isIdentityPage(path)) return 'identity'
+  if (path === '/settings' || path === '/account') return 'settings'
+  if (path.startsWith('/admin')) return 'admin'
+  if (path === '/feedback') return 'feedback'
+  if (path === '/literature' || path.startsWith('/literature/')) return 'literature'
+  if (path === '/catalogs' || path.startsWith('/catalogs/')) return 'catalogs'
+  if (path === '/papers' || path.startsWith('/papers/')) return 'papers'
+  if (path === '/profile') return 'profile'
+  return 'workbench'
+}
+
+watch(
+  () => route.path,
+  (to, from) => {
+    if (!from || to === from) return
+    const toKey = routePageKey(to)
+    const fromKey = routePageKey(from)
+    if (toKey === fromKey) return
+    const leavingPublic = fromKey === 'home' || fromKey === 'identity'
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.routeEntry = leavingPublic ? 'portal' : 'switch'
+    }
+    if (appearance.reducedMotion) {
+      transitionName.value = ''
+      return
+    }
+    if (fromKey === 'home' && toKey !== 'identity') {
+      transitionName.value = 'portal-enter'
+      triggerPortalVeil(false)
+    } else if (toKey === 'home') {
+      transitionName.value = 'portal-return'
+      triggerPortalVeil(true)
+    } else {
+      transitionName.value = 'portal-switch'
+      triggerPortalVeil(true)
+    }
+  },
+)
+
 function expired() {
   identityUser.value = null
   clearPrivateBrowserData()
-  window.location.replace('/login?next=' + encodeURIComponent(route.fullPath))
+  if (route.path !== '/') {
+    window.location.replace('/login?next=' + encodeURIComponent(route.fullPath))
+  }
 }
 function changed(event: StorageEvent) {
-  if (event.key === 'astroagent.identity.owner' && event.newValue !== identityUser.value?.id) { identityReady.value = false; identityUser.value = null; window.location.replace('/login') }
+  if (event.key === 'astroagent.identity.owner' && event.newValue !== identityUser.value?.id) {
+    identityReady.value = false
+    identityUser.value = null
+    if (route.path !== '/') window.location.replace('/login')
+  }
 }
-onMounted(() => { window.addEventListener('astroagent:session-expired', expired); window.addEventListener('storage', changed) })
-onBeforeUnmount(() => { window.removeEventListener('astroagent:session-expired', expired); window.removeEventListener('storage', changed) })
+onMounted(() => {
+  window.addEventListener('astroagent:session-expired', expired)
+  window.addEventListener('storage', changed)
+})
+onBeforeUnmount(() => {
+  if (portalVeilTimer) clearTimeout(portalVeilTimer)
+  window.removeEventListener('astroagent:session-expired', expired)
+  window.removeEventListener('storage', changed)
+})
 </script>
 <template>
   <AstroBackdrop v-if="showAstroBackdrop" />
-  <main v-if="!identityReady" class="identity-loading" role="status">正在验证登录状态…</main>
-  <IdentityWorkspace v-else-if="!identityUser || isIdentityPage(route.path)" />
-  <template v-else-if="route.path === '/settings' || route.path === '/account'"><InteractionHints /><SettingsWorkspace /></template>
-  <AdminWorkspace v-else-if="route.path.startsWith('/admin') && identityUser.admin" />
-  <FeedbackWorkspace v-else-if="route.path === '/feedback'" />
-  <App v-else :key="identityUser.id" />
+  <div v-if="portalVeilActive" class="route-portal-veil" :class="{ 'is-soft': portalVeilSoft }" aria-hidden="true" />
+  <Transition :name="transitionName" mode="out-in">
+    <HomeWorkspace v-if="route.path === '/'" key="home" />
+    <main v-else-if="!identityReady" key="loading" class="identity-loading" role="status">{{ t('app.verifying') }}</main>
+    <IdentityWorkspace
+      v-else-if="!identityUser || isIdentityPage(route.path) || (identityUser.approval_status && identityUser.approval_status !== 'approved')"
+      key="identity"
+    />
+    <div v-else-if="route.path === '/settings' || route.path === '/account'" key="settings" class="route-shell-wrap">
+      <InteractionHints />
+      <SettingsWorkspace />
+    </div>
+    <AdminWorkspace v-else-if="route.path.startsWith('/admin') && identityUser.admin" key="admin" />
+    <FeedbackWorkspace v-else-if="route.path === '/feedback'" key="feedback" />
+    <App v-else :key="`workbench-${identityUser.id}`" />
+  </Transition>
 </template>
+
+<style scoped>
+.route-shell-wrap {
+  min-height: 100dvh;
+  width: 100%;
+}
+
+.route-portal-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 68% 58% at 50% 42%, color-mix(in srgb, var(--accent, #266450) 14%, transparent), transparent 68%),
+    radial-gradient(ellipse 56% 48% at 50% 56%, rgb(92 140 220 / 10%), transparent 72%);
+  animation: portal-veil-sweep 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.route-portal-veil.is-soft {
+  animation-name: portal-veil-soft;
+  animation-duration: 460ms;
+}
+
+/* Outgoing exits only — entering views mount cleanly at opacity 1 so each
+   element's staggered choreography in page-transitions.css unfolds crisply
+   without whole-page opacity muting or blur. */
+.portal-enter-leave-active {
+  transition: opacity 210ms cubic-bezier(0.4, 0, 0.2, 1), transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.portal-enter-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -12px, 0) scale(0.992);
+}
+
+.portal-return-leave-active {
+  transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1), transform 210ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.portal-return-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0) scale(0.994);
+}
+
+.portal-switch-leave-active {
+  transition: opacity 210ms cubic-bezier(0.4, 0, 0.2, 1), transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.portal-switch-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0) scale(0.994);
+}
+
+@keyframes portal-veil-sweep {
+  0% { opacity: 0; transform: scale(0.95); }
+  36% { opacity: 0.85; transform: scale(1.015); }
+  100% { opacity: 0; transform: scale(1.06); }
+}
+
+@keyframes portal-veil-soft {
+  0% { opacity: 0; transform: scale(0.97); }
+  38% { opacity: 0.45; transform: scale(1.01); }
+  100% { opacity: 0; transform: scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-portal-veil {
+    display: none;
+  }
+
+  .portal-enter-leave-active,
+  .portal-return-leave-active,
+  .portal-switch-leave-active {
+    transition-duration: 0.01ms;
+  }
+}
+</style>

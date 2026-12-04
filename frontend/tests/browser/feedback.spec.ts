@@ -28,7 +28,6 @@ async function feedbackFixture(page: Page, admin: boolean) {
       csrf_token: 'synthetic-csrf', idle_seconds: 3600, absolute_seconds: 3600,
     })
     if (url.pathname.endsWith('/auth/csrf')) return json({ csrf_token: 'synthetic-csrf' })
-    if (url.pathname.endsWith('/auth/reauthenticate')) return json({ message: '已确认管理员身份。' })
     if (url.pathname.endsWith('/admin/overview')) return json({
       users: { total: 2, pending: 0, disabled: 0, administrators: 1 },
       mail_configured: true, registration_available: true, mail_hour_limit: 100, registration_limit: 10,

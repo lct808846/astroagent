@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from '../stores/locale'
 import { useModels } from '../stores/models'
 
 const props = withDefaults(defineProps<{
@@ -10,19 +11,20 @@ const props = withDefaults(defineProps<{
 }>(), { searchable: true })
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const models = useModels()
+const { bi } = useI18n()
 const route = useRoute(), listId = `model-picker-${useId()}`
 const trigger = ref<HTMLButtonElement | null>(null), popup = ref<HTMLElement | null>(null)
 const menuRow = ref<HTMLButtonElement | null>(null), choices = ref<HTMLElement | null>(null)
 const choicesOpen = ref(false), query = ref(''), searchInput = ref<HTMLInputElement | null>(null)
 const open = ref(false), active = ref(0), left = ref(12), top = ref(12), maxHeight = ref(420), placement = ref('above')
 const locked = computed(() => props.disabled || models.loading || !models.configured || !models.options.length)
-const currentLabel = computed(() => models.loading && !models.options.length ? '读取模型…' : props.modelValue ? models.labelFor(props.modelValue) : '选择模型')
+const currentLabel = computed(() => models.loading && !models.options.length ? bi('读取模型…', 'Loading models…') : props.modelValue ? models.labelFor(props.modelValue) : bi('选择模型', 'Select Model'))
 const groups = computed(() => {
   const result = new Map<string, typeof models.options>()
   const term = props.searchable ? query.value.trim().toLowerCase() : ''
   for (const model of models.options) {
     if (term && !`${model.id} ${model.label} ${model.provider || ''}`.toLowerCase().includes(term)) continue
-    const name = model.provider || (model.id.toLowerCase().includes('qwen') ? 'Qwen' : model.id.toLowerCase().includes('deepseek') ? 'DeepSeek' : '其他模型')
+    const name = model.provider || (model.id.toLowerCase().includes('qwen') ? 'Qwen' : model.id.toLowerCase().includes('deepseek') ? 'DeepSeek' : bi('其他模型', 'Other Models'))
     result.set(name, [...(result.get(name) || []), model])
   }
   return [...result].map(([name, items]) => ({ name, items }))
@@ -158,19 +160,19 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="model-selector">
-    <button ref="trigger" class="model-selector-trigger" type="button" :disabled="locked" aria-haspopup="menu" :aria-expanded="open" :aria-controls="listId" :aria-label="`回答模型：${currentLabel}`" :data-tooltip="open ? '' : '选择回答模型，当前会话的历史上下文继续保留'" @click="open ? close(true) : show()" @keydown="triggerKey">
+    <button ref="trigger" class="model-selector-trigger" type="button" :disabled="locked" aria-haspopup="menu" :aria-expanded="open" :aria-controls="listId" :aria-label="bi(`回答模型：${currentLabel}`, `Model: ${currentLabel}`)" :data-tooltip="open ? '' : bi('选择回答模型，当前会话的历史上下文继续保留', 'Select answering model; current chat context is preserved')" @click="open ? close(true) : show()" @keydown="triggerKey">
       <span class="model-selector-name">{{ currentLabel }}</span>
       <svg class="model-selector-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
     </button>
     <Teleport to="body">
       <Transition name="model-picker">
-        <div v-if="open" :id="listId" ref="popup" class="model-picker" :role="choicesOpen ? 'dialog' : 'menu'" :aria-label="choicesOpen ? '选择回答模型' : '模型设置'" popover="manual" :data-placement="placement" :style="{ left: `${left}px`, top: `${top}px`, '--model-menu-room': `${maxHeight}px` }" @focusout="blur">
+        <div v-if="open" :id="listId" ref="popup" class="model-picker" :role="choicesOpen ? 'dialog' : 'menu'" :aria-label="choicesOpen ? bi('选择回答模型', 'Select model') : bi('模型设置', 'Model settings')" popover="manual" :data-placement="placement" :style="{ left: `${left}px`, top: `${top}px`, '--model-menu-room': `${maxHeight}px` }" @focusout="blur">
           <button v-if="!choicesOpen" ref="menuRow" class="model-picker-row" type="button" role="menuitem" aria-haspopup="dialog" aria-expanded="false" :aria-controls="`${listId}-choices`" data-tooltip="" @click="showChoices()" @keydown="menuKey">
-            <span>模型</span><span class="model-picker-current">{{ currentLabel }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+            <span>{{ bi('模型', 'Model') }}</span><span class="model-picker-current">{{ currentLabel }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </button>
           <div v-if="choicesOpen" class="model-picker-catalog">
-            <input v-if="searchable" ref="searchInput" v-model="query" class="model-picker-search" type="search" placeholder="搜索模型…" aria-label="搜索模型" autocomplete="off" spellcheck="false" @keydown="searchKey">
-            <div :id="`${listId}-choices`" ref="choices" class="model-picker-list" role="listbox" aria-label="可用模型" @keydown="listKey">
+            <input v-if="searchable" ref="searchInput" v-model="query" class="model-picker-search" type="search" :placeholder="bi('搜索模型…', 'Search models…')" :aria-label="bi('搜索模型', 'Search models')" autocomplete="off" spellcheck="false" @keydown="searchKey">
+            <div :id="`${listId}-choices`" ref="choices" class="model-picker-list" role="listbox" :aria-label="bi('可用模型', 'Available models')" @keydown="listKey">
               <div v-for="(group, groupIndex) in groups" :key="group.name" class="model-picker-group" role="group" :aria-labelledby="`${listId}-group-${groupIndex}`">
                 <div :id="`${listId}-group-${groupIndex}`" class="model-picker-group-label">{{ group.name }}</div>
                 <button v-for="model in group.items" :key="model.id" class="model-picker-option" type="button" role="option" tabindex="-1" :aria-selected="model.id === modelValue" data-tooltip="" @focus="active = filtered.findIndex(item => item.id === model.id)" @click="choose(model.id)">
@@ -178,7 +180,7 @@ onBeforeUnmount(() => {
                   <svg v-if="model.id === modelValue" class="model-picker-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
                 </button>
               </div>
-              <p v-if="searchable && !filtered.length" class="model-picker-empty" role="status">没有匹配的模型</p>
+              <p v-if="searchable && !filtered.length" class="model-picker-empty" role="status">{{ bi('没有匹配的模型', 'No matching models') }}</p>
             </div>
           </div>
         </div>

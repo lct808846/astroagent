@@ -32,6 +32,7 @@ SpanKind = Literal[
     "tool_vizier",
     "tool_project_tables",
     "tool_shared_catalog",
+    "tool_paper_collab",
     "tool_table_analysis_proposal",
     "tool_literature_save",
     "tool_nbody_proposal",

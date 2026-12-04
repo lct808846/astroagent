@@ -128,6 +128,7 @@ class RagAnswer(Contract):
     provider: str = Field(max_length=500)
     model: str = Field(max_length=200)
     model_version: str | None = None
+    model_usage: dict[str, int | None] = Field(default_factory=dict)
     evidence: list[RagEvidence] = Field(max_length=8)
     citation_labels: list[str] = Field(default_factory=list, max_length=8)
     history_ids: list[Identifier] = Field(max_length=3)

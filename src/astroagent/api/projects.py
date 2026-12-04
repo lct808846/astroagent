@@ -9,6 +9,7 @@ from astroagent.api.conversations import Service
 from astroagent.conversation_schemas import ArtifactInfo, ArtifactRequest
 from astroagent.errors import ServiceError
 from astroagent.project_archives import export_archive, import_archive
+from astroagent.project_results import project_chat_results
 from astroagent.project_schemas import (
     CompareRequest,
     Comparison,
@@ -16,6 +17,7 @@ from astroagent.project_schemas import (
     Membership,
     Project,
     ProjectArchiveRequest,
+    ProjectChatResults,
     ProjectCreate,
     ProjectDelete,
     ProjectDetail,
@@ -108,6 +110,11 @@ def detail(project_id: UUID, service: Projects):
 def update(project_id: UUID, request: ProjectUpdate, service: Projects):
     with service.conversations.gate:
         return service.repository.update(str(project_id), request)
+
+
+@router.get("/{project_id}/conversation-results", response_model=list[ProjectChatResults])
+def conversation_results(project_id: UUID, service: Service):
+    return project_chat_results(service, str(project_id))
 
 
 @router.delete("/{project_id}", status_code=204)

@@ -505,7 +505,14 @@ def match_copy(payload: CatalogMatchCopy, context: Context, tenant: Service):
             "crossmatch_copy_right",
             "ok",
         )
-        return copy_to_project(tenant, payload.project_id, "天文数据库交叉匹配", table, metadata)
+        return copy_to_project(
+            tenant,
+            payload.project_id,
+            "天文数据库交叉匹配",
+            table,
+            metadata,
+            conversation_id=payload.conversation_id,
+        )
 
 
 @router.post("/from-project-table", response_model=CatalogDetail)
@@ -690,15 +697,22 @@ def copy(
                 "coverage": detail.data.coverage,
                 "source_sha256": detail.data.sha256,
             }
-            return copy_to_project(tenant, payload.project_id, detail.entry.name, table, meta)
+            return copy_to_project(
+                tenant,
+                payload.project_id,
+                detail.entry.name,
+                table,
+                meta,
+                conversation_id=payload.conversation_id,
+            )
         if detail.entry.asset_type != "catalog":
             raise ServiceError(
                 422,
                 "catalog_copy_unsupported",
-                "FITS 图像暂不支持作为表格复制到项目，请直接下载原始 FITS 文件。",
+                "FITS 图像暂不支持作为表格复制到项目对话，请直接下载原始 FITS 文件。",
             )
         if payload.query is None:
-            raise ServiceError(422, "catalog_query_required", "星表复制到项目需指定查询条件。")
+            raise ServiceError(422, "catalog_query_required", "星表复制到项目对话需指定查询条件。")
         result = read_selection(db, detail, resolve_query(detail, payload.query), all_rows=True)
         return copy_to_project(
             tenant,
@@ -706,4 +720,5 @@ def copy(
             detail.entry.name,
             result_table(detail, result),
             provenance(detail, result),
+            conversation_id=payload.conversation_id,
         )

@@ -1,0 +1,340 @@
+"""Offline tests for personal astronomical literature library manual import & deduplication."""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from astroagent.errors import ServiceError
+from astroagent.literature_schemas import (
+    LiteratureImportConfirmRequest,
+    LiteratureImportPreviewRequest,
+    LiteratureSourceRef,
+    detect_identifier,
+    normalize_bibcode,
+    validate_doi,
+)
+from astroagent.literature_service import LiteratureService
+from astroagent.schemas import ErrorInfo, LiteratureQuery, LiteratureSearchResult, PaperData, Source
+
+
+class _FakeSqliteDb:
+    dialect = "postgresql"
+
+    def __init__(self, conn: sqlite3.Connection):
+        self._conn = conn
+
+    def execute(self, sql: str, params=()):
+        cleaned = sql.replace(" FOR UPDATE", "")
+        return self._conn.execute(cleaned, params)
+
+
+class _FakeRepo:
+    namespace = "aa_00000000000000000000000000000001"
+
+    def __init__(self):
+        self._conn = sqlite3.connect(":memory:")
+        self._conn.create_function("to_regclass", 1, self._to_regclass)
+        self._conn.create_function(
+            "octet_length", 1, lambda val: len(val.encode("utf-8")) if isinstance(val, str) else 0
+        )
+
+    def _to_regclass(self, name: str):
+        row = self._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
+        ).fetchone()
+        return row[0] if row else None
+
+    @contextmanager
+    def connection(self):
+        yield _FakeSqliteDb(self._conn)
+
+    @contextmanager
+    def transaction(self, _db):
+        with self._conn:
+            yield
+
+
+class _StubAdsService:
+    def __init__(
+        self, papers_by_key: dict[str, PaperData] | None = None, *, fail_code: str | None = None
+    ):
+        self.papers_by_key = papers_by_key or {}
+        self.fail_code = fail_code
+        self.queries: list[str] = []
+
+    def lookup_identifier(self, kind: str, value: str) -> LiteratureSearchResult:
+        self.queries.append(f'{kind}:"{value}"')
+        query = LiteratureQuery(query=f'{kind}:"{value}"', rows=5)
+        now = datetime.now(UTC)
+        src = Source(name="ADS", url="https://ui.adsabs.harvard.edu/search/", retrieved_at=now)
+        if self.fail_code:
+            return LiteratureSearchResult(
+                **query.model_dump(),
+                source=src,
+                status="error",
+                error=ErrorInfo(code=self.fail_code, message="ADS 查询失败", retryable=False),
+            )
+        paper = self.papers_by_key.get(value.casefold())
+        if paper is None:
+            return LiteratureSearchResult(
+                **query.model_dump(), source=src, status="not_found", papers=[]
+            )
+        return LiteratureSearchResult(
+            **query.model_dump(),
+            source=src,
+            status="success",
+            total_found=1,
+            returned_count=1,
+            papers=[paper],
+        )
+
+    def search(self, arguments: LiteratureQuery) -> LiteratureSearchResult:
+        return self.lookup_identifier("bibcode", arguments.query)
+
+
+def _sample_paper(
+    *,
+    bibcode: str = "2018A&A...616A...1G",
+    title: str = "Gaia Data Release 2. Summary of the contents and survey properties",
+    authors: list[str] | None = None,
+    year: int = 2018,
+    publication: str = "Astronomy and Astrophysics",
+    doi: list[str] | None = None,
+) -> PaperData:
+    return PaperData(
+        bibcode=bibcode,
+        title=title,
+        authors=authors or ["Gaia Collaboration", "Brown, A. G. A."],
+        year=year,
+        publication=publication,
+        doi=doi if doi is not None else ["10.1051/0004-6361/201833051"],
+        abstract="Gaia DR2 survey summary.",
+        citation_count=4200,
+        source=Source(
+            name="ADS",
+            url=f"https://ui.adsabs.harvard.edu/abs/{bibcode}/abstract",
+            retrieved_at=datetime.now(UTC),
+        ),
+    )
+
+
+def _build_service() -> LiteratureService:
+    repo = _FakeRepo()
+    conv_svc = SimpleNamespace(repository=repo, projects=SimpleNamespace())
+    svc = LiteratureService(conv_svc)
+    svc.store.initialize()
+    return svc
+
+
+def test_identifier_normalization_and_detection():
+    assert (
+        normalize_bibcode("https://ui.adsabs.harvard.edu/abs/2007A%26A...474..653V/abstract")
+        == "2007A&A...474..653V"
+    )
+    assert normalize_bibcode("bibcode:2018A&A...616A...1G") == "2018A&A...616A...1G"
+    assert (
+        validate_doi("https://dx.doi.org/10.1051/0004-6361/201833051.")
+        == "10.1051/0004-6361/201833051"
+    )
+    assert validate_doi("doi:10.3847/1538-4357/ac1234") == "10.3847/1538-4357/ac1234"
+    assert detect_identifier("https://doi.org/10.1051/0004-6361/201833051") == (
+        "doi",
+        "10.1051/0004-6361/201833051",
+    )
+    assert detect_identifier("2018A&A...616A...1G") == ("bibcode", "2018A&A...616A...1G")
+
+
+def test_manual_import_valid_identifier_not_found_and_manual_entry():
+    svc = _build_service()
+    paper = _sample_paper()
+    ads = _StubAdsService(
+        {
+            paper.bibcode.casefold(): paper,
+            "10.1051/0004-6361/201833051": paper,
+        }
+    )
+
+    # 1. Valid DOI preview + confirm save
+    preview_doi = svc.preview_manual_import(
+        LiteratureImportPreviewRequest(
+            mode="identifier", identifier="https://doi.org/10.1051/0004-6361/201833051"
+        ),
+        ads_service=ads,
+    )
+    assert preview_doi.status == "ready"
+    assert preview_doi.detected_kind == "doi"
+    assert preview_doi.candidate is not None
+    assert preview_doi.duplicate is None
+
+    receipt = svc.confirm_manual_import(
+        LiteratureImportConfirmRequest(
+            client_request_id=str(uuid4()),
+            mode="identifier",
+            import_source="manual_doi",
+            import_identifier="10.1051/0004-6361/201833051",
+            candidate=preview_doi.candidate,
+            tags=["Gaia", "DR2"],
+            note="核心基准文献",
+        ),
+        ads_service=ads,
+    )
+    assert receipt.status == "success"
+    assert receipt.added_count == 1
+    saved_item = svc.get_item(receipt.items[0].item_id)
+    assert saved_item.origin.import_source == "manual_doi"
+    assert saved_item.origin.import_identifier == "10.1051/0004-6361/201833051"
+    assert saved_item.tags == ["Gaia", "DR2"]
+    assert saved_item.note == "核心基准文献"
+
+    # Searchable via list_items
+    listed = svc.list_items(q="10.1051/0004-6361/201833051")
+    assert listed.total == 1 and listed.items[0].id == saved_item.id
+
+    # 2. Unmatched identifier offers manual fallback
+    not_found = svc.preview_manual_import(
+        LiteratureImportPreviewRequest(mode="identifier", identifier="10.9999/missing-paper"),
+        ads_service=ads,
+    )
+    assert not_found.status == "not_found"
+    assert not_found.allow_manual_fallback is True
+    assert not_found.normalized_identifier == "10.9999/missing-paper"
+
+    # 3. Manual bibliographic entry
+    manual_preview = svc.preview_manual_import(
+        LiteratureImportPreviewRequest(
+            mode="manual",
+            title="Custom Internal Cluster Survey Notes",
+            authors=["Zhang, W.", "Li, M."],
+            year=2025,
+            publication="Dali Observatory Report",
+            doi="10.9999/missing-paper",
+        )
+    )
+    assert manual_preview.status == "ready"
+    assert manual_preview.candidate is not None
+    manual_receipt = svc.confirm_manual_import(
+        LiteratureImportConfirmRequest(
+            client_request_id=str(uuid4()),
+            mode="manual",
+            import_source="manual_form",
+            import_identifier="10.9999/missing-paper",
+            candidate=manual_preview.candidate,
+            tags=["内部资料"],
+            note="手工录入笔记",
+        )
+    )
+    assert manual_receipt.added_count == 1
+    manual_item = svc.get_item(manual_receipt.items[0].item_id)
+    assert manual_item.provider == "manual"
+    assert manual_item.bibcode.startswith("MANUAL-")
+    assert manual_item.origin.import_source == "manual_form"
+    assert svc.list_items(q="Cluster Survey").total == 1
+
+
+def test_duplicate_detection_conflict_resolution_and_tag_note_preservation():
+    svc = _build_service()
+    # Seed a manual entry with DOI + tags + personal note
+    manual_preview = svc.preview_manual_import(
+        LiteratureImportPreviewRequest(
+            mode="manual",
+            title="Gaia Data Release 2 Summary (Draft)",
+            authors=["Gaia Collaboration"],
+            year=2018,
+            publication="Preprint",
+            doi="10.1051/0004-6361/201833051",
+        )
+    )
+    seed_receipt = svc.confirm_manual_import(
+        LiteratureImportConfirmRequest(
+            client_request_id=str(uuid4()),
+            mode="manual",
+            import_source="manual_form",
+            candidate=manual_preview.candidate,
+            tags=["精读", "视差零点"],
+            note="保留的个人笔记，绝对不能被覆盖",
+        )
+    )
+    existing_id = seed_receipt.items[0].item_id
+
+    # Now import matching ADS paper by bibcode -> matches by DOI and detects field conflicts
+    ads_paper = _sample_paper()
+    ads = _StubAdsService({ads_paper.bibcode.casefold(): ads_paper})
+    dup_preview = svc.preview_manual_import(
+        LiteratureImportPreviewRequest(mode="identifier", identifier="2018A&A...616A...1G"),
+        ads_service=ads,
+    )
+    assert dup_preview.duplicate is not None
+    assert dup_preview.duplicate.match_kind == "exact_doi"
+    assert dup_preview.duplicate.existing_item.id == existing_id
+    assert {c.field for c in dup_preview.duplicate.conflicts} >= {"title", "publication"}
+
+    # Exact duplicate cannot be saved as new
+    with pytest.raises(ServiceError) as exc_info:
+        svc.confirm_manual_import(
+            LiteratureImportConfirmRequest(
+                client_request_id=str(uuid4()),
+                mode="identifier",
+                import_source="manual_bibcode",
+                candidate=dup_preview.candidate,
+                duplicate_resolution="save_as_new",
+            ),
+            ads_service=ads,
+        )
+    assert exc_info.value.status_code == 409
+
+    # Skip keeps existing tags/notes untouched
+    skip_receipt = svc.confirm_manual_import(
+        LiteratureImportConfirmRequest(
+            client_request_id=str(uuid4()),
+            mode="identifier",
+            import_source="manual_bibcode",
+            candidate=dup_preview.candidate,
+            duplicate_resolution="skip",
+        ),
+        ads_service=ads,
+    )
+    assert skip_receipt.already_saved_count == 1
+    assert skip_receipt.items[0].status == "already_saved"
+
+    # Update metadata upgrades bibliographic fields while preserving original tags & note
+    update_receipt = svc.confirm_manual_import(
+        LiteratureImportConfirmRequest(
+            client_request_id=str(uuid4()),
+            mode="identifier",
+            import_source="manual_bibcode",
+            candidate=dup_preview.candidate,
+            tags=["ADS补充"],
+            note="尝试覆盖的笔记（不应生效）",
+            duplicate_resolution="update_metadata",
+            existing_item_id=existing_id,
+            expected_revision=1,
+        ),
+        ads_service=ads,
+    )
+    assert update_receipt.items[0].status == "updated"
+    updated = svc.get_item(existing_id)
+    assert updated.provider == "ADS"
+    assert updated.bibcode == "2018A&A...616A...1G"
+    assert updated.title == ads_paper.title
+    assert updated.tags == ["精读", "视差零点", "ADS补充"]
+    assert updated.note == "保留的个人笔记，绝对不能被覆盖"
+    assert updated.revision == 2
+
+    # Existing chat save_candidates flow also deduplicates against this item
+    chat_receipt = svc.store.save_candidates(
+        client_request_id=str(uuid4()),
+        scope="manual:test",
+        candidates=[(ads_paper, LiteratureSourceRef(added_via="manual"))],
+        rejected=[],
+        added_via="manual",
+        conversation_id=None,
+        turn_id=None,
+    )
+    assert chat_receipt.already_saved_count == 1
+    assert chat_receipt.items[0].item_id == existing_id

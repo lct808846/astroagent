@@ -2,6 +2,7 @@
 import { nextTick, ref, useId } from 'vue'
 import { uploadDocument } from '../api/knowledge'
 import { projectsApi } from '../api/projects'
+import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import type { Project } from '../types'
 import StatusNotice from './StatusNotice.vue'
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024
 const projectsStore = useProjects()
+const { bi } = useI18n()
 const dialogId = useId()
 
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -90,11 +92,11 @@ function addFiles(fileList: FileList | File[]) {
   for (const file of Array.from(fileList)) {
     const kind = detectKind(file.name)
     if (!kind) {
-      rejected.push(`${file.name}（仅支持 .pdf、.md、.markdown）`)
+      rejected.push(bi(`${file.name}（仅支持 .pdf、.md、.markdown）`, `${file.name} (only .pdf, .md, .markdown)`))
       continue
     }
     if (!file.size || file.size > MAX_FILE_BYTES) {
-      rejected.push(`${file.name}（需非空且不超过 20 MiB）`)
+      rejected.push(bi(`${file.name}（需非空且不超过 20 MiB）`, `${file.name} (non-empty and ≤ 20 MiB)`))
       continue
     }
     const exists = sources.value.some(
@@ -109,7 +111,7 @@ function addFiles(fileList: FileList | File[]) {
     })
   }
   if (rejected.length) {
-    fileWarning.value = `已跳过不支持或超限的文件：${rejected.join('；')}`
+    fileWarning.value = bi(`已跳过不支持或超限的文件：${rejected.join('；')}`, `Skipped unsupported or oversized files: ${rejected.join('; ')}`)
   }
 }
 
@@ -143,13 +145,13 @@ async function submit() {
   busy.value = true
   error.value = ''
   fileWarning.value = ''
-  progress.value = '正在创建科研项目…'
+  progress.value = bi('正在创建科研项目…', 'Creating research project…')
 
   let project: Project
   try {
     project = await projectsStore.create(name.value.trim(), description.value.trim())
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : '创建科研项目失败，请稍后重试。'
+    error.value = reason instanceof Error ? reason.message : bi('创建科研项目失败，请稍后重试。', 'Failed to create project. Please try again.')
     progress.value = ''
     busy.value = false
     return
@@ -163,7 +165,7 @@ async function submit() {
     const item = sources.value[index]!
     item.status = 'uploading'
     item.error = undefined
-    progress.value = `正在上传并解析参考来源 (${index + 1}/${sources.value.length})：${item.file.name}…`
+    progress.value = bi(`正在上传并解析参考来源 (${index + 1}/${sources.value.length})：${item.file.name}…`, `Uploading & parsing source (${index + 1}/${sources.value.length}): ${item.file.name}…`)
     try {
       if (index > 0) {
         const latest = await projectsApi.detail(project.id)
@@ -181,12 +183,12 @@ async function submit() {
         readyCount++
       } else {
         item.status = 'failed'
-        item.error = result.operation.message || '未能提取可检索文本（可能为扫描件）。'
+        item.error = result.operation.message || bi('未能提取可检索文本（可能为扫描件）。', 'No searchable text extracted (may be scanned PDF).')
         failedCount++
       }
     } catch (reason) {
       item.status = 'failed'
-      item.error = reason instanceof Error ? reason.message : '上传或解析失败。'
+      item.error = reason instanceof Error ? reason.message : bi('上传或解析失败。', 'Upload or parsing failed.')
       failedCount++
     }
   }
@@ -199,7 +201,10 @@ async function submit() {
   if (failedCount > 0) {
     createdProject.value = project
     uploadedReady.value = readyCount
-    error.value = `科研项目「${project.name}」已创建（${readyCount}/${sources.value.length} 份来源就绪），部分文件未能解析，你仍可先进入项目或在知识库中补充。`
+    error.value = bi(
+      `科研项目「${project.name}」已创建（${readyCount}/${sources.value.length} 份来源就绪），部分文件未能解析，你仍可先进入项目或在项目面板中添加其他文献。`,
+      `Project "${project.name}" created (${readyCount}/${sources.value.length} ready). Some files failed to parse; you can add more sources in the project panel.`,
+    )
     return
   }
 
@@ -219,13 +224,13 @@ defineExpose({ open, close })
   >
     <div class="dialog-header">
       <div class="dialog-header-copy">
-        <h2 :id="`${dialogId}-title`">新建科研项目</h2>
-        <p class="dialog-subtitle">按课题组织关联会话、参考来源文献、科研流程与实验记录。</p>
+        <h2 :id="`${dialogId}-title`">{{ bi('新建科研项目', 'New Research Project') }}</h2>
+        <p class="dialog-subtitle">{{ bi('按课题组织关联会话、参考文献与实验记录。', 'Organize chats, reference literature, and experiments by topic.') }}</p>
       </div>
       <button
         type="button"
         class="dialog-close"
-        aria-label="关闭"
+        :aria-label="bi('关闭', 'Close')"
         :disabled="busy"
         @click="close"
       >
@@ -236,36 +241,36 @@ defineExpose({ open, close })
     <form class="create-project-form" @submit.prevent="submit">
       <div class="create-project-body">
         <div class="dialog-field">
-          <label :for="`${dialogId}-name`">项目名称 <span class="required-mark" aria-hidden="true">*</span></label>
+          <label :for="`${dialogId}-name`">{{ bi('项目名称', 'Project Name') }} <span class="required-mark" aria-hidden="true">*</span></label>
           <input
             :id="`${dialogId}-name`"
             ref="nameInput"
             v-model="name"
             maxlength="100"
             required
-            placeholder="例如：M45 双星团成员筛选"
+            :placeholder="bi('例如：M45 双星团成员筛选', 'e.g., M45 Cluster Membership')"
             :disabled="busy || !!createdProject"
           >
         </div>
 
         <div class="dialog-field">
-          <label :for="`${dialogId}-description`">项目指令与说明 <span class="field-optional">可选</span></label>
+          <label :for="`${dialogId}-description`">{{ bi('项目指令与说明', 'Instructions & Notes') }} <span class="field-optional">{{ bi('可选', 'Optional') }}</span></label>
           <textarea
             :id="`${dialogId}-description`"
             v-model="description"
             maxlength="2000"
             rows="3"
-            placeholder="写明课题目标、目标天体、筛选口径或回答侧重；项目内所有对话将自动携带此指令…"
+            :placeholder="bi('写明课题目标、目标天体、筛选口径或回答侧重；项目内所有对话将自动携带此指令…', 'Specify targets, selection cuts, or output preferences; included in every chat in this project…')"
             :disabled="busy || !!createdProject"
           />
         </div>
 
         <div class="dialog-field">
           <div class="source-field-heading">
-            <label :for="`${dialogId}-files`">参考来源 <span class="field-optional">可选</span></label>
-            <span class="source-field-meta">PDF / Markdown · 单文件 ≤ 20 MiB</span>
+            <label :for="`${dialogId}-files`">{{ bi('参考来源', 'Knowledge Sources') }} <span class="field-optional">{{ bi('可选', 'Optional') }}</span></label>
+            <span class="source-field-meta">{{ bi('PDF / Markdown · 单文件 ≤ 20 MiB', 'PDF / Markdown · ≤ 20 MiB per file') }}</span>
           </div>
-          <p class="source-field-hint">上传的文献与课题笔记将保存在本项目知识库中，项目内对话回答时会自动参考这些来源。</p>
+          <p class="source-field-hint">{{ bi('上传的文献与课题笔记将保存在本项目知识库中，项目内对话回答时会自动参考这些来源。', 'Uploaded papers and notes are saved in the project knowledge base for project chats.') }}</p>
 
           <div
             v-if="!createdProject"
@@ -273,7 +278,7 @@ defineExpose({ open, close })
             :class="{ 'is-dragging': dragging, 'is-disabled': busy }"
             role="button"
             tabindex="0"
-            aria-label="选择或拖放参考来源文件"
+            :aria-label="bi('选择或拖放参考来源文件', 'Select or drop reference files')"
             @click="!busy && fileInput?.click()"
             @keydown.enter.prevent="!busy && fileInput?.click()"
             @keydown.space.prevent="!busy && fileInput?.click()"
@@ -286,8 +291,8 @@ defineExpose({ open, close })
               <path d="M12 15V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
             </svg>
             <div class="source-dropzone-text">
-              <b>点击添加来源文件，或拖放到此处</b>
-              <span>支持一次添加多份 .pdf、.md、.markdown 文件，创建后自动本地解析</span>
+              <b>{{ bi('点击添加来源文件，或拖放到此处', 'Click to select files, or drag and drop') }}</b>
+              <span>{{ bi('支持一次添加多份 .pdf、.md、.markdown 文件，创建后自动本地解析', 'Multiple .pdf, .md, .markdown files supported; parsed locally on creation') }}</span>
             </div>
             <input
               :id="`${dialogId}-files`"
@@ -303,23 +308,23 @@ defineExpose({ open, close })
 
           <p v-if="fileWarning" class="notice warning source-warning" role="status">{{ fileWarning }}</p>
 
-          <ul v-if="sources.length" class="source-queue" aria-label="已选参考来源">
+          <ul v-if="sources.length" class="source-queue" :aria-label="bi('已选参考来源', 'Selected sources')">
             <li v-for="item in sources" :key="item.id" class="source-queue-item" :class="`is-${item.status}`">
               <span class="source-kind-badge">{{ item.kind }}</span>
               <div class="source-queue-meta">
                 <b :title="item.file.name">{{ item.file.name }}</b>
                 <small>
                   {{ formatSize(item.file.size) }}
-                  <template v-if="item.status === 'uploading'"> · 正在本地解析…</template>
-                  <template v-else-if="item.status === 'ready'"> · 解析就绪</template>
-                  <template v-else-if="item.status === 'failed'"> · {{ item.error || '解析未完成' }}</template>
+                  <template v-if="item.status === 'uploading'"> · {{ bi('正在本地解析…', 'Parsing locally…') }}</template>
+                  <template v-else-if="item.status === 'ready'"> · {{ bi('解析就绪', 'Ready') }}</template>
+                  <template v-else-if="item.status === 'failed'"> · {{ item.error || bi('解析未完成', 'Parse incomplete') }}</template>
                 </small>
               </div>
               <button
                 v-if="!busy && !createdProject"
                 type="button"
                 class="source-remove-btn"
-                :aria-label="`移除 ${item.file.name}`"
+                :aria-label="bi(`移除 ${item.file.name}`, `Remove ${item.file.name}`)"
                 @click="removeSource(item.id)"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
@@ -330,22 +335,22 @@ defineExpose({ open, close })
 
         <label v-if="!createdProject" class="dialog-check-row">
           <input v-model="startChat" type="checkbox" :disabled="busy">
-          <span>创建后立即在项目中新建对话</span>
+          <span>{{ bi('创建后立即在项目中新建对话', 'Open a new chat in this project immediately') }}</span>
         </label>
 
         <p v-if="progress" class="processing" role="status">{{ progress }}</p>
-        <StatusNotice v-if="error" title="项目创建未完成" :message="error" @dismiss="error = ''" />
+        <StatusNotice v-if="error" :title="bi('项目创建未完成', 'Project Creation Incomplete')" :message="error" @dismiss="error = ''" />
       </div>
 
       <div class="project-actions dialog-footer">
         <template v-if="createdProject">
-          <button type="button" @click="finishCreated(false)">进入项目空间</button>
-          <button type="button" class="button-primary" @click="finishCreated(true)">在项目中新建对话</button>
+          <button type="button" @click="finishCreated(false)">{{ bi('进入项目空间', 'Open Project') }}</button>
+          <button type="button" class="button-primary" @click="finishCreated(true)">{{ bi('在项目中新建对话', 'New Chat in Project') }}</button>
         </template>
         <template v-else>
-          <button type="button" :disabled="busy" @click="close">取消</button>
+          <button type="button" :disabled="busy" @click="close">{{ bi('取消', 'Cancel') }}</button>
           <button type="submit" class="button-primary" :disabled="busy || !name.trim()">
-            {{ busy ? '正在创建…' : sources.length ? `创建并解析 ${sources.length} 份来源` : '创建科研项目' }}
+            {{ busy ? bi('正在创建…', 'Creating…') : sources.length ? bi(`创建并解析 ${sources.length} 份来源`, `Create & Parse ${sources.length} Source(s)`) : bi('创建科研项目', 'Create Project') }}
           </button>
         </template>
       </div>

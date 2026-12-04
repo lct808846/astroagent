@@ -2,23 +2,25 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { identityUser, logout } from '../identity-state'
+import { useI18n } from '../stores/locale'
 import StatusNotice from './StatusNotice.vue'
 
 const emit = defineEmits<{ navigate: [] }>()
 const route = useRoute()
+const { bi } = useI18n()
 const root = ref<HTMLElement | null>(null)
 const userMenuOpen = ref(false)
 const userMenuTrigger = ref<HTMLButtonElement | null>(null)
 const userMenuRef = ref<HTMLElement | null>(null)
 const error = ref('')
-const displayName = computed(() => identityUser.value?.username?.trim() || identityUser.value?.email?.split('@')[0] || '科研用户')
+const displayName = computed(() => identityUser.value?.username?.trim() || identityUser.value?.email?.split('@')[0] || bi('科研用户', 'Researcher'))
 const avatarText = computed(() => (displayName.value.slice(0, 2) || 'AA').toUpperCase())
 const failedAvatarUrl = ref('')
 const avatarUrl = computed(() => {
   const url = identityUser.value?.avatar_url || ''
   return url === failedAvatarUrl.value ? '' : url
 })
-const userRoleLabel = computed(() => identityUser.value?.admin ? '管理员' : '科研工作台')
+const userRoleLabel = computed(() => identityUser.value?.admin ? bi('管理员', 'Administrator') : bi('科研工作台', 'Research Workbench'))
 
 function positionMenu() {
   const popup = userMenuRef.value, trigger = userMenuTrigger.value
@@ -82,7 +84,7 @@ function followLink() {
 async function signOut() {
   closeMenu(true)
   try { await logout() }
-  catch (failure) { error.value = failure instanceof Error ? failure.message : '退出登录失败，请重试。' }
+  catch (failure) { error.value = failure instanceof Error ? failure.message : bi('退出登录失败，请重试。', 'Sign out failed. Please retry.') }
 }
 
 watch(() => route.fullPath, () => closeMenu())
@@ -101,7 +103,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="root" class="sidebar-user-wrap" @keydown.esc="escapeMenu">
-    <div v-if="userMenuOpen" ref="userMenuRef" class="sidebar-user-menu" popover="manual" role="menu" aria-label="账号菜单" @keydown="navigateMenu">
+    <div v-if="userMenuOpen" ref="userMenuRef" class="sidebar-user-menu" popover="manual" role="menu" :aria-label="bi('账号菜单', 'Account menu')" @keydown="navigateMenu">
       <div class="sidebar-user-menu-header">
         <span class="sidebar-user-avatar is-sm" aria-hidden="true">
           <img
@@ -119,22 +121,26 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="sidebar-user-menu-divider"></div>
+      <RouterLink role="menuitem" to="/" @click="followLink">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z" /></svg>
+        <span>{{ bi('网站首页', 'Homepage') }}</span>
+      </RouterLink>
       <RouterLink role="menuitem" to="/profile" @click="followLink">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="9.5" r="2.75" /><path d="M6.8 18.8a6 6 0 0 1 10.4 0" /></svg>
-        <span>个人资料</span>
+        <span>{{ bi('个人资料', 'Profile') }}</span>
       </RouterLink>
       <RouterLink role="menuitem" to="/settings" @click="followLink">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></svg>
-        <span>设置</span>
+        <span>{{ bi('设置', 'Settings') }}</span>
       </RouterLink>
       <RouterLink role="menuitem" to="/feedback" @click="followLink">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" /><path d="M8 9h8m-8 4h5" /></svg>
-        <span>帮助与反馈</span>
+        <span>{{ bi('帮助与反馈', 'Help & Feedback') }}</span>
       </RouterLink>
       <div class="sidebar-user-menu-divider"></div>
       <button type="button" role="menuitem" class="danger" @click="signOut">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
-        <span>退出登录</span>
+        <span>{{ bi('退出登录', 'Sign Out') }}</span>
       </button>
     </div>
     <button
@@ -161,7 +167,7 @@ onBeforeUnmount(() => {
         <small class="sidebar-user-role">{{ userRoleLabel }}</small>
       </span>
     </button>
-    <StatusNotice v-if="error" title="账号操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('账号操作未完成', 'Account Action Failed')" :message="error" @dismiss="error = ''" />
   </div>
 </template>
 

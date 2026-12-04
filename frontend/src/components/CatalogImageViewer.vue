@@ -2,7 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, ImageColormap, ImageInterval, ImageStretch } from '../api/catalogs'
+import { useI18n } from '../stores/locale'
 import UiSelect from './UiSelect.vue'
+
+const { bi } = useI18n()
 
 const props = defineProps<{ detail: CatalogDetail }>()
 const emit = defineEmits<{ error: [unknown]; notice: [string] }>()
@@ -20,24 +23,24 @@ const loadError = ref('')
 const busy = ref(false)
 const headerFilter = ref('')
 
-const intervalOptions: readonly { value: ImageInterval; label: string }[] = [
-  { value: 'zscale', label: 'ZScale 自动' },
-  { value: 'p995', label: '99.5% 分位' },
-  { value: 'p99', label: '99% 分位' },
-  { value: 'minmax', label: '全范围 MinMax' },
-]
-const stretchOptions: readonly { value: ImageStretch; label: string }[] = [
-  { value: 'asinh', label: 'Asinh 双曲正弦' },
-  { value: 'log', label: 'Log 对数' },
-  { value: 'linear', label: 'Linear 线性' },
-  { value: 'sqrt', label: 'Sqrt 平方根' },
-]
-const cmapOptions: readonly { value: ImageColormap; label: string }[] = [
-  { value: 'gray', label: '经典灰度' },
+const intervalOptions = computed<{ value: ImageInterval; label: string }[]>(() => [
+  { value: 'zscale', label: bi('ZScale 自动', 'ZScale Auto') },
+  { value: 'p995', label: bi('99.5% 分位', '99.5th Percentile') },
+  { value: 'p99', label: bi('99% 分位', '99th Percentile') },
+  { value: 'minmax', label: bi('全范围 MinMax', 'MinMax Full Range') },
+])
+const stretchOptions = computed<{ value: ImageStretch; label: string }[]>(() => [
+  { value: 'asinh', label: bi('Asinh 双曲正弦', 'Asinh') },
+  { value: 'log', label: bi('Log 对数', 'Log') },
+  { value: 'linear', label: bi('Linear 线性', 'Linear') },
+  { value: 'sqrt', label: bi('Sqrt 平方根', 'Sqrt') },
+])
+const cmapOptions = computed<{ value: ImageColormap; label: string }[]>(() => [
+  { value: 'gray', label: bi('经典灰度', 'Grayscale') },
   { value: 'viridis', label: 'Viridis' },
   { value: 'magma', label: 'Magma' },
   { value: 'inferno', label: 'Inferno' },
-]
+])
 
 const imageMeta = computed(() => props.detail.data.image_meta || {})
 const imageStats = computed(() => {
@@ -80,7 +83,7 @@ function onImageLoad() {
 
 function onImageError() {
   loading.value = false
-  loadError.value = 'FITS 图像预览渲染失败。'
+  loadError.value = bi('FITS 图像预览渲染失败。', 'Failed to render FITS image preview.')
   emit('error', new Error(loadError.value))
 }
 
@@ -134,38 +137,38 @@ async function downloadOriginal() {
   <section class="ui-card catalog-card" :aria-busy="loading || busy">
     <div class="catalog-heading">
       <div>
-        <h2>FITS 图像在线查看器</h2>
-        <p class="catalog-section-sub">支持实时调整动态范围、非线形拉伸与伪彩色；以标准天文北向上（North-up）方向渲染。</p>
+        <h2>{{ bi('FITS 图像在线查看器', 'Interactive FITS Image Viewer') }}</h2>
+        <p class="catalog-section-sub">{{ bi('支持实时调整动态范围、非线形拉伸与伪彩色；以标准天文北向上（North-up）方向渲染。', 'Adjust dynamic interval, non-linear stretch, and colormap in real time; rendered North-up.') }}</p>
       </div>
       <div class="catalog-actions">
         <button v-if="detail.entry.policy.allow_download" type="button" class="button-secondary catalog-mini-btn" :disabled="busy" @click="downloadOriginal">
-          下载原始 FITS
+          {{ bi('下载原始 FITS', 'Download Raw FITS') }}
         </button>
       </div>
     </div>
 
     <div class="catalog-image-toolbar">
       <label class="catalog-image-control">
-        <span>动态区间</span>
-        <UiSelect v-model="interval" :options="intervalOptions" variant="compact" aria-label="动态区间" />
+        <span>{{ bi('动态区间', 'Interval') }}</span>
+        <UiSelect v-model="interval" :options="intervalOptions" variant="compact" :aria-label="bi('动态区间', 'Interval')" />
       </label>
       <label class="catalog-image-control">
-        <span>拉伸函数</span>
-        <UiSelect v-model="stretch" :options="stretchOptions" variant="compact" aria-label="拉伸函数" />
+        <span>{{ bi('拉伸函数', 'Stretch') }}</span>
+        <UiSelect v-model="stretch" :options="stretchOptions" variant="compact" :aria-label="bi('拉伸函数', 'Stretch')" />
       </label>
       <label class="catalog-image-control">
-        <span>伪彩色表</span>
-        <UiSelect v-model="cmap" :options="cmapOptions" variant="compact" aria-label="伪彩色表" />
+        <span>{{ bi('伪彩色表', 'Colormap') }}</span>
+        <UiSelect v-model="cmap" :options="cmapOptions" variant="compact" :aria-label="bi('伪彩色表', 'Colormap')" />
       </label>
       <label class="catalog-check-chip">
         <input v-model="invert" type="checkbox" />
-        <span>反色显示</span>
+        <span>{{ bi('反色显示', 'Invert') }}</span>
       </label>
-      <div class="catalog-zoom-group" aria-label="图像缩放控制">
+      <div class="catalog-zoom-group" :aria-label="bi('图像缩放控制', 'Image zoom controls')">
         <button type="button" class="button-secondary catalog-mini-btn" @click="adjustZoom(-0.25)">−</button>
         <span class="ui-pill ui-pill-mono">{{ Math.round(zoom * 100) }}%</span>
         <button type="button" class="button-secondary catalog-mini-btn" @click="adjustZoom(0.25)">+</button>
-        <button type="button" class="button-secondary catalog-mini-btn" @click="resetView">适应画布</button>
+        <button type="button" class="button-secondary catalog-mini-btn" @click="resetView">{{ bi('适应画布', 'Fit Canvas') }}</button>
       </div>
     </div>
 
@@ -181,14 +184,14 @@ async function downloadOriginal() {
     >
       <img
         :src="previewUrl"
-        :alt="`${detail.entry.name} FITS 预览图像`"
+        :alt="`${detail.entry.name} ${bi('FITS 预览图像', 'FITS preview image')}`"
         class="catalog-image-canvas"
         draggable="false"
         :style="{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
         @load="onImageLoad"
         @error="onImageError"
       />
-      <div v-if="loading" class="catalog-image-loading">正在渲染图像…</div>
+      <div v-if="loading" class="catalog-image-loading">{{ bi('正在渲染图像…', 'Rendering image…') }}</div>
       <p v-else-if="loadError" class="ui-empty-inline">{{ loadError }}</p>
     </div>
 
@@ -197,31 +200,31 @@ async function downloadOriginal() {
         {{ imageMeta.width }} × {{ imageMeta.height }} px
       </span>
       <span v-if="imageMeta.pixel_scale_arcsec" class="ui-pill ui-pill-mono">
-        像元尺度 {{ imageMeta.pixel_scale_arcsec }}″/px
+        {{ bi('像元尺度', 'Pixel Scale') }} {{ imageMeta.pixel_scale_arcsec }}″/px
       </span>
       <span v-if="imageMeta.fov_width_deg && imageMeta.fov_height_deg" class="ui-pill ui-pill-neutral">
-        视场 {{ (Number(imageMeta.fov_width_deg) * 60).toFixed(2) }}′ × {{ (Number(imageMeta.fov_height_deg) * 60).toFixed(2) }}′
+        {{ bi('视场', 'FOV') }} {{ (Number(imageMeta.fov_width_deg) * 60).toFixed(2) }}′ × {{ (Number(imageMeta.fov_height_deg) * 60).toFixed(2) }}′
       </span>
-      <span v-if="imageMeta.filter_name" class="ui-pill ui-pill-accent">滤光片 {{ imageMeta.filter_name }}</span>
+      <span v-if="imageMeta.filter_name" class="ui-pill ui-pill-accent">{{ bi('滤光片', 'Filter') }} {{ imageMeta.filter_name }}</span>
       <span v-if="imageMeta.exptime !== undefined && imageMeta.exptime !== null" class="ui-pill ui-pill-neutral">
-        曝光 {{ imageMeta.exptime }} s
+        {{ bi('曝光', 'Exp') }} {{ imageMeta.exptime }} s
       </span>
       <span v-if="imageStats" class="ui-pill ui-pill-neutral">
-        中位像元值 {{ imageStats.median }} · 范围 [{{ imageStats.min }}, {{ imageStats.max }}]
+        {{ bi(`中位像元值 ${imageStats.median} · 范围 [${imageStats.min}, ${imageStats.max}]`, `Median ${imageStats.median} · Range [${imageStats.min}, ${imageStats.max}]`) }}
       </span>
     </div>
 
     <details v-if="filteredHeaders.length || headerFilter" class="catalog-disclosure">
-      <summary>FITS Header 元数据关键字（{{ (detail.data.header_cards || []).length }} 项）</summary>
+      <summary>{{ bi(`FITS Header 元数据关键字（${(detail.data.header_cards || []).length} 项）`, `FITS Header Keywords (${(detail.data.header_cards || []).length})`) }}</summary>
       <div class="catalog-disclosure-body">
-        <input v-model="headerFilter" type="search" placeholder="筛选 Header 关键字或值…" class="catalog-header-filter" />
+        <input v-model="headerFilter" type="search" :placeholder="bi('筛选 Header 关键字或值…', 'Filter header keyword or value…')" class="catalog-header-filter" />
         <div class="catalog-table-wrap">
           <table class="catalog-data-table">
             <thead>
               <tr>
-                <th scope="col">关键字</th>
-                <th scope="col">值</th>
-                <th scope="col">说明</th>
+                <th scope="col">{{ bi('关键字', 'Keyword') }}</th>
+                <th scope="col">{{ bi('值', 'Value') }}</th>
+                <th scope="col">{{ bi('说明', 'Comment') }}</th>
               </tr>
             </thead>
             <tbody>

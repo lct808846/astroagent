@@ -1,6 +1,7 @@
 <script setup lang="ts" generic="T extends string | number">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from '../stores/locale'
 
 export interface UiSelectOption<V extends string | number = string | number> {
   value: V
@@ -23,7 +24,7 @@ const props = withDefaults(
   {
     id: undefined,
     ariaLabel: undefined,
-    placeholder: '请选择…',
+    placeholder: '',
     prefix: '',
     disabled: false,
     variant: 'default',
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   change: [value: T]
 }>()
 
+const { bi } = useI18n()
 const route = useRoute()
 const generatedId = useId()
 const listId = `ui-select-list-${generatedId}`
@@ -58,7 +60,7 @@ const selectedOption = computed(() =>
 )
 
 const displayLabel = computed(() =>
-  selectedOption.value ? selectedOption.value.label : props.placeholder,
+  selectedOption.value ? selectedOption.value.label : (props.placeholder || bi('请选择…', 'Select…')),
 )
 
 function position() {

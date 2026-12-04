@@ -11,7 +11,6 @@ import pytest
 from PIL import Image
 from test_identity_postgres import (
     ORIGIN,
-    PASSWORD,
     account,
     post,
     seed_invite,
@@ -44,7 +43,7 @@ def _submit(client, request_id=None, attachment=None):
 
 def test_feedback_privacy_admin_reply_and_notification(identity_client, monkeypatch):
     admin = identity_client
-    recovery = synthetic_admin(admin)
+    synthetic_admin(admin)
     with closing(admin.fresh()) as reporter, closing(admin.fresh()) as other:
         reporter.store = other.store = admin.store
         account(reporter, "reporter@example.org")
@@ -83,13 +82,7 @@ def test_feedback_privacy_admin_reply_and_notification(identity_client, monkeypa
                 "UPDATE public.auth_sessions SET reauth_at=now()-interval '6 minutes' "
                 "WHERE user_id IN (SELECT id FROM public.auth_users WHERE admin)"
             )
-        assert post(admin, manage, body, "PATCH").status_code == 403
-        assert (
-            post(
-                admin, "auth/reauthenticate", {"password": PASSWORD, "code": recovery[0]}
-            ).status_code
-            == 200
-        )
+        assert post(other, manage, body, "PATCH").status_code == 403
         result = post(admin, manage, body, "PATCH")
         assert result.status_code == 200, result.text
         assert post(admin, manage, body, "PATCH").status_code == 200

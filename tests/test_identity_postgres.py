@@ -5,7 +5,7 @@ import math
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -113,7 +113,7 @@ def seed_invite(client, code=None, *, max_uses=None, expires_at=None):
     return display
 
 
-def account(client, email="observer@example.org", *, login=True):
+def account(client, email="observer@example.org", *, login=True, approved=True):
     invite = seed_invite(client, max_uses=1)
     response = post(
         client,
@@ -129,6 +129,18 @@ def account(client, email="observer@example.org", *, login=True):
         post(client, "auth/activate/complete", {"token": setup, "password": PASSWORD}).status_code
         == 200
     )
+    if approved:
+        with client.store.connect() as db:
+            row = db.execute(
+                "UPDATE public.auth_users SET active=true, approval_status='approved' "
+                "WHERE email_key=%s RETURNING id",
+                (email,),
+            ).fetchone()
+            db.execute(
+                "UPDATE public.auth_registration_applications SET status='approved', "
+                "reviewed_at=now() WHERE user_id=%s",
+                (row["id"],),
+            )
     if login:
         response = post(client, "auth/login", {"email": email, "password": PASSWORD})
         assert response.status_code == 200, response.text
@@ -140,33 +152,23 @@ def synthetic_admin(client):
     account(client)
     with client.store.connect() as db:
         db.execute("UPDATE public.auth_users SET admin=true")
-    enrollment = post(client, "auth/totp/enroll", {"password": PASSWORD})
+    enrollment = post(client, "auth/totp/enroll", {})
     code = otp(enrollment.json()["secret"], int(time.time()) // 30)
     response = post(client, "auth/totp/confirm", {"code": code})
     assert response.status_code == 200, response.text
     return response.json()["recovery_codes"]
 
 
-def test_disable_mfa_clears_secrets_revokes_sessions_and_requires_proof(identity_client):
+def test_disable_mfa_clears_secrets_and_revokes_sessions(identity_client):
     client = identity_client
     account(client)
-    enrollment = post(client, "auth/totp/enroll", {"password": PASSWORD})
+    enrollment = post(client, "auth/totp/enroll", {})
     code = otp(enrollment.json()["secret"], int(time.time()) // 30)
     confirmed = post(client, "auth/totp/confirm", {"code": code})
     assert confirmed.status_code == 200, confirmed.text
-    recovery = confirmed.json()["recovery_codes"]
     cookie = client.cookies.get("astroagent_session")
-    assert (
-        post(
-            client, "auth/totp/disable", {"password": "wrong-password", "code": recovery[0]}
-        ).status_code
-        == 403
-    )
-    assert (
-        post(client, "auth/totp/disable", {"password": PASSWORD, "code": "invalid"}).status_code
-        == 403
-    )
-    response = post(client, "auth/totp/disable", {"password": PASSWORD, "code": recovery[0]})
+    assert client.post("/api/v1/auth/totp/disable", json={}).status_code == 403
+    response = post(client, "auth/totp/disable", {})
     assert response.status_code == 200, response.text
     assert client.store.authenticate(cookie) is None
     assert client.get("/api/v1/auth/session").status_code == 401
@@ -194,8 +196,8 @@ def test_disable_mfa_clears_secrets_revokes_sessions_and_requires_proof(identity
 
 def test_admin_can_disable_optional_mfa_and_keep_admin_access(identity_client):
     client = identity_client
-    recovery = synthetic_admin(client)
-    response = post(client, "auth/totp/disable", {"password": PASSWORD, "code": recovery[0]})
+    synthetic_admin(client)
+    response = post(client, "auth/totp/disable", {})
     assert response.status_code == 200, response.text
     assert client.get("/api/v1/auth/session").status_code == 401
     relogin = post(client, "auth/login", {"email": "observer@example.org", "password": PASSWORD})
@@ -203,6 +205,25 @@ def test_admin_can_disable_optional_mfa_and_keep_admin_access(identity_client):
     session = client.get("/api/v1/auth/session").json()["user"]
     assert session["admin"] is True and session["totp_enabled"] is False
     assert client.get("/api/v1/admin/overview").status_code == 200
+
+
+def test_self_deletion_confirms_email_and_preserves_other_tenants(identity_client):
+    client = identity_client
+    email = "observer@example.org"
+    account(client, email)
+    other = client.fresh()
+    other.store = client.store
+    account(other, "second@example.org")
+    conversation = post(client, "conversations", {"title": "Synthetic owner conversation"})
+    assert conversation.status_code == 201
+    wrong = post(client, "auth/delete-account", {"confirm_email": "second@example.org"})
+    assert wrong.status_code == 400 and wrong.json()["error"]["code"] == "confirm_email_mismatch"
+    assert client.get("/api/v1/conversations").status_code == 200
+
+    deleted = post(client, "auth/delete-account", {"confirm_email": email})
+    assert deleted.status_code == 200, deleted.text
+    assert client.get("/api/v1/auth/session").status_code == 401
+    assert other.get("/api/v1/auth/session").status_code == 200
 
 
 def test_provider_admin_boundary_encryption_revision_and_secret_retention(identity_client):
@@ -262,8 +283,7 @@ def test_provider_admin_boundary_encryption_revision_and_secret_retention(identi
     removed = post(client, path + "/synthetic", {"revision": response.json()["revision"]}, "DELETE")
     assert removed.status_code == 200, removed.text
     assert chosen not in {m["id"] for m in client.get("/api/v1/models").json()["models"]}
-    # Model configuration intentionally needs MFA, while account administration keeps recent proof.
-    assert post(client, "admin/mail/" + str(uuid4()) + "/retry", {}).status_code == 403
+    assert post(client, "admin/mail/" + str(uuid4()) + "/retry", {}).status_code == 409
 
 
 def test_provider_validation_redacts_key_and_blocks_internal_directory(
@@ -291,7 +311,6 @@ def test_provider_validation_redacts_key_and_blocks_internal_directory(
     response = post(client, "admin/model-providers/discover", body)
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "provider_address_invalid"
-    # No CSRF bypass is introduced by the model-settings recent-proof exception.
     assert client.put("/api/v1/admin/model-providers", json=body).status_code == 403
 
 
@@ -312,7 +331,7 @@ def test_password_precedes_mfa_challenge(identity_client):
     assert client.get("/api/v1/auth/session").status_code == 401
 
 
-def test_session_revocation_is_owned_requires_proof_and_protects_current(identity_client):
+def test_session_revocation_is_owned_and_protects_current(identity_client):
     client = identity_client
     account(client)
     original = client.cookies.get("astroagent_session")
@@ -334,9 +353,7 @@ def test_session_revocation_is_owned_requires_proof_and_protects_current(identit
     sessions = client.get("/api/v1/auth/sessions").json()
     current = next(s for s in sessions if s["current"])
     target = next(s for s in sessions if not s["current"])
-    body = {"session_id": target["id"], "password": "wrong-password"}
-    assert post(client, "auth/sessions/revoke", body).status_code == 403
-    body["password"] = PASSWORD
+    body = {"session_id": target["id"]}
     assert (
         post(client, "auth/sessions/revoke", {**body, "session_id": current["id"]}).status_code
         == 409
@@ -393,10 +410,19 @@ def test_registration_scanner_replay_and_cookie_policy(identity_client):
     assert mail_token(client, email) == token
     setup = post(client, "auth/activate/confirm", {"token": token}).json()["setup_token"]
     assert post(client, "auth/activate/confirm", {"token": token}).status_code == 422
-    assert (
-        post(client, "auth/activate/complete", {"token": setup, "password": PASSWORD}).status_code
-        == 200
-    )
+    complete = post(client, "auth/activate/complete", {"token": setup, "password": PASSWORD})
+    assert complete.status_code == 200
+    assert complete.json()["approval_status"] == "pending_review"
+    with client.store.connect() as db:
+        row = db.execute(
+            "SELECT active, approval_status FROM public.auth_users WHERE email_key=%s", (email,)
+        ).fetchone()
+        assert not row["active"] and row["approval_status"] == "pending_review"
+        db.execute(
+            "UPDATE public.auth_users SET active=true, approval_status='approved' "
+            "WHERE email_key=%s",
+            (email,),
+        )
     assert (
         post(client, "auth/activate/complete", {"token": setup, "password": PASSWORD}).status_code
         == 422
@@ -663,7 +689,7 @@ def test_concurrent_email_confirmation_is_one_use(identity_client):
     assert sorted(results) == [200, 422]
 
 
-def test_admin_optional_totp_recent_proof_and_one_use_recovery(identity_client):
+def test_admin_optional_totp_and_one_use_recovery(identity_client):
     client = identity_client
     account(client)
     assert client.get("/api/v1/admin/overview").status_code == 403
@@ -673,8 +699,7 @@ def test_admin_optional_totp_recent_proof_and_one_use_recovery(identity_client):
         db.execute("UPDATE public.auth_users SET admin=true WHERE id=%s", (user["id"],))
     assert client.get("/api/v1/conversations").status_code == 200
     assert client.get("/api/v1/admin/overview").status_code == 200
-    assert post(client, "auth/reauthenticate", {"password": PASSWORD}).status_code == 200
-    enrollment = post(client, "auth/totp/enroll", {"password": PASSWORD})
+    enrollment = post(client, "auth/totp/enroll", {})
     assert enrollment.status_code == 200, enrollment.text
     code = otp(enrollment.json()["secret"], int(time.time()) // 30)
     confirmation = post(client, "auth/totp/confirm", {"code": code})
@@ -682,17 +707,11 @@ def test_admin_optional_totp_recent_proof_and_one_use_recovery(identity_client):
     recovery = confirmation.json()["recovery_codes"]
     assert len(recovery) == 10 and len(set(recovery)) == 10
     assert client.get("/api/v1/admin/overview").status_code == 200
-    assert (
-        post(client, "auth/reauthenticate", {"password": PASSWORD, "code": code}).status_code == 403
-    )
-    assert (
-        post(client, "auth/reauthenticate", {"password": PASSWORD, "code": recovery[0]}).status_code
-        == 200
-    )
-    assert (
-        post(client, "auth/reauthenticate", {"password": PASSWORD, "code": recovery[0]}).status_code
-        == 403
-    )
+    login = {"email": "observer@example.org", "password": PASSWORD, "code": recovery[0]}
+    with closing(client.fresh()) as verified:
+        assert post(verified, "auth/login", login).status_code == 200
+    with closing(client.fresh()) as replay:
+        assert post(replay, "auth/login", login).status_code == 401
     response = post(
         client,
         "admin/users/" + user["id"],
@@ -707,7 +726,7 @@ def test_admin_optional_totp_recent_proof_and_one_use_recovery(identity_client):
         db.execute("UPDATE public.auth_sessions SET reauth_at=now()-interval '6 minutes'")
         stored = db.execute("SELECT hash FROM public.auth_recovery").fetchall()
         assert not any(value in str(stored) for value in recovery)
-    assert post(client, "admin/mail/" + str(uuid4()) + "/retry", {}).status_code == 403
+    assert post(client, "admin/mail/" + str(uuid4()) + "/retry", {}).status_code == 409
 
 
 def test_offline_maintenance_refuses_running_backend(identity_client, monkeypatch):
@@ -1013,7 +1032,7 @@ def test_existing_browser_session_survives_network_change_and_new_login(identity
 def test_enrollment_uri_roundtrip_matches_returned_secret(identity_client):
     client = identity_client
     account(client)
-    response = post(client, "auth/totp/enroll", {"password": PASSWORD})
+    response = post(client, "auth/totp/enroll", {})
     assert response.status_code == 200, response.text
     value = response.json()
     uri = urlsplit(value["otpauth_uri"])
@@ -1126,7 +1145,7 @@ def test_multidevice_details_anomaly_email_non_revoking_and_revoke_others(identi
         assert "new_device" in mobile_item["anomaly_reasons"]
         assert "iPhone" in mobile_item["user_agent"]
 
-        revoked = post(client, "auth/sessions/revoke-others", {"password": PASSWORD})
+        revoked = post(client, "auth/sessions/revoke-others", {})
         assert revoked.status_code == 200, revoked.text
         assert revoked.json()["revoked_count"] == 2
         assert client.get("/api/v1/auth/session").status_code == 200
@@ -1161,9 +1180,6 @@ def test_invite_code_registration_and_admin_management(identity_client):
     with client.store.connect() as db:
         db.execute("UPDATE public.auth_users SET admin=true")
         db.execute("UPDATE public.auth_sessions SET reauth_at=now()-interval '6 minutes'")
-    assert post(client, "admin/invites", {"max_uses": 1}).status_code == 403
-    assert post(client, "auth/reauthenticate", {"password": PASSWORD}).status_code == 200
-
     single_resp = post(client, "admin/invites", {"max_uses": 1, "note": "Single use batch"})
     assert single_resp.status_code == 200, single_resp.text
     single = single_resp.json()
@@ -1254,3 +1270,201 @@ def test_invite_code_registration_and_admin_management(identity_client):
             } <= events
     finally:
         reg.close()
+
+
+def test_registration_approval_workflow_permissions_and_idempotency(identity_client):
+    client = identity_client
+    synthetic_admin(client)
+
+    # Existing approved admin keeps normal business access
+    assert client.get("/api/v1/conversations").status_code == 200
+
+    # Create a multi-use invite code
+    inv = post(client, "admin/invites", {"code": "REVIEW-2026", "max_uses": 5}).json()
+
+    # 1. Applicant A: invite -> email verification -> pending_review -> approved
+    app_a = client.fresh()
+    app_b = client.fresh()
+    try:
+        r_a = post(
+            app_a,
+            "auth/register",
+            {
+                "email": "pending.a@example.org",
+                "request_id": str(uuid4()),
+                "invite_code": inv["code"],
+                "note": "Dali Observatory",
+            },
+        )
+        assert r_a.status_code == 200
+        tok_a = mail_token(client, "pending.a@example.org")
+        setup_a = post(app_a, "auth/activate/confirm", {"token": tok_a}).json()["setup_token"]
+        comp_a = post(
+            app_a,
+            "auth/activate/complete",
+            {"token": setup_a, "password": PASSWORD, "username": "Alice"},
+        )
+        assert comp_a.status_code == 200
+        assert comp_a.json()["approval_status"] == "pending_review"
+
+        # Applicant A logs in -> restricted status-only session
+        login_a = post(
+            app_a, "auth/login", {"email": "pending.a@example.org", "password": PASSWORD}
+        )
+        assert login_a.status_code == 200
+        assert login_a.json()["action"] == "application_status"
+        assert login_a.json()["approval_status"] == "pending_review"
+
+        sess_a = app_a.get("/api/v1/auth/session")
+        assert sess_a.status_code == 200
+        assert sess_a.headers["x-astroagent-approval-status"] == "pending_review"
+        assert sess_a.json()["user"]["approval_status"] == "pending_review"
+
+        # Status query succeeds while business APIs are denied
+        st_a = app_a.get("/api/v1/auth/application-status")
+        assert st_a.status_code == 200
+        assert st_a.json()["status"] == "pending_review"
+        assert st_a.json()["applicant_note"] == "Dali Observatory"
+        for blocked_path in (
+            "/api/v1/conversations",
+            "/api/v1/projects",
+            "/api/v1/literature/items",
+        ):
+            resp = app_a.get(blocked_path)
+            assert resp.status_code == 403
+            assert resp.json()["error"]["code"] == "registration_pending_review"
+
+        # Unauthenticated status lookup works with valid credentials
+        lookup_a = post(
+            client.fresh(),
+            "auth/application-status",
+            {"email": "pending.a@example.org", "password": PASSWORD},
+        )
+        assert lookup_a.status_code == 200 and lookup_a.json()["status"] == "pending_review"
+
+        # 2. Applicant B: invite -> email verification -> rejected
+        assert (
+            post(
+                app_b,
+                "auth/register",
+                {
+                    "email": "reject.b@example.org",
+                    "request_id": str(uuid4()),
+                    "invite_code": inv["code"],
+                    "note": "Guest",
+                },
+            ).status_code
+            == 200
+        )
+        tok_b = mail_token(client, "reject.b@example.org")
+        setup_b = post(app_b, "auth/activate/confirm", {"token": tok_b}).json()["setup_token"]
+        assert (
+            post(
+                app_b,
+                "auth/activate/complete",
+                {"token": setup_b, "password": PASSWORD, "username": "Bob"},
+            ).status_code
+            == 200
+        )
+
+        # Admin lists pending_review applications
+        apps_resp = client.get("/api/v1/admin/applications?status=pending_review")
+        assert apps_resp.status_code == 200
+        pending_list = apps_resp.json()
+        app_a_id = next(
+            item["id"] for item in pending_list if item["email"] == "pending.a@example.org"
+        )
+        app_b_id = next(
+            item["id"] for item in pending_list if item["email"] == "reject.b@example.org"
+        )
+
+        # Approve A (with idempotent replay + duplicate check)
+        req_approve = str(uuid4())
+        rev_a1 = post(
+            client,
+            f"admin/applications/{app_a_id}/review",
+            {"decision": "approve", "note": "Verified member", "request_id": req_approve},
+        )
+        assert rev_a1.status_code == 200
+        assert rev_a1.json()["already_processed"] is False
+        assert rev_a1.json()["notification_queued"] is True
+        assert rev_a1.json()["application"]["status"] == "approved"
+        assert rev_a1.json()["application"]["review_note"] == "Verified member"
+
+        # Replay exact same request_id -> idempotent, no duplicate notification
+        rev_a_replay = post(
+            client,
+            f"admin/applications/{app_a_id}/review",
+            {"decision": "approve", "note": "Verified member", "request_id": req_approve},
+        )
+        assert rev_a_replay.status_code == 200
+        assert rev_a_replay.json()["already_processed"] is True
+        assert rev_a_replay.json()["notification_queued"] is False
+
+        # Different request_id on already-reviewed application -> 409
+        rev_a_dup = post(
+            client,
+            f"admin/applications/{app_a_id}/review",
+            {"decision": "reject", "note": "Late change", "request_id": str(uuid4())},
+        )
+        assert rev_a_dup.status_code == 409
+
+        # Applicant A can now access business APIs!
+        assert (
+            app_a.get("/api/v1/auth/session").headers["x-astroagent-approval-status"] == "approved"
+        )
+        assert app_a.get("/api/v1/conversations").status_code == 200
+
+        # Reject B (requires note)
+        assert (
+            post(
+                client,
+                f"admin/applications/{app_b_id}/review",
+                {"decision": "reject", "note": "", "request_id": str(uuid4())},
+            ).status_code
+            == 400
+        )
+        rev_b = post(
+            client,
+            f"admin/applications/{app_b_id}/review",
+            {"decision": "reject", "note": "Incomplete affiliation", "request_id": str(uuid4())},
+        )
+        assert rev_b.status_code == 200 and rev_b.json()["application"]["status"] == "rejected"
+
+        # Duplicate reject -> 409 and does not send another email
+        assert (
+            post(
+                client,
+                f"admin/applications/{app_b_id}/review",
+                {"decision": "approve", "note": "Retry", "request_id": str(uuid4())},
+            ).status_code
+            == 409
+        )
+
+        # Rejected applicant B can check status but cannot access business APIs
+        login_b = post(app_b, "auth/login", {"email": "reject.b@example.org", "password": PASSWORD})
+        assert login_b.status_code == 200 and login_b.json()["approval_status"] == "rejected"
+        assert (
+            app_b.get("/api/v1/auth/application-status").json()["review_note"]
+            == "Incomplete affiliation"
+        )
+        biz_b = app_b.get("/api/v1/conversations")
+        assert biz_b.status_code == 403 and biz_b.json()["error"]["code"] == "registration_rejected"
+
+        # Verify exactly 1 decision email queued per applicant
+        with client.store.connect() as db:
+            a_mails = db.execute(
+                "SELECT o.purpose FROM public.auth_outbox o JOIN public.auth_users u "
+                "ON u.id=o.user_id WHERE u.email_key='pending.a@example.org' "
+                "AND o.purpose IN ('registration_approved','registration_rejected')"
+            ).fetchall()
+            b_mails = db.execute(
+                "SELECT o.purpose FROM public.auth_outbox o JOIN public.auth_users u "
+                "ON u.id=o.user_id WHERE u.email_key='reject.b@example.org' "
+                "AND o.purpose IN ('registration_approved','registration_rejected')"
+            ).fetchall()
+            assert [r["purpose"] for r in a_mails] == ["registration_approved"]
+            assert [r["purpose"] for r in b_mails] == ["registration_rejected"]
+    finally:
+        app_a.close()
+        app_b.close()

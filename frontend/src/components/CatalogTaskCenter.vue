@@ -2,6 +2,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogTask } from '../api/catalogs'
+import { useI18n } from '../stores/locale'
+
+const { bi, intlLocale } = useI18n()
 
 const props = defineProps<{ filterKeys?: string[]; compactEmpty?: boolean }>()
 const emit = defineEmits<{
@@ -30,18 +33,18 @@ function matchesScope(task: CatalogTask): boolean {
   return task.kind === 'import' && (task.import_keys || []).some(key => filterKeySet.value.has(key))
 }
 
-const states: Record<CatalogTask['state'], string> = {
-  queued: '排队中',
-  running: '处理中',
-  succeeded: '已完成',
-  failed: '失败',
-}
-const kinds: Record<string, string> = {
-  import: '外部导入',
-  match: '整表匹配',
-  query: '星表查询',
-  sql: 'SQL 查询',
-}
+const states = computed<Record<CatalogTask['state'], string>>(() => ({
+  queued: bi('排队中', 'Queued'),
+  running: bi('处理中', 'Running'),
+  succeeded: bi('已完成', 'Done'),
+  failed: bi('失败', 'Failed'),
+}))
+const kinds = computed<Record<string, string>>(() => ({
+  import: bi('外部导入', 'Remote Import'),
+  match: bi('整表匹配', 'Full Match'),
+  query: bi('星表查询', 'Catalog Query'),
+  sql: bi('SQL 查询', 'SQL Query'),
+}))
 
 const activeTasks = computed(() => tasks.value.filter(task => task.state === 'queued' || task.state === 'running'))
 const runningCount = computed(() => tasks.value.filter(task => task.state === 'running').length)
@@ -55,7 +58,7 @@ const filteredTasks = computed(() => {
 
 function formatTaskTitle(task: CatalogTask): string {
   if (task.title) return task.title
-  return kinds[task.kind] || task.kind
+  return kinds.value[task.kind] || task.kind
 }
 
 function formatDuration(createdIso: string): string {
@@ -84,12 +87,12 @@ async function handleDisappearedTasks(nextIds: Set<string>) {
       if (latest.state === 'succeeded') {
         if (latest.kind === 'import') {
           emit('imported')
-          emit('notice', `${formatTaskTitle(latest)} 已完成并入库。`)
+          emit('notice', bi(`${formatTaskTitle(latest)} 已完成并入库。`, `${formatTaskTitle(latest)} completed and archived.`))
         } else if (latest.has_download) {
           await catalogsApi.taskDownload(id)
-          emit('notice', `${formatTaskTitle(latest)} 已完成，正在下载结果。`)
+          emit('notice', bi(`${formatTaskTitle(latest)} 已完成，正在下载结果。`, `${formatTaskTitle(latest)} completed; downloading results.`))
         } else {
-          emit('notice', `${formatTaskTitle(latest)} 已完成。`)
+          emit('notice', bi(`${formatTaskTitle(latest)} 已完成。`, `${formatTaskTitle(latest)} completed.`))
         }
       }
     } catch {
@@ -134,7 +137,7 @@ async function removeTask(task: CatalogTask) {
     tasks.value = tasks.value.filter(item => item.id !== task.id)
     emit('countChange', activeTasks.value.length)
     emit('tasksChange', tasks.value)
-    emit('notice', task.state === 'queued' ? '已取消排队任务。' : '已移除失败记录。')
+    emit('notice', task.state === 'queued' ? bi('已取消排队任务。', 'Queued task cancelled.') : bi('已移除失败记录。', 'Failed entry removed.'))
   } catch (failure) {
     dismissedIds.delete(task.id)
     emit('error', failure)
@@ -156,7 +159,7 @@ async function clearFailed() {
     if (filter.value === 'failed') filter.value = 'all'
     emit('countChange', activeTasks.value.length)
     emit('tasksChange', tasks.value)
-    emit('notice', `已清理 ${targets.length} 条失败记录。`)
+    emit('notice', bi(`已清理 ${targets.length} 条失败记录。`, `Cleared ${targets.length} failed entries.`))
   } catch (failure) {
     emit('error', failure)
   } finally {
@@ -186,17 +189,17 @@ onUnmounted(() => {
       <div class="ui-pill-list">
         <span v-if="runningCount" class="ui-pill ui-pill-accent task-center-live-pill">
           <i class="task-center-dot" aria-hidden="true" />
-          处理中 {{ runningCount }}
+          {{ bi('处理中', 'Running') }} {{ runningCount }}
         </span>
-        <span v-if="queuedCount" class="ui-pill ui-pill-neutral">排队中 {{ queuedCount }}</span>
-        <span v-if="failedTasks.length" class="ui-pill ui-pill-danger">失败 {{ failedTasks.length }}</span>
+        <span v-if="queuedCount" class="ui-pill ui-pill-neutral">{{ bi('排队中', 'Queued') }} {{ queuedCount }}</span>
+        <span v-if="failedTasks.length" class="ui-pill ui-pill-danger">{{ bi('失败', 'Failed') }} {{ failedTasks.length }}</span>
       </div>
 
       <div class="task-center-toolbar">
-        <div v-if="activeTasks.length && failedTasks.length" class="ui-segmented task-center-filter" role="tablist" aria-label="任务状态筛选">
-          <button type="button" :aria-pressed="filter === 'all'" @click="filter = 'all'">全部 {{ tasks.length }}</button>
-          <button type="button" :aria-pressed="filter === 'active'" @click="filter = 'active'">进行中 {{ activeTasks.length }}</button>
-          <button type="button" :aria-pressed="filter === 'failed'" @click="filter = 'failed'">失败 {{ failedTasks.length }}</button>
+        <div v-if="activeTasks.length && failedTasks.length" class="ui-segmented task-center-filter" role="tablist" :aria-label="bi('任务状态筛选', 'Filter tasks by status')">
+          <button type="button" :aria-pressed="filter === 'all'" @click="filter = 'all'">{{ bi('全部', 'All') }} {{ tasks.length }}</button>
+          <button type="button" :aria-pressed="filter === 'active'" @click="filter = 'active'">{{ bi('进行中', 'Active') }} {{ activeTasks.length }}</button>
+          <button type="button" :aria-pressed="filter === 'failed'" @click="filter = 'failed'">{{ bi('失败', 'Failed') }} {{ failedTasks.length }}</button>
         </div>
         <button
           v-if="failedTasks.length"
@@ -205,7 +208,7 @@ onUnmounted(() => {
           :disabled="clearingFailed"
           @click="clearFailed"
         >
-          {{ clearingFailed ? '清理中…' : '清空失败' }}
+          {{ clearingFailed ? bi('清理中…', 'Clearing…') : bi('清空失败', 'Clear Failed') }}
         </button>
       </div>
     </div>
@@ -226,10 +229,10 @@ onUnmounted(() => {
 
           <div class="task-center-item-meta">
             <span v-if="task.detail">{{ task.detail }}</span>
-            <span class="task-center-time">{{ new Date(task.created).toLocaleString('zh-CN', { hour12: false }) }}</span>
-            <span v-if="task.state === 'running'" class="task-center-time">已运行 {{ formatDuration(task.created) }}</span>
+            <span class="task-center-time">{{ new Date(task.created).toLocaleString(intlLocale, { hour12: false }) }}</span>
+            <span v-if="task.state === 'running'" class="task-center-time">{{ bi(`已运行 ${formatDuration(task.created)}`, `Elapsed ${formatDuration(task.created)}`) }}</span>
             <span v-if="task.progress_total" class="task-center-time">
-              进度 {{ task.progress_done ?? 0 }} / {{ task.progress_total }}
+              {{ bi('进度', 'Progress') }} {{ task.progress_done ?? 0 }} / {{ task.progress_total }}
             </span>
           </div>
 
@@ -254,15 +257,15 @@ onUnmounted(() => {
             :disabled="busyId === task.id || clearingFailed"
             @click="removeTask(task)"
           >
-            {{ busyId === task.id ? '处理中…' : task.state === 'queued' ? '取消排队' : '移除' }}
+            {{ busyId === task.id ? bi('处理中…', 'Working…') : task.state === 'queued' ? bi('取消排队', 'Cancel') : bi('移除', 'Remove') }}
           </button>
-          <span v-else class="task-center-running-note">执行中…</span>
+          <span v-else class="task-center-running-note">{{ bi('执行中…', 'Running…') }}</span>
         </div>
       </li>
     </ul>
 
     <p v-else class="ui-empty-inline">
-      {{ loading ? '正在读取后台任务…' : '当前没有进行中或异常的后台任务。任务完成后会自动移除。' }}
+      {{ loading ? bi('正在读取后台任务…', 'Loading background tasks…') : bi('当前没有进行中或异常的后台任务。任务完成后会自动移除。', 'No active or failed background tasks. Completed tasks clear automatically.') }}
     </p>
   </div>
 </template>

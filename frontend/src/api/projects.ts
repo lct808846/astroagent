@@ -1,4 +1,5 @@
 import { sessionFetch } from '../session-http'
+import type { components } from '../types/generated'
 import { ApiError, apiUrl, assertApiConfiguration, request } from './index'
 import type { Comparison, ImportResult, Project, ProjectDetail, Rerun, RerunRequest, Snapshot } from '../types'
 
@@ -9,6 +10,7 @@ export const projectsApi = {
   ensureDefault: () => request<Project>(`${prefix}/default`, 'POST'),
   create: (name: string, description = '') => request<Project>(prefix, 'POST', { name, description }),
   detail: (id: string) => request<ProjectDetail>(`${prefix}/${id}`),
+  conversationResults: (id: string) => request<components['schemas']['ProjectChatResults'][]>(`${prefix}/${id}/conversation-results`),
   memberships: () => request<Record<string, string>>(`${prefix}/memberships`),
   update: (p: Project, name: string, description: string) => request<Project>(`${prefix}/${p.id}`, 'PATCH', { expected_revision: p.revision, name, description }),
   delete: (p: Project) => request<void>(`${prefix}/${p.id}`, 'DELETE', { expected_revision: p.revision, confirm: true }),

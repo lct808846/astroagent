@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { readResultLink, saveResultLink } from '../conversation-panel-state'
 import { computed, onMounted, ref } from 'vue'
 import { tablesApi, type TableOperatorName } from '../api/tables'
+import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import type { AnalysisRunResponse, TableAnalysisProposalResult } from '../types'
 import DirectPlotDialog from './DirectPlotDialog.vue'
@@ -35,6 +37,7 @@ const emit = defineEmits<{
   'open-result': [payload: TableResultPayload | TableDirectPlotPayload]
 }>()
 
+const { bi } = useI18n()
 const projectsStore = useProjects()
 const directPlotDialog = ref<InstanceType<typeof DirectPlotDialog> | null>(null)
 const storageKey = computed(() => `astroagent.chat_table.${props.turnId}.${props.proposalIndex}`)
@@ -46,72 +49,72 @@ const runResult = ref<AnalysisRunResponse | null>(null)
 const runSummary = computed(() => runResult.value?.run.summary ?? {})
 const resolvedProjectId = ref(props.proposal.project_id || props.projectId || '')
 
-const operatorLabels: Record<string, string> = {
-  stats: '统计与检验',
-  filter_derive: '筛选与派生列',
-  coordinates: '天球坐标变换',
-  crossmatch: '天空交叉匹配',
-  fit: '科学曲线拟合',
-}
+const operatorLabels = computed<Record<string, string>>(() => ({
+  stats: bi('统计与检验', 'Statistics'),
+  filter_derive: bi('筛选与派生列', 'Filter & Derive'),
+  coordinates: bi('天球坐标变换', 'Coordinates'),
+  crossmatch: bi('天空交叉匹配', 'Cross-Match'),
+  fit: bi('科学曲线拟合', 'Curve Fit'),
+}))
 
-const fitModelLabels: Record<string, string> = {
-  linear: '线性回归',
-  polynomial: '多项式拟合',
-  power_law: '幂律拟合',
-  gaussian: '单高斯拟合',
-}
+const fitModelLabels = computed<Record<string, string>>(() => ({
+  linear: bi('线性回归', 'Linear'),
+  polynomial: bi('多项式拟合', 'Polynomial'),
+  power_law: bi('幂律拟合', 'Power-Law'),
+  gaussian: bi('单高斯拟合', 'Gaussian'),
+}))
 
 const summaryItems = computed<Array<{ label: string; value: string }>>(() => {
   const p = (props.proposal.parameters || {}) as Record<string, unknown>
   const items: Array<{ label: string; value: string }> = [
     {
-      label: props.proposal.operator === 'crossmatch' ? '左表' : '主表',
+      label: props.proposal.operator === 'crossmatch' ? bi('左表', 'Left Table') : bi('主表', 'Table'),
       value: props.proposal.dataset_name || props.proposal.dataset_id.slice(0, 8),
     },
   ]
   if (props.proposal.secondary_dataset_id) {
     items.push({
-      label: props.proposal.operator === 'crossmatch' ? '右表' : '对比表',
+      label: props.proposal.operator === 'crossmatch' ? bi('右表', 'Right Table') : bi('对比表', 'Secondary Table'),
       value: props.proposal.secondary_dataset_name || props.proposal.secondary_dataset_id.slice(0, 8),
     })
   }
   if (props.proposal.operator === 'crossmatch') {
-    const mode = p.mode === 'all_within_radius' ? '半径内全候选' : '最近邻'
+    const mode = p.mode === 'all_within_radius' ? bi('半径内全候选', 'All within radius') : bi('最近邻', 'Nearest')
     const radius = p.radius_arcsec != null ? `${p.radius_arcsec}"` : '2"'
-    const join = p.join_type === 'left' ? 'left 保留全部左表' : 'inner 仅保留匹配'
-    items.push({ label: '匹配规则', value: `${mode} · 半径 ${radius}` })
-    items.push({ label: '连接方式', value: join })
+    const join = p.join_type === 'left' ? bi('left 保留全部左表', 'left (keep all left)') : bi('inner 仅保留匹配', 'inner (matches only)')
+    items.push({ label: bi('匹配规则', 'Rule'), value: `${mode} · ${bi('半径', 'r')} ${radius}` })
+    items.push({ label: bi('连接方式', 'Join'), value: join })
     if (p.left_ra_col && p.right_ra_col) {
       items.push({
-        label: '坐标列',
+        label: bi('坐标列', 'Coords'),
         value: `(${String(p.left_ra_col)}, ${String(p.left_dec_col)}) ↔ (${String(p.right_ra_col)}, ${String(p.right_dec_col)})`,
       })
     }
   } else if (props.proposal.operator === 'fit') {
-    const m = fitModelLabels[String(p.model || 'linear')] || String(p.model || 'linear')
-    items.push({ label: '拟合模型', value: p.y_err_col ? `${m} (WLS)` : m })
+    const m = fitModelLabels.value[String(p.model || 'linear')] || String(p.model || 'linear')
+    items.push({ label: bi('拟合模型', 'Fit Model'), value: p.y_err_col ? `${m} (WLS)` : m })
     if (p.x_col && p.y_col) {
-      items.push({ label: '变量', value: `${String(p.x_col)} → ${String(p.y_col)}` })
+      items.push({ label: bi('变量', 'Variables'), value: `${String(p.x_col)} → ${String(p.y_col)}` })
     }
   } else if (props.proposal.operator === 'coordinates') {
     items.push({
-      label: '坐标变换',
-      value: `${String(p.input_frame || 'icrs').toUpperCase()} → ${String(p.output_frame || '仅角距').toUpperCase()}`,
+      label: bi('坐标变换', 'Transform'),
+      value: `${String(p.input_frame || 'icrs').toUpperCase()} → ${String(p.output_frame || bi('仅角距', 'separation')).toUpperCase()}`,
     })
   } else if (props.proposal.operator === 'filter_derive') {
     const conds = Array.isArray(p.conditions) ? p.conditions.length : 0
     const derived = Array.isArray(p.derived_columns) ? p.derived_columns.length : 0
-    items.push({ label: '规则', value: `${conds} 条筛选 · ${derived} 个派生列` })
+    items.push({ label: bi('规则', 'Rules'), value: bi(`${conds} 条筛选 · ${derived} 个派生列`, `${conds} filter(s) · ${derived} derived col(s)`) })
   } else if (props.proposal.operator === 'stats') {
     const cols = Array.isArray(p.columns) ? p.columns.length : 0
     const parts: string[] = []
-    if (cols) parts.push(`${cols} 列描述统计`)
-    if (p.corr_x && p.corr_y) parts.push(`相关性 ${String(p.corr_x)}/${String(p.corr_y)}`)
-    if (p.ks_column) parts.push(`KS 检验 ${String(p.ks_column)}`)
-    if (parts.length) items.push({ label: '统计项', value: parts.join(' · ') })
+    if (cols) parts.push(bi(`${cols} 列描述统计`, `${cols} col(s) stats`))
+    if (p.corr_x && p.corr_y) parts.push(bi(`相关性 ${String(p.corr_x)}/${String(p.corr_y)}`, `Corr ${String(p.corr_x)}/${String(p.corr_y)}`))
+    if (p.ks_column) parts.push(bi(`KS 检验 ${String(p.ks_column)}`, `KS Test ${String(p.ks_column)}`))
+    if (parts.length) items.push({ label: bi('统计项', 'Metrics'), value: parts.join(' · ') })
   }
   if (props.proposal.save_derived) {
-    items.push({ label: '派生输出', value: props.proposal.derived_name || '自动命名派生表' })
+    items.push({ label: bi('派生输出', 'Derived Output'), value: props.proposal.derived_name || bi('自动命名派生表', 'Auto-named table') })
   }
   return items
 })
@@ -141,7 +144,7 @@ async function confirmAndRun() {
     const res = await tablesApi.runOperator(pid, props.proposal.operator as TableOperatorName, payload)
     runResult.value = res
     try {
-      sessionStorage.setItem(
+      saveResultLink(
         storageKey.value,
         JSON.stringify({
           projectId: pid,
@@ -159,7 +162,7 @@ async function confirmAndRun() {
       runId: res.run.id,
     })
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '执行天文数据表分析失败。'
+    error.value = e instanceof Error ? e.message : bi('执行天文数据表分析失败。', 'Failed to run table analysis.')
   } finally {
     busy.value = false
   }
@@ -173,7 +176,7 @@ async function openDirectPlot() {
 }
 
 function onDirectPlotSubmitted(job: DirectPlotJob) {
-  toastMessage.value = `已提交后台绘图「${job.title}」，完成后将自动展示`
+  toastMessage.value = bi(`已提交后台绘图「${job.title}」，完成后将自动展示`, `Plot "${job.title}" queued; outputs appear automatically`)
 }
 
 async function openInResultPanel(useDerived = false) {
@@ -198,7 +201,7 @@ async function downloadBundle() {
   try {
     await tablesApi.exportBundle(pid, rid)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '下载分析 ZIP 包失败。'
+    error.value = e instanceof Error ? e.message : bi('下载分析 ZIP 包失败。', 'Failed to download analysis ZIP.')
   } finally {
     busy.value = false
   }
@@ -206,7 +209,7 @@ async function downloadBundle() {
 
 onMounted(() => {
   try {
-    const raw = sessionStorage.getItem(storageKey.value)
+    const raw = readResultLink(storageKey.value)
     if (!raw) return
     const parsed = JSON.parse(raw) as { projectId?: string; runId?: string }
     if (parsed.projectId) resolvedProjectId.value = parsed.projectId
@@ -217,21 +220,21 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="chat-tool-card chat-table-card" aria-label="天文数据表分析方案">
+  <section class="chat-tool-card chat-table-card" :aria-label="bi('天文数据表分析方案', 'Table analysis proposal')">
     <header class="tool-card-head">
       <div class="tool-card-title-row">
-        <span class="ui-pill ui-pill-gaia">表分析</span>
+        <span class="ui-pill ui-pill-gaia">{{ bi('表分析', 'Table Analysis') }}</span>
         <h3>{{ proposal.title }}</h3>
         <span class="ui-pill ui-pill-neutral">{{ operatorLabels[proposal.operator] || proposal.operator }}</span>
-        <span v-if="runResult" class="ui-pill ui-pill-success">已完成</span>
+        <span v-if="runResult" class="ui-pill ui-pill-success">{{ bi('已完成', 'Completed') }}</span>
       </div>
       <div class="tool-card-head-actions">
         <button
           type="button"
           class="tool-card-ghost"
-          @click="emit('refine', `针对「${proposal.title}」的数据表分析参数，请调整：`)"
+          @click="emit('refine', bi(`针对「${proposal.title}」的数据表分析参数，请调整：`, `Please refine parameters for table analysis &quot;${proposal.title}&quot;:`))"
         >
-          让模型调整
+          {{ bi('让模型调整', 'Refine') }}
         </button>
       </div>
     </header>
@@ -248,7 +251,7 @@ onMounted(() => {
     <div class="table-disclosures">
       <details class="table-disclosure-row">
         <summary>
-          <span>审阅算子参数 JSON</span>
+          <span>{{ bi('审阅算子参数 JSON', 'Review Operator Parameters JSON') }}</span>
           <em>{{ proposal.operator }}</em>
         </summary>
         <div class="table-disclosure-body">
@@ -258,7 +261,7 @@ onMounted(() => {
 
       <details v-if="proposal.warnings?.length" class="table-disclosure-row">
         <summary>
-          <span class="notes-badge">执行前留意 · {{ proposal.warnings.length }} 条</span>
+          <span class="notes-badge">{{ bi(`执行前留意 · ${proposal.warnings.length} 条`, `Caveats · ${proposal.warnings.length}`) }}</span>
           <span class="notes-preview">{{ proposal.warnings[0] }}</span>
         </summary>
         <ul class="tool-notes-list">
@@ -267,16 +270,16 @@ onMounted(() => {
       </details>
     </div>
 
-    <StatusNotice v-if="error" title="表分析操作未完成" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('表分析操作未完成', 'Table Analysis Incomplete')" :message="error" @dismiss="error = ''" />
 
     <footer class="tool-card-footer">
-      <span class="tool-space-meta">Astropy / NumPy / SciPy 确定性执行</span>
+      <span class="tool-space-meta">{{ bi('Astropy / NumPy / SciPy 确定性执行', 'Deterministic Astropy / NumPy / SciPy') }}</span>
       <div class="tool-card-actions">
         <button type="button" class="tool-result-link" @click="openInResultPanel(false)">
-          查看数据表
+          {{ bi('查看数据表', 'Inspect Table') }}
         </button>
         <button type="button" class="button-primary" :disabled="busy" @click="confirmAndRun">
-          {{ busy ? '正在计算…' : runResult ? '重新执行分析' : '确认执行分析' }}
+          {{ busy ? bi('正在计算…', 'Running…') : runResult ? bi('重新执行分析', 'Re-run Analysis') : bi('确认执行分析', 'Confirm & Run') }}
         </button>
       </div>
     </footer>
@@ -284,7 +287,7 @@ onMounted(() => {
     <div v-if="runResult" class="tool-result-section">
       <div v-if="runResult.run.operator === 'fit'" class="table-kpi-grid">
         <div class="table-kpi-tile">
-          <span class="table-kpi-label">决定系数 R²</span>
+          <span class="table-kpi-label">{{ bi('决定系数 R²', 'R²') }}</span>
           <strong class="table-kpi-value">{{ formatNum(runSummary.r2, 5) }}</strong>
           <small>RMSE {{ formatNum(runSummary.rmse, 4) }}</small>
         </div>
@@ -301,14 +304,14 @@ onMounted(() => {
 
       <div v-else-if="runResult.run.operator === 'crossmatch'" class="table-kpi-grid">
         <div class="table-kpi-tile">
-          <span class="table-kpi-label">匹配源数</span>
+          <span class="table-kpi-label">{{ bi('匹配源数', 'Matched Sources') }}</span>
           <strong class="table-kpi-value">{{ runSummary.matched_left_rows ?? '—' }}</strong>
-          <small>匹配率 {{ formatNum(Number(runSummary.match_rate) * 100, 1) }}%</small>
+          <small>{{ bi('匹配率', 'Rate') }} {{ formatNum(Number(runSummary.match_rate) * 100, 1) }}%</small>
         </div>
         <div class="table-kpi-tile">
-          <span class="table-kpi-label">角距中位 / P90</span>
+          <span class="table-kpi-label">{{ bi('角距中位 / P90', 'Sep Median / P90') }}</span>
           <strong class="table-kpi-value">{{ formatNum(runSummary.sep_median_arcsec, 3) }}"</strong>
-          <small>P90 {{ formatNum(runSummary.sep_p90_arcsec, 3) }}" · 输出 {{ runSummary.output_rows ?? '—' }} 行</small>
+          <small>P90 {{ formatNum(runSummary.sep_p90_arcsec, 3) }}" · {{ bi('输出', 'Rows') }} {{ runSummary.output_rows ?? '—' }}</small>
         </div>
       </div>
 
@@ -316,7 +319,7 @@ onMounted(() => {
 
       <details v-if="runResult.run.warnings?.length" class="table-disclosure-row is-standalone">
         <summary>
-          <span class="notes-badge">结果边界提示 · {{ runResult.run.warnings.length }} 条</span>
+          <span class="notes-badge">{{ bi(`结果边界提示 · ${runResult.run.warnings.length} 条`, `Result Caveats · ${runResult.run.warnings.length}`) }}</span>
           <span class="notes-preview">{{ runResult.run.warnings[0] }}</span>
         </summary>
         <ul class="tool-notes-list">
@@ -331,7 +334,7 @@ onMounted(() => {
           class="tool-card-ghost"
           @click="openInResultPanel(true)"
         >
-          查看派生表「{{ runResult.output_dataset.name }}」
+          {{ bi(`查看派生表「${runResult.output_dataset.name}」`, `Open "${runResult.output_dataset.name}"`) }}
         </button>
         <button
           v-if="runResult.output_dataset"
@@ -340,10 +343,10 @@ onMounted(() => {
           :disabled="busy"
           @click="openDirectPlot"
         >
-          直接绘图
+          {{ bi('直接绘图', 'Direct Plot') }}
         </button>
         <button type="button" class="tool-card-ghost" :disabled="busy" @click="downloadBundle">
-          ↓ ZIP 复现包
+          {{ bi('↓ ZIP 复现包', '↓ ZIP Bundle') }}
         </button>
       </div>
     </div>

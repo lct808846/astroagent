@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 
 const props = defineProps<{
@@ -14,6 +15,7 @@ const emit = defineEmits<{
 }>()
 
 const projectsStore = useProjects()
+const { bi } = useI18n()
 const route = useRoute()
 const listId = `project-picker-${useId()}`
 const trigger = ref<HTMLButtonElement | null>(null)
@@ -28,7 +30,7 @@ const selectedProject = computed(() =>
     ? projectsStore.customProjects.find(item => item.id === props.modelValue) || null
     : null,
 )
-const triggerLabel = computed(() => selectedProject.value?.name || '选择项目')
+const triggerLabel = computed(() => selectedProject.value?.name || bi('选择项目', 'Project'))
 
 function position() {
   if (!trigger.value || !popup.value) return
@@ -126,14 +128,14 @@ onBeforeUnmount(() => {
       aria-haspopup="dialog"
       :aria-expanded="open"
       :aria-controls="listId"
-      :aria-label="selectedProject ? `当前项目空间：${selectedProject.name}` : '选择项目或保存空间'"
-      :data-tooltip="open ? '' : selectedProject ? `当前空间：${selectedProject.name}（点击切换项目或新建）` : '当前空间：个人空间（默认），点击选择项目或新建'"
+      :aria-label="selectedProject ? bi(`当前项目空间：${selectedProject.name}`, `Active project: ${selectedProject.name}`) : bi('选择项目或保存空间', 'Select project or space')"
+      :data-tooltip="open ? '' : selectedProject ? bi(`当前空间：${selectedProject.name}（点击切换项目或新建）`, `Project: ${selectedProject.name} (click to switch or create)`) : bi('当前空间：个人空间（默认），点击选择项目或新建', 'Space: Personal Space (Default) — click to select or create a project')"
       @click="open ? close(true) : show()"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M3 7V5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
       </svg>
-      <span class="composer-project-label">{{ busy ? '切换中…' : triggerLabel }}</span>
+      <span class="composer-project-label">{{ busy ? bi('切换中…', 'Switching…') : triggerLabel }}</span>
       <svg class="composer-project-chevron" :class="{ open }" viewBox="0 0 24 24" aria-hidden="true">
         <path d="m7 10 5 5 5-5" />
       </svg>
@@ -147,7 +149,7 @@ onBeforeUnmount(() => {
           ref="popup"
           class="project-picker-popover"
           role="dialog"
-          aria-label="选择项目空间"
+          :aria-label="bi('选择项目空间', 'Select project space')"
           popover="manual"
           :data-placement="placement"
           :style="{ left: `${left}px`, top: `${top}px` }"
@@ -163,12 +165,12 @@ onBeforeUnmount(() => {
               <path d="M3 7V5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
               <path d="M12 10v6M9 13h6" />
             </svg>
-            <span>新建项目</span>
+            <span>{{ bi('新建项目', 'New Project') }}</span>
           </button>
 
           <div class="project-picker-divider" />
 
-          <div class="project-picker-list" role="listbox" aria-label="可用项目空间">
+          <div class="project-picker-list" role="listbox" :aria-label="bi('可用项目空间', 'Available spaces')">
             <button
               type="button"
               role="option"
@@ -180,7 +182,7 @@ onBeforeUnmount(() => {
                 <circle cx="12" cy="12" r="8.5" />
                 <path d="M12 7.5v4.5l3 1.8" />
               </svg>
-              <span class="project-picker-name">个人空间（默认）</span>
+              <span class="project-picker-name">{{ bi('个人空间（默认）', 'Personal Space (Default)') }}</span>
               <svg v-if="!selectedProject" class="project-picker-check" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m5 12 4 4L19 6" />
               </svg>
@@ -199,7 +201,7 @@ onBeforeUnmount(() => {
                 <path d="M3 7V5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
               </svg>
               <span class="project-picker-name">{{ project.name }}</span>
-              <span v-if="(project.description || '').trim()" class="project-picker-hint">指令</span>
+              <span v-if="(project.description || '').trim()" class="project-picker-hint">{{ bi('指令', 'Rules') }}</span>
               <svg v-if="selectedProject?.id === project.id" class="project-picker-check" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m5 12 4 4L19 6" />
               </svg>

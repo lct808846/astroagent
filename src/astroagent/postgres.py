@@ -142,7 +142,8 @@ class Connection:
             identifier, generation = self.identity
             current = self.raw.execute(
                 "SELECT 1 FROM public.auth_users WHERE id=%s AND generation=%s "
-                "AND active AND NOT disabled AND namespace=%s FOR SHARE",
+                "AND active AND NOT disabled AND approval_status='approved' "
+                "AND namespace=%s FOR SHARE",
                 (identifier, generation, self.namespace),
             ).fetchone()
             if not current:

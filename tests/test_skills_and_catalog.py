@@ -80,6 +80,9 @@ def test_builtin_skills_integrity_and_allowed_tools():
         "scientific-plotting",
         "nbody-simulation-prep",
         "astronomy-table-analysis",
+        "paper-manuscript-sync",
+        "paper-scientific-review",
+        "latex-table-and-bib-authoring",
     }
     for skill in skills:
         assert len(skill.content_sha256) == 64

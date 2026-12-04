@@ -17,11 +17,13 @@ from astroagent.profile_schemas import (
     ProfileSummary,
     WorkspaceUsageStats,
 )
+from astroagent.trace_store import ready as trace_ready
 
 MAX_AVATAR_BYTES = 5 * 1024 * 1024
 ALLOWED_FORMATS = {"PNG", "JPEG", "WEBP", "GIF"}
 AVATAR_SIZE = (256, 256)
 MAX_SOURCE_PIXELS = 4096 * 4096
+NON_LLM_PLOT_MODELS = {"direct-table-plot", "chat-proposal"}
 
 
 def normalize_avatar(raw: bytes) -> tuple[bytes, str]:
@@ -95,7 +97,7 @@ def _iso_utc(value) -> str | None:
     return value.astimezone(UTC).isoformat()
 
 
-def _label_map(identity, local_settings) -> dict[str, str]:
+def _label_map(identity) -> dict[str, str]:
     labels: dict[str, str] = {}
     try:
         catalog = ProviderRegistry(identity.store, Settings()).catalog()
@@ -104,10 +106,65 @@ def _label_map(identity, local_settings) -> dict[str, str]:
                 labels[entry.id] = entry.label
     except Exception:
         pass
-    local_name = getattr(local_settings, "local_model_name", "")
-    if local_name:
-        labels.setdefault(local_name, f"{local_name}（会话命名）")
     return labels
+
+
+def _as_nonneg_int(value) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _extract_token_counts(usage) -> tuple[int | None, int | None, int | None]:
+    if not isinstance(usage, dict):
+        return None, None, None
+    inp = _as_nonneg_int(usage.get("input_tokens"))
+    if inp is None:
+        inp = _as_nonneg_int(usage.get("prompt_tokens"))
+    out = _as_nonneg_int(usage.get("output_tokens"))
+    if out is None:
+        out = _as_nonneg_int(usage.get("completion_tokens"))
+    tot = _as_nonneg_int(usage.get("total_tokens"))
+    if inp == 0 and out == 0 and (tot is None or tot == 0):
+        return None, None, None
+    if tot is None and (inp is not None or out is not None):
+        tot = (inp or 0) + (out or 0)
+    return inp, out, tot
+
+
+def _extract_trace_tokens(trace) -> tuple[int | None, int | None, int | None]:
+    if not isinstance(trace, dict):
+        return None, None, None
+    usage = trace.get("usage")
+    if isinstance(usage, dict) and usage.get("usage_source") != "unknown":
+        inp, out, tot = _extract_token_counts(usage)
+        if tot is not None or inp is not None or out is not None:
+            return inp, out, tot
+    in_sum = out_sum = tot_sum = 0
+    has_in = has_out = has_tot = False
+    for span in trace.get("spans") or ():
+        if not isinstance(span, dict) or span.get("kind") != "model":
+            continue
+        span_usage = span.get("usage")
+        if not isinstance(span_usage, dict) or span_usage.get("usage_source") == "unknown":
+            continue
+        s_in, s_out, s_tot = _extract_token_counts(span_usage)
+        if s_in is not None:
+            in_sum += s_in
+            has_in = True
+        if s_out is not None:
+            out_sum += s_out
+            has_out = True
+        if s_tot is not None:
+            tot_sum += s_tot
+            has_tot = True
+    if not (has_in or has_out or has_tot):
+        return None, None, None
+    return (
+        in_sum if has_in else None,
+        out_sum if has_out else None,
+        tot_sum if has_tot else (in_sum + out_sum),
+    )
 
 
 def _accumulate_model(
@@ -129,6 +186,7 @@ def _accumulate_model(
             "succeeded": 0,
             "failed": 0,
             "chat_calls": 0,
+            "paper_calls": 0,
             "plot_calls": 0,
             "rag_calls": 0,
             "local_calls": 0,
@@ -184,7 +242,7 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
         active_sessions=int(sessions_count),
     )
 
-    labels = _label_map(identity, service.repository.settings)
+    labels = _label_map(identity)
     model_buckets: dict[str, dict] = {}
     conversations_count = turns_count = completed_turns = failed_turns = 0
     projects_count = snapshots_count = workflows_count = knowledge_documents_count = 0
@@ -192,9 +250,6 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
     simbad_queries = ads_queries = gaia_queries = 0
     used_bytes = 0
     storage_ready = False
-
-    def _as_int(value) -> int | None:
-        return value if isinstance(value, int) and not isinstance(value, bool) else None
 
     with service.repository.connection() as db:
         storage_ready = bool(db.execute("SELECT to_regclass('conversations')").fetchone()[0])
@@ -208,6 +263,17 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
             ).fetchone()[0]
             used_bytes = int(service.repository._used(db))
 
+            trace_tokens_by_turn: dict[str, tuple[int | None, int | None, int | None]] = {}
+            if trace_ready(db):
+                for row in db.execute("SELECT turn_id, record FROM run_traces"):
+                    try:
+                        trace_obj = json.loads(row[1])
+                    except (TypeError, ValueError):
+                        continue
+                    counts = _extract_trace_tokens(trace_obj)
+                    if any(v is not None for v in counts):
+                        trace_tokens_by_turn[row[0]] = counts
+
             for row in db.execute("SELECT record FROM turns"):
                 turns_count += 1
                 record = json.loads(row[0])
@@ -218,12 +284,20 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
                 elif status in {"failed", "interrupted"}:
                     failed_turns += 1
                 if status in {"completed", "failed", "interrupted"}:
+                    inp, out, tot = _extract_token_counts(record.get("model_usage"))
+                    if inp is None and out is None and tot is None:
+                        fallback = trace_tokens_by_turn.get(record.get("turn_id") or "")
+                        if fallback is not None:
+                            inp, out, tot = fallback
                     _accumulate_model(
                         model_buckets,
                         record.get("model") or "",
                         "chat",
                         ok,
                         record.get("received_at"),
+                        input_tokens=inp,
+                        output_tokens=out,
+                        total_tokens=tot,
                     )
                 response = record.get("response") or {}
                 simbad_queries += len(response.get("results") or ())
@@ -239,16 +313,20 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
                     op = json.loads(row[0])
                     if op.get("state") not in {"completed", "failed", "interrupted"}:
                         continue
+                    if op.get("imported"):
+                        continue
                     req = op.get("request") or {}
-                    usage = op.get("model_usage") or {}
-                    inp = _as_int(usage.get("input_tokens"))
-                    out = _as_int(usage.get("output_tokens"))
-                    tot = _as_int(usage.get("total_tokens"))
-                    if tot is None and (inp is not None or out is not None):
-                        tot = (inp or 0) + (out or 0)
+                    # Custom/direct plot plans (direct-table-plot, chat-proposal)
+                    # do not invoke a remote LLM.
+                    if "proposal" in req:
+                        continue
+                    model_id = (req.get("model_id") or req.get("model") or "").strip()
+                    if model_id in NON_LLM_PLOT_MODELS:
+                        continue
+                    inp, out, tot = _extract_token_counts(op.get("model_usage"))
                     _accumulate_model(
                         model_buckets,
-                        req.get("model_id") or req.get("model") or "绘图方案模型",
+                        model_id or "绘图方案模型",
                         "plot",
                         op.get("state") == "completed",
                         op.get("created_at"),
@@ -261,38 +339,60 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
                 for row in db.execute("SELECT record FROM rag_answers"):
                     rag_answers_count += 1
                     rag = json.loads(row[0])
-                    if rag.get("state") not in {"completed", "failed", "interrupted"}:
+                    rag_state = rag.get("state")
+                    if rag_state not in {
+                        "completed",
+                        "insufficient_evidence",
+                        "failed",
+                        "interrupted",
+                    }:
                         continue
+                    inp, out, tot = _extract_token_counts(rag.get("model_usage"))
                     _accumulate_model(
                         model_buckets,
                         rag.get("model") or "",
                         "rag",
-                        rag.get("state") == "completed",
+                        rag_state in {"completed", "insufficient_evidence"},
                         rag.get("created_at"),
-                    )
-
-            if local_ready(db):
-                for row in db.execute(
-                    "SELECT record FROM local_assistant_tasks WHERE kind='automatic_title'"
-                ):
-                    local_tasks_count += 1
-                    task = json.loads(row[0])
-                    if task.get("state") not in {"completed", "failed", "interrupted"}:
-                        continue
-                    usage = task.get("usage") or {}
-                    inp = _as_int(usage.get("prompt_eval_count"))
-                    out = _as_int(usage.get("eval_count"))
-                    tot = (inp or 0) + (out or 0) if (inp is not None or out is not None) else None
-                    _accumulate_model(
-                        model_buckets,
-                        task.get("model") or "",
-                        "local",
-                        task.get("state") == "completed",
-                        task.get("created_at"),
                         input_tokens=inp,
                         output_tokens=out,
                         total_tokens=tot,
                     )
+
+            if local_ready(db):
+                local_tasks_count = db.execute(
+                    "SELECT count(*) FROM local_assistant_tasks WHERE kind='automatic_title'"
+                ).fetchone()[0]
+
+    # Include collaborative Paper Studio AI Assistant model calls & token usage
+    try:
+        with identity.store.connect() as db:
+            if db.execute("SELECT to_regclass('paper_collab.audit') AS ok").fetchone()["ok"]:
+                paper_ai_rows = db.execute(
+                    """
+                    SELECT detail, created_at
+                    FROM paper_collab.audit
+                    WHERE actor_id = %s AND action = 'paper_ai_turn'
+                    """,
+                    (user["id"],),
+                ).fetchall()
+                for prow in paper_ai_rows:
+                    detail = prow["detail"] if isinstance(prow["detail"], dict) else {}
+                    inp, out, tot = _extract_token_counts(detail)
+                    _accumulate_model(
+                        model_buckets,
+                        str(detail.get("model") or ""),
+                        "paper",
+                        bool(detail.get("ok", True)),
+                        _iso_utc(prow["created_at"]),
+                        input_tokens=inp,
+                        output_tokens=out,
+                        total_tokens=tot,
+                    )
+                    simbad_queries += _as_nonneg_int(detail.get("simbad_queries")) or 0
+                    ads_queries += _as_nonneg_int(detail.get("ads_queries")) or 0
+    except Exception:
+        pass
 
     models = [
         ModelUsageEntry(

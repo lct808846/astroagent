@@ -71,6 +71,23 @@ class Project(ProjectCreate):
         return value
 
 
+class ProjectResultItem(BaseModel):
+    kind: Literal["gaia", "vizier", "ads", "simbad", "files", "compute", "plot", "tables", "export"]
+    turn_id: str
+    title: str
+    index: int = 0
+    status: str = ""
+    count: int | None = None
+    resource_id: str = ""
+    project_id: str = ""
+
+
+class ProjectChatResults(BaseModel):
+    conversation_id: str
+    title: str
+    items: list[ProjectResultItem] = Field(default_factory=list)
+
+
 class Membership(Revision):
     expected_source_project_id: Identifier | None = None
     expected_source_revision: StrictInt | None = Field(default=None, ge=0)

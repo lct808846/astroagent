@@ -13,6 +13,7 @@ from astroagent.auth_access import administrator
 from astroagent.auth_mail_quota import MailQuotaUsage, mail_quota_usage
 from astroagent.auth_store import AUTH_LOCK, generate_invite_code, normalize_invite_code
 from astroagent.errors import ServiceError
+from astroagent.identity import purge_user_account
 from astroagent.usage import AccountLimits, account_snapshot, limits_key
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
@@ -21,6 +22,12 @@ router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
 class UserAction(Input):
     action: Literal["enable", "disable", "grant_admin", "revoke_admin"]
     reason: Literal["user_request", "security_incident", "role_assignment", "account_review"]
+
+
+class UserDeleteInput(Input):
+    reason: Literal["user_request", "security_incident", "role_assignment", "account_review"] = (
+        "account_review"
+    )
 
 
 class AccountUsage(Input):
@@ -55,6 +62,67 @@ class InviteCodeItem(BaseModel):
     expires_at: datetime | None
     created_at: datetime
     last_used_at: datetime | None
+
+
+class RegistrationApplicationItem(BaseModel):
+    id: str
+    user_id: str
+    email: str
+    username: str
+    invite_code: str
+    applicant_note: str
+    status: Literal["pending_email", "pending_review", "approved", "rejected"]
+    created_at: datetime
+    email_verified_at: datetime | None
+    reviewed_by: str | None
+    reviewer_email: str | None
+    reviewed_at: datetime | None
+    review_note: str
+
+
+class RegistrationReviewInput(Input):
+    decision: Literal["approve", "reject"]
+    note: str = Field(default="", max_length=300)
+    request_id: UUID
+
+
+class RegistrationReviewResponse(BaseModel):
+    message: str
+    application: RegistrationApplicationItem
+    already_processed: bool = False
+    notification_queued: bool = False
+
+
+def _clean_review_note(raw: str) -> str:
+    cleaned = unicodedata.normalize("NFKC", raw or "").strip()
+    if (
+        any(
+            unicodedata.category(c).startswith("C") and c not in ("\n", "\r", "\t") for c in cleaned
+        )
+        or len(cleaned) > 300
+    ):
+        raise ServiceError(
+            400, "invalid_review_note", "审核备注不能包含控制字符，且不超过 300 个字符。"
+        )
+    return " ".join(cleaned.split())
+
+
+def _serialize_application(row: dict) -> RegistrationApplicationItem:
+    return RegistrationApplicationItem(
+        id=row["id"],
+        user_id=row["user_id"],
+        email=row["email_display"],
+        username=(row.get("username") or "").strip() or row["email_display"].split("@")[0],
+        invite_code=row["invite_code"],
+        applicant_note=row["applicant_note"],
+        status=row["status"],
+        created_at=row["created_at"],
+        email_verified_at=row["email_verified_at"],
+        reviewed_by=row["reviewed_by"],
+        reviewer_email=row.get("reviewer_email"),
+        reviewed_at=row["reviewed_at"],
+        review_note=row["review_note"],
+    )
 
 
 def _clean_invite_note(raw: str) -> str:
@@ -102,14 +170,14 @@ def writable(db, user):
         (
             "SELECT u.* FROM public.auth_users u JOIN public.auth_sessions s ON "
             "s.user_id=u.id WHERE u.id=%s AND s.hash=%s AND NOT s.revoked AND "
-            "s.expires_at>now() AND s.reauth_at>now()-interval '5 minutes' AND "
+            "s.expires_at>now() AND "
             "(u.totp_secret IS NULL OR s.mfa_at IS NOT NULL) AND u.admin AND u.active "
-            "AND NOT u.disabled FOR UPDATE OF u"
+            "AND NOT u.disabled AND u.approval_status='approved' FOR UPDATE OF u"
         ),
         (user["id"], user["session_hash"]),
     ).fetchone()
     if not row:
-        raise ServiceError(403, "reauth_required", "请先重新认证，再执行管理操作。")
+        raise ServiceError(403, "access_denied", "当前登录无权执行管理操作，请重新登录。")
 
 
 @router.get("/overview")
@@ -129,8 +197,17 @@ def overview(request: Request):
             "WHERE (expires_at IS NULL OR expires_at > now()) "
             "AND (max_uses IS NULL OR used_count < max_uses)"
         ).fetchone()["n"]
+        applications = db.execute(
+            "SELECT "
+            "count(*) FILTER (WHERE status='pending_email') AS pending_email, "
+            "count(*) FILTER (WHERE status='pending_review') AS pending_review, "
+            "count(*) FILTER (WHERE status='approved') AS approved, "
+            "count(*) FILTER (WHERE status='rejected') AS rejected "
+            "FROM public.auth_registration_applications"
+        ).fetchone()
     return {
         "users": counts,
+        "applications": applications,
         "mail_configured": service.settings.mail_ready,
         "registration_available": service.registration_ready,
         "mail": mail,
@@ -146,7 +223,8 @@ def users(request: Request, page: int = Query(default=1, ge=1, le=10000)):
     with service.store.connect() as db:
         rows = db.execute(
             (
-                "SELECT id,email_display,active,disabled,admin,created_at,last_login FROM "
+                "SELECT id,email_display,active,disabled,admin,approval_status,"
+                "created_at,last_login FROM "
                 "public.auth_users ORDER BY created_at DESC,id LIMIT 30 OFFSET %s"
             ),
             ((page - 1) * 30,),
@@ -238,6 +316,15 @@ def update_user(user_id: UUID, body: UserAction, request: Request):
             ).fetchone()["n"]
             if count <= 1:
                 raise ServiceError(409, "last_administrator", "不能禁用或降权最后一位有效管理员。")
+        if (
+            body.action in {"enable", "grant_admin"}
+            and target.get("approval_status", "approved") != "approved"
+        ):
+            raise ServiceError(
+                409,
+                "user_not_approved",
+                "未通过注册审核的账号请通过「注册审核」流程处理。",
+            )
         if body.action == "grant_admin" and (not target["active"] or target["disabled"]):
             raise ServiceError(409, "user_not_active", "只能授权已激活且未禁用的账号。")
         field, value = {
@@ -264,6 +351,42 @@ def update_user(user_id: UUID, body: UserAction, request: Request):
         )
     service.tenants.invalidate(str(user_id), updated["generation"])
     return {"message": "账号已更新，其旧会话已撤销。"}
+
+
+@router.delete("/users/{user_id}")
+def delete_user(
+    user_id: UUID,
+    request: Request,
+    body: UserDeleteInput | None = None,
+):
+    service, user = runtime(request), admin(request)
+    service.store.rate("admin_change", source(request), user["id"], limit=20)
+    reason = body.reason if body else "account_review"
+    with service.store.connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+        writable(db, user)
+        if str(user_id) == user["id"]:
+            raise ServiceError(
+                409,
+                "self_delete_use_account",
+                "不能在此删除当前管理员账号；如需注销请前往「设置 → 账户」。",
+            )
+        target = db.execute(
+            "SELECT * FROM public.auth_users WHERE id=%s FOR UPDATE", (str(user_id),)
+        ).fetchone()
+        if not target:
+            raise ServiceError(404, "user_not_found", "目标账号不存在或已被删除。")
+        purged_id = purge_user_account(
+            service,
+            db,
+            target,
+            actor_id=user["id"],
+            event="account_deleted",
+            reason=reason,
+            source_hash=service.source_hash(source(request)),
+        )
+    service.finish_account_purge(purged_id)
+    return {"message": "账号及全部关联科研数据已永久删除。"}
 
 
 @router.get("/mail")
@@ -432,3 +555,212 @@ def audit(request: Request, page: int = Query(default=1, ge=1, le=10000)):
             ),
             ((page - 1) * 50,),
         ).fetchall()
+
+
+_APPLICATION_SELECT = (
+    "SELECT a.id, a.user_id, u.email_display, u.username, a.invite_code, a.applicant_note, "
+    "a.status, a.created_at, a.email_verified_at, a.reviewed_by, "
+    "r.email_display AS reviewer_email, a.reviewed_at, a.review_note "
+    "FROM public.auth_registration_applications a "
+    "JOIN public.auth_users u ON u.id = a.user_id "
+    "LEFT JOIN public.auth_users r ON r.id = a.reviewed_by "
+)
+
+
+@router.get("/applications", response_model=list[RegistrationApplicationItem])
+def list_applications(
+    request: Request,
+    status: Literal["all", "pending_email", "pending_review", "approved", "rejected"] = "all",
+    page: int = Query(default=1, ge=1, le=10000),
+):
+    service, _ = runtime(request), admin(request)
+    with service.store.connect() as db:
+        if status == "all":
+            rows = db.execute(
+                _APPLICATION_SELECT
+                + "ORDER BY (a.status <> 'pending_review'), a.updated_at DESC, a.id "
+                "LIMIT 30 OFFSET %s",
+                ((page - 1) * 30,),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                _APPLICATION_SELECT
+                + "WHERE a.status=%s ORDER BY a.updated_at DESC, a.id LIMIT 30 OFFSET %s",
+                (status, (page - 1) * 30),
+            ).fetchall()
+    return [_serialize_application(row) for row in rows]
+
+
+@router.post("/applications/{application_id}/review", response_model=RegistrationReviewResponse)
+def review_application(
+    application_id: UUID,
+    body: RegistrationReviewInput,
+    request: Request,
+):
+    service, user = runtime(request), admin(request)
+    service.store.rate("admin_change", source(request), user["id"], limit=20)
+    clean_note = _clean_review_note(body.note)
+    if body.decision == "reject" and not clean_note:
+        raise ServiceError(400, "review_note_required", "拒绝注册申请时请填写审核备注说明原因。")
+
+    target_status = "approved" if body.decision == "approve" else "rejected"
+    req_id_str = str(body.request_id)
+    app_id_str = str(application_id)
+    notification_queued = False
+    new_generation: int | None = None
+    target_user_id: str | None = None
+
+    with service.store.connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+        writable(db, user)
+        app_row = db.execute(
+            "SELECT * FROM public.auth_registration_applications WHERE id=%s FOR UPDATE",
+            (app_id_str,),
+        ).fetchone()
+        if not app_row:
+            raise ServiceError(404, "application_not_found", "注册申请不存在。")
+        target_user = db.execute(
+            "SELECT * FROM public.auth_users WHERE id=%s FOR UPDATE",
+            (app_row["user_id"],),
+        ).fetchone()
+        if not target_user:
+            raise ServiceError(404, "user_not_found", "申请人账号不存在。")
+
+        # Idempotent replay for the exact same decision request_id.
+        if app_row.get("decision_request_id") == req_id_str and app_row["status"] == target_status:
+            full = db.execute(_APPLICATION_SELECT + "WHERE a.id=%s", (app_id_str,)).fetchone()
+            return RegistrationReviewResponse(
+                message="该审批请求已处理，未重复操作。",
+                application=_serialize_application(full),
+                already_processed=True,
+                notification_queued=False,
+            )
+
+        if app_row["status"] == "pending_email":
+            raise ServiceError(
+                409, "application_email_unverified", "申请人尚未完成邮箱验证，暂不可审核。"
+            )
+        if app_row["status"] != "pending_review":
+            service.store.audit(
+                db,
+                user["id"],
+                "registration_review_duplicate",
+                "denied",
+                target=target_user["id"],
+                source=service.source_hash(source(request)),
+                reason=f"already_{app_row['status']}",
+            )
+            raise ServiceError(
+                409,
+                "application_already_reviewed",
+                "该注册申请已完成审核，不会重复启用账号或发送通知。",
+            )
+
+        updated_app = db.execute(
+            (
+                "UPDATE public.auth_registration_applications SET "
+                "status=%s, reviewed_by=%s, reviewed_at=now(), review_note=%s, "
+                "decision_request_id=%s, updated_at=now() "
+                "WHERE id=%s AND status='pending_review' RETURNING id"
+            ),
+            (target_status, user["id"], clean_note, req_id_str, app_id_str),
+        ).fetchone()
+        if not updated_app:
+            raise ServiceError(
+                409,
+                "application_already_reviewed",
+                "该注册申请已完成审核，不会重复启用账号或发送通知。",
+            )
+
+        if body.decision == "approve":
+            u_upd = db.execute(
+                (
+                    "UPDATE public.auth_users SET "
+                    "active=true, approval_status='approved', generation=generation+1 "
+                    "WHERE id=%s AND approval_status='pending_review' RETURNING generation"
+                ),
+                (target_user["id"],),
+            ).fetchone()
+            if not u_upd:
+                raise ServiceError(
+                    409, "application_already_reviewed", "账号状态已变更，请刷新后核对。"
+                )
+        else:
+            u_upd = db.execute(
+                (
+                    "UPDATE public.auth_users SET "
+                    "active=false, approval_status='rejected', generation=generation+1 "
+                    "WHERE id=%s AND approval_status='pending_review' RETURNING generation"
+                ),
+                (target_user["id"],),
+            ).fetchone()
+            if not u_upd:
+                raise ServiceError(
+                    409, "application_already_reviewed", "账号状态已变更，请刷新后核对。"
+                )
+            service.store.revoke(db, target_user["id"])
+
+        new_generation = u_upd["generation"]
+        target_user_id = target_user["id"]
+        audit_event = (
+            "registration_approved" if body.decision == "approve" else "registration_rejected"
+        )
+        service.store.audit(
+            db,
+            user["id"],
+            audit_event,
+            "ok",
+            target=target_user["id"],
+            source=service.source_hash(source(request)),
+            reason=clean_note[:64] or None,
+        )
+
+        if service.settings.mail_ready and not target_user["disabled"]:
+            uname = (target_user.get("username") or "").strip() or target_user[
+                "email_display"
+            ].split("@")[0]
+            if body.decision == "approve":
+                login_url = f"{service.settings.origin}/login"
+                note_block = f"\n\n管理员备注：{clean_note}" if clean_note else ""
+                notice_msg = (
+                    f"您好，{uname}：\n\n"
+                    "您的 Siderfolio 注册申请已通过管理员审核，账号现已正式启用并开放业务访问。\n\n"
+                    f"请前往 {login_url} 登录开始使用天文工作台。{note_block}"
+                )
+                purpose = "registration_approved"
+            else:
+                status_url = f"{service.settings.origin}/application-status"
+                notice_msg = (
+                    f"您好，{uname}：\n\n"
+                    "很抱歉，您的 Siderfolio 注册申请未通过管理员审核，"
+                    "当前账号不会开放业务访问。\n\n"
+                    f"审核备注：{clean_note}\n\n"
+                    f"如需核对申请记录，可前往 {status_url} 查看详情或联系管理员。"
+                )
+                purpose = "registration_rejected"
+            notification_queued = service.store.enqueue_mail_once(
+                db,
+                target_user["id"],
+                f"reg-decision:{app_id_str}",
+                {
+                    "email": target_user["email_key"],
+                    "purpose": purpose,
+                    "message": notice_msg,
+                },
+            )
+
+        full = db.execute(_APPLICATION_SELECT + "WHERE a.id=%s", (app_id_str,)).fetchone()
+
+    if target_user_id and new_generation is not None:
+        service.tenants.invalidate(target_user_id, new_generation)
+
+    return RegistrationReviewResponse(
+        message=(
+            "已批准该注册申请并开放账号访问。"
+            if body.decision == "approve"
+            else "已拒绝该注册申请，未开放业务访问。"
+        ),
+        application=_serialize_application(full),
+        already_processed=False,
+        notification_queued=notification_queued,
+    )
