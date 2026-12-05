@@ -6,7 +6,7 @@ import http from 'node:http'
 test('production build: conversation, follow-up, complete table, preview, download and restore', async ({ page, browserName, browser }, testInfo) => {
   testInfo.annotations.push({ type: 'browser_version', description: browser.version() })
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
-  await page.goto('/')
+  await page.goto('/workbench')
   await expect(page.getByRole('heading', { name: '天文数据、星表分析与数值实验工作台' })).toBeVisible()
   if (process.env.ASTROAGENT_RECORD_DIR) { mkdirSync(process.env.ASTROAGENT_RECORD_DIR, { recursive: true }); await page.screenshot({ path: path.join(process.env.ASTROAGENT_RECORD_DIR, `${testInfo.project.name}-empty.png`) }) }
   await page.getByRole('button', { name: '新建会话', exact: true }).click()
@@ -51,7 +51,7 @@ test('production build: conversation, follow-up, complete table, preview, downlo
 })
 
 test('IME composition, explicit examples, plain text literature, rename and delete', async ({ page }) => {
-  await page.goto('/'); await page.getByRole('button', { name: '新建会话', exact: true }).click()
+  await page.goto('/workbench'); await page.getByRole('button', { name: '新建会话', exact: true }).click()
   await page.getByRole('button', { name: /^ADS 文献 / }).click()
   const input = page.getByRole('textbox', { name: '天文问题' })
   await input.dispatchEvent('compositionstart'); await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
@@ -68,11 +68,11 @@ test('IME composition, explicit examples, plain text literature, rename and dele
   await expect(page.getByRole('heading', { name: '我的文献核查' })).toBeVisible()
   await page.locator('.conversation-row.selected').getByRole('button', { name: /会话操作：/ }).click()
   await page.getByRole('menuitem', { name: '删除会话' }).click(); await expect(page.getByRole('dialog')).toBeVisible()
-  await page.getByRole('button', { name: '确认删除' }).click(); await expect(page).toHaveURL(new URL('/', page.url()).href)
+  await page.getByRole('button', { name: '确认删除' }).click(); await expect(page).toHaveURL(new URL('/workbench', page.url()).href)
 })
 
 test('narrow viewport has usable panel navigation and no page overflow', async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/')
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/workbench')
   await page.getByRole('button', { name: '展开会话列表' }).click(); await page.getByRole('button', { name: '新建会话', exact: true }).click()
   const input = page.getByRole('textbox', { name: '天文问题' }); await input.fill('合成Gaia圆锥查询')
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
@@ -87,11 +87,11 @@ test('narrow viewport has usable panel navigation and no page overflow', async (
 
 test('backend connection error is explicit', async ({ page }) => {
   await page.route('**/api/v1/conversations', route => route.abort())
-  await page.goto('/'); await expect(page.getByRole('alert')).toContainText('连接已断开')
+  await page.goto('/workbench'); await expect(page.getByRole('alert')).toContainText('连接已断开')
 })
 
 test('a rejected send clears the composer and retries the original question on explicit action', async ({ page }) => {
-  await page.goto('/'); await page.getByRole('button', { name: '新建会话', exact: true }).click()
+  await page.goto('/workbench'); await page.getByRole('button', { name: '新建会话', exact: true }).click()
   const sent: string[] = []
   const originalQuestion = '合成Gaia查询，验证重试'
   const nextDraft = '尚未发送的新草稿'

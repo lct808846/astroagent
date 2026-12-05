@@ -36,12 +36,13 @@ test('pending response does not open results and manual close survives refresh',
   const gate = new Promise<void>(resolve => { release = resolve })
   await page.route(/\/api\/v1\/conversations\/[^/]+\/turns(?:\/stream)?$/, async route => { await gate; await route.continue() }, { times: 1 })
   try {
-    await page.goto('/')
+    await page.goto('/workbench')
     await page.getByRole('textbox', { name: '天文问题' }).fill('合成 Gaia 查询')
     await page.getByRole('button', { name: '发送问题' }).click()
     await expect(page.getByText('正在处理，请稍候…')).toBeVisible()
     await expect(page.locator('.conversation-layout')).toHaveAttribute('data-results-open', 'false')
     release()
+    await page.getByRole('button', { name: '核查与导出查询结果' }).click()
     await expect(page.getByRole('button', { name: '收起结果面板' })).toBeVisible()
     await page.getByRole('button', { name: '收起结果面板' }).click()
     await page.reload()
@@ -117,7 +118,7 @@ test('bulk deletion preserves the failed item and returns after deleting the cur
   await expect(page.getByRole('dialog')).toContainText(currentTitle)
   await expect(page.getByRole('dialog')).toContainText(failedTitle)
   await page.getByRole('button', { name: '确认删除' }).click()
-  await expect(page).toHaveURL(/\/$/)
+  await expect(page).toHaveURL(/\/workbench$/)
   await expect(page.getByRole('alert')).toContainText('合成删除失败')
   await expect(page.getByLabel(`选择会话 ${failedTitle}`)).toBeChecked()
   expect((await request.get(`/api/v1/conversations/${current.id}`)).status()).toBe(404)
@@ -145,7 +146,7 @@ test('project navigation survives direct load and refresh without sending reques
 test('low-height compact layout keeps focused controls visible and input scrollable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 500 })
   await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' })
-  await page.goto('/')
+  await page.goto('/workbench')
   const input = page.getByRole('textbox', { name: '天文问题' })
   await input.fill(Array.from({ length: 18 }, (_, index) => `合成测试第 ${index + 1} 行`).join('\n'))
   await input.focus()
@@ -166,7 +167,7 @@ test('low-height compact layout keeps focused controls visible and input scrolla
 test('reduced transparency disables large background blur', async ({ page }) => {
   const session = await page.context().newCDPSession(page)
   await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
-  await page.goto('/')
+  await page.goto('/workbench')
   expect(await page.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches)).toBe(true)
   const header = page.locator('.workspace-header')
   const composer = page.locator('.composer')
@@ -192,7 +193,7 @@ test('appearance performance settings persist and can be restored on a narrow sc
 })
 
 test('sidebar toggles across compact and desktop boundaries without losing draft', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/workbench')
   for (const width of [980, 981, 1439, 1440]) {
     await page.setViewportSize({ width, height: 600 })
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))

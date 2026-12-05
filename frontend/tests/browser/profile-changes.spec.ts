@@ -83,7 +83,7 @@ test('profile navigation and responsive sidebar preserve the unsent question', a
   await profileFixture(page)
   let sends = 0
   page.on('request', value => { if (value.method() === 'POST' && /\/turns$/.test(new URL(value.url()).pathname)) sends++ })
-  await page.goto('/')
+  await page.goto('/workbench')
   await page.getByRole('textbox', { name: '天文问题', exact: true }).fill('Synthetic unsent question')
   await page.locator('.sidebar-user-card').click()
   await page.getByRole('menuitem', { name: '个人资料', exact: true }).click()

@@ -11,7 +11,7 @@ test('project sources can be uploaded and backed up from the drawer', async ({ p
     await page.getByLabel('选择知识库文件').setInputFiles({ name: 'synthetic.md', mimeType: 'text/markdown', buffer: raw })
     await expect(page.getByRole('button', { name: '下载 synthetic.md' })).toBeEnabled({ timeout: 30000 })
     await page.getByRole('tab', { name: '会话与备份' }).click()
-    await expect(page.getByRole('heading', { name: '导出项目备份包（ZIP 迁移格式）' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '项目备份', exact: true })).toBeVisible()
     const knowledgeMode = page.getByRole('button', { name: '文献原文备份方式', exact: true })
     await expect(knowledgeMode).toBeVisible()
     await expect(knowledgeMode).toContainText('保留标题、检索词及记录')

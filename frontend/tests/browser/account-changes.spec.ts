@@ -58,11 +58,11 @@ test.beforeEach(async ({ page }) => {
       ])
     }
     if (endpoint.endsWith('/sessions/revoke')) {
-      if (route.request().postDataJSON().password !== 'Synthetic password 2048') return json({ error: { message: '当前密码不正确' } }, 403)
+      expect(route.request().postDataJSON()).toEqual({ session_id: 'synthetic-other' })
       otherSession = false; return json({ message: '所选浏览器会话已退出。' })
     }
     if (endpoint.endsWith('/totp/disable')) {
-      if (route.request().postDataJSON().password !== 'Synthetic password 2048') return json({ error: { message: '当前密码不正确' } }, 403)
+      expect(route.request().postDataJSON()).toEqual({})
       user.totp_enabled = false; signedIn = false; return json({ message: '已关闭。' })
     }
     if (endpoint.endsWith('/profile')) { user.username = route.request().postDataJSON().username; return json({ username: user.username, message: '用户名已更新。' }) }
@@ -82,10 +82,9 @@ test('account QR enrollment, invalid code, recovery download and narrow layout',
   await expect(page.getByRole('heading', { name: '账户安全与登录' })).toBeVisible()
   await page.getByRole('switch', { name: '身份验证器应用', exact: true }).click()
   const enroll = page.getByRole('dialog')
-  await enroll.getByLabel('当前密码', { exact: true }).fill('Synthetic password 2048')
-  await enroll.getByRole('button', { name: '继续', exact: true }).click()
-  const qr = page.getByRole('img', { name: '身份验证器绑定二维码', exact: true })
+  const qr = enroll.getByRole('img', { name: '身份验证器绑定二维码', exact: true })
   await expect(qr).toBeVisible()
+  await expect(enroll.getByLabel('当前密码', { exact: true })).toHaveCount(0)
   await expect(page.getByText('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', { exact: true })).not.toBeVisible()
   await page.setViewportSize({ width: 390, height: 740 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -118,7 +117,7 @@ test('username propagates to sidebar, menu closes and logout clears private brow
   await page.getByRole('button', { name: '保存用户名', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('用户名已更新')
   await expect(page.getByRole('status').filter({ hasText: '用户名已更新' })).not.toBeVisible({ timeout: 5000 })
-  await page.goto('/')
+  await page.goto('/workbench')
   const trigger = page.locator('.sidebar-user-card')
   await expect(trigger).toContainText('New Synthetic Observer')
   await trigger.click()
@@ -142,7 +141,7 @@ test('username propagates to sidebar, menu closes and logout clears private brow
   expect(await page.evaluate(() => localStorage.getItem('astroagent.synthetic.draft'))).toBeNull()
 })
 
-test('activity dialog only revokes the selected other browser after password confirmation', async ({ page }) => {
+test('activity dialog confirms sign-out of the selected other browser', async ({ page }) => {
   await page.goto('/settings?section=security')
   await page.getByRole('button', { name: /2 台设备/ }).click()
   const dialog = page.getByRole('dialog')
@@ -152,34 +151,26 @@ test('activity dialog only revokes the selected other browser after password con
   const revokeButton = dialog.getByRole('button', { name: '强制退出 iPhone (iOS 18.1) · Safari 18', exact: true })
   await expect(revokeButton).toHaveCount(1)
   await revokeButton.click()
-  await dialog.getByLabel('当前密码', { exact: true }).fill('wrong-password')
-  await dialog.getByRole('button', { name: '确认强制退出', exact: true }).click()
-  await expect(dialog.getByRole('alert')).toContainText('密码不正确')
-  await dialog.getByLabel('当前密码', { exact: true }).fill('Synthetic password 2048')
+  await expect(dialog.getByLabel('当前密码', { exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: '确认强制退出', exact: true }).click()
   await expect(dialog.getByText('当前设备', { exact: true })).toBeVisible()
   await expect(revokeButton).toHaveCount(0)
   await expect(page).toHaveURL(/section=security/)
 })
 
-test('MFA switch waits for confirmation and disabling requires proof', async ({ page }) => {
+test('MFA switch waits for code verification and confirms disabling', async ({ page }) => {
   await page.goto('/settings?section=security')
   const toggle = page.getByRole('switch', { name: '身份验证器应用', exact: true })
   await toggle.click()
   const dialog = page.getByRole('dialog')
   await expect(toggle).not.toBeChecked()
-  await dialog.getByLabel('当前密码', { exact: true }).fill('Synthetic password 2048')
-  await dialog.getByRole('button', { name: '继续', exact: true }).click()
   await dialog.getByLabel('6 位动态验证码', { exact: true }).fill('123456')
   await dialog.getByRole('button', { name: '验证并启用', exact: true }).click()
   await dialog.getByRole('button', { name: '我已保存', exact: true }).click()
   await expect(toggle).toBeChecked()
   await toggle.click()
-  await dialog.getByLabel('当前密码', { exact: true }).fill('wrong-password')
-  await dialog.getByLabel('验证码或恢复码', { exact: true }).fill('synthetic-recovery-01')
-  await dialog.getByRole('button', { name: '关闭 MFA 并退出', exact: true }).click()
-  await expect(dialog.getByRole('alert')).toContainText('密码不正确')
-  await dialog.getByLabel('当前密码', { exact: true }).fill('Synthetic password 2048')
+  await expect(dialog.getByLabel('当前密码', { exact: true })).toHaveCount(0)
+  await expect(dialog.getByLabel('验证码或恢复码', { exact: true })).toHaveCount(0)
   await dialog.getByRole('button', { name: '关闭 MFA 并退出', exact: true }).click()
   await expect(page).toHaveURL(/\/login/)
 })

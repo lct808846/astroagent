@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test'
 test('responsive panels preserve drafts without sending', async ({ page }) => {
   let sends = 0
   page.on('request', request => { if (request.method() === 'POST' && /\/turns$|\/rag\/(answers|indexes)$/.test(new URL(request.url()).pathname)) sends++ })
-  await page.goto('/')
+  await page.goto('/workbench')
   for (const width of [1440, 1439, 1200, 1024, 981, 980, 768, 681, 680, 390, 320]) {
     await page.setViewportSize({ width, height: 740 })
     await expect(page.getByRole('navigation', { name: '全局导航' })).toBeVisible()
@@ -23,7 +23,7 @@ test('responsive panels preserve drafts without sending', async ({ page }) => {
 test('keyboard controls work with reduced motion and forced colors', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 })
   await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' })
-  await page.goto('/')
+  await page.goto('/workbench')
   const open = page.getByRole('button', { name: '打开结果栏' })
   await open.focus()
   await expect(open).toBeFocused()

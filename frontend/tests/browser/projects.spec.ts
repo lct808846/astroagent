@@ -9,10 +9,9 @@ test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preser
   const ownedProjects = new Set<string>(), ownedConversations = new Set<string>()
   const screenshot = async (name: string) => { if (process.env.ASTROAGENT_RECORD_DIR) { mkdirSync(process.env.ASTROAGENT_RECORD_DIR, { recursive: true }); await page.screenshot({ animations: 'disabled', path: path.join(process.env.ASTROAGENT_RECORD_DIR, `${info.project.name}-project-${name}.png`) }) } }
   const projectName = '候选源复核项目'
-  const openManager = async (name: string, id: string) => {
-    const projectLink = page.locator('a[href="/?project=' + id + '"]')
-    const row = page.locator('.settings-row').filter({ has: projectLink })
-    await row.getByRole('button', { name: '管理与备份' }).click()
+  const openManager = async (name: string) => {
+    await page.getByRole('button', { name: `项目操作：${name}`, exact: true }).click()
+    await page.getByRole('menuitem', { name: '会话与备份导出', exact: true }).click()
     const drawer = page.getByRole('dialog', { name: `管理项目：${name}` })
     await expect(drawer).toBeVisible()
     return drawer
@@ -21,7 +20,7 @@ test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preser
     const created = await request.post('/api/v1/conversations', { data: { title: '项目验收100行' } }); const c = await created.json(); ownedConversations.add(c.id)
     const turn = await request.post(`/api/v1/conversations/${c.id}/turns`, { data: { message: '合成Gaia100行验收，不是实际观测。', expected_revision: 0, client_request_id: crypto.randomUUID() } })
     expect(turn.ok()).toBeTruthy()
-    await page.goto('/')
+    await page.goto('/workbench')
     await page.getByRole('complementary', { name: '会话列表' }).getByRole('button', { name: '新建科研项目' }).click()
     const createDialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '新建科研项目' }) })
     await createDialog.getByRole('textbox', { name: '项目名称', exact: true }).fill(projectName)
@@ -33,8 +32,7 @@ test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preser
     expect(createdProject.status()).toBe(201)
     const { id } = await createdProject.json(); ownedProjects.add(id)
     await expect(createDialog).not.toBeVisible()
-    await page.goto('/settings?section=data')
-    const drawer = await openManager(projectName, id)
+    const drawer = await openManager(projectName)
     await drawer.getByRole('tab', { name: /会话与备份/ }).click()
     await chooseUiOption(page, page.getByRole('button', { name: '选择要加入的会话', exact: true }), '项目验收100行')
     await page.getByRole('button', { name: '加入项目', exact: true }).click()
@@ -99,16 +97,15 @@ test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preser
     await expect(exportControl).toBeEnabled()
     await drawer.getByRole('button', { name: '关闭项目管理面板' }).click()
     await expect(drawer).not.toBeVisible()
-    const importControl = page.getByLabel('导入 ZIP 备份', { exact: true })
-    await expect(importControl).toBeEnabled()
-    const importedResponse = page.waitForResponse(response => response.request().method() === 'POST' && response.url().endsWith('/api/v1/projects/import'))
-    await importControl.setInputFiles({ name: 'restored.zip', mimeType: 'application/zip', buffer: raw })
-    const upload = await importedResponse
+    const upload = await request.post('/api/v1/projects/import', {
+      headers: { 'Content-Type': 'application/zip' }, data: raw,
+    })
     expect(upload.status(), await upload.text()).toBe(201)
     const { project: restored } = await upload.json()
     const importedId = restored.id; ownedProjects.add(importedId)
     expect(importedId).not.toBe(id)
-    const restoredDrawer = page.getByRole('dialog', { name: `管理项目：${restored.name}` })
+    await page.goto('/workbench')
+    const restoredDrawer = await openManager(restored.name)
     await expect(restoredDrawer.getByText(/导入来源未经认证。归档哈希只验证包内完整性/)).toBeVisible()
     const imported = await (await request.get(`/api/v1/projects/${importedId}`)).json()
     for (const cid of imported.conversation_ids) ownedConversations.add(cid)
@@ -118,7 +115,7 @@ test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preser
     await restoredDrawer.getByRole('button', { name: '展开数据预览' }).click()
     await expect(restoredDrawer.locator('summary').filter({ hasText: /查看完整交付表格\s*100 行/ })).toBeVisible()
     await page.reload()
-    const reopened = await openManager(restored.name, importedId)
+    const reopened = await openManager(restored.name)
     await reopened.getByRole('tab', { name: /快照与复核/ }).click()
     await reopened.getByRole('button', { name: '查看快照 原始完整样本' }).click()
     await page.setViewportSize({ width: 390, height: 844 })
@@ -135,9 +132,11 @@ test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preser
     await deleteDialog.getByRole('button', { name: '确认删除', exact: true }).click()
     await expect(reopened).not.toBeVisible()
     for (const cid of imported.conversation_ids) expect((await request.get(`/api/v1/conversations/${cid}`)).ok()).toBe(true)
-    await expect(importControl).toBeEnabled()
-    await importControl.setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('broken') })
-    await expect(page.getByRole('alert').filter({ hasText: '项目包校验失败' })).toBeVisible()
+    const rejected = await request.post('/api/v1/projects/import', {
+      headers: { 'Content-Type': 'application/zip' }, data: Buffer.from('broken'),
+    })
+    expect(rejected.status()).toBe(422)
+    expect(await rejected.text()).toContain('项目包校验失败')
     expect(errors).toEqual([])
   } finally {
     for (const id of ownedProjects) {

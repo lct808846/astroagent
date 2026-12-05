@@ -90,15 +90,19 @@ test('feedback retries safely and shows history, attachment and literal text on 
   expect(await page.locator('html').evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
-test('admin filters and replies after identity confirmation on a light desktop', async ({ page }) => {
+test('signed-in administrator filters feedback and replies on a light desktop', async ({ page }) => {
   await page.setViewportSize({ width: 1360, height: 1000 })
+  await page.clock.setFixedTime(new Date(created))
   const state = await feedbackFixture(page, true)
   await page.goto('/admin?section=feedback')
   await expect(page.getByRole('button', { name: '用户反馈管理', exact: true })).toBeVisible()
   await chooseUiOption(page, page.getByRole('button', { name: '按类型筛选', exact: true }), '科研计算问题')
   await chooseUiOption(page, page.getByRole('button', { name: '按状态筛选', exact: true }), '待处理')
-  await page.getByLabel('开始日期').fill('2026-11-24')
-  await page.getByLabel('结束日期').fill('2026-11-24')
+  for (const label of ['开始日期', '结束日期']) {
+    await page.getByRole('button', { name: label, exact: true }).click()
+    await page.getByRole('dialog', { name: label, exact: true })
+      .getByRole('button', { name: '2026-11-24', exact: true }).click()
+  }
   await page.getByRole('button', { name: '应用筛选' }).click()
   await expect.poll(() => state.filters.get('created_before')).toBeTruthy()
   expect(state.filters.get('category')).toBe('calculation')
@@ -106,12 +110,8 @@ test('admin filters and replies after identity confirmation on a light desktop',
   await page.getByRole('button', { name: /合成科研反馈/ }).click()
   await chooseUiOption(page, page.getByRole('button', { name: '处理状态', exact: true }), '已解决')
   await page.getByLabel('给用户的回复').fill('合成验收回复')
-  await expect(page.getByRole('button', { name: '保存并回复' })).toBeDisabled()
-  await page.locator('summary').filter({ hasText: '敏感操作重新认证' }).click()
-  await page.getByPlaceholder('输入管理员密码').fill('synthetic-only')
-  await page.getByPlaceholder('6 位动态口令或恢复码').fill('123456')
-  await page.getByRole('button', { name: '确认身份', exact: true }).click()
   await page.getByRole('button', { name: '保存并回复' }).click()
+  expect(state.record.status).toBe('resolved')
   await expect(page.getByText('合成验收回复', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: '反馈详情' })).toBeVisible()
   await capture(page, 'feedback-admin-light.png')

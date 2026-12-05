@@ -39,7 +39,7 @@ test('inline N-body review routes a confirmed PeTar task and restores its result
     if (pathname.endsWith('/' + taskId)) return route.fulfill({ json: { ...task, state: 'succeeded', samples_completed: 129 } })
     return route.continue()
   })
-  await page.goto('/?tool=compute&project=' + project.id)
+  await page.goto('/workbench?tool=compute&project=' + project.id)
   await expect(page.getByRole('textbox', { name: '天文问题' })).toHaveAttribute('placeholder', /描述 N 体模拟需求/)
   await page.getByRole('textbox', { name: '天文问题' }).fill('__qa_inline_nbody__ 双体圆轨道')
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
@@ -68,7 +68,7 @@ test('model selection and attachment preview do not send a message', async ({ pa
       models: [{ id: 'deepseek-test', label: 'DeepSeek' }, { id: 'qwen-test', label: 'Qwen' }],
     }),
   }))
-  await page.goto('/')
+  await page.goto('/workbench')
   await page.getByLabel('选择附件').setInputFiles({ name: 'synthetic.txt', mimeType: 'text/plain', buffer: Buffer.from('合成附件内容') })
   await page.getByRole('button', { name: '查看附件文本：synthetic.txt' }).click()
   await expect(page.getByRole('dialog').getByText('合成附件内容')).toBeVisible()
@@ -87,7 +87,7 @@ test('dragged attachment and edited question create separate preserved turns', a
   page.on('request', request => {
     if (request.method() === 'POST' && /\/turns(?:\/stream)?$/.test(new URL(request.url()).pathname)) sends++
   })
-  await page.goto('/')
+  await page.goto('/workbench')
   const transfer = await page.evaluateHandle(() => {
     const data = new DataTransfer()
     data.items.add(new File(['合成拖放附件'], 'dragged.txt', { type: 'text/plain' }))
