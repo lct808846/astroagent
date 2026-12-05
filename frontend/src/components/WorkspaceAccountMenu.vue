@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { identityUser, logout } from '../identity-state'
 import { useI18n } from '../stores/locale'
 import StatusNotice from './StatusNotice.vue'
 
-const emit = defineEmits<{ navigate: [] }>()
+const props = defineProps<{ mode?: 'drawer-trigger' | 'drawer-page' }>()
+const accountMenuId = `workspace-account-menu-${useId()}`
+const emit = defineEmits<{ navigate: []; 'open-drawer-page': [] }>()
 const route = useRoute()
 const { bi } = useI18n()
 const root = ref<HTMLElement | null>(null)
 const userMenuOpen = ref(false)
+const isDrawerPage = computed(() => props.mode === 'drawer-page')
 const userMenuTrigger = ref<HTMLButtonElement | null>(null)
 const userMenuRef = ref<HTMLElement | null>(null)
 const error = ref('')
@@ -45,6 +48,7 @@ function closeMenu(restoreFocus = false) {
 }
 
 async function toggleMenu() {
+  if (props.mode === 'drawer-trigger') { emit('open-drawer-page'); return }
   if (userMenuOpen.value) { closeMenu(true); return }
   userMenuOpen.value = true
   await nextTick()
@@ -88,6 +92,7 @@ async function signOut() {
 }
 
 watch(() => route.fullPath, () => closeMenu())
+watch(() => props.mode, () => closeMenu())
 onMounted(() => {
   document.addEventListener('pointerdown', dismissOutside)
   window.addEventListener('resize', positionMenu, { passive: true })
@@ -102,8 +107,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="sidebar-user-wrap" @keydown.esc="escapeMenu">
-    <div v-if="userMenuOpen" ref="userMenuRef" class="sidebar-user-menu" popover="manual" role="menu" :aria-label="bi('账号菜单', 'Account menu')" @keydown="navigateMenu">
+  <div ref="root" class="sidebar-user-wrap" :class="{ 'is-drawer-page': isDrawerPage }" @keydown.esc="escapeMenu">
+    <div v-if="userMenuOpen || isDrawerPage" :id="accountMenuId" ref="userMenuRef" class="sidebar-user-actions" :class="isDrawerPage ? 'sidebar-user-page' : 'sidebar-user-menu'" :popover="isDrawerPage ? undefined : 'manual'" :role="isDrawerPage ? 'navigation' : 'menu'" :aria-label="bi('账号菜单', 'Account menu')" @keydown="!isDrawerPage && navigateMenu($event)">
       <div class="sidebar-user-menu-header">
         <span class="sidebar-user-avatar is-sm" aria-hidden="true">
           <img
@@ -121,34 +126,36 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="sidebar-user-menu-divider"></div>
-      <RouterLink role="menuitem" to="/" @click="followLink">
+      <RouterLink :role="isDrawerPage ? undefined : 'menuitem'" to="/" @click="followLink">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10Z" /></svg>
         <span>{{ bi('网站首页', 'Homepage') }}</span>
       </RouterLink>
-      <RouterLink role="menuitem" to="/profile" @click="followLink">
+      <RouterLink :role="isDrawerPage ? undefined : 'menuitem'" to="/profile" @click="followLink">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="9.5" r="2.75" /><path d="M6.8 18.8a6 6 0 0 1 10.4 0" /></svg>
         <span>{{ bi('个人资料', 'Profile') }}</span>
       </RouterLink>
-      <RouterLink role="menuitem" to="/settings" @click="followLink">
+      <RouterLink :role="isDrawerPage ? undefined : 'menuitem'" to="/settings" @click="followLink">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></svg>
         <span>{{ bi('设置', 'Settings') }}</span>
       </RouterLink>
-      <RouterLink role="menuitem" to="/feedback" @click="followLink">
+      <RouterLink :role="isDrawerPage ? undefined : 'menuitem'" to="/feedback" @click="followLink">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" /><path d="M8 9h8m-8 4h5" /></svg>
         <span>{{ bi('帮助与反馈', 'Help & Feedback') }}</span>
       </RouterLink>
       <div class="sidebar-user-menu-divider"></div>
-      <button type="button" role="menuitem" class="danger" @click="signOut">
+      <button type="button" :role="isDrawerPage ? undefined : 'menuitem'" class="danger" @click="signOut">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>
         <span>{{ bi('退出登录', 'Sign Out') }}</span>
       </button>
     </div>
     <button
+      v-if="!isDrawerPage"
       ref="userMenuTrigger"
       type="button"
       class="sidebar-user-card"
-      :aria-expanded="userMenuOpen"
-      aria-haspopup="menu"
+      :aria-expanded="mode === 'drawer-trigger' ? undefined : userMenuOpen"
+      :aria-controls="userMenuOpen ? accountMenuId : undefined"
+      :aria-haspopup="mode === 'drawer-trigger' ? undefined : 'menu'"
       data-tooltip-truncated
       @click="toggleMenu"
     >
@@ -167,7 +174,7 @@ onBeforeUnmount(() => {
         <small class="sidebar-user-role">{{ userRoleLabel }}</small>
       </span>
     </button>
-    <StatusNotice v-if="error" :title="bi('账号操作未完成', 'Account Action Failed')" :message="error" @dismiss="error = ''" />
+    <StatusNotice v-if="error" :title="bi('账号操作未完成', 'Account Action Failed')" :message="error" :inline="isDrawerPage" @dismiss="error = ''" />
   </div>
 </template>
 
@@ -265,6 +272,21 @@ onBeforeUnmount(() => {
   animation: menu-pop-in 160ms var(--ease-out);
   transform-origin: bottom left;
 }
+.sidebar-user-wrap.is-drawer-page {
+  display: block;
+  min-height: 0;
+}
+.sidebar-user-page .sidebar-user-menu-header {
+  padding: 10px 8px 14px;
+}
+.sidebar-user-page .sidebar-user-avatar {
+  width: 40px;
+  height: 40px;
+  flex-basis: 40px;
+}
+.sidebar-user-page .sidebar-user-menu-meta b { font-size: 15px; }
+.sidebar-user-page .sidebar-user-menu-meta small { font-size: 12px; }
+.sidebar-user-actions.sidebar-user-page :is(a, button) { min-height: 46px; font-size: 14px; }
 .sidebar-user-menu::before {
   content: '';
   position: absolute;
@@ -307,8 +329,8 @@ onBeforeUnmount(() => {
   margin: 4px 6px;
   background: var(--line);
 }
-.sidebar-user-menu a,
-.sidebar-user-menu button {
+.sidebar-user-actions a,
+.sidebar-user-actions button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -327,16 +349,16 @@ onBeforeUnmount(() => {
   text-decoration: none;
   transition: background-color 140ms ease, color 140ms ease;
 }
-.sidebar-user-menu a:hover,
-.sidebar-user-menu button:hover:not(:disabled),
-.sidebar-user-menu button:active:not(:disabled) {
+.sidebar-user-actions a:hover,
+.sidebar-user-actions button:hover:not(:disabled),
+.sidebar-user-actions button:active:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent);
   border: 0;
   box-shadow: none;
   transform: none;
 }
-.sidebar-user-menu svg {
+.sidebar-user-actions svg {
   width: 16px;
   height: 16px;
   flex: none;
@@ -348,17 +370,17 @@ onBeforeUnmount(() => {
   color: var(--muted);
   transition: color 140ms ease;
 }
-.sidebar-user-menu a:hover svg,
-.sidebar-user-menu button:hover:not(:disabled) svg {
+.sidebar-user-actions a:hover svg,
+.sidebar-user-actions button:hover:not(:disabled) svg {
   color: currentColor;
 }
-.sidebar-user-menu button.danger {
+.sidebar-user-actions button.danger {
   color: var(--danger);
 }
-.sidebar-user-menu button.danger svg {
+.sidebar-user-actions button.danger svg {
   color: var(--danger);
 }
-.sidebar-user-menu button.danger:hover:not(:disabled) {
+.sidebar-user-actions button.danger:hover:not(:disabled) {
   background: var(--danger-soft);
   color: var(--danger);
 }

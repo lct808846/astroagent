@@ -267,9 +267,121 @@ const displayedAssets = computed(() => directory.value?.items || [])
 const projectMenuTarget = computed(() =>
   projectTree.value.find(project => project.id === projectMenuId.value) || null,
 )
+
+const phoneMode = ref(false)
+const phoneDirectoryOpen = ref(false)
+const phoneAccountOpen = ref(false)
+const phoneFiltersOpen = ref(false)
+const phoneToolsOpen = ref(false)
+const phoneToolsDialog = ref<HTMLDialogElement | null>(null)
+
+function openPhoneTools() {
+  const dialog = phoneToolsDialog.value
+  if (!dialog || dialog.open) return
+  dialog.showModal()
+  phoneToolsOpen.value = true
+}
+function closePhoneTools() {
+  phoneToolsDialog.value?.close()
+  phoneToolsOpen.value = false
+}
+const phoneDirectoryTrigger = ref<HTMLButtonElement | null>(null)
+const phoneDirectoryClose = ref<HTMLButtonElement | null>(null)
+const phoneAccountBack = ref<HTMLButtonElement | null>(null)
+const phoneCatalogScroll = ref<HTMLElement | null>(null)
+let phoneMedia: MediaQueryList | undefined
+
+function syncPhoneMode() {
+  phoneMode.value = phoneMedia?.matches ?? false
+  if (!phoneMode.value) {
+    phoneDirectoryOpen.value = false
+    phoneAccountOpen.value = false
+    closePhoneTools()
+  }
+}
+
+function closePhoneDirectory(restore = true) {
+  if (!phoneDirectoryOpen.value) return
+  phoneDirectoryOpen.value = false
+  phoneAccountOpen.value = false
+  if (restore) void nextTick(() => phoneDirectoryTrigger.value?.focus({ preventScroll: true }))
+}
+function openPhoneDirectory() {
+  closePhoneTools()
+  phoneDirectoryOpen.value = true
+  void nextTick(() => phoneDirectoryClose.value?.focus({ preventScroll: true }))
+}
+function handlePhoneDrawerKey(event: KeyboardEvent) {
+  if (!phoneDirectoryOpen.value || document.querySelector('dialog[open]') || projectMenuTarget.value) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    if (phoneAccountOpen.value) backFromPhoneAccount()
+    else closePhoneDirectory()
+  } else if (event.key === 'Tab') {
+    const focusable = [...(sidebarRef.value?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], select:not(:disabled), input:not(:disabled)') ?? [])]
+      .filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0)
+    const first = focusable[0], last = focusable.at(-1)
+    if ((!event.shiftKey && document.activeElement === last) || (event.shiftKey && document.activeElement === first)) {
+      event.preventDefault()
+      ;(event.shiftKey ? last : first)?.focus()
+    }
+  }
+}
+
+function openPhoneAccount() {
+  phoneAccountOpen.value = true
+  void nextTick(() => phoneAccountBack.value?.focus({ preventScroll: true }))
+}
+function backFromPhoneAccount() {
+  phoneAccountOpen.value = false
+  void nextTick(() => sidebarRef.value?.querySelector<HTMLElement>('.sidebar-user-card')?.focus({ preventScroll: true }))
+}
+
+function setPhoneCatalogPage(next: number) {
+  page.value = next
+  phoneCatalogScroll.value?.scrollTo({ top: 0, behavior: 'instant' })
+}
+
+const phoneSortBusy = ref(false)
+const phoneMoveGroup = ref('')
+const phoneSortNeighbors = computed(() => {
+  const entry = detail.value?.entry
+  const entries = projectTree.value.find(node => node.id === entry?.group_id)?.items || []
+  const index = entries.findIndex(item => item.id === entry?.id)
+  return {
+    before: index > 0 ? entries[index - 1] : undefined,
+    after: index >= 0 ? entries[index + 1] : undefined,
+  }
+})
+watch(detail, result => { phoneMoveGroup.value = result?.entry.group_id || '' })
+
+async function reorderPhoneCatalog(direction: 'up' | 'down' | 'group') {
+  const result = detail.value
+  if (!result?.entry.can_manage || phoneSortBusy.value) return
+  const targetGroup = groups.value.find(group => group.id === phoneMoveGroup.value)
+  const anchor = direction === 'up' ? phoneSortNeighbors.value.before : phoneSortNeighbors.value.after
+  if (direction === 'group' ? !targetGroup || targetGroup.id === result.entry.group_id : !anchor) return
+  phoneSortBusy.value = true
+  try {
+    if (direction === 'group' && targetGroup) {
+      await catalogsApi.reorder(result.entry.id, { group_id: targetGroup.id, placement: 'end' })
+      if (detail.value === result) detail.value = { ...result, entry: { ...result.entry, group_id: targetGroup.id, group_name: targetGroup.name } }
+    } else if (anchor) await catalogsApi.reorder(result.entry.id, { anchor_id: anchor.id, placement: direction === 'up' ? 'before' : 'after' })
+    toast.value = direction === 'group' ? bi('已移动到所选分类。', 'Moved to selected group.') : bi('已更新分类内顺序。', 'Updated group order.')
+    await Promise.all([readCatalogIndex(), readDirectory()])
+  } catch (failure) { showError(failure) }
+  finally { phoneSortBusy.value = false }
+}
+
 const draggingEntry = ref<CatalogEntry | null>(null)
 const categoryDropTarget = ref('')
-const entryDropTarget = ref<{ id: string; placement: 'before' | 'after' } | null>(null)
+type CatalogDropSurface = 'sidebar' | 'grid'
+const entryDropTarget = ref<{ id: string; placement: 'before' | 'after'; surface: CatalogDropSurface } | null>(null)
+
+function entryDropClass(id: string, surface: CatalogDropSurface) {
+  const target = entryDropTarget.value
+  return target?.id === id && target.surface === surface ? 'catalog-drop-' + target.placement : undefined
+}
 let categoryExpandTimer: ReturnType<typeof setTimeout> | undefined
 let pendingCategoryExpand = ''
 
@@ -304,7 +416,7 @@ function allowCategoryDrop(event: DragEvent, targetId: string) {
   }
 }
 
-function allowEntryDrop(event: DragEvent, target: CatalogEntry) {
+function allowEntryDrop(event: DragEvent, target: CatalogEntry, surface: CatalogDropSurface) {
   if (!draggingEntry.value || draggingEntry.value.id === target.id) return
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
@@ -312,7 +424,7 @@ function allowEntryDrop(event: DragEvent, target: CatalogEntry) {
   pendingCategoryExpand = ''
   categoryDropTarget.value = ''
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  entryDropTarget.value = { id: target.id, placement: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after' }
+  entryDropTarget.value = { id: target.id, surface, placement: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after' }
 }
 
 function leaveDropTarget(event: DragEvent, clear: () => void) {
@@ -320,10 +432,18 @@ function leaveDropTarget(event: DragEvent, clear: () => void) {
   if (!inside) clear()
 }
 
-async function moveToCategory(event: DragEvent, category: ProjectTreeNode, anchor?: CatalogEntry) {
+function leaveEntryDrop(event: DragEvent, id: string, surface: CatalogDropSurface) {
+  leaveDropTarget(event, () => {
+    if (entryDropTarget.value?.id === id && entryDropTarget.value.surface === surface) entryDropTarget.value = null
+  })
+}
+
+async function moveToCategory(event: DragEvent, category: ProjectTreeNode, surface: CatalogDropSurface, anchor?: CatalogEntry) {
   const dragged = draggingEntry.value
   if (!dragged || anchor?.id === dragged.id || event.dataTransfer?.getData('application/x-siderfolio-catalog') !== dragged.id) return
-  const placement = entryDropTarget.value?.placement || 'after'
+  const target = entryDropTarget.value
+  const placement = target?.surface === surface && target.id === anchor?.id ? target.placement : 'after'
+  const changesGroup = dragged.group_id !== category.id
   event.preventDefault()
   stopCategoryDrag()
   try {
@@ -331,14 +451,21 @@ async function moveToCategory(event: DragEvent, category: ProjectTreeNode, ancho
       ? { anchor_id: anchor.id, placement }
       : { group_id: category.id, placement: 'end' })
     setProjectExpanded(category.id, true)
-    if (detail.value?.entry.id === dragged.id) await readDetail(dragged.id, detail.value.data.version)
-    await Promise.all([readDirectory(), readCatalogIndex()])
+    if (changesGroup && detail.value?.entry.id === dragged.id) {
+      const result = detail.value
+      detail.value = { ...result, entry: { ...result.entry, group_id: category.id, group_name: category.name } }
+    }
+    // A sidebar-only sort should not reorder or redraw the current grid.
+    const filteredGroup = filterCategoryId.value
+    const visibleMembershipChanged = changesGroup && (!filteredGroup
+      || filteredGroup === dragged.group_id || filteredGroup === category.id)
+    await Promise.all([readCatalogIndex(), ...(surface === 'grid' || visibleMembershipChanged ? [readDirectory()] : [])])
   } catch (failure) { showError(failure) }
 }
 
 function moveBesideCard(event: DragEvent, target: CatalogEntry) {
   const category = projectTree.value.find(node => node.id === target.group_id)
-  if (category) void moveToCategory(event, category, target)
+  if (category) void moveToCategory(event, category, 'grid', target)
 }
 
 const modalTitle = computed(() => {
@@ -600,6 +727,10 @@ function handleViewportDismiss() {
 }
 
 onMounted(() => {
+  phoneMedia = window.matchMedia('(max-width: 768px)')
+  syncPhoneMode()
+  phoneMedia.addEventListener('change', syncPhoneMode)
+  window.addEventListener('keydown', handlePhoneDrawerKey)
   void readCatalogIndex()
   void catalogsApi.tasks()
     .then(list => { activeTaskCount.value = list.filter(task => task.state === 'queued' || task.state === 'running').length })
@@ -609,6 +740,8 @@ onMounted(() => {
   window.addEventListener('scroll', handleViewportDismiss, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
+  phoneMedia?.removeEventListener('change', syncPhoneMode)
+  window.removeEventListener('keydown', handlePhoneDrawerKey)
   clearTimeout(copyTimer)
   clearTimeout(categoryExpandTimer)
   listRevision++
@@ -620,6 +753,8 @@ onBeforeUnmount(() => {
 })
 
 function goOverview(projectFilterId = '') {
+  closePhoneDirectory()
+  closePhoneTools()
   mode.value = 'directory'
   selectedProjectId.value = projectFilterId
   filterCategoryId.value = projectFilterId
@@ -725,6 +860,7 @@ function openCatalog(id: string, version?: number) {
 }
 
 function handleDirectoryClick(entry: CatalogEntry) {
+  closePhoneDirectory()
   if (mode.value === 'sql' && entry.asset_type === 'catalog') {
     sqlCatalogId.value = entry.id
     sqlVersion.value = undefined
@@ -830,14 +966,15 @@ function bandLabel(band: string): string {
 
 <template>
   <div class="workbench workspace-panes catalog-workspace">
-    <WorkspaceHeader :title="isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库'" />
+    <WorkspaceHeader :inert="phoneMode && phoneDirectoryOpen" :title="isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库'" />
     <div
       class="catalog-layout"
       :style="sidebarWidth === null ? undefined : { '--catalog-sidebar-width': `${sidebarWidth}px` }"
       :data-resizing="resizingSidebar ? 'left' : undefined"
     >
-      <aside ref="sidebarRef" class="catalog-directory" :aria-label="isAstro ? bi('天文数据库目录', 'Catalog archive directory') : domainLabel + '数据库目录'" :aria-busy="loading">
-        <div class="catalog-sidebar-body">
+      <div v-if="phoneMode && phoneDirectoryOpen" class="catalog-phone-scrim" aria-hidden="true" @click="closePhoneDirectory()" />
+      <aside id="catalog-phone-directory" ref="sidebarRef" class="catalog-directory" :class="{ 'is-phone-open': phoneDirectoryOpen }" :inert="phoneMode && !phoneDirectoryOpen" :role="phoneMode ? 'dialog' : undefined" :aria-modal="phoneMode && phoneDirectoryOpen ? true : undefined" :aria-label="isAstro ? bi('天文数据库目录', 'Catalog archive directory') : domainLabel + '数据库目录'" :aria-busy="loading">
+        <div v-show="!phoneAccountOpen" class="catalog-sidebar-body">
           <div class="catalog-sidebar-head">
             <button
               type="button"
@@ -853,6 +990,9 @@ function bandLabel(band: string): string {
                 </svg>
               </span>
               <h1>{{ isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库' }}</h1>
+            </button>
+            <button ref="phoneDirectoryClose" type="button" class="catalog-phone-btn catalog-phone-close" :aria-label="bi('关闭分类目录', 'Close groups')" @click="closePhoneDirectory()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
             </button>
           </div>
 
@@ -907,7 +1047,7 @@ function bandLabel(band: string): string {
                     :class="{ 'catalog-category-drop-target': categoryDropTarget === project.id }"
                     @dragover="allowCategoryDrop($event, project.id)"
                     @dragleave="leaveDropTarget($event, () => { categoryDropTarget = '' })"
-                    @drop="moveToCategory($event, project)"
+                    @drop="moveToCategory($event, project, 'sidebar')"
                   >
                     <button
                       type="button"
@@ -961,16 +1101,16 @@ function bandLabel(band: string): string {
                         <li v-if="!project.items.length" class="catalog-tree-empty-leaf">{{ bi('暂无' + tableWord, 'Empty') }}</li>
                         <li
                           v-for="entry in project.items" :key="entry.id"
-                          :class="entryDropTarget?.id === entry.id ? `catalog-drop-${entryDropTarget.placement}` : undefined"
-                          @dragover.stop="allowEntryDrop($event, entry)"
-                          @dragleave="leaveDropTarget($event, () => { entryDropTarget = null })"
-                          @drop.stop="moveToCategory($event, project, entry)"
+                          :class="entryDropClass(entry.id, 'sidebar')"
+                          @dragover.stop="allowEntryDrop($event, entry, 'sidebar')"
+                          @dragleave="leaveEntryDrop($event, entry.id, 'sidebar')"
+                          @drop.stop="moveToCategory($event, project, 'sidebar', entry)"
                         >
                           <button
                             type="button"
                             class="catalog-directory-item"
                             :aria-pressed="isSidebarCatalogActive(entry.id)"
-                            :draggable="entry.can_manage"
+                            :draggable="entry.can_manage && !phoneMode"
                             @dragstart="startCategoryDrag($event, entry)"
                             @dragend="stopCategoryDrag"
                             @click="handleDirectoryClick(entry)"
@@ -999,7 +1139,16 @@ function bandLabel(band: string): string {
             <button type="button" :disabled="loading || !directory.has_more" @click="page++">{{ bi('下一页', 'Next') }}</button>
           </div>
         </div>
-        <footer class="workspace-account-footer"><WorkspaceAccountMenu /></footer>
+        <div v-if="phoneMode && phoneAccountOpen" class="catalog-phone-account">
+          <button ref="phoneAccountBack" type="button" class="catalog-phone-btn" @click="backFromPhoneAccount">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+            {{ bi('返回分类目录', 'Back to groups') }}
+          </button>
+          <WorkspaceAccountMenu mode="drawer-page" @navigate="closePhoneDirectory(false)" />
+        </div>
+        <footer v-show="!phoneAccountOpen" class="workspace-account-footer">
+          <WorkspaceAccountMenu :mode="phoneMode ? 'drawer-trigger' : undefined" @open-drawer-page="openPhoneAccount" @navigate="closePhoneDirectory(false)" />
+        </footer>
       </aside>
 
       <div
@@ -1016,8 +1165,86 @@ function bandLabel(band: string): string {
         @keydown.home.prevent="resetSidebarResize"
       />
 
-      <main class="catalog-shell" :aria-busy="loadingDetail">
+      <main class="catalog-shell" :inert="phoneMode && phoneDirectoryOpen" :aria-busy="loadingDetail">
         <header class="workspace-pane-header catalog-pane-header">
+          <div class="catalog-phone-controls">
+            <button
+              v-if="catalogId || mode !== 'directory'"
+              type="button"
+              class="catalog-phone-btn"
+              @click="goOverview(filterCategoryId)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+              {{ bi('返回目录', 'Catalogs') }}
+            </button>
+            <button
+              v-else
+              ref="phoneDirectoryTrigger"
+              type="button"
+              class="catalog-phone-btn"
+              aria-controls="catalog-phone-directory"
+              :aria-expanded="phoneDirectoryOpen"
+              @click="openPhoneDirectory"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z" /></svg>
+              {{ bi('分类目录', 'Groups') }}
+            </button>
+            <button
+              type="button"
+              class="catalog-phone-btn is-primary"
+              aria-controls="catalog-phone-tools"
+              aria-haspopup="dialog"
+              :aria-expanded="phoneToolsOpen"
+              @click="openPhoneTools"
+            >
+              {{ toolModes.find(item => item.value === mode)?.label || bi('工具与资源', 'Tools & Resources') }}
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+          </div>
+          <dialog
+            v-if="phoneMode"
+            id="catalog-phone-tools"
+            ref="phoneToolsDialog"
+            class="catalog-phone-tools"
+            aria-labelledby="catalog-phone-tools-title"
+            @click.self="closePhoneTools"
+            @close="phoneToolsOpen = false"
+          >
+            <div class="catalog-phone-tools-content">
+              <header class="catalog-phone-tools-heading">
+                <h2 id="catalog-phone-tools-title">{{ bi('工具与资源', 'Tools & Resources') }}</h2>
+                <button type="button" :aria-label="bi('关闭工具', 'Close tools')" data-tooltip="" autofocus @click="closePhoneTools">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                </button>
+              </header>
+              <div class="catalog-phone-tools-list">
+                <template v-if="isAstro">
+                  <button
+                    v-for="item in toolModes"
+                    :key="item.value"
+                    type="button"
+                    :aria-pressed="mode === item.value"
+                    @click="closePhoneTools(); selectToolMode(item.value)"
+                  >
+                    <span>{{ item.label }}</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mode === item.value ? 'm5 12 4 4 10-10' : 'm9 6 6 6-6 6'" /></svg>
+                  </button>
+                  <button type="button" @click="closePhoneTools(); openModal('tasks')">
+                    <span>{{ bi('任务中心', 'Tasks') }}</span>
+                    <span v-if="activeTaskCount" class="catalog-task-badge">{{ activeTaskCount }}</span>
+                    <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                  </button>
+                </template>
+                <button type="button" @click="closePhoneTools(); openModal('resources')">
+                  <span>{{ bi('资源下载', 'Resources') }}</span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                </button>
+                <button v-if="detail" type="button" @click="copyQueryKey(detail.entry.key)">
+                  <span>{{ copiedKey ? bi('已复制', 'Copied') : bi('复制表标识', 'Copy table key') }}</span>
+                </button>
+              </div>
+            </div>
+          </dialog>
           <div v-if="isAstro" class="ui-segmented catalog-segmented" role="tablist" :aria-label="bi('数据库分析工具', 'Catalog analysis tools')">
             <button
               v-for="item in toolModes"
@@ -1078,7 +1305,7 @@ function bandLabel(band: string): string {
           </div>
         </header>
 
-        <div class="catalog-scroll" :class="{ 'is-tool-workbench': mode !== 'directory' }">
+        <div ref="phoneCatalogScroll" class="catalog-scroll" :class="{ 'is-tool-workbench': mode !== 'directory' }">
           <template v-if="mode === 'directory'">
             <div class="catalog-main">
               <template v-if="detail">
@@ -1112,6 +1339,23 @@ function bandLabel(band: string): string {
                     </div>
                   </div>
 
+                  <div v-if="phoneMode && isAstro" class="catalog-phone-detail-quick">
+                    <button type="button" class="catalog-phone-btn is-primary" @click="openSqlFor(detail.entry.id, detail.data.version)">{{ bi('查询这张星表', 'Query this catalog') }}</button>
+                  </div>
+                  <details v-if="phoneMode && detail.entry.can_manage" class="catalog-disclosure catalog-phone-arrange">
+                    <summary>{{ bi('调整分类与顺序', 'Move or reorder') }}</summary>
+                    <div class="catalog-phone-arrange-body">
+                      <label class="catalog-phone-select">
+                        <span>{{ bi('移动到分类', 'Move to group') }}</span>
+                        <select v-model="phoneMoveGroup" :disabled="phoneSortBusy">
+                          <option v-for="group in groupFilterOptions.filter(item => item.value)" :key="group.value" :value="group.value">{{ group.label }}</option>
+                        </select>
+                      </label>
+                      <button type="button" class="catalog-phone-btn is-primary" :disabled="phoneSortBusy || !phoneMoveGroup || phoneMoveGroup === detail.entry.group_id" @click="reorderPhoneCatalog('group')">{{ bi('移动', 'Move') }}</button>
+                      <button type="button" class="catalog-phone-btn" :disabled="phoneSortBusy || !phoneSortNeighbors.before" @click="reorderPhoneCatalog('up')">{{ bi('上移一位', 'Move up') }}</button>
+                      <button type="button" class="catalog-phone-btn" :disabled="phoneSortBusy || !phoneSortNeighbors.after" @click="reorderPhoneCatalog('down')">{{ bi('下移一位', 'Move down') }}</button>
+                    </div>
+                  </details>
                   <div class="ui-kpi-grid catalog-kpi-grid">
                     <article class="ui-kpi-card">
                       <span class="ui-kpi-label">{{ bi('查询表名', 'SQL Table Key') }}</span>
@@ -1267,162 +1511,188 @@ function bandLabel(band: string): string {
 </header>
 
                 <!-- Sky-Cone + Target-Name Aggregated Search -->
-                <div v-if="isAstro" class="catalog-sky-search-bar">
-                  <form class="catalog-target-resolver" @submit.prevent="resolveTargetName">
-                    <label class="catalog-sky-field catalog-sky-target">
-                      <span>{{ bi('天体名称', 'Object Name') }}</span>
-                      <input
-                        v-model="targetQuery"
-                        type="text"
-                        :placeholder="bi('如 M45、M67、NGC 752', 'e.g. M45, M67, NGC 752')"
-                        maxlength="128"
-                      />
-                    </label>
-                    <button type="submit" class="button-secondary catalog-mini-btn" :disabled="resolvingTarget || !targetQuery.trim()">
-                      {{ resolvingTarget ? bi('解析中…', 'Resolving…') : bi('解析并搜索', 'Resolve & Search') }}
-                    </button>
-                  </form>
-
-                  <form v-if="isAstro" class="catalog-sky-coords" novalidate @submit.prevent="applySkyCone()">
-                    <label class="catalog-sky-field">
-                      <span>RA (°)</span>
-                      <input v-model="skyRa" type="number" step="any" min="0" max="360" placeholder="0–360" />
-                    </label>
-                    <label class="catalog-sky-field">
-                      <span>Dec (°)</span>
-                      <input v-model="skyDec" type="number" step="any" min="-90" max="90" placeholder="-90–90" />
-                    </label>
-                    <label class="catalog-sky-field catalog-sky-radius">
-                      <span>{{ bi('半径 (′)', 'Radius (′)') }}</span>
-                      <input v-model="skyRadiusArcmin" type="number" step="any" min="0.01" max="10800" />
-                    </label>
-                    <button type="submit" class="button-primary catalog-mini-btn" :disabled="!canApplySkyCone">
-                      {{ bi('天区检索', 'Sky Search') }}
-                    </button>
-                    <button v-if="activeCone" type="button" class="button-secondary catalog-mini-btn" @click="clearSkyCone">
-                      {{ bi('清除天区', 'Clear Cone') }}
-                    </button>
-                  </form>
+                <div class="catalog-phone-filterbar">
+                  <label class="catalog-phone-select">
+                    <span>{{ bi('分类', 'Group') }}</span>
+                    <select :value="filterCategoryId" @change="focusProject(($event.target as HTMLSelectElement).value)">
+                      <option v-for="group in groupFilterOptions" :key="group.value" :value="group.value">{{ group.label }}</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    class="catalog-phone-btn"
+                    :class="{ 'is-primary': hasAnyFilter }"
+                    aria-controls="catalog-phone-filters"
+                    :aria-expanded="phoneFiltersOpen"
+                    @click="phoneFiltersOpen = !phoneFiltersOpen"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M6 12h12m-9 5h6" /></svg>
+                    {{ bi('筛选', 'Filters') }}
+                  </button>
                 </div>
-
-                <div v-if="resolvedTarget || activeCone" class="ui-pill-list">
-                  <span v-if="resolvedTarget" class="ui-pill ui-pill-ads">
-                    SIMBAD: {{ resolvedTarget.main_id }}
-                    <template v-if="resolvedTarget.otype"> · {{ resolvedTarget.otype }}</template>
-                    <template v-if="resolvedTarget.sp_type"> · {{ resolvedTarget.sp_type }}</template>
-                  </span>
-                  <span v-if="activeCone" class="ui-pill ui-pill-success">
-                    {{ bi(`天区激活：(${activeCone.ra_deg.toFixed(4)}°, ${activeCone.dec_deg.toFixed(4)}°) · 半径 ${(activeCone.radius_deg * 60).toFixed(1)}′`, `Active Cone: (${activeCone.ra_deg.toFixed(4)}°, ${activeCone.dec_deg.toFixed(4)}°) · radius ${(activeCone.radius_deg * 60).toFixed(1)}′`) }}
-                  </span>
+                <div class="catalog-phone-result-meta">
+                  <span>{{ bi(`本页 ${displayedAssets.length} 张${tableWord}`, `${displayedAssets.length} on this page`) }}</span>
+                  <button v-if="hasAnyFilter" type="button" class="catalog-phone-reset" @click="clearAllFilters(); selectedProjectId = ''">{{ bi('清除筛选', 'Reset filters') }}</button>
                 </div>
+                <div id="catalog-phone-filters" class="catalog-filter-stack" :class="{ 'is-phone-open': phoneFiltersOpen }">
+                  <div v-if="isAstro" class="catalog-sky-search-bar">
+                    <form class="catalog-target-resolver" @submit.prevent="resolveTargetName">
+                      <label class="catalog-sky-field catalog-sky-target">
+                        <span>{{ bi('天体名称', 'Object Name') }}</span>
+                        <input
+                          v-model="targetQuery"
+                          type="text"
+                          :placeholder="bi('如 M45、M67、NGC 752', 'e.g. M45, M67, NGC 752')"
+                          maxlength="128"
+                        />
+                      </label>
+                      <button type="submit" class="button-secondary catalog-mini-btn" :disabled="resolvingTarget || !targetQuery.trim()">
+                        {{ resolvingTarget ? bi('解析中…', 'Resolving…') : bi('解析并搜索', 'Resolve & Search') }}
+                      </button>
+                    </form>
 
-                <!-- Faceted Filters: Collection + Band + Tag/Facility Pickers -->
-                <div class="catalog-facet-bar">
-                  <span class="ui-pill ui-pill-neutral">{{ bi(`当前匹配 ${displayedAssets.length} 张${tableWord}`, `${displayedAssets.length} matching ${isAstro ? 'catalogs' : 'tables'}`) }}</span>
-
-                  <div class="catalog-facet-selects">
-                    <UiSelect
-                      v-model="filterCategoryId"
-                      :options="groupFilterOptions"
-                      variant="compact"
-                      :aria-label="bi('按数据分类筛选', 'Filter by group')"
-                    />
-                    <UiSelect
-                      v-if="isAstro"
-                      v-model="filterBand"
-                      :options="bandOptionItems"
-                      variant="compact"
-                      :aria-label="bi('按波段筛选', 'Filter by band')"
-                    />
-                    <CatalogFilterChoices v-model="filterTags" :values="facetTags" :label="bi('标签筛选', 'Tags')" hide-picked />
-                    <CatalogFilterChoices v-if="isAstro" v-model="filterFacility" :values="facetFacilities" :label="bi('观测设施', 'Facilities')" hide-picked />
-                    <button
-                      v-if="hasAnyFilter"
-                      type="button"
-                      class="button-secondary catalog-mini-btn"
-                      @click="clearAllFilters"
-                    >
-                      {{ bi('重置筛选', 'Reset Filters') }}
-                    </button>
+                    <form v-if="isAstro" class="catalog-sky-coords" novalidate @submit.prevent="applySkyCone()">
+                      <label class="catalog-sky-field">
+                        <span>RA (°)</span>
+                        <input v-model="skyRa" type="number" step="any" min="0" max="360" placeholder="0–360" />
+                      </label>
+                      <label class="catalog-sky-field">
+                        <span>Dec (°)</span>
+                        <input v-model="skyDec" type="number" step="any" min="-90" max="90" placeholder="-90–90" />
+                      </label>
+                      <label class="catalog-sky-field catalog-sky-radius">
+                        <span>{{ bi('半径 (′)', 'Radius (′)') }}</span>
+                        <input v-model="skyRadiusArcmin" type="number" step="any" min="0.01" max="10800" />
+                      </label>
+                      <button type="submit" class="button-primary catalog-mini-btn" :disabled="!canApplySkyCone">
+                        {{ bi('天区检索', 'Sky Search') }}
+                      </button>
+                      <button v-if="activeCone" type="button" class="button-secondary catalog-mini-btn" @click="clearSkyCone">
+                        {{ bi('清除天区', 'Clear Cone') }}
+                      </button>
+                    </form>
                   </div>
-                </div>
 
-                <div v-if="filterTags.length || (isAstro && filterFacility.length)" class="catalog-active-chips" role="list" :aria-label="bi('已选标签与设施筛选', 'Active tag and facility filters')">
-                  <span class="catalog-active-chips-label">{{ bi('已选条件', 'Active') }}</span>
-                  <button
-                    v-for="tag in filterTags"
-                    :key="`tag:${tag}`"
-                    type="button"
-                    class="ui-pill ui-pill-accent catalog-filter-chip"
-                    :aria-label="bi(`移除标签 ${tag}`, `Remove tag ${tag}`)"
-                    @click="filterTags = filterTags.filter(item => item !== tag)"
-                  >
-                    <span class="catalog-filter-chip-prefix">#</span>
-                    <span>{{ tag }}</span>
-                    <span class="catalog-filter-chip-x" aria-hidden="true">×</span>
-                  </button>
-                  <button
-                    v-for="fac in (isAstro ? filterFacility : [])"
-                    :key="`fac:${fac}`"
-                    type="button"
-                    class="ui-pill ui-pill-gaia catalog-filter-chip"
-                    :aria-label="bi(`移除观测设施 ${fac}`, `Remove facility ${fac}`)"
-                    @click="filterFacility = filterFacility.filter(item => item !== fac)"
-                  >
-                    <span class="catalog-filter-chip-prefix">{{ bi('设施', 'Facility') }}</span>
-                    <span>{{ fac }}</span>
-                    <span class="catalog-filter-chip-x" aria-hidden="true">×</span>
-                  </button>
-                </div>
+                  <div v-if="resolvedTarget || activeCone" class="ui-pill-list">
+                    <span v-if="resolvedTarget" class="ui-pill ui-pill-ads">
+                      SIMBAD: {{ resolvedTarget.main_id }}
+                      <template v-if="resolvedTarget.otype"> · {{ resolvedTarget.otype }}</template>
+                      <template v-if="resolvedTarget.sp_type"> · {{ resolvedTarget.sp_type }}</template>
+                    </span>
+                    <span v-if="activeCone" class="ui-pill ui-pill-success">
+                      {{ bi(`天区激活：(${activeCone.ra_deg.toFixed(4)}°, ${activeCone.dec_deg.toFixed(4)}°) · 半径 ${(activeCone.radius_deg * 60).toFixed(1)}′`, `Active Cone: (${activeCone.ra_deg.toFixed(4)}°, ${activeCone.dec_deg.toFixed(4)}°) · radius ${(activeCone.radius_deg * 60).toFixed(1)}′`) }}
+                    </span>
+                  </div>
 
-                <div class="catalog-advanced-filters">
-                  <div v-if="isAstro" class="catalog-advanced-inputs">
-                    <label class="catalog-advanced-field">
-                      <span>{{ bi('目标天体名', 'Target Name') }}</span>
-                      <input v-model.trim="filterTargetName" :placeholder="bi('如 M45、M67', 'e.g. M45, M67')" />
-                    </label>
-                    <div class="catalog-advanced-field catalog-advanced-date-range">
-                      <span>{{ bi('观测时间范围', 'Observation Date Range') }}</span>
-                      <div class="catalog-date-pair">
-                        <UiDatePicker
-                          v-model="obsDateFrom"
-                          :max="obsDateTo || undefined"
-                          :range-start="obsDateFrom"
-                          :range-end="obsDateTo"
-                          :placeholder="bi('起始日期', 'Start date')"
-                          :aria-label="bi('起始观测日期', 'Start observation date')"
-                        />
-                        <span class="catalog-date-sep" aria-hidden="true">—</span>
-                        <UiDatePicker
-                          v-model="obsDateTo"
-                          :min="obsDateFrom || undefined"
-                          :range-start="obsDateFrom"
-                          :range-end="obsDateTo"
-                          :placeholder="bi('结束日期', 'End date')"
-                          :aria-label="bi('结束观测日期', 'End observation date')"
-                        />
-                      </div>
+                  <!-- Faceted Filters: Collection + Band + Tag/Facility Pickers -->
+                  <div class="catalog-facet-bar">
+                    <span class="ui-pill ui-pill-neutral">{{ bi(`当前匹配 ${displayedAssets.length} 张${tableWord}`, `${displayedAssets.length} matching ${isAstro ? 'catalogs' : 'tables'}`) }}</span>
+
+                    <div class="catalog-facet-selects">
+                      <UiSelect
+                        v-model="filterCategoryId"
+                        class="catalog-desktop-group-filter"
+                        :options="groupFilterOptions"
+                        variant="compact"
+                        :aria-label="bi('按数据分类筛选', 'Filter by group')"
+                      />
+                      <UiSelect
+                        v-if="isAstro"
+                        v-model="filterBand"
+                        :options="bandOptionItems"
+                        variant="compact"
+                        :aria-label="bi('按波段筛选', 'Filter by band')"
+                      />
+                      <CatalogFilterChoices v-model="filterTags" :values="facetTags" :label="bi('标签筛选', 'Tags')" hide-picked />
+                      <CatalogFilterChoices v-if="isAstro" v-model="filterFacility" :values="facetFacilities" :label="bi('观测设施', 'Facilities')" hide-picked />
+                      <button
+                        v-if="hasAnyFilter"
+                        type="button"
+                        class="button-secondary catalog-mini-btn"
+                        @click="clearAllFilters"
+                      >
+                        {{ bi('重置筛选', 'Reset Filters') }}
+                      </button>
                     </div>
                   </div>
-                  <div class="catalog-checks catalog-advanced-checks">
-                    <label class="catalog-check-chip">
-                      <input v-model="filterAllowDownload" type="checkbox" />
-                      <span>{{ bi('仅可下载', 'Downloadable') }}</span>
-                    </label>
-                    <label class="catalog-check-chip">
-                      <input v-model="filterAllowCopy" type="checkbox" />
-                      <span>{{ bi('仅可复制到项目', 'Copyable to Project') }}</span>
-                    </label>
-                    <label class="catalog-check-chip">
-                      <input v-model="filterAllowModelSummary" type="checkbox" />
-                      <span>{{ bi('仅支持模型摘要', 'AI Summary') }}</span>
-                    </label>
-                    <label class="catalog-check-chip">
-                      <input v-model="filterAllowModelRows" type="checkbox" />
-                      <span>{{ bi('仅支持模型逐行读取', 'AI Row Access') }}</span>
-                    </label>
+
+                  <div v-if="filterTags.length || (isAstro && filterFacility.length)" class="catalog-active-chips" role="list" :aria-label="bi('已选标签与设施筛选', 'Active tag and facility filters')">
+                    <span class="catalog-active-chips-label">{{ bi('已选条件', 'Active') }}</span>
+                    <button
+                      v-for="tag in filterTags"
+                      :key="`tag:${tag}`"
+                      type="button"
+                      class="ui-pill ui-pill-accent catalog-filter-chip"
+                      :aria-label="bi(`移除标签 ${tag}`, `Remove tag ${tag}`)"
+                      @click="filterTags = filterTags.filter(item => item !== tag)"
+                    >
+                      <span class="catalog-filter-chip-prefix">#</span>
+                      <span>{{ tag }}</span>
+                      <span class="catalog-filter-chip-x" aria-hidden="true">×</span>
+                    </button>
+                    <button
+                      v-for="fac in (isAstro ? filterFacility : [])"
+                      :key="`fac:${fac}`"
+                      type="button"
+                      class="ui-pill ui-pill-gaia catalog-filter-chip"
+                      :aria-label="bi(`移除观测设施 ${fac}`, `Remove facility ${fac}`)"
+                      @click="filterFacility = filterFacility.filter(item => item !== fac)"
+                    >
+                      <span class="catalog-filter-chip-prefix">{{ bi('设施', 'Facility') }}</span>
+                      <span>{{ fac }}</span>
+                      <span class="catalog-filter-chip-x" aria-hidden="true">×</span>
+                    </button>
                   </div>
-                </div>
+
+                  <div class="catalog-advanced-filters">
+                    <div v-if="isAstro" class="catalog-advanced-inputs">
+                      <label class="catalog-advanced-field">
+                        <span>{{ bi('目标天体名', 'Target Name') }}</span>
+                        <input v-model.trim="filterTargetName" :placeholder="bi('如 M45、M67', 'e.g. M45, M67')" />
+                      </label>
+                      <div class="catalog-advanced-field catalog-advanced-date-range">
+                        <span>{{ bi('观测时间范围', 'Observation Date Range') }}</span>
+                        <div class="catalog-date-pair">
+                          <UiDatePicker
+                            v-model="obsDateFrom"
+                            :max="obsDateTo || undefined"
+                            :range-start="obsDateFrom"
+                            :range-end="obsDateTo"
+                            :placeholder="bi('起始日期', 'Start date')"
+                            :aria-label="bi('起始观测日期', 'Start observation date')"
+                          />
+                          <span class="catalog-date-sep" aria-hidden="true">—</span>
+                          <UiDatePicker
+                            v-model="obsDateTo"
+                            :min="obsDateFrom || undefined"
+                            :range-start="obsDateFrom"
+                            :range-end="obsDateTo"
+                            :placeholder="bi('结束日期', 'End date')"
+                            :aria-label="bi('结束观测日期', 'End observation date')"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    <div class="catalog-checks catalog-advanced-checks">
+                      <label class="catalog-check-chip">
+                        <input v-model="filterAllowDownload" type="checkbox" />
+                        <span>{{ bi('仅可下载', 'Downloadable') }}</span>
+                      </label>
+                      <label class="catalog-check-chip">
+                        <input v-model="filterAllowCopy" type="checkbox" />
+                        <span>{{ bi('仅可复制到项目', 'Copyable to Project') }}</span>
+                      </label>
+                      <label class="catalog-check-chip">
+                        <input v-model="filterAllowModelSummary" type="checkbox" />
+                        <span>{{ bi('仅支持模型摘要', 'AI Summary') }}</span>
+                      </label>
+                      <label class="catalog-check-chip">
+                        <input v-model="filterAllowModelRows" type="checkbox" />
+                        <span>{{ bi('仅支持模型逐行读取', 'AI Row Access') }}</span>
+                      </label>
+                    </div>
+                  </div>
+</div>
 
                 <p v-if="loadingDetail || (loading && !directory)" class="ui-empty-inline">{{ bi('正在检索' + domainLabel + '数据库…', 'Searching catalog archive…') }}</p>
 
@@ -1437,13 +1707,13 @@ function bandLabel(band: string): string {
                     v-for="(entry, index) in displayedAssets"
                     :key="entry.id"
                     class="catalog-project-card"
-                    :class="entryDropTarget?.id === entry.id ? `catalog-drop-${entryDropTarget.placement}` : undefined"
+                    :class="entryDropClass(entry.id, 'grid')"
                     :style="{ '--catalog-card-index': index }"
-                    :draggable="entry.can_manage"
+                    :draggable="entry.can_manage && !phoneMode"
                     @dragstart="startCategoryDrag($event, entry)"
                     @dragend="stopCategoryDrag"
-                    @dragover.stop="filterCategoryId && allowEntryDrop($event, entry)"
-                    @dragleave="leaveDropTarget($event, () => { entryDropTarget = null })"
+                    @dragover.stop="filterCategoryId && allowEntryDrop($event, entry, 'grid')"
+                    @dragleave="leaveEntryDrop($event, entry.id, 'grid')"
                     @drop.stop="filterCategoryId && moveBesideCard($event, entry)"
                   >
                     <button
@@ -1489,6 +1759,11 @@ function bandLabel(band: string): string {
                       : `${bi(`${domainLabel}数据库尚无已发布${tableWord}。`, `No published ${isAstro ? 'catalogs' : 'tables'} in archive yet.`)}${isAdmin ? bi(`可从侧栏导入${tableWord}。`, `Import a ${isAstro ? 'catalog' : 'table'} from the sidebar.`) : ''}` }}
                   </p>
                 </div>
+                <nav v-if="directory && (page > 1 || directory.has_more)" class="catalog-phone-pagination" :aria-label="bi('目录分页', 'Catalog pages')">
+                  <button type="button" class="catalog-phone-btn" :disabled="page <= 1 || loading" @click="setPhoneCatalogPage(page - 1)">{{ bi('上一页', 'Previous') }}</button>
+                  <span>{{ bi(`第 ${page} 页`, `Page ${page}`) }}</span>
+                  <button type="button" class="catalog-phone-btn" :disabled="!directory.has_more || loading" @click="setPhoneCatalogPage(page + 1)">{{ bi('下一页', 'Next') }}</button>
+                </nav>
               </section>
             </div>
           </template>

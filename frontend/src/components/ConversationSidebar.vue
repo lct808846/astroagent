@@ -24,6 +24,36 @@ const emit = defineEmits<{
 const store = useWorkbench(), projectsStore = useProjects(), router = useRouter(), route = useRoute()
 const { bi, intlLocale } = useI18n()
 const projectsOpen = ref(true), recentOpen = ref(true)
+const compactDrawer = ref(false), accountView = ref(false)
+const accountBack = ref<HTMLButtonElement | null>(null), historyBottom = ref<HTMLElement | null>(null)
+let drawerMedia: MediaQueryList | undefined
+
+function updateDrawerMode() {
+  compactDrawer.value = drawerMedia?.matches ?? false
+  if (!compactDrawer.value) accountView.value = false
+}
+
+function showAccountView() {
+  if (!compactDrawer.value || store.panel !== 'history') return
+  closeMenu(false)
+  closeProjectMenu(false)
+  accountView.value = true
+  void nextTick(() => accountBack.value?.focus({ preventScroll: true }))
+}
+
+function returnFromAccount() {
+  accountView.value = false
+  void nextTick(() => historyBottom.value?.querySelector<HTMLButtonElement>('.sidebar-user-card')?.focus({ preventScroll: true }))
+}
+
+function handleDrawerEscape(event: KeyboardEvent) {
+  if (accountView.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    returnFromAccount()
+  } else if (selecting.value) stopSelection()
+  else emit('close')
+}
 const expandedProjects = ref<Record<string, boolean>>({})
 const expandedAllProjects = ref<Record<string, boolean>>({})
 const startingProjectId = ref('')
@@ -397,7 +427,8 @@ async function execute() {
   } catch (e) { error.value = e instanceof Error ? e.message : bi('操作未确认，请稍后重试或重新进入页面核对。', 'Action unverified. Please reload and check.') }
   finally { busy.value = false }
 }
-watch(() => route.fullPath, () => { closeMenu(false); closeProjectMenu(false); if (!busy.value) dialog.value?.close() })
+watch(() => route.fullPath, () => { accountView.value = false; closeMenu(false); closeProjectMenu(false); if (!busy.value) dialog.value?.close() })
+watch(() => store.panel, panel => { if (panel !== 'history') accountView.value = false })
 watch(() => store.conversations, items => {
   selected.value = selected.value.filter(id => items.some(item => item.id === id))
   const remainingPins = pins.value.filter(id => items.some(item => item.id === id))
@@ -405,6 +436,11 @@ watch(() => store.conversations, items => {
   if (menuId.value && !items.some(item => item.id === menuId.value)) closeMenu(false)
 })
 onMounted(() => {
+  if (typeof window.matchMedia === 'function') {
+    drawerMedia = window.matchMedia('(max-width: 980px)')
+    updateDrawerMode()
+    drawerMedia.addEventListener('change', updateDrawerMode)
+  }
   void projectsStore.load().catch(() => undefined)
   listObserver = new ResizeObserver(scheduleMeasureList)
   if (listScroller.value) listObserver.observe(listScroller.value)
@@ -415,6 +451,7 @@ onMounted(() => {
   window.addEventListener('scroll', dismissMenu, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
+  drawerMedia?.removeEventListener('change', updateDrawerMode)
   listObserver?.disconnect()
   scrollDrag = null
   if (measureFrame) { cancelAnimationFrame(measureFrame); measureFrame = 0 }
@@ -427,9 +464,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="history-panel" :class="{ 'is-selecting': selecting, 'is-scrolling': scrolling, 'is-dragging-scrollbar': draggingScrollbar }" :aria-label="bi('会话列表', 'Conversations')" @keydown.esc="selecting ? stopSelection() : emit('close')">
+  <aside class="history-panel" :class="{ 'is-selecting': selecting, 'is-scrolling': scrolling, 'is-dragging-scrollbar': draggingScrollbar }" :aria-label="bi('会话列表', 'Conversations')" @keydown.esc="handleDrawerEscape">
     <div class="mobile-drawer-head">
-      <div class="mobile-drawer-brand">
+      <div v-if="accountView" class="mobile-drawer-account-head">
+        <button ref="accountBack" type="button" class="history-icon-button mobile-drawer-account-back" :aria-label="bi('返回项目与会话', 'Back to projects and chats')" @click="returnFromAccount">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6m-6-6h11" /></svg>
+        </button>
+        <b>{{ bi('账号', 'Account') }}</b>
+      </div>
+      <div v-else class="mobile-drawer-brand">
         <span class="mobile-drawer-emblem" aria-hidden="true">
           <BrandMark variant="mono" :size="16" />
         </span>
@@ -440,13 +483,13 @@ onBeforeUnmount(() => {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
       </button>
     </div>
-    <div class="history-top">
+    <div v-show="!accountView" class="history-top">
       <Transition name="history-mode">
         <button v-if="!selecting" key="create" class="new-conversation" :inert="selecting" :disabled="locked || store.loading || store.running || !!store.disconnectedRequest" @click="emit('create')"><span aria-hidden="true">＋</span>{{ store.creating ? bi('正在准备…', 'Preparing…') : bi('新建会话', 'New Chat') }}</button>
         <div v-else key="selection" class="history-selection-heading" :inert="!selecting"><span>{{ bi('选择会话', 'Select Chats') }} <small>{{ selected.length ? bi(`已选 ${selected.length} 个`, `${selected.length} selected`) : '' }}</small></span><button ref="selectionExit" class="history-icon-button" :disabled="locked" :aria-label="bi('退出多选', 'Exit selection')" :data-tooltip="bi('退出多选', 'Exit selection')" @click="stopSelection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button></div>
       </Transition>
     </div>
-    <div class="history-scroll-shell">
+    <div v-show="!accountView" class="history-scroll-shell">
       <div ref="listScroller" class="history-scroll" tabindex="0" :aria-label="bi('滚动浏览会话', 'Scroll conversations')" @scroll.passive="revealScrollbar">
         <div ref="listContent" class="history-scroll-content">
           <section v-if="!selecting" class="sidebar-projects" :aria-label="bi('科研项目', 'Research Projects')">
@@ -586,14 +629,14 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="listScrollable" class="history-scrollbar" aria-hidden="true" @pointerdown="beginScrollDrag" @pointermove="moveScrollDrag" @pointerup="endScrollDrag" @pointercancel="endScrollDrag" @lostpointercapture="endScrollDrag"><span class="history-scroll-thumb" :style="{ height: `${thumbHeight}px`, transform: `translateY(${thumbTop}px)` }"></span></div>
     </div>
-    <div class="history-bottom">
+    <div ref="historyBottom" class="history-bottom" :class="{ 'is-account-view': accountView }">
       <Transition name="history-mode">
         <div v-if="selecting" key="actions" class="history-batch-actions" :inert="!selecting" :aria-label="bi('批量管理会话', 'Batch conversation actions')">
           <button :disabled="locked || !selected.length" @click="pinSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3 7 7-4 1-4 5-2-2-6 6m6-6-3-3 5-4z" /></svg>{{ selectionPinned ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin') }}</button>
           <button :disabled="locked || !selected.length || store.running" @click="archiveSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>{{ bi('归档', 'Archive') }}</button>
           <button class="selection-delete" :disabled="locked || !selected.length || store.running" :aria-label="bi('删除所选会话', 'Delete selected chats')" @click="deleteSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" /></svg>{{ bi('删除', 'Delete') }}</button>
         </div>
-        <WorkspaceAccountMenu v-else key="footer" :inert="selecting" @navigate="emit('close')" />
+        <WorkspaceAccountMenu v-else key="footer" :mode="compactDrawer ? (accountView ? 'drawer-page' : 'drawer-trigger') : undefined" :inert="selecting" @open-drawer-page="showAccountView" @navigate="emit('close')" />
       </Transition>
     </div>
 
@@ -698,6 +741,62 @@ aside.history-panel.history-panel { overflow: hidden; --selection-duration: 200m
 }
 @media (max-width: 980px) {
   .mobile-drawer-head { display: flex; }
+
+  /* Avoid overlapping filtered layers moving with the Android drawer. */
+  aside.history-panel.history-panel {
+    /* The fixed top/bottom insets own the height as browser chrome changes. */
+    height: auto;
+    contain: paint;
+    isolation: isolate;
+    background: var(--surface-card);
+  }
+  aside.history-panel.history-panel,
+  aside.history-panel.history-panel :deep(*) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* Keep mobile chrome on the same paint path before and after opening. */
+  :global(.conversation-layout.workbench > .workspace-header),
+  :global(.conversation-layout.workbench > .chat-panel .chat-heading),
+  :global(.conversation-layout.workbench > .chat-panel .composer) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :global(.conversation-layout.workbench[data-panel="history"] > .mobile-sheet-scrim) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: none;
+  }
+  .mobile-drawer-account-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink);
+    font-size: 16px;
+  }
+  .mobile-drawer-account-back {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .history-bottom.is-account-view {
+    display: block;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 2px 0;
+    border: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 980px) and (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced'], [data-motion='off']) .conversation-layout[data-panel="history"] > .history-panel .mobile-drawer-emblem svg {
+    animation: mobile-drawer-emblem-in 180ms var(--history-easing) both;
+  }
+}
+@keyframes mobile-drawer-emblem-in {
+  from { transform: scale(.9); }
+  to { transform: none; }
 }
 .history-top { display: grid; flex: none; height: 40px; }
 .history-top > * { grid-area: 1 / 1; min-width: 0; }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
@@ -30,8 +30,18 @@ const mobilePane = ref<'list' | 'detail'>(
   typeof route.params.itemId === 'string' && route.params.itemId ? 'detail' : 'list',
 )
 const searchText = ref('')
+const mobileFiltersOpen = ref(false)
+const listScroll = ref<HTMLElement | null>(null)
+const detailScroll = ref<HTMLElement | null>(null)
+let mobileListTop = 0
+function jumpToDetailSection(section: 'abstract' | 'origin' | 'personal') {
+  const heading = detailScroll.value?.querySelector<HTMLElement>(`#lit-sec-${section}`)
+  heading?.focus({ preventScroll: true })
+  heading?.scrollIntoView({ block: 'start' })
+}
 const selectedYear = ref<number | ''>('')
 const selectedTag = ref('')
+const refinedFilterCount = computed(() => Number(selectedYear.value !== '') + Number(Boolean(selectedTag.value)))
 const yearOptions = computed<UiSelectOption<number | ''>[]>(() => [
   { value: '', label: '全部' },
   ...(listing.value.available_years || []).map(yr => ({ value: yr, label: String(yr) })),
@@ -224,7 +234,10 @@ async function loadDetail(itemId: string) {
 }
 
 async function openItem(itemId: string, switchMobile = true) {
-  if (switchMobile) mobilePane.value = 'detail'
+  if (switchMobile) {
+    if (isCompactViewport() && mobilePane.value === 'list') mobileListTop = listScroll.value?.scrollTop ?? 0
+    mobilePane.value = 'detail'
+  }
   if (routeItemId.value !== itemId) {
     await router.push(`/literature/${encodeURIComponent(itemId)}`)
   } else {
@@ -235,8 +248,10 @@ async function openItem(itemId: string, switchMobile = true) {
 function backToList() {
   mobilePane.value = 'list'
   if (routeItemId.value) {
-    void router.push('/literature')
+    if (window.history.state?.back === '/literature') router.back()
+    else void router.replace('/literature')
   }
+  void nextTick(() => { if (listScroll.value) listScroll.value.scrollTop = mobileListTop })
 }
 
 function isSyntheticBibcode(code?: string | null): boolean {
@@ -383,8 +398,10 @@ watch(routeItemId, id => {
   if (id) {
     if (isCompactViewport()) mobilePane.value = 'detail'
     void loadDetail(id)
+    void nextTick(() => { if (detailScroll.value) detailScroll.value.scrollTop = 0 })
   } else {
     mobilePane.value = 'list'
+    if (isCompactViewport()) void nextTick(() => { if (listScroll.value) listScroll.value.scrollTop = mobileListTop })
     activeItem.value = null
     syncDraft(null)
   }
@@ -445,50 +462,64 @@ onBeforeUnmount(() => {
             </button>
           </label>
 
-          <div class="lit-filter-bar">
-            <UiSelect
-              v-model="selectedYear"
-              variant="pill"
-              prefix="年份"
-              aria-label="按年份筛选"
-              :options="yearOptions"
-            >
-              <template #prefix>
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="3" y="5" width="18" height="16" rx="3" />
-                  <path d="M16 3v4M8 3v4M3 10h18" />
-                </svg>
-              </template>
-            </UiSelect>
+          <button
+            type="button"
+            class="lit-mobile-filter-toggle"
+            :aria-expanded="mobileFiltersOpen"
+            aria-controls="lit-filter-controls"
+            data-tooltip=""
+            @click="mobileFiltersOpen = !mobileFiltersOpen"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10m-7 5h4" /></svg>
+            筛选<span v-if="refinedFilterCount" class="lit-filter-count">{{ refinedFilterCount }}</span>
+          </button>
 
-            <button
-              v-if="hasActiveFilter"
-              type="button"
-              class="lit-reset-link"
-              @click="clearFilters"
-            >
-              重置筛选
-            </button>
-          </div>
+          <div id="lit-filter-controls" class="lit-refinement" :class="{ 'is-open': mobileFiltersOpen }">
+            <div class="lit-filter-bar">
+              <UiSelect
+                v-model="selectedYear"
+                variant="pill"
+                prefix="年份"
+                aria-label="按年份筛选"
+                :options="yearOptions"
+              >
+                <template #prefix>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="16" rx="3" />
+                    <path d="M16 3v4M8 3v4M3 10h18" />
+                  </svg>
+                </template>
+              </UiSelect>
 
-          <div v-if="(listing.available_tags || []).length" class="lit-tag-bar" role="group" aria-label="按标签筛选">
-            <button
-              v-for="tag in listing.available_tags || []"
-              :key="tag"
-              type="button"
-              class="lit-filter-chip"
-              :class="{ active: selectedTag === tag }"
-              :aria-pressed="selectedTag === tag"
-              @click="toggleFilterTag(tag)"
-            >
-              # {{ tag }}
-            </button>
+              <button
+                v-if="hasActiveFilter"
+                type="button"
+                class="lit-reset-link"
+                @click="clearFilters"
+              >
+                重置筛选
+              </button>
+            </div>
+
+            <div v-if="(listing.available_tags || []).length" class="lit-tag-bar" role="group" aria-label="按标签筛选">
+              <button
+                v-for="tag in listing.available_tags || []"
+                :key="tag"
+                type="button"
+                class="lit-filter-chip"
+                :class="{ active: selectedTag === tag }"
+                :aria-pressed="selectedTag === tag"
+                @click="toggleFilterTag(tag)"
+              >
+                # {{ tag }}
+              </button>
+            </div>
           </div>
         </div>
 
         <StatusNotice v-if="listError" title="文献列表读取失败" :message="listError" @dismiss="listError = ''" />
 
-        <div class="lit-list-scroll" :aria-busy="listLoading">
+        <div ref="listScroll" class="lit-list-scroll" :aria-busy="listLoading">
           <div v-if="listLoading && !(listing.items || []).length" class="lit-list-skeleton" role="status">
             <div v-for="n in 3" :key="n" class="lit-skeleton-card" aria-hidden="true">
               <span class="sk-line sk-short" />
@@ -625,7 +656,7 @@ onBeforeUnmount(() => {
               <span class="lit-bar-heading">个人私有文献库</span>
               <span class="lit-bar-sub">当前账号独立保存 · 来源可追溯</span>
             </div>
-            <div class="lit-detail-bar-actions">
+            <div class="lit-detail-bar-actions lit-detail-empty-actions">
               <button type="button" class="button-primary lit-bar-import-btn" @click="openImportDialog('identifier')">
                 + 手动导入
               </button>
@@ -634,7 +665,13 @@ onBeforeUnmount(() => {
           </template>
         </header>
 
-        <div class="lit-detail-scroll">
+        <nav v-if="activeItem" class="lit-mobile-reading-nav" aria-label="文献详情章节目次">
+          <button type="button" @click="jumpToDetailSection('abstract')">摘要</button>
+          <button type="button" @click="jumpToDetailSection('origin')">来源</button>
+          <button type="button" @click="jumpToDetailSection('personal')">标签与笔记</button>
+        </nav>
+
+        <div ref="detailScroll" class="lit-detail-scroll">
           <div v-if="detailLoading" class="lit-detail-state" role="status">
             <p class="small muted">正在读取文献详情…</p>
           </div>
@@ -748,7 +785,7 @@ onBeforeUnmount(() => {
 
               <div class="lit-abstract-block">
                 <div class="lit-subhead">
-                  <h2>{{ activeItem.provider === 'manual' ? '文献摘要' : 'ADS 摘要快照' }}</h2>
+                  <h2 id="lit-sec-abstract" tabindex="-1">{{ activeItem.provider === 'manual' ? '文献摘要' : 'ADS 摘要快照' }}</h2>
                 </div>
                 <p v-if="activeItem.abstract" class="lit-abstract-text">{{ activeItem.abstract }}</p>
                 <p v-else class="small muted">
@@ -761,7 +798,7 @@ onBeforeUnmount(() => {
             <section class="lit-glass-card" aria-labelledby="lit-sec-origin">
               <div class="lit-section-head">
                 <div class="lit-section-title-row">
-                  <h2 id="lit-sec-origin">入库来源与模型说明</h2>
+                  <h2 id="lit-sec-origin" tabindex="-1">入库来源与模型说明</h2>
                   <span class="ui-pill ui-pill-neutral">
                     {{ importOriginLabel(activeItem) }}
                   </span>
@@ -798,7 +835,7 @@ onBeforeUnmount(() => {
             <!-- Section 3: Personal Tags & Reading Notes -->
             <section class="lit-glass-card" aria-labelledby="lit-sec-personal">
               <div class="lit-section-head">
-                <h2 id="lit-sec-personal">个人标签与阅读备注</h2>
+                <h2 id="lit-sec-personal" tabindex="-1">个人标签与阅读备注</h2>
                 <span class="lit-rev-meta">r{{ activeItem.revision }} · 更新于 {{ formatUtc(activeItem.updated_at) }}</span>
               </div>
 
@@ -2346,22 +2383,6 @@ onBeforeUnmount(() => {
     font-size: 16px;
   }
 
-  .lit-tag-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
-  }
-
-  .lit-tag-bar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .lit-filter-chip {
-    flex: 0 0 auto;
-  }
-
   .lit-list-scroll {
     padding: 8px 12px max(18px, env(safe-area-inset-bottom));
   }
@@ -2389,24 +2410,6 @@ onBeforeUnmount(() => {
 
   .lit-ads-short {
     display: inline;
-  }
-
-  .lit-mobile-only-pill {
-    display: inline-flex;
-  }
-
-  .lit-inline-copy {
-    display: inline-flex;
-    align-items: center;
-    min-height: 22px;
-    padding: 0 8px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--line-strong);
-    background: var(--surface-card);
-    box-shadow: none;
-    color: var(--accent);
-    font-size: 11px;
-    font-weight: 560;
   }
 
   .lit-detail-bar-actions {
@@ -2459,4 +2462,228 @@ onBeforeUnmount(() => {
     padding: 0 20px;
   }
 }
+
+/* Phone workflow: search first, refine on demand, and read one paper at a time. */
+.lit-mobile-filter-toggle,
+.lit-mobile-reading-nav {
+  display: none;
+}
+
+.lit-refinement {
+  display: contents;
+}
+
+@media (max-width: 980px) {
+  .lit-list-pane {
+    background: var(--surface-card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .lit-pane-header,
+  .lit-detail-bar {
+    min-height: 56px;
+    padding: 6px 12px;
+  }
+
+  .lit-pane-title-group h1 {
+    font-size: 17px;
+  }
+
+  .lit-filters {
+    flex: 0 0 auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .lit-mobile-filter-toggle {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding-inline: 10px;
+    border-radius: 10px;
+    border-color: var(--line-strong);
+    background: var(--surface-card);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .lit-mobile-filter-toggle[aria-expanded='true'],
+  .lit-filter-count {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .lit-mobile-filter-toggle svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .lit-filter-count {
+    display: grid;
+    min-width: 18px;
+    min-height: 18px;
+    justify-items: center;
+    align-items: center;
+    border-radius: 99px;
+    font-size: 11px;
+  }
+
+  .lit-refinement {
+    display: none;
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .lit-refinement.is-open {
+    display: grid;
+    gap: 6px;
+    padding: 7px 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-subtle);
+  }
+
+  .lit-refinement .lit-tag-bar {
+    flex-wrap: wrap;
+    max-height: min(26dvh, 160px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .lit-refinement .lit-filter-chip {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .lit-list-scroll {
+    padding-block-start: 6px;
+    overscroll-behavior-y: contain;
+  }
+
+  .lit-row-bib {
+    display: none;
+  }
+
+  .lit-row-title {
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: 3;
+  }
+
+  .lit-search-clear {
+    right: 3px;
+    width: 34px;
+    min-height: 36px;
+  }
+
+  .lit-search-field input {
+    padding-right: 39px;
+  }
+
+  .lit-detail-empty-actions { display: none; }
+
+  .lit-refinement :deep(.ui-select-trigger),
+  .lit-search-field input,
+  .lit-header-import-btn,
+  .lit-mobile-back,
+  .lit-inline-copy,
+  .lit-bar-link,
+  .lit-bar-danger,
+  .lit-filter-chip,
+  .lit-reset-link,
+  .lit-page-btn,
+  .lit-save-btn {
+    min-height: 44px;
+  }
+
+  .lit-mobile-reading-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr);
+    flex: 0 0 auto;
+    gap: 6px;
+    padding: 5px 12px 8px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-card);
+  }
+
+  .lit-mobile-reading-nav button {
+    min-width: 0;
+    min-height: 44px;
+    padding: 4px 6px;
+    border-radius: 9px;
+    border-color: transparent;
+    background: var(--surface-subtle);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .lit-detail-scroll {
+    overscroll-behavior-y: contain;
+    scroll-padding-top: 12px;
+  }
+
+  .lit-detail-bar-meta {
+    display: none;
+  }
+
+  .lit-ads-full,
+  .lit-doi-full {
+    display: none;
+  }
+
+  .lit-ads-short {
+    display: inline;
+  }
+
+  .lit-detail-bar {
+    flex-wrap: nowrap;
+  }
+
+  .lit-detail-bar-actions {
+    margin-left: auto;
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+
+  .lit-bar-link,
+  .lit-bar-danger {
+    padding-inline: 8px;
+  }
+
+  .lit-mobile-only-pill {
+    display: inline-flex;
+  }
+
+  .lit-inline-copy {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--line-strong);
+    background: var(--surface-card);
+    box-shadow: none;
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 560;
+  }
+
+  .lit-glass-card {
+    background: var(--surface-card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 </style>

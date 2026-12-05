@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   papersApi,
   triggerBlobDownload,
@@ -21,6 +21,7 @@ const props = defineProps<{
   compilerReady: boolean
   compiling: boolean
   logsForcedOpen?: boolean
+  compactPreviewActive?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -35,6 +36,13 @@ const emit = defineEmits<{
 const { bi, intlLocale } = useI18n()
 const { settings: paperSettings } = usePaperSettings()
 
+const PaperMobilePdf = defineAsyncComponent(() => import('./PaperMobilePdf.vue'))
+const compactPreviewQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 980px)') : undefined
+const compactPreview = ref(compactPreviewQuery?.matches ?? false)
+const updateCompactPreview = (event: MediaQueryListEvent) => { compactPreview.value = event.matches }
+onMounted(() => compactPreviewQuery?.addEventListener('change', updateCompactPreview))
+
+const pdfFile = shallowRef<Blob>()
 const pdfUrl = ref('')
 const pdfJobId = ref('')
 const pdfVersionNumber = ref<number | null>(null)
@@ -82,6 +90,7 @@ const filteredDiags = computed(() => {
 })
 
 function revokePdfUrl() {
+  pdfFile.value = undefined
   if (pdfUrl.value) {
     URL.revokeObjectURL(pdfUrl.value)
     pdfUrl.value = ''
@@ -92,6 +101,8 @@ function revokePdfUrl() {
 
 async function loadPdfForJob(job: PaperCompileJobSummary | null) {
   if (!job || !job.has_pdf) {
+    pdfLoadToken++
+    loadingPdf.value = false
     revokePdfUrl()
     return
   }
@@ -102,6 +113,7 @@ async function loadPdfForJob(job: PaperCompileJobSummary | null) {
     const { blob, versionNumber } = await papersApi.previewPdfBlob(props.paperId, job.id)
     if (token !== pdfLoadToken) return
     revokePdfUrl()
+    pdfFile.value = blob
     pdfUrl.value = URL.createObjectURL(blob)
     pdfJobId.value = job.id
     pdfVersionNumber.value = versionNumber ?? job.version_number
@@ -189,6 +201,8 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  pdfLoadToken++
+  compactPreviewQuery?.removeEventListener('change', updateCompactPreview)
   revokePdfUrl()
 })
 
@@ -385,14 +399,19 @@ defineExpose({ toggleLogDrawer, openLogs })
       <div v-if="loadingPdf" class="ui-empty-inline">
         <p class="thinking-shimmer-text">{{ bi('正在加载编译 PDF 预览…', 'Loading compiled PDF preview…') }}</p>
       </div>
+      <PaperMobilePdf
+        v-else-if="compactPreview && compactPreviewActive && pdfFile"
+        :key="pdfJobId"
+        :file="pdfFile"
+      />
       <iframe
-        v-else-if="pdfViewerSrc"
+        v-else-if="!compactPreview && pdfViewerSrc"
         :key="pdfViewerSrc"
         :src="pdfViewerSrc"
         :title="bi('论文 PDF 预览', 'Compiled Paper PDF Preview')"
         class="paper-pdf-frame"
       />
-      <div v-else class="ui-empty-inline paper-pdf-empty">
+      <div v-else-if="!pdfViewerSrc" class="ui-empty-inline paper-pdf-empty">
         <div class="paper-empty-glyph" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M9 13h6M9 17h4" /></svg>
         </div>

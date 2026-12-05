@@ -12,6 +12,7 @@ const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 
 const summary = ref<ProfileSummary | null>(null)
 const loading = ref(false)
+const mobileSection = ref<'profile' | 'usage'>('profile')
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
@@ -183,7 +184,7 @@ onMounted(() => { void loadSummary() })
 
 <template>
   <div class="chat-scroll profile-scroll">
-    <div class="profile-reading">
+    <div class="profile-reading" :data-mobile-section="mobileSection">
       <SuccessToast v-model:message="message" />
       <StatusNotice
         v-if="error"
@@ -192,6 +193,11 @@ onMounted(() => { void loadSummary() })
         :message="error"
         @dismiss="error = ''"
       />
+
+      <nav class="profile-mobile-nav" :aria-label="bi('个人资料分区', 'Profile sections')">
+        <button type="button" :aria-pressed="mobileSection === 'profile'" @click="mobileSection = 'profile'">{{ bi('资料概览', 'Profile') }}</button>
+        <button type="button" :aria-pressed="mobileSection === 'usage'" @click="mobileSection = 'usage'">{{ bi('使用记录', 'Usage') }}</button>
+      </nav>
 
       <section class="profile-hero-centered" :aria-label="bi('个人身份与头像', 'Profile identity and avatar')">
         <div class="profile-avatar-block">
@@ -266,6 +272,11 @@ onMounted(() => { void loadSummary() })
           <span class="tag" :class="(summary?.account.totp_enabled ?? identityUser?.totp_enabled) ? '' : 'partial'">
             {{ (summary?.account.totp_enabled ?? identityUser?.totp_enabled) ? bi('MFA 已启用', 'MFA Enabled') : bi('未启用 MFA', 'MFA Disabled') }}
           </span>
+        </div>
+
+        <div class="profile-mobile-actions">
+          <button type="button" :disabled="busy" @click="chooseAvatar">{{ bi('更换头像', 'Change avatar') }}</button>
+          <button type="button" :disabled="busy || editingName" @click="startInlineEdit">{{ bi('编辑用户名', 'Edit name') }}</button>
         </div>
 
         <p class="profile-timestamps">
@@ -400,3 +411,61 @@ onMounted(() => { void loadSummary() })
     </div>
   </div>
 </template>
+
+<style scoped>
+.profile-mobile-nav,
+.profile-mobile-actions { display: none; }
+
+@media (max-width: 680px) {
+  .profile-reading.profile-reading {
+    display: grid;
+    gap: 12px;
+    padding-block: 4px 18px;
+  }
+  .profile-mobile-nav {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--surface-card);
+  }
+  .profile-mobile-nav button,
+  .profile-mobile-actions button {
+    min-height: 44px;
+    color: var(--muted);
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    font-weight: 600;
+  }
+  .profile-mobile-nav button[aria-pressed='true'] {
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .profile-reading[data-mobile-section='profile'] > .profile-section,
+  .profile-reading[data-mobile-section='usage'] > .profile-hero-centered {
+    display: none;
+  }
+  .profile-mobile-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: min(100%, 300px);
+    gap: 8px;
+    margin: 4px auto;
+  }
+  .profile-mobile-actions button { border-color: var(--line); color: var(--accent); }
+  .profile-reading .profile-hero-centered { margin: 0; padding: 18px 12px; }
+  .profile-reading .profile-email { max-width: 100%; overflow-wrap: anywhere; }
+  .profile-reading .profile-timestamps { gap: 4px 8px; justify-content: center; }
+  .profile-reading .profile-avatar-remove { min-height: 44px; }
+  .profile-reading .profile-name-input { font-size: 16px; max-width: 70vw; }
+  .profile-reading .profile-section { margin-block: 0; }
+  .profile-reading .profile-model-card { min-width: 0; }
+}
+</style>

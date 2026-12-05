@@ -63,7 +63,8 @@ const papers = ref<PaperSummary[]>([])
 const pendingInvitations = ref<PaperInvitationSummary[]>([])
 const templates = ref<PaperTemplateInfo[]>([])
 const compilerReady = ref(false)
-const navSection = ref<'all' | 'owned' | 'shared' | 'invites'>('all')
+type LobbySection = 'all' | 'owned' | 'shared' | 'invites'
+const navSection = ref<LobbySection>('all')
 const projectFilter = ref(typeof route.query.project === 'string' ? route.query.project : '')
 const searchQuery = ref('')
 const newMenuOpen = ref(false)
@@ -93,7 +94,34 @@ const historyMode = ref(false)
 const layoutMode = ref<'split' | 'editor' | 'pdf'>('split')
 const layoutMenuOpen = ref(false)
 const fileMenuOpen = ref(false)
-const compactPane = ref<'files' | 'editor' | 'pdf' | 'review' | 'ai'>('editor')
+type CompactPane = 'files' | 'editor' | 'pdf' | 'review' | 'ai'
+const compactPane = ref<CompactPane>('editor')
+const compactTools = ref<HTMLDetailsElement | null>(null)
+
+function selectCompactPane(pane: CompactPane) {
+  if (pane === 'files') leftSidebarOpen.value = true
+  if (pane === 'editor' && layoutMode.value === 'pdf') layoutMode.value = 'split'
+  if (pane === 'pdf' && layoutMode.value === 'editor') layoutMode.value = 'split'
+  if (pane === 'review' || pane === 'ai') {
+    reviewOpen.value = pane === 'review'
+    aiOpen.value = pane === 'ai'
+  }
+  compactPane.value = pane
+}
+
+function closeCompactTools() {
+  if (compactTools.value) compactTools.value.open = false
+}
+
+function closeReviewDrawer() {
+  reviewOpen.value = false
+  if (compactPane.value === 'review') selectCompactPane('editor')
+}
+
+function closeAiDrawer() {
+  aiOpen.value = false
+  if (compactPane.value === 'ai') selectCompactPane('editor')
+}
 
 const syncStatus = ref<CollabSyncStatus>('connecting')
 const lastSavedAt = ref<string | null>(null)
@@ -1105,6 +1133,7 @@ function startResize(side: 'left' | 'pdf', event: PointerEvent) {
 
 function onGlobalClick(event: MouseEvent) {
   const el = event.target as HTMLElement | null
+  if (compactTools.value?.open && !compactTools.value.contains(el)) closeCompactTools()
   if (newMenuOpen.value && !el?.closest('.ov-new-menu-wrap')) newMenuOpen.value = false
   if (layoutMenuOpen.value && !el?.closest('.ov-layout-menu-wrap')) layoutMenuOpen.value = false
   if (fileMenuOpen.value && !el?.closest('.ov-file-menu-wrap')) fileMenuOpen.value = false
@@ -1297,6 +1326,25 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
+        <div class="ov-mobile-lobby-filters">
+          <label>
+            <span>{{ bi('论文范围', 'Paper scope') }}</span>
+            <select :value="navSection" @change="selectNavSection(($event.target as HTMLSelectElement).value as LobbySection)">
+              <option value="all">{{ bi('全部论文', 'All papers') }}</option>
+              <option value="owned">{{ bi('我的论文', 'Your papers') }}</option>
+              <option value="shared">{{ bi('与我共享', 'Shared with you') }}</option>
+              <option value="invites">{{ bi(`私密邀请（${pendingInvitations.length}）`, `Invitations (${pendingInvitations.length})`) }}</option>
+            </select>
+          </label>
+          <label v-if="navSection !== 'invites' && projectsStore.customProjects.length">
+            <span>{{ bi('科研项目', 'Research project') }}</span>
+            <select :value="projectFilter" @change="selectProjectFilter(($event.target as HTMLSelectElement).value)">
+              <option value="">{{ bi('所有项目', 'All projects') }}</option>
+              <option v-for="project in projectsStore.customProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
+            </select>
+          </label>
+        </div>
+
         <div class="ov-dash-scroll">
           <!-- Pending Invitations Section -->
           <section v-if="pendingInvitations.length && (navSection === 'all' || navSection === 'invites')" class="ov-invites-banner">
@@ -1433,6 +1481,26 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-else class="ov-table-shell">
+              <ul class="ov-mobile-paper-list" :aria-label="bi('论文列表', 'Paper list')">
+                <li v-for="item in filteredLobbyPapers" :key="item.id" class="ov-mobile-paper">
+                  <RouterLink class="ov-mobile-paper-main" :to="`/papers/${item.id}`">
+                    <strong>{{ item.title }}</strong>
+                    <span class="ov-mobile-paper-meta">
+                      <span>{{ roleLabel(item.role) }}</span>
+                      <span>{{ formatRelativeTime(item.updated_at) }}</span>
+                      <span v-if="item.last_successful_version_number">PDF v{{ item.last_successful_version_number }}</span>
+                      <span v-if="item.open_comment_count">{{ item.open_comment_count }} {{ bi('评阅', 'review') }}</span>
+                    </span>
+                  </RouterLink>
+                  <details v-if="item.can_download || item.role === 'owner'" class="ov-mobile-paper-actions">
+                    <summary :aria-label="bi(`${item.title}的更多操作`, `More actions for ${item.title}`)" data-tooltip="">⋯</summary>
+                    <div class="ov-mobile-paper-actions-list">
+                      <button v-if="item.can_download" type="button" @click="quickDownloadLobbySource(item)">{{ bi('下载源码 ZIP', 'Download source ZIP') }}</button>
+                      <button v-if="item.role === 'owner'" type="button" class="is-danger" @click="openDeletePaper(item)">{{ bi('删除论文', 'Delete paper') }}</button>
+                    </div>
+                  </details>
+                </li>
+              </ul>
               <div class="ov-table-wrap">
                 <table class="ov-papers-table">
                   <thead>
@@ -1714,6 +1782,17 @@ PDF
               <span>{{ bi('共享', 'Share') }}</span>
             </button>
 
+            <details v-if="paper" ref="compactTools" class="ov-compact-tools" @keydown.esc.stop="closeCompactTools">
+              <summary :aria-label="bi('更多论文操作', 'More paper actions')" data-tooltip="">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
+              </summary>
+              <div class="ov-compact-tools-list">
+                <button type="button" @click="closeCompactTools(); historyMode = !historyMode">{{ historyMode ? bi('返回编辑', 'Back to editing') : bi('版本历史', 'Version history') }}</button>
+                <button type="button" @click="closeCompactTools(); membersDialog?.open()">{{ bi('共享与成员', 'Sharing & members') }}</button>
+                <button type="button" @click="closeCompactTools(); settingsDialog?.open()">{{ bi('论文设置', 'Paper settings') }}</button>
+              </div>
+            </details>
+
             <button
               v-if="paper && canWrite"
               type="button"
@@ -1729,15 +1808,15 @@ PDF
           </div>
         </header>
 
-        <div v-if="!historyMode" class="paper-compact-switcher">
+        <nav v-if="!historyMode && detail && paper && !studioLoading" class="paper-compact-switcher" :aria-label="bi('论文工作区视图', 'Paper workspace views')">
           <div class="ui-segmented ov-compact-5">
-            <button type="button" :class="{ active: compactPane === 'files' }" @click="leftSidebarOpen = true; compactPane = 'files'">{{ bi('目录', 'Files') }}</button>
-            <button type="button" :class="{ active: compactPane === 'editor' }" @click="if (layoutMode === 'pdf') layoutMode = 'split'; compactPane = 'editor'">{{ bi('源码', 'Code') }}</button>
-            <button type="button" :class="{ active: compactPane === 'pdf' }" @click="if (layoutMode === 'editor') layoutMode = 'split'; compactPane = 'pdf'">PDF</button>
-            <button type="button" :class="{ active: compactPane === 'review' }" @click="aiOpen = false; reviewOpen = true; compactPane = 'review'">{{ bi('审阅', 'Review') }}</button>
-            <button type="button" :class="{ active: compactPane === 'ai' }" @click="reviewOpen = false; aiOpen = true; compactPane = 'ai'">AI</button>
+            <button type="button" :class="{ active: compactPane === 'files' }" :aria-pressed="compactPane === 'files'" @click="selectCompactPane('files')">{{ bi('文件', 'Files') }}</button>
+            <button type="button" :class="{ active: compactPane === 'editor' }" :aria-pressed="compactPane === 'editor'" @click="selectCompactPane('editor')">{{ bi('源码', 'Code') }}</button>
+            <button type="button" :class="{ active: compactPane === 'pdf' }" :aria-pressed="compactPane === 'pdf'" @click="selectCompactPane('pdf')">PDF</button>
+            <button type="button" :class="{ active: compactPane === 'review' }" :aria-pressed="compactPane === 'review'" @click="selectCompactPane('review')">{{ bi('评阅', 'Review') }}<span v-if="openCommentCount" class="ov-mini-pill">{{ openCommentCount }}</span></button>
+            <button type="button" :class="{ active: compactPane === 'ai' }" :aria-pressed="compactPane === 'ai'" @click="selectCompactPane('ai')">AI</button>
           </div>
-        </div>
+        </nav>
 
         <div v-if="studioLoading" class="paper-studio-loading" role="status">
           <span class="thinking-shimmer-text">{{ bi('正在加载论文目录、文档大纲、协同状态与最新 PDF…', 'Loading files, outline, Yjs sync & latest PDF…') }}</span>
@@ -1947,7 +2026,7 @@ PDF
             <div class="ov-drawer-inner">
               <div class="ov-subpane-head">
                 <b>{{ bi('审阅与修改建议', 'Review & Suggestions') }}</b>
-                <button type="button" class="ov-tiny-icon-btn" :aria-label="bi('收起审阅栏', 'Close review panel')" @click="reviewOpen = false">
+                <button type="button" class="ov-tiny-icon-btn" :aria-label="bi('收起审阅栏', 'Close review panel')" @click="closeReviewDrawer">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
                 </button>
               </div>
@@ -1983,7 +2062,7 @@ PDF
                 :active-file-path="activeFile?.path || paper.main_file"
                 :get-active-file-text="() => editorRef?.getCurrentText() ?? null"
                 :has-compile-issues="compileErrorCount > 0 || detail.latest_compile?.status === 'failed' || detail.latest_compile?.status === 'timeout'"
-                @close="aiOpen = false"
+                @close="closeAiDrawer"
                 @open-settings="tab => openSettingsTab(tab)"
                 @apply-action="handleAiApplyAction"
                 @jump-file-line="jumpToFileLine"
@@ -2012,6 +2091,7 @@ PDF
               :paper-id="paper.id"
               :my-role="myRole"
               :can-download="canDownload"
+              :compact-preview-active="compactPane === 'pdf' || layoutMode === 'pdf'"
               :current-version-number="paper.current_version_number"
               :latest-compile="detail.latest_compile"
               :last-successful-compile="detail.last_successful_compile"

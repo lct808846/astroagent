@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { identityRequest } from '../identity-state'
 import { sessionFetch } from '../session-http'
@@ -91,6 +91,8 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const list = ref<Page | null>(null)
 const detail = ref<Detail | null>(null)
 const page = ref(1)
+const mobilePane = ref<'compose' | 'list'>('compose')
+const mobileFocus = ref<HTMLElement | null>(null)
 const filterCategory = ref('')
 const filterStatus = ref('')
 const from = ref('')
@@ -174,6 +176,25 @@ async function run(action: () => Promise<void>) {
   }
 }
 
+function changeMobilePane(pane: 'compose' | 'list') {
+  mobilePane.value = pane
+  if (detail.value) detail.value = null
+}
+
+function focusMobilePane() {
+  if (!window.matchMedia('(max-width: 680px)').matches) return
+  void nextTick(() => {
+    mobileFocus.value?.focus({ preventScroll: true })
+    mobileFocus.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
+  })
+}
+
+function closeDetail() {
+  detail.value = null
+  error.value = ''
+  focusMobilePane()
+}
+
 async function open(id: string) {
   const record = await identityRequest<Detail>(endpoint + '/' + id)
   detail.value = record
@@ -181,6 +202,7 @@ async function open(id: string) {
   reply.value = ''
   replyId = ''
   copiedId.value = false
+  focusMobilePane()
 }
 
 function applyScreenshotFile(file: File | null, input?: HTMLInputElement | null) {
@@ -246,6 +268,8 @@ async function submit() {
   const result = await response.json()
   if (!response.ok) throw new Error(result.error?.message || bi('反馈提交失败，请重试。', 'Failed to submit feedback; please retry.'))
   detail.value = result as Detail
+  mobilePane.value = 'list'
+  focusMobilePane()
   title.value = ''
   description.value = ''
   clearScreenshot()
@@ -279,7 +303,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="feedback-panel">
+  <div class="feedback-panel" :class="{ 'is-mobile-detail': Boolean(detail) }">
+    <nav v-if="!admin" ref="mobileFocus" class="feedback-mobile-navigation" :aria-label="bi('反馈分区', 'Feedback sections')" tabindex="-1">
+      <button type="button" :aria-pressed="mobilePane === 'compose' && !detail" @click="changeMobilePane('compose')">{{ bi('新建反馈', 'New feedback') }}</button>
+      <button type="button" :aria-pressed="mobilePane === 'list' || Boolean(detail)" @click="changeMobilePane('list')">{{ bi('我的反馈', 'My submissions') }}</button>
+    </nav>
     <SuccessToast v-model:message="message" />
     <StatusNotice v-if="error" :title="bi('反馈操作未完成', 'Feedback Operation Failed')" :message="error" @dismiss="error = ''" />
 
@@ -344,7 +372,7 @@ onMounted(() => {
       </div>
     </form>
 
-    <div class="feedback-grid" :class="{ 'is-admin': admin, 'has-detail': Boolean(detail) }">
+    <div class="feedback-grid" :data-mobile-pane="mobilePane" :class="{ 'is-admin': admin, 'has-detail': Boolean(detail) }">
       <section v-if="!admin" class="ui-card feedback-card feedback-compose-card">
         <header class="feedback-card-head">
           <div class="feedback-card-heading">
@@ -430,7 +458,7 @@ onMounted(() => {
                   @change="pickScreenshot"
                 />
 
-                <div v-if="!screenshot" class="feedback-dropzone-empty" @click="!busy && fileInput?.click()">
+                <button v-if="!screenshot" type="button" class="feedback-dropzone-empty" :disabled="busy" @click="fileInput?.click()">
                   <span class="feedback-dropzone-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24">
                       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -438,16 +466,17 @@ onMounted(() => {
                       <line x1="12" y1="3" x2="12" y2="15" />
                     </svg>
                   </span>
-                  <div class="feedback-dropzone-copy">
-                    <strong>{{ bi('点击选择或拖拽截图到此处', 'Click or drop a screenshot here') }}</strong>
+                  <span class="feedback-dropzone-copy">
+                    <strong class="feedback-dropzone-mobile-copy">{{ bi('选择截图', 'Choose screenshot') }}</strong>
+                    <strong class="feedback-dropzone-desktop-copy">{{ bi('点击选择或拖拽截图到此处', 'Click or drop a screenshot here') }}</strong>
                     <span>{{ bi('附带界面或报错截图有助于快速排查', 'Attaching UI or error screenshots speeds up troubleshooting') }}</span>
-                  </div>
-                </div>
+                  </span>
+                </button>
 
                 <div v-else class="feedback-file-preview">
                   <img v-if="screenshotPreview" :src="screenshotPreview" alt="" class="feedback-file-thumb" />
                   <div class="feedback-file-meta">
-                    <strong class="feedback-file-name">{{ screenshot.name }}</strong>
+                    <strong class="feedback-file-name">{{ screenshot?.name }}</strong>
                     <span class="feedback-file-size">{{ formattedFileSize }}</span>
                   </div>
                   <div class="feedback-file-actions">
@@ -581,7 +610,7 @@ onMounted(() => {
             </div>
           </div>
 
-          <button type="button" class="feedback-back-btn" :disabled="busy" @click="detail = null; error = ''">
+          <button type="button" class="feedback-back-btn" :disabled="busy" @click="closeDetail">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
             <span>{{ bi('返回列表', 'Back to List') }}</span>
           </button>
@@ -1701,5 +1730,49 @@ onMounted(() => {
   .feedback-skeleton-row {
     animation: none;
   }
+}
+.feedback-mobile-navigation,
+.feedback-dropzone-mobile-copy { display: none; }
+.feedback-dropzone-empty:is(button) { width: 100%; border: 0; color: inherit; background: none; text-align: start; }
+
+@media (max-width: 680px) {
+  .feedback-mobile-navigation {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    margin-bottom: 4px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--surface-card);
+  }
+  .feedback-mobile-navigation > button {
+    min-height: 44px;
+    padding: 4px 5px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: var(--muted);
+    background: transparent;
+    font-weight: 600;
+  }
+  .feedback-mobile-navigation > button[aria-pressed='true'] {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+    background: var(--accent-soft);
+  }
+  .feedback-grid:not(.is-admin)[data-mobile-pane='compose']:not(.has-detail) > .feedback-list-card,
+  .feedback-grid:not(.is-admin)[data-mobile-pane='list'] > .feedback-compose-card,
+  .feedback-grid.has-detail > :is(.feedback-compose-card, .feedback-list-card),
+  .feedback-panel.is-mobile-detail > .feedback-filter-bar { display: none; }
+  .feedback-panel .feedback-dropzone-empty { min-height: 52px; }
+  .feedback-panel .feedback-dropzone-mobile-copy { display: block; }
+  .feedback-panel .feedback-dropzone-desktop-copy { display: none; }
+  .feedback-panel .feedback-card .feedback-footer-tip { display: none; }
+  .feedback-panel :is(.feedback-item, .feedback-submit-btn, .feedback-back-btn, .feedback-chip-btn, .feedback-pagination button) { min-height: 44px; }
+  .feedback-panel .feedback-detail-head { flex-wrap: wrap; }
+  .feedback-panel .feedback-list .feedback-item-title { white-space: normal; overflow-wrap: anywhere; }
 }
 </style>

@@ -790,7 +790,13 @@ function resizeComposer() {
   field.style.height = `${Math.min(144, Math.max(50, field.scrollHeight))}px`
 }
 watch(draft, async () => { await nextTick(); resizeComposer() })
-watch(() => store.panel, async () => { await nextTick(); resizeComposer() })
+watch(() => store.panel, async (panel, previous) => {
+  // The history drawer overlays the chat; opening it does not resize the composer.
+  if (compactLayout.value && (panel === 'history' || previous === 'history')
+    && panel !== 'results' && previous !== 'results') return
+  await nextTick()
+  resizeComposer()
+})
 watch(() => store.pending, async active => {
   if (!active) return
   await nextTick()
@@ -843,6 +849,16 @@ watch([() => route.fullPath, () => store.turns, restoringResults], async () => {
   await router.replace({ path: route.path, query })
 })
 const newest = computed(() => store.turns.at(-1)?.turn_id)
+const welcomeToolExpanded = ref<'catalogs' | 'papers' | null>(null)
+const welcomeSources = computed(() => [
+  { tone: 'ui-pill-simbad', label: bi('SIMBAD · 天体目标', 'SIMBAD · Objects') },
+  { tone: 'ui-pill-gaia', label: bi('Gaia DR3 · 天体测量', 'Gaia DR3 · Astrometry') },
+  { tone: 'ui-pill-accent', label: bi('天文数据库 · SQL / 交叉匹配', 'Catalogs · SQL / Cross-Match') },
+  { tone: 'ui-pill-ads', label: bi('ADS · 学术文献', 'NASA ADS · Literature') },
+  { tone: 'ui-pill-neutral', label: bi('VizieR · 多波段星表', 'VizieR · Multi-band') },
+  { tone: 'ui-pill-compute', label: bi('绘图 · N 体模拟', 'Plotting · N-Body') },
+  { tone: 'ui-pill-gaia', label: bi('论文协作 · LaTeX 入稿', 'Paper Studio · LaTeX Sync') },
+])
 const examples = computed(() => [
   {
     badge: 'Gaia DR3',
@@ -1351,18 +1367,25 @@ onBeforeUnmount(() => {
         <div v-else-if="showWelcome" class="welcome">
           <div class="welcome-intro">
             <div class="welcome-copy">
-              <div class="ui-pill-list" style="justify-content: center; margin-bottom: 14px;">
-                <span class="ui-pill ui-pill-simbad">{{ bi('SIMBAD · 天体目标', 'SIMBAD · Objects') }}</span>
-                <span class="ui-pill ui-pill-gaia">{{ bi('Gaia DR3 · 天体测量', 'Gaia DR3 · Astrometry') }}</span>
-                <span class="ui-pill ui-pill-accent">{{ bi('天文数据库 · SQL / 交叉匹配', 'Catalogs · SQL / Cross-Match') }}</span>
-                <span class="ui-pill ui-pill-ads">{{ bi('ADS · 学术文献', 'NASA ADS · Literature') }}</span>
-                <span class="ui-pill ui-pill-neutral">{{ bi('VizieR · 多波段星表', 'VizieR · Multi-band') }}</span>
-                <span class="ui-pill ui-pill-compute">{{ bi('绘图 · N 体模拟', 'Plotting · N-Body') }}</span>
-                <span class="ui-pill ui-pill-gaia">{{ bi('论文协作 · LaTeX 入稿', 'Paper Studio · LaTeX Sync') }}</span>
+              <div class="ui-pill-list welcome-desktop-sources" style="justify-content: center; margin-bottom: 14px;">
+                <span v-for="source in welcomeSources" :key="source.label" class="ui-pill" :class="source.tone">{{ source.label }}</span>
               </div>
               <h2>{{ bi('天文数据、星表分析与数值实验工作台', 'Astronomy Data, Catalog Analysis & Numerical Workbench') }}</h2>
               <p>{{ bi('在一个工作台内完成天体、VizieR 多波段星表与天文数据库检索（支持只读 SQL / ADQL 与跨库交叉匹配），以及文献查询、科研绘图、N 体模拟与协作论文同步入稿，自动保留来源与可复现产物。', 'Query SIMBAD, Gaia DR3, VizieR & local astronomy catalogs (read-only SQL/ADQL & cross-matching), search NASA ADS literature, run isolated plotting & N-body simulations, and sync results straight into collaborative LaTeX papers.') }}</p>
             </div>
+          </div>
+          <details class="welcome-source-disclosure">
+            <summary>
+              {{ bi('支持的数据源与工具', 'Data sources & tools') }}
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </summary>
+            <div class="welcome-source-content">
+              <span v-for="source in welcomeSources" :key="source.label" class="ui-pill" :class="source.tone">{{ source.label }}</span>
+            </div>
+          </details>
+          <div class="welcome-mobile-shortcut-heading">
+            <strong>{{ bi('试试这些示例', 'Try an example') }}</strong>
+            <span>{{ bi('点按填入，不会发送', 'Tap to fill, not send') }}</span>
           </div>
           <div class="welcome-launch-grid">
             <button v-for="example in examples" :key="example.label" type="button" class="welcome-launch-card" @click="useExample(example.text)">
@@ -1374,57 +1397,77 @@ onBeforeUnmount(() => {
               <p>{{ example.summary }}</p>
             </button>
           </div>
-          <section class="welcome-catalog-strip" :aria-label="bi('天文数据库入口', 'Catalog Database Entry')">
+          <section class="welcome-catalog-strip" :class="{ 'is-mobile-open': welcomeToolExpanded === 'catalogs' }" :aria-label="bi('天文数据库入口', 'Catalog Database Entry')">
             <div class="welcome-catalog-top">
               <div class="welcome-catalog-head">
                 <span class="ui-pill ui-pill-accent">{{ bi('天文数据库', 'Astronomy Catalogs') }}</span>
                 <b>{{ bi('星表检索 · 只读 SQL / ADQL · 跨库匹配', 'Catalog Search · Read-Only SQL / ADQL · Cross-Match') }}</b>
               </div>
               <div class="welcome-catalog-actions">
-                <button
-                  type="button"
-                  class="welcome-catalog-action"
-                  @click="useExample(bi('查询天文数据库中 M67 星表在赤经 132.83 度、赤纬 11.82 度附近 3 角分内的源，并准备 2MASS 与 Gaia DR3 交叉匹配。', 'Query sources in the M67 catalog within 3 arcmin of RA 132.83 deg, Dec 11.82 deg and prepare a 2MASS × Gaia DR3 cross-match.'))"
-                >
-                  {{ bi('填入示例', 'Insert Prompt') }}
-                </button>
-                <RouterLink class="welcome-catalog-action" :to="{ path: '/catalogs', query: { mode: 'sql' } }">{{ bi('SQL 查询', 'SQL Workbench') }}</RouterLink>
-                <RouterLink class="welcome-catalog-action is-primary" to="/catalogs">
+                <div id="welcome-catalogs-secondary" class="welcome-tool-secondary">
+                  <button
+                    type="button"
+                    class="welcome-catalog-action"
+                    @click="useExample(bi('查询天文数据库中 M67 星表在赤经 132.83 度、赤纬 11.82 度附近 3 角分内的源，并准备 2MASS 与 Gaia DR3 交叉匹配。', 'Query sources in the M67 catalog within 3 arcmin of RA 132.83 deg, Dec 11.82 deg and prepare a 2MASS × Gaia DR3 cross-match.'))"
+                  >
+                    {{ bi('填入示例', 'Insert Prompt') }}
+                  </button>
+                  <RouterLink class="welcome-catalog-action" :to="{ path: '/catalogs', query: { mode: 'sql' } }">{{ bi('SQL 查询', 'SQL Workbench') }}</RouterLink>
+                </div>
+                <RouterLink class="welcome-catalog-action is-primary welcome-tool-primary" to="/catalogs">
                   <span>{{ bi('打开数据库', 'Open Catalogs') }}</span>
                   <span class="welcome-catalog-arrow" aria-hidden="true">→</span>
                 </RouterLink>
+                <button
+                  class="welcome-tool-more" type="button" data-tooltip=""
+                  :aria-label="bi('天文数据库更多操作', 'More catalog actions')" :aria-expanded="welcomeToolExpanded === 'catalogs'"
+                  aria-controls="welcome-catalogs-secondary welcome-catalogs-description"
+                  @click="welcomeToolExpanded = welcomeToolExpanded === 'catalogs' ? null : 'catalogs'"
+                >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </button>
               </div>
             </div>
-            <p class="welcome-catalog-desc">{{ bi('支持按天体名或天区圆锥检索 CSV / ECSV / FITS 多版本星表，并提供跨库交叉匹配与一键送入项目对话分析。', 'Search CSV / ECSV / FITS catalog releases by object or cone, cross-match across archives, and send tables straight into project conversations.') }}</p>
+            <p id="welcome-catalogs-description" class="welcome-catalog-desc">{{ bi('支持按天体名或天区圆锥检索 CSV / ECSV / FITS 多版本星表，并提供跨库交叉匹配与一键送入项目对话分析。', 'Search CSV / ECSV / FITS catalog releases by object or cone, cross-match across archives, and send tables straight into project conversations.') }}</p>
           </section>
-          <section class="welcome-catalog-strip is-paper-strip" :aria-label="bi('论文协作联动入口', 'Collaborative Paper Studio Entry')">
+          <section class="welcome-catalog-strip is-paper-strip" :class="{ 'is-mobile-open': welcomeToolExpanded === 'papers' }" :aria-label="bi('论文协作联动入口', 'Collaborative Paper Studio Entry')">
             <div class="welcome-catalog-top">
               <div class="welcome-catalog-head">
                 <span class="ui-pill ui-pill-gaia">{{ bi('论文协作', 'Paper Studio') }}</span>
                 <b>{{ bi('协作论文追踪 · BibTeX 与科研图表一键入稿', 'Manuscript Tracking · One-Click BibTeX & Figure Sync') }}</b>
               </div>
               <div class="welcome-catalog-actions">
-                <button
-                  type="button"
-                  class="welcome-catalog-action"
-                  @click="useExample(bi('帮我查看我最新的协作论文目前写了什么，以及谁在什么时候对哪些文件做了哪些修改。', 'Summarize my latest collaborative paper and show chronologically who modified which files and when.'))"
-                >
-                  {{ bi('查论文进展', 'Check Progress') }}
-                </button>
-                <button
-                  type="button"
-                  class="welcome-catalog-action"
-                  @click="useExample(bi('请对我的协作论文做一次投稿前确定性体检，检查未定义引文、未定义标签、缺失插图与残留占位符。', 'Run a pre-submission audit on my collaborative paper for undefined citations, broken labels, missing figures, and placeholders.'))"
-                >
-                  {{ bi('投稿前体检', 'Audit Paper') }}
-                </button>
-                <RouterLink class="welcome-catalog-action is-primary" to="/papers">
+                <div id="welcome-papers-secondary" class="welcome-tool-secondary">
+                  <button
+                    type="button"
+                    class="welcome-catalog-action"
+                    @click="useExample(bi('帮我查看我最新的协作论文目前写了什么，以及谁在什么时候对哪些文件做了哪些修改。', 'Summarize my latest collaborative paper and show chronologically who modified which files and when.'))"
+                  >
+                    {{ bi('查论文进展', 'Check Progress') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="welcome-catalog-action"
+                    @click="useExample(bi('请对我的协作论文做一次投稿前确定性体检，检查未定义引文、未定义标签、缺失插图与残留占位符。', 'Run a pre-submission audit on my collaborative paper for undefined citations, broken labels, missing figures, and placeholders.'))"
+                  >
+                    {{ bi('投稿前体检', 'Audit Paper') }}
+                  </button>
+                </div>
+                <RouterLink class="welcome-catalog-action is-primary welcome-tool-primary" to="/papers">
                   <span>{{ bi('打开论文协作', 'Open Papers') }}</span>
                   <span class="welcome-catalog-arrow" aria-hidden="true">→</span>
                 </RouterLink>
+                <button
+                  class="welcome-tool-more" type="button" data-tooltip=""
+                  :aria-label="bi('论文协作更多操作', 'More paper actions')" :aria-expanded="welcomeToolExpanded === 'papers'"
+                  aria-controls="welcome-papers-secondary welcome-papers-description"
+                  @click="welcomeToolExpanded = welcomeToolExpanded === 'papers' ? null : 'papers'"
+                >
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </button>
               </div>
             </div>
-            <p class="welcome-catalog-desc">{{ bi('直连我的协作 LaTeX 论文：在对话中追踪协作者修改记录与版本差异、用 SIMBAD / Gaia / ADS 交叉核查文稿，并将文献 BibTeX、三线表及科研 PDF 图表一键同步入稿。', 'Connect directly to your collaborative LaTeX papers: trace co-author edits and diffs, cross-verify claims with SIMBAD / Gaia / ADS, and sync BibTeX, booktabs tables, or vector PDF plots in one click.') }}</p>
+            <p id="welcome-papers-description" class="welcome-catalog-desc">{{ bi('直连我的协作 LaTeX 论文：在对话中追踪协作者修改记录与版本差异、用 SIMBAD / Gaia / ADS 交叉核查文稿，并将文献 BibTeX、三线表及科研 PDF 图表一键同步入稿。', 'Connect directly to your collaborative LaTeX papers: trace co-author edits and diffs, cross-verify claims with SIMBAD / Gaia / ADS, and sync BibTeX, booktabs tables, or vector PDF plots in one click.') }}</p>
           </section>
           <p class="welcome-hint">{{ bi('点击上方任务卡片仅将示例填入输入框，由你核对后确认发送。', 'Clicking any card inserts the sample prompt into the input box without auto-sending.') }}</p>
         </div>
@@ -1756,5 +1799,222 @@ onBeforeUnmount(() => {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.55;
+}
+.welcome-source-disclosure,
+.welcome-mobile-shortcut-heading {
+  display: none;
+}
+
+@media (max-width: 680px) {
+  .welcome .welcome-copy > .welcome-desktop-sources {
+    display: none;
+  }
+
+  .welcome-source-disclosure {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 3px;
+  }
+
+  .welcome-source-disclosure summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 4px 12px;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 650;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .welcome-source-disclosure summary::-webkit-details-marker { display: none; }
+  .welcome-source-disclosure summary svg { width: 14px; height: 14px; }
+  .welcome-source-disclosure[open] summary svg { transform: rotate(180deg); }
+
+  .welcome-source-content {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    padding: 4px 0 10px;
+  }
+
+  .welcome-source-content .ui-pill {
+    max-width: 100%;
+    white-space: normal;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .welcome-mobile-shortcut-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    margin: 2px 0 7px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .welcome-mobile-shortcut-heading strong { color: var(--ink); font-size: 13px; }
+
+  .welcome .welcome-launch-grid {
+    gap: 0;
+    margin-top: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--surface-card);
+  }
+
+  .welcome .welcome-launch-card,
+  .welcome .welcome-launch-card:hover:not(:disabled),
+  .welcome .welcome-launch-card:active:not(:disabled) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 14px;
+    grid-template-rows: auto;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+    text-align: start;
+  }
+
+  .welcome .welcome-launch-card + .welcome-launch-card { border-top: 1px solid var(--line); }
+  .welcome .welcome-launch-card::before,
+  .welcome .welcome-launch-card::after { display: none; }
+  .welcome .welcome-launch-card .welcome-launch-head { display: contents; }
+
+  .welcome .welcome-launch-card b {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  .welcome .welcome-launch-card .ui-pill {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 20px;
+    padding: 1px 6px;
+    font-size: 10px;
+  }
+
+  .welcome .welcome-launch-arrow {
+    grid-column: 3;
+    grid-row: 1;
+    color: var(--accent);
+    text-align: end;
+  }
+
+  .welcome .welcome-launch-card p,
+  .welcome .welcome-hint { display: none; }
+}
+.welcome-tool-more { display: none; }
+.welcome-tool-secondary { display: contents; }
+
+@media (max-width: 680px) {
+  .welcome .welcome-catalog-strip {
+    gap: 0;
+    margin: 8px auto 0;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-card);
+    box-shadow: none;
+    transform: none;
+  }
+
+  .welcome .welcome-catalog-strip::before { display: none; }
+
+  .welcome .welcome-catalog-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0 5px;
+    width: 100%;
+    align-items: center;
+    min-height: 48px;
+  }
+
+  .welcome .welcome-catalog-head {
+    min-width: 0;
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .welcome .welcome-catalog-head .ui-pill {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    white-space: normal;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .welcome .welcome-catalog-head b { display: none; }
+  .welcome .welcome-catalog-actions { display: contents; }
+
+  .welcome .welcome-catalog-action.welcome-tool-primary {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 3px;
+    min-height: 44px;
+    padding: 4px 7px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--accent);
+    font-size: 12px;
+  }
+
+  .welcome .welcome-tool-more {
+    display: grid;
+    place-items: center;
+    grid-column: 3;
+    grid-row: 1;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .welcome-tool-more svg { width: 16px; height: 16px; }
+  .welcome-tool-more[aria-expanded='true'] svg { transform: rotate(180deg); }
+
+  .welcome .welcome-tool-secondary,
+  .welcome .welcome-catalog-desc { display: none; }
+
+  .welcome .welcome-catalog-strip.is-mobile-open .welcome-tool-secondary {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding-top: 5px;
+    border-top: 1px solid var(--line);
+  }
+
+  .welcome .welcome-tool-secondary .welcome-catalog-action { min-height: 44px; }
+  .welcome .welcome-catalog-strip.is-mobile-open .welcome-catalog-desc {
+    display: block;
+    padding: 3px 0 10px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
 }
 </style>

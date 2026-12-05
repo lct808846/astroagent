@@ -1028,3 +1028,11 @@
     animation: sf-emerge 520ms var(--sf-ease-emerge) 295ms backwards;
   }
 }
+
+/* The touch drawer is already revealed by its trigger; don't replay route entry. */
+@media (max-width: 980px) {
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']),
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) :is(.history-top, .sidebar-projects, .conversation-row) {
+    animation: none;
+  }
+}

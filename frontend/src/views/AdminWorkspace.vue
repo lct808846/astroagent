@@ -776,6 +776,12 @@ onBeforeUnmount(() => {
 
           <section class="ui-card admin-ops-card" :aria-label="bi('管理明细', 'Admin details')">
             <div class="admin-ops-toolbar">
+              <label class="admin-mobile-section">
+                <span>{{ bi('管理分区', 'Admin section') }}</span>
+                <select :value="tab" :disabled="busy" @change="changeTab(($event.target as HTMLSelectElement).value as AdminTab)">
+                  <option v-for="item in tabItems" :key="item.id" :value="item.id">{{ item.label }}</option>
+                </select>
+              </label>
               <nav class="ui-segmented" :aria-label="bi('管理分类', 'Admin sections')">
                 <button
                   v-for="item in tabItems"
@@ -876,24 +882,24 @@ onBeforeUnmount(() => {
             <AdminMcpPanel v-if="tab === 'mcp'" />
             <FeedbackPanel v-if="tab === 'feedback'" admin />
             <div v-if="tab !== 'feedback' && tab !== 'mcp'" class="admin-table-wrap">
-              <table v-if="tab === 'users'" class="admin-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{{ bi('邮箱与标识', 'Email & ID') }}</th>
-                    <th scope="col">{{ bi('状态', 'Status') }}</th>
-                    <th scope="col">{{ bi('角色', 'Role') }}</th>
-                    <th scope="col">{{ bi('活跃记录', 'Activity') }}</th>
-                    <th scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
+              <table v-if="tab === 'users'" role="table" class="admin-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">{{ bi('邮箱与标识', 'Email & ID') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('状态', 'Status') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('角色', 'Role') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('活跃记录', 'Activity') }}</th>
+                    <th role="columnheader" scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  <tr v-if="!filteredUsers.length">
-                    <td colspan="5" class="admin-empty-row">
+                <tbody role="rowgroup">
+                  <tr v-if="!filteredUsers.length" role="row">
+                    <td role="cell" colspan="5" class="admin-empty-row">
                       {{ users.length ? bi('当前筛选条件下没有匹配的账号', 'No accounts match the current filter') : bi('暂无账号记录', 'No accounts found') }}
                     </td>
                   </tr>
-                  <tr v-for="user in filteredUsers" :key="user.id">
-                    <td>
+                  <tr v-for="user in filteredUsers" :key="user.id" role="row">
+                    <td role="cell" :data-mobile-label="bi('邮箱与标识', 'Email & ID')">
                       <div class="admin-user-cell">
                         <span class="admin-user-avatar" :class="{ 'is-admin': user.admin, 'is-disabled': user.disabled }" aria-hidden="true">
                           {{ userInitial(user.email) }}
@@ -904,7 +910,7 @@ onBeforeUnmount(() => {
                         </div>
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('状态', 'Status')">
                       <span
                         class="ui-pill"
                         :class="userStatusTone(user)"
@@ -913,18 +919,18 @@ onBeforeUnmount(() => {
                         {{ userStatusLabel(user) }}
                       </span>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('角色', 'Role')">
                       <span class="ui-pill" :class="user.admin ? 'ui-pill-accent' : 'ui-pill-neutral'">
                         {{ user.admin ? bi('管理员', 'Admin') : bi('用户', 'User') }}
                       </span>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('活跃记录', 'Activity')">
                       <div class="admin-activity-cell">
                         <span>{{ user.last_login ? bi(`最近登录 ${formatDateTime(user.last_login)}`, `Last login ${formatDateTime(user.last_login)}`) : bi('暂无登录记录', 'No sign-ins yet') }}</span>
                         <small v-if="user.created_at">{{ bi('创建于 ', 'Created ') }}{{ formatDate(user.created_at) }}</small>
                       </div>
                     </td>
-                    <td class="admin-col-actions">
+                    <td role="cell" :data-mobile-label="bi('操作', 'Actions')" class="admin-col-actions">
                       <div class="admin-row-actions">
                         <button type="button" :disabled="busy" @click="openQuota(user)">{{ bi('配额', 'Quota') }}</button>
                         <span v-if="user.id === identityUser?.id" class="ui-pill ui-pill-accent">{{ bi('当前账号', 'Current') }}</span>
@@ -960,25 +966,25 @@ onBeforeUnmount(() => {
                 </tbody>
               </table>
 
-              <table v-else-if="tab === 'applications'" class="admin-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{{ bi('申请人', 'Applicant') }}</th>
-                    <th scope="col">{{ bi('邀请码与说明', 'Invite & Note') }}</th>
-                    <th scope="col">{{ bi('审核状态', 'Status') }}</th>
-                    <th scope="col">{{ bi('提交与验证', 'Submitted & Verified') }}</th>
-                    <th scope="col">{{ bi('审核记录', 'Review Record') }}</th>
-                    <th scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
+              <table v-else-if="tab === 'applications'" role="table" class="admin-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">{{ bi('申请人', 'Applicant') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('邀请码与说明', 'Invite & Note') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('审核状态', 'Status') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('提交与验证', 'Submitted & Verified') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('审核记录', 'Review Record') }}</th>
+                    <th role="columnheader" scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  <tr v-if="!filteredApplications.length">
-                    <td colspan="6" class="admin-empty-row">
+                <tbody role="rowgroup">
+                  <tr v-if="!filteredApplications.length" role="row">
+                    <td role="cell" colspan="6" class="admin-empty-row">
                       {{ applications.length ? bi('当前筛选条件下没有匹配的注册申请', 'No matching registration applications') : bi('当前分类下暂无注册申请记录', 'No registration applications in this category') }}
                     </td>
                   </tr>
-                  <tr v-for="item in filteredApplications" :key="item.id">
-                    <td>
+                  <tr v-for="item in filteredApplications" :key="item.id" role="row">
+                    <td role="cell" :data-mobile-label="bi('申请人', 'Applicant')">
                       <div class="admin-user-cell">
                         <span class="admin-user-avatar" aria-hidden="true">
                           {{ userInitial(item.email) }}
@@ -989,32 +995,32 @@ onBeforeUnmount(() => {
                         </div>
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('邀请码与说明', 'Invite & Note')">
                       <div class="admin-activity-cell">
                         <span><code class="admin-event-code">{{ item.invite_code || '—' }}</code></span>
                         <small :class="{ muted: !item.applicant_note }">{{ item.applicant_note || bi('未填写申请说明', 'No applicant note') }}</small>
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('审核状态', 'Status')">
                       <span class="ui-pill" :class="appStatusTone(item.status)">
                         <span class="ui-dot" aria-hidden="true" />
                         {{ appStatusLabel(item.status) }}
                       </span>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('提交与验证', 'Submitted & Verified')">
                       <div class="admin-activity-cell">
                         <span>{{ bi('提交 ', 'Submitted ') }}{{ formatDateTime(item.created_at) }}</span>
                         <small>{{ item.email_verified_at ? bi(`验证 ${formatDateTime(item.email_verified_at)}`, `Verified ${formatDateTime(item.email_verified_at)}`) : bi('尚未验证邮箱', 'Email unverified') }}</small>
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('审核记录', 'Review Record')">
                       <div v-if="item.reviewed_at" class="admin-activity-cell">
                         <span>{{ item.reviewer_email ? bi(`审核人 ${item.reviewer_email}`, `By ${item.reviewer_email}`) : bi('已审核', 'Reviewed') }} · {{ formatDateTime(item.reviewed_at) }}</span>
                         <small v-if="item.review_note">{{ item.review_note }}</small>
                       </div>
                       <span v-else class="muted">—</span>
                     </td>
-                    <td class="admin-col-actions">
+                    <td role="cell" :data-mobile-label="bi('操作', 'Actions')" class="admin-col-actions">
                       <div v-if="item.status === 'pending_review'" class="admin-row-actions">
                         <button type="button" class="button-primary" :disabled="busy" @click="openReview(item, 'approve')">{{ bi('批准', 'Approve') }}</button>
                         <button type="button" class="admin-btn-subtle-danger" :disabled="busy" @click="openReview(item, 'reject')">{{ bi('拒绝', 'Reject') }}</button>
@@ -1025,25 +1031,25 @@ onBeforeUnmount(() => {
                 </tbody>
               </table>
 
-              <table v-else-if="tab === 'invites'" class="admin-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{{ bi('邀请码', 'Invite Code') }}</th>
-                    <th scope="col">{{ bi('备注', 'Note') }}</th>
-                    <th scope="col">{{ bi('使用次数', 'Uses') }}</th>
-                    <th scope="col">{{ bi('状态', 'Status') }}</th>
-                    <th scope="col">{{ bi('有效期与创建时间', 'Expiry & Created') }}</th>
-                    <th scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
+              <table v-else-if="tab === 'invites'" role="table" class="admin-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">{{ bi('邀请码', 'Invite Code') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('备注', 'Note') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('使用次数', 'Uses') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('状态', 'Status') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('有效期与创建时间', 'Expiry & Created') }}</th>
+                    <th role="columnheader" scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  <tr v-if="!filteredInvites.length">
-                    <td colspan="6" class="admin-empty-row">
+                <tbody role="rowgroup">
+                  <tr v-if="!filteredInvites.length" role="row">
+                    <td role="cell" colspan="6" class="admin-empty-row">
                       {{ invites.length ? bi('当前筛选条件下没有匹配的邀请码', 'No matching invite codes') : bi('暂无邀请码记录，点击右侧「新增邀请码」创建', 'No invite codes yet; click "New Invite" on the right to create one') }}
                     </td>
                   </tr>
-                  <tr v-for="invite in filteredInvites" :key="invite.id">
-                    <td>
+                  <tr v-for="invite in filteredInvites" :key="invite.id" role="row">
+                    <td role="cell" :data-mobile-label="bi('邀请码', 'Invite Code')">
                       <div class="admin-invite-code-cell">
                         <code class="admin-event-code">{{ invite.code }}</code>
                         <button type="button" class="admin-copy-btn" @click="copyInviteCode(invite)">
@@ -1051,29 +1057,29 @@ onBeforeUnmount(() => {
                         </button>
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('备注', 'Note')">
                       <span class="admin-invite-note" :class="{ muted: !invite.note }" :title="invite.note || undefined">
                         {{ invite.note || '—' }}
                       </span>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('使用次数', 'Uses')">
                       <span class="ui-pill ui-pill-mono">
                         {{ invite.used_count }} / {{ invite.max_uses === null ? bi('不限', 'Unlimited') : invite.max_uses }}
                       </span>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('状态', 'Status')">
                       <span class="ui-pill" :class="inviteStatusTone(invite.status)">
                         <span class="ui-dot" aria-hidden="true" />
                         {{ inviteStatusLabel(invite.status) }}
                       </span>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('有效期与创建时间', 'Expiry & Created')">
                       <div class="admin-activity-cell">
                         <span>{{ invite.expires_at ? bi(`过期于 ${formatDateTime(invite.expires_at)}`, `Expires ${formatDateTime(invite.expires_at)}`) : bi('永不过期', 'Never expires') }}</span>
                         <small>{{ bi('创建于 ', 'Created ') }}{{ formatDateTime(invite.created_at) }}<template v-if="invite.last_used_at"> · {{ bi('最近使用 ', 'Last used ') }}{{ formatDateTime(invite.last_used_at) }}</template></small>
                       </div>
                     </td>
-                    <td class="admin-col-actions">
+                    <td role="cell" :data-mobile-label="bi('操作', 'Actions')" class="admin-col-actions">
                       <div class="admin-row-actions">
                         <button type="button" class="admin-btn-subtle-danger" :disabled="busy" @click="openDeleteInvite(invite)">{{ bi('删除', 'Delete') }}</button>
                       </div>
@@ -1082,41 +1088,41 @@ onBeforeUnmount(() => {
                 </tbody>
               </table>
 
-              <table v-else-if="tab === 'mail'" class="admin-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{{ bi('用途', 'Purpose') }}</th>
-                    <th scope="col">{{ bi('提交状态', 'State') }}</th>
-                    <th scope="col">{{ bi('尝试', 'Attempts') }}</th>
-                    <th scope="col">{{ bi('诊断类别', 'Diagnostic') }}</th>
-                    <th scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
+              <table v-else-if="tab === 'mail'" role="table" class="admin-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">{{ bi('用途', 'Purpose') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('提交状态', 'State') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('尝试', 'Attempts') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('诊断类别', 'Diagnostic') }}</th>
+                    <th role="columnheader" scope="col" class="admin-col-actions">{{ bi('操作', 'Actions') }}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  <tr v-if="!filteredMails.length">
-                    <td colspan="5" class="admin-empty-row">
+                <tbody role="rowgroup">
+                  <tr v-if="!filteredMails.length" role="row">
+                    <td role="cell" colspan="5" class="admin-empty-row">
                       {{ mails.length ? bi('当前筛选条件下没有匹配的邮件记录', 'No matching mail records') : bi('暂无邮件发送队列记录', 'No mail queue records') }}
                     </td>
                   </tr>
-                  <tr v-for="mail in filteredMails" :key="mail.id">
-                    <td>
+                  <tr v-for="mail in filteredMails" :key="mail.id" role="row">
+                    <td role="cell" :data-mobile-label="bi('用途', 'Purpose')">
                       <div class="admin-user-meta">
                         <strong>{{ mailPurposeLabel(mail.purpose) }}</strong>
                         <small v-if="mailPurposeLabel(mail.purpose) !== mail.purpose" class="admin-identifier">{{ mail.purpose }}</small>
                       </div>
                     </td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('提交状态', 'State')">
                       <span class="ui-pill" :class="mailStateTone(mail.state)">
                         <span class="ui-dot" aria-hidden="true" />
                         {{ mail.state }}
                       </span>
                     </td>
-                    <td><span class="ui-pill ui-pill-mono">{{ mail.attempts }} {{ bi('次', 'tries') }}</span></td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('尝试', 'Attempts')"><span class="ui-pill ui-pill-mono">{{ mail.attempts }} {{ bi('次', 'tries') }}</span></td>
+                    <td role="cell" :data-mobile-label="bi('诊断类别', 'Diagnostic')">
                       <code v-if="mail.error_class" class="admin-event-code">{{ mail.error_class }}</code>
                       <span v-else class="muted">—</span>
                     </td>
-                    <td class="admin-col-actions">
+                    <td role="cell" :data-mobile-label="bi('操作', 'Actions')" class="admin-col-actions">
                       <button v-if="mail.state === 'failed'" type="button" :disabled="busy" @click="openRetryDialog(mail)">{{ bi('重试', 'Retry') }}</button>
                       <span v-else class="muted">—</span>
                     </td>
@@ -1124,33 +1130,33 @@ onBeforeUnmount(() => {
                 </tbody>
               </table>
 
-              <table v-else class="admin-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{{ bi('时间', 'Time') }}</th>
-                    <th scope="col">{{ bi('事件', 'Event') }}</th>
-                    <th scope="col">{{ bi('结果', 'Result') }}</th>
-                    <th scope="col">{{ bi('目标', 'Target') }}</th>
-                    <th scope="col">{{ bi('备注', 'Reason') }}</th>
+              <table v-else role="table" class="admin-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">{{ bi('时间', 'Time') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('事件', 'Event') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('结果', 'Result') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('目标', 'Target') }}</th>
+                    <th role="columnheader" scope="col">{{ bi('备注', 'Reason') }}</th>
                   </tr>
                 </thead>
-                <tbody>
-                  <tr v-if="!filteredEvents.length">
-                    <td colspan="5" class="admin-empty-row">
+                <tbody role="rowgroup">
+                  <tr v-if="!filteredEvents.length" role="row">
+                    <td role="cell" colspan="5" class="admin-empty-row">
                       {{ events.length ? bi('当前筛选条件下没有匹配的审计记录', 'No matching audit records') : bi('暂无安全审计日志', 'No security audit logs') }}
                     </td>
                   </tr>
-                  <tr v-for="event in filteredEvents" :key="event.id">
-                    <td class="admin-time-cell">{{ formatDateTime(event.created_at) }}</td>
-                    <td><code class="admin-event-code">{{ event.event }}</code></td>
-                    <td>
+                  <tr v-for="event in filteredEvents" :key="event.id" role="row">
+                    <td role="cell" :data-mobile-label="bi('时间', 'Time')" class="admin-time-cell">{{ formatDateTime(event.created_at) }}</td>
+                    <td role="cell" :data-mobile-label="bi('事件', 'Event')"><code class="admin-event-code">{{ event.event }}</code></td>
+                    <td role="cell" :data-mobile-label="bi('结果', 'Result')">
                       <span class="ui-pill" :class="auditResultTone(event.result)">
                         <span class="ui-dot" aria-hidden="true" />
                         {{ event.result }}
                       </span>
                     </td>
-                    <td><span class="admin-identifier">{{ event.target || '—' }}</span></td>
-                    <td>
+                    <td role="cell" :data-mobile-label="bi('目标', 'Target')"><span class="admin-identifier">{{ event.target || '—' }}</span></td>
+                    <td role="cell" :data-mobile-label="bi('备注', 'Reason')">
                       <span v-if="event.reason" class="ui-pill ui-pill-neutral">{{ event.reason }}</span>
                       <span v-else class="muted">—</span>
                     </td>
@@ -1487,5 +1493,66 @@ onBeforeUnmount(() => {
   margin-top: 2px;
   flex: none;
   accent-color: var(--danger);
+}
+
+.admin-mobile-section { display: none; }
+@media (max-width: 680px) {
+  .admin-workspace .admin-mobile-section {
+    display: grid;
+    gap: 5px;
+    width: 100%;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .admin-mobile-section select {
+    min-height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface-card);
+    color: var(--ink);
+    font-size: 16px;
+  }
+  .admin-workspace .admin-ops-toolbar > .ui-segmented { display: none; }
+  .admin-workspace .admin-table-wrap { overflow: visible; border: 0; background: none; }
+  .admin-table-wrap .admin-table,
+  .admin-table-wrap .admin-table tbody { display: block; min-width: 0; width: 100%; background: transparent; }
+  .admin-table-wrap .admin-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .admin-table-wrap .admin-table tbody tr {
+    display: grid;
+    gap: 0;
+    margin-block: 0 10px;
+    padding: 6px 11px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-card);
+  }
+  .admin-table-wrap .admin-table tbody td {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    padding: 8px 0;
+    white-space: normal;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .admin-table-wrap .admin-table tbody td:last-child { border-bottom: 0; }
+  .admin-table-wrap .admin-table tbody td.admin-col-actions { width: auto; }
+  .admin-table-wrap .admin-table td[data-mobile-label]::before {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--muted);
+    font: 600 11px/1.35 var(--font-ui);
+    content: attr(data-mobile-label);
+  }
+  .admin-workspace :is(.admin-filter-pill, .admin-ops-controls button, .admin-ops-controls input, .admin-row-actions button, .admin-table td button) { min-height: 44px; }
+  .admin-workspace .admin-ops-controls input { font-size: 16px; }
+  .admin-workspace .admin-table td :is(code, .admin-identifier) { white-space: normal; overflow-wrap: anywhere; }
+  .admin-workspace .admin-ops-toolbar { align-items: stretch; }
 }
 </style>

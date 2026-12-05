@@ -293,7 +293,7 @@ function replaySectionElement(el: HTMLElement, key: string, delayMs: number) {
   }
 }
 
-function navigateSection(href: string, event?: Event) {
+function navigateSection(href: string, event?: Event, initial = false) {
   closeMobileMenu()
   if (!href.startsWith('#')) return
   const id = href.slice(1)
@@ -317,10 +317,10 @@ function navigateSection(href: string, event?: Event) {
   if (id === 'overview') {
     window.scrollTo({ top: 0, behavior: motionRestricted.value ? 'auto' : 'smooth' })
   } else {
-    target.scrollIntoView({ behavior: motionRestricted.value ? 'auto' : 'smooth', block: 'start' })
+    target.scrollIntoView({ behavior: initial ? 'instant' : motionRestricted.value ? 'auto' : 'smooth', block: 'start' })
   }
 
-  const delayMs = distance < 80 ? 0 : Math.min(280, Math.max(110, Math.round(distance * 0.13)))
+  const delayMs = initial || distance < 80 ? 0 : Math.min(280, Math.max(110, Math.round(distance * 0.13)))
   replaySectionElement(target, id, delayMs)
 
   if (id === 'overview') {
@@ -424,6 +424,7 @@ onMounted(() => {
   onScroll()
   window.addEventListener('scroll', onScroll, { passive: true })
   setupScrollReveal()
+  if (window.location.hash === '#about') navigateSection('#about', undefined, true)
   restartStageTimer()
 })
 
@@ -1793,6 +1794,76 @@ onBeforeUnmount(() => {
 [data-reveal].is-revealed .home-scenario-item {
   animation: home-item-rise 720ms var(--home-ease) calc(100ms + var(--reveal-delay, 0ms)) both;
 }
+
+/* Settle the institute card, then bring its sky into focus. */
+@media (prefers-reduced-motion: no-preference) {
+  .home-shell:not(.is-motion-reduced) .home-institute-band.is-revealed .home-institute-feature {
+    animation: institute-card-arrive 720ms var(--home-ease) both;
+  }
+
+  .home-shell:not(.is-motion-reduced) .home-institute-band.is-revealed .home-institute-story > * {
+    animation: institute-story-arrive 570ms var(--home-ease) var(--institute-beat, 65ms) both;
+  }
+
+  .home-institute-story > :nth-child(2) { --institute-beat: 120ms; }
+  .home-institute-story > :nth-child(3) { --institute-beat: 175ms; }
+  .home-institute-story > :nth-child(4) { --institute-beat: 225ms; }
+  .home-institute-story > :nth-child(5) { --institute-beat: 270ms; }
+
+  .home-shell:not(.is-motion-reduced) .home-institute-band.is-revealed :deep(.institute-sky-map) {
+    animation: institute-sky-focus 820ms var(--home-ease) 90ms both;
+  }
+
+  .home-shell:not(.is-motion-reduced) .home-institute-band.is-revealed :deep(.institute-sky-orbit) {
+    animation: institute-orbit-open 760ms var(--home-ease) 150ms both;
+  }
+
+  .home-shell:not(.is-motion-reduced) .home-institute-band.is-revealed :deep(.institute-sky-orbit--descending) {
+    animation-delay: 220ms;
+  }
+
+  .home-shell:not(.is-motion-reduced) .home-institute-band.is-revealed :deep(.institute-sky-flare) {
+    animation: institute-stars-light 560ms ease-out 400ms both;
+  }
+}
+
+@keyframes institute-card-arrive {
+  from { opacity: 0; transform: translateY(12px) scale(0.986); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes institute-story-arrive {
+  from { opacity: 0; transform: translateY(11px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes institute-sky-focus {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+@keyframes institute-orbit-open {
+  from { opacity: 0; scale: 0.67; }
+  to { opacity: 1; scale: 1; }
+}
+
+@keyframes institute-stars-light {
+  0% { opacity: 0; scale: 0.45; }
+  45% { opacity: 1; scale: 1.23; }
+  100% { opacity: 1; scale: 1; }
+}
+
+.home-institute-band.is-revealed .home-institute-results {
+  animation: home-item-rise 720ms var(--home-ease) 100ms both;
+}
+
+.home-institute-band.is-revealed .home-institute-topic {
+  animation: home-item-rise 720ms var(--home-ease) 170ms both;
+}
+
+.home-institute-band.is-revealed .home-institute-topic:nth-child(2) { animation-delay: 225ms; }
+.home-institute-band.is-revealed .home-institute-topic:nth-child(3) { animation-delay: 280ms; }
+.home-institute-band.is-revealed .home-institute-topic:nth-child(4) { animation-delay: 335ms; }
 
 .home-section-head {
   display: grid;

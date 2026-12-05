@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { activeDomain, extraDomains, loadDomains, switchDomain } from '../domains'
-import { computed, inject, watch } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from './BrandMark.vue'
 import { BRAND } from '../i18n/brand'
@@ -42,6 +42,43 @@ const workbenchTarget = computed(() => (isWorkbenchRoute.value ? '/workbench' : 
 function current(path: string, descendants = false) {
   return route.path === path || (descendants && route.path.startsWith(`${path}/`))
 }
+
+const destinations = computed(() => [
+  { key: 'workbench', to: workbenchTarget.value, label: t('nav.workbench'), active: isWorkbenchRoute.value },
+  { key: 'astronomy', to: '/catalogs', label: t('nav.catalogs'), domain: 'astronomy', active: current('/catalogs', true) && activeDomain.key === 'astronomy' },
+  ...extraDomains.map(d => ({ key: d.key, to: '/catalogs', label: d.nav_label, domain: d.key, active: current('/catalogs', true) && activeDomain.key === d.key })),
+  { key: 'images', to: '/images', label: bi('图像库', 'Image Library'), active: current('/images', true) },
+  { key: 'literature', to: '/literature', label: t('nav.literature'), active: isLiteratureRoute.value },
+  { key: 'papers', to: '/papers', label: t('nav.papers'), active: isPapersRoute.value },
+])
+const mobileNavigation = ref<HTMLDialogElement | null>(null)
+const mobileNavId = useId()
+const mobileNavOpen = ref(false)
+let mobileLayout: MediaQueryList | undefined
+function closeMobileNav() {
+  mobileNavigation.value?.close()
+}
+function openMobileNav() {
+  if (!mobileNavigation.value || mobileNavigation.value.open) return
+  mobileNavigation.value.showModal()
+  mobileNavOpen.value = true
+}
+function handleLayoutChange(event: MediaQueryListEvent) {
+  if (!event.matches) closeMobileNav()
+}
+function selectDestination(domain?: string) {
+  if (domain) switchDomain(domain)
+  closeMobileNav()
+}
+watch(() => route.fullPath, closeMobileNav)
+onMounted(() => {
+  mobileLayout = window.matchMedia('(max-width: 768px)')
+  mobileLayout.addEventListener('change', handleLayoutChange)
+})
+onUnmounted(() => {
+  mobileLayout?.removeEventListener('change', handleLayoutChange)
+})
+
 void loadDomains()
 </script>
 
@@ -57,17 +94,38 @@ void loadDomains()
       </button>
       <span class="workspace-title">{{ title }}</span>
       <nav class="workspace-global-nav" :aria-label="t('nav.globalAria')">
-        <RouterLink :to="workbenchTarget" :aria-current="isWorkbenchRoute ? 'page' : undefined">{{ t('nav.workbench') }}</RouterLink>
-        <RouterLink to="/catalogs" :aria-current="current('/catalogs', true) && activeDomain.key === 'astronomy' ? 'page' : undefined" @click="switchDomain('astronomy')">{{ t('nav.catalogs') }}</RouterLink>
-        <RouterLink v-for="d in extraDomains" :key="d.key" to="/catalogs" :aria-current="current('/catalogs', true) && activeDomain.key === d.key ? 'page' : undefined" @click="switchDomain(d.key)">{{ d.nav_label }}</RouterLink>
-        <RouterLink to="/images" :aria-current="current('/images', true) ? 'page' : undefined">{{ bi('图像库', 'Image Library') }}</RouterLink>
-        <RouterLink to="/literature" :aria-current="isLiteratureRoute ? 'page' : undefined">{{ t('nav.literature') }}</RouterLink>
-        <RouterLink to="/papers" :aria-current="isPapersRoute ? 'page' : undefined">{{ t('nav.papers') }}</RouterLink>
+        <RouterLink
+          v-for="entry in destinations"
+          :key="entry.key"
+          :to="entry.to"
+          :aria-current="entry.active ? 'page' : undefined"
+          @click="selectDestination(entry.domain)"
+        >{{ entry.label }}</RouterLink>
+        <a v-if="identityUser?.admin" class="workspace-openapi-link" href="/openapi.json" target="_blank" rel="noopener noreferrer">{{ t('nav.openapi') }}</a>
+      </nav>
+      <div class="workspace-mobile-actions">
+        <button
+          class="workspace-mobile-tools"
+          type="button"
+          :aria-label="bi('切换功能', 'Switch workspace')"
+          aria-haspopup="dialog"
+          :aria-expanded="mobileNavOpen"
+          :aria-controls="mobileNavId"
+          data-tooltip=""
+          @click="openMobileNav"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4" y="4" width="6" height="6" rx="1.4" />
+            <rect x="14" y="4" width="6" height="6" rx="1.4" />
+            <rect x="4" y="14" width="6" height="6" rx="1.4" />
+            <rect x="14" y="14" width="6" height="6" rx="1.4" />
+          </svg>
+        </button>
         <RouterLink
           to="/settings"
           class="workspace-mobile-settings"
           :aria-label="t('nav.settings')"
-          :title="t('nav.settings')"
+          data-tooltip=""
           :aria-current="isSettingsRoute ? 'page' : undefined"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -76,8 +134,173 @@ void loadDomains()
           </svg>
           <span class="sr-only">{{ t('nav.settings') }}</span>
         </RouterLink>
-        <a v-if="identityUser?.admin" class="workspace-openapi-link" href="/openapi.json" target="_blank" rel="noopener noreferrer">{{ t('nav.openapi') }}</a>
-      </nav>
+      </div>
     </div>
+    <dialog
+      :id="mobileNavId"
+      ref="mobileNavigation"
+      class="workspace-mobile-menu"
+      :aria-labelledby="`${mobileNavId}-title`"
+      @close="mobileNavOpen = false"
+      @click.self="closeMobileNav"
+    >
+      <div class="workspace-mobile-menu-content">
+        <div class="workspace-mobile-menu-heading">
+          <h2 :id="`${mobileNavId}-title`">{{ bi('切换功能', 'Switch workspace') }}</h2>
+          <button type="button" class="workspace-mobile-menu-close" :aria-label="bi('关闭', 'Close')" data-tooltip="" autofocus @click="closeMobileNav">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <nav class="workspace-mobile-menu-grid" :aria-label="t('nav.globalAria')">
+          <RouterLink
+            v-for="entry in destinations"
+            :key="entry.key"
+            :to="entry.to"
+            :aria-current="entry.active ? 'page' : undefined"
+            @click="selectDestination(entry.domain)"
+          >
+            <span>{{ entry.label }}</span>
+            <svg v-if="entry.active" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10" /></svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+          </RouterLink>
+        </nav>
+      </div>
+    </dialog>
   </header>
 </template>
+
+<style scoped>
+.workspace-mobile-actions,
+.workspace-mobile-menu {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .workspace-header .workspace-global-nav {
+    display: none;
+  }
+
+  .workspace-mobile-actions {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 7px;
+    align-items: center;
+    margin-inline-start: auto;
+  }
+
+  .workspace-mobile-tools,
+  .workspace-mobile-actions .workspace-mobile-settings,
+  .workspace-mobile-menu-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--topbar-border);
+    border-radius: 12px;
+    color: var(--topbar-ink);
+    background: var(--topbar-pill-active);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .workspace-mobile-actions .workspace-mobile-settings,
+  .workspace-mobile-menu-close {
+    padding: 0;
+    background: transparent;
+  }
+
+  .workspace-mobile-settings[aria-current="page"] {
+    box-shadow: inset 0 0 0 1px var(--topbar-mark-ink);
+  }
+
+  .workspace-mobile-actions svg,
+  .workspace-mobile-menu svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .workspace-mobile-menu[open] {
+    position: fixed;
+    inset: calc(env(safe-area-inset-top, 0px) + 64px) 12px auto;
+    display: block;
+    box-sizing: border-box;
+    width: auto;
+    max-width: 480px;
+    max-height: calc(100dvh - 82px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    margin: 0 auto;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--line);
+    border-radius: 17px;
+    color: var(--ink);
+    background: var(--surface-card);
+    box-shadow: 0 18px 48px rgb(8 20 24 / 24%);
+    animation: workspace-mobile-menu-in 190ms ease-out both;
+  }
+
+  .workspace-mobile-menu::backdrop {
+    background: rgb(8 18 24 / 32%);
+  }
+
+  .workspace-mobile-menu-content { padding: 10px; }
+  .workspace-mobile-menu-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline-start: 6px;
+    margin-bottom: 8px;
+  }
+
+  .workspace-mobile-menu-heading h2 { margin: 0; font-size: 15px; }
+  .workspace-mobile-menu-close { color: inherit; border-color: transparent; }
+  .workspace-mobile-menu-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .workspace-mobile-menu-grid a {
+    display: flex;
+    min-height: 48px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 7px 9px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    color: var(--ink);
+    background: var(--surface-subtle);
+    font-size: 13px;
+    line-height: 1.35;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace-mobile-menu-grid a[aria-current="page"] {
+    color: var(--accent);
+    border-color: var(--accent);
+    font-weight: 650;
+  }
+
+  .workspace-mobile-menu-grid a svg { width: 15px; height: 15px; }
+}
+
+@keyframes workspace-mobile-menu-in {
+  from { opacity: 0; transform: translateY(-5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-mobile-menu[open] { animation: none; }
+}
+</style>
