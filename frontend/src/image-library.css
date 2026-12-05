@@ -536,6 +536,14 @@
   position: relative;
 }
 
+.cutout-selection-surface {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
 .cutout-outline {
   position: absolute;
   box-sizing: border-box;
@@ -544,6 +552,50 @@
   pointer-events: none;
 }
 
+.cutout-outline > .cutout-corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  box-shadow: none;
+  color: white;
+  translate: -50% -50%;
+  pointer-events: auto;
+  touch-action: none;
+  transition: none;
+}
+
+.cutout-outline > .cutout-corner:is(:hover, :active):not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+.cutout-corner::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border: 0 solid currentColor;
+  filter: drop-shadow(0 0 1px #142333);
+  pointer-events: none;
+}
+
+.cutout-corner--nw { top: -2px; left: -2px; cursor: nwse-resize; }
+.cutout-outline > .cutout-corner--ne { top: -2px; right: -2px; translate: 50% -50%; cursor: nesw-resize; }
+.cutout-outline > .cutout-corner--sw { bottom: -2px; left: -2px; translate: -50% 50%; cursor: nesw-resize; }
+.cutout-outline > .cutout-corner--se { bottom: -2px; right: -2px; translate: 50% 50%; cursor: nwse-resize; }
+.cutout-corner--nw::before { border-width: 2px 0 0 2px; }
+.cutout-corner--ne::before { border-width: 2px 2px 0 0; translate: -100% 0; }
+.cutout-corner--sw::before { border-width: 0 0 2px 2px; translate: 0 -100%; }
+.cutout-corner--se::before { border-width: 0 2px 2px 0; translate: -100% -100%; }
+
 .cutout-guide {
   display: flex;
   align-items: center;
@@ -551,15 +603,6 @@
   margin: 7px 0 0;
   font-size: 12px;
   color: var(--muted);
-}
-
-.cutout-guide-swatch {
-  flex: 0 0 10px;
-  height: 10px;
-  border: 1px solid white;
-  border-radius: 2px;
-  background: #0b131d;
-  box-shadow: 0 0 0 1px var(--line);
 }
 
 .image-detail-actions {
@@ -643,14 +686,25 @@
   gap: 8px;
 }
 
-.cutout-preview-frame {
-  margin-top: 2px;
+.cutout-result {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  scroll-margin-block: 8px;
+}
+
+.cutout-result figcaption {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .cutout-preview {
   display: block;
   width: 100%;
   height: auto;
+  max-height: 230px;
+  object-fit: contain;
 }
 
 .image-kv-list {

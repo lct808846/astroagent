@@ -134,6 +134,20 @@ const directoryFilterKey = computed(() => JSON.stringify(directoryFilters.value)
 const directory = ref<CatalogPage | null>(null)
 const appliedDirectoryFilterKey = ref('')
 const isFilterSwitch = ref(false)
+const discoveryPortal = ref<HTMLElement | null>(null)
+const catalogGrid = ref<HTMLElement | null>(null)
+let portalEnteredAt = 0
+// The last original filter starts at 520ms; cards follow on the same page timeline.
+const catalogCardEntryAtMs = 540
+
+watch([discoveryPortal, catalogGrid], ([portal, grid], [previousPortal]) => {
+  if (!portal) return
+  if (portal !== previousPortal) portalEnteredAt = performance.now()
+  if (!grid || isFilterSwitch.value) return
+  // The cards join the existing entrance, instead of waiting again after a slow response.
+  const remaining = Math.max(0, catalogCardEntryAtMs - (performance.now() - portalEnteredAt))
+  grid.style.setProperty('--catalog-results-start', Math.round(remaining) + 'ms')
+}, { flush: 'post' })
 const allCatalogEntries = ref<CatalogEntry[]>([])
 const detail = ref<CatalogDetail | null>(null)
 const sourceRequestRadius = computed(() => isAstro.value && detail.value
@@ -1229,7 +1243,7 @@ function bandLabel(band: string): string {
               </template>
 
               <!-- Unified Global Catalog Discovery Portal -->
-              <section v-else class="ui-card catalog-card catalog-overview-card" :aria-label="bi(isAstro ? '天文星表目录' : domainLabel + '数据表目录', 'Catalog Directory')">
+              <section v-else ref="discoveryPortal" class="ui-card catalog-card catalog-overview-card" :aria-label="bi(isAstro ? '天文星表目录' : domainLabel + '数据表目录', 'Catalog Directory')">
                 <header class="catalog-dir-header">
                   <div class="catalog-dir-header-left">
                     <span class="catalog-section-icon is-accent" aria-hidden="true">
@@ -1415,6 +1429,7 @@ function bandLabel(band: string): string {
                 <div
                   v-else-if="displayedAssets.length"
                   :key="appliedDirectoryFilterKey"
+                  ref="catalogGrid"
                   class="catalog-project-grid"
                   :data-filter-switch="isFilterSwitch || undefined"
                 >

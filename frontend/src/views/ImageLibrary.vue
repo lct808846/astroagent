@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import UiSelect from '../components/UiSelect.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
@@ -23,16 +23,35 @@ const detail = ref<ImageDetail | null>(null)
 const detailLoading = ref(false)
 
 const cut = ref<CutoutQuery>(defaultCutout())
+const cropOpen = ref(false)
 const cutPreview = ref('')
+const cutResult = ref<HTMLElement | null>(null)
+let cutPreviewRequest: AbortController | null = null
+
+function clearCutPreview() {
+  if (cutPreviewRequest) {
+    cutPreviewRequest.abort()
+    cutPreviewRequest = null
+    cutBusy.value = false
+  }
+  if (cutPreview.value) URL.revokeObjectURL(cutPreview.value)
+  cutPreview.value = ''
+}
 const cutError = ref('')
 const cutBusy = ref(false)
 const cutBounds = ref<CutoutBounds | null>(null)
 const boundsPending = ref(false)
 const previewLoaded = ref(false)
 
+watch(cut, () => {
+  clearCutPreview()
+  cutError.value = ''
+}, { deep: true, flush: 'sync' })
+onBeforeUnmount(clearCutPreview)
+
 const boundsUrl = computed(() => {
   const d = detail.value
-  if (!d?.has_preview || !d.can_download) return ''
+  if (!cropOpen.value || !d?.has_preview || !d.can_download) return ''
   try { return cutoutUrl(d.id, cut.value, 'bounds') } catch { return '' }
 })
 
@@ -59,22 +78,139 @@ watch(boundsUrl, (url, _previous, onCleanup) => {
   })
 })
 
-const cutOutline = computed(() => {
-  const b = cutBounds.value
-  if (!b || !previewLoaded.value) return null
-  // PNG rows are flipped vertically relative to FITS pixel coordinates.
-  return {
-    left: `${100 * b.x_min / b.width}%`,
-    top: `${100 * (b.height - b.y_max) / b.height}%`,
-    width: `${100 * (b.x_max - b.x_min) / b.width}%`,
-    height: `${100 * (b.y_max - b.y_min) / b.height}%`,
+type PreviewPoint = { x: number; y: number }
+type PreviewRect = { left: number; top: number; right: number; bottom: number }
+const corners = [
+  { id: 'nw', zh: '左上角', en: 'top left' },
+  { id: 'ne', zh: '右上角', en: 'top right' },
+  { id: 'sw', zh: '左下角', en: 'bottom left' },
+  { id: 'se', zh: '右下角', en: 'bottom right' },
+] as const
+type Corner = typeof corners[number]['id']
+type SelectionDrag = {
+  id: number; start: PreviewPoint; end: PreviewPoint
+  resize?: { rect: PreviewRect; corner: Corner }
+}
+const drag = ref<SelectionDrag | null>(null)
+
+const selectableImage = computed(() => Boolean(
+  cropOpen.value && previewLoaded.value && detail.value?.can_download && detail.value.s_xel1 && detail.value.s_xel2,
+))
+const pixelSize = computed(() => ({ width: detail.value?.s_xel1 || 0, height: detail.value?.s_xel2 || 0 }))
+const selectionRect = computed<PreviewRect | null>(() => {
+  if (!selectableImage.value) return null
+  if (cut.value.mode === 'sky') {
+    const b = cutBounds.value
+    return b ? { left: b.x_min / b.width, right: b.x_max / b.width,
+      top: (b.height - b.y_max) / b.height, bottom: (b.height - b.y_min) / b.height } : null
   }
+  const { width, height } = pixelSize.value
+  const q = cut.value
+  if (![q.x_min, q.x_max, q.y_min, q.y_max].every(v => v.trim() !== '' && Number.isSafeInteger(Number(v)))) return null
+  const x1 = Math.max(0, Number(q.x_min)), x2 = Math.min(width, Number(q.x_max))
+  const y1 = Math.max(0, Number(q.y_min)), y2 = Math.min(height, Number(q.y_max))
+  return x2 > x1 && y2 > y1 ? { left: x1 / width, right: x2 / width,
+    top: (height - y2) / height, bottom: (height - y1) / height } : null
+})
+
+function pointerPosition(event: PointerEvent, clampToImage = true): PreviewPoint {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const clamp = (value: number) => clampToImage ? Math.max(0, Math.min(1, value)) : value
+  return { x: clamp((event.clientX - rect.left) / rect.width),
+    y: clamp((event.clientY - rect.top) / rect.height) }
+}
+
+function resizeRect(rect: PreviewRect, corner: Corner, dx: number, dy: number): PreviewRect {
+  const { width, height } = pixelSize.value
+  const next = { ...rect }
+  if (corner.endsWith('w')) next.left = Math.max(0, Math.min(rect.right - 1 / width, rect.left + dx))
+  else next.right = Math.min(1, Math.max(rect.left + 1 / width, rect.right + dx))
+  if (corner.startsWith('n')) next.top = Math.max(0, Math.min(rect.bottom - 1 / height, rect.top + dy))
+  else next.bottom = Math.min(1, Math.max(rect.top + 1 / height, rect.bottom + dy))
+  return next
+}
+
+function dragRect(selection: SelectionDrag, point: PreviewPoint): PreviewRect {
+  const { start, resize } = selection
+  if (resize) return resizeRect(resize.rect, resize.corner, point.x - start.x, point.y - start.y)
+  return { left: Math.min(start.x, point.x), top: Math.min(start.y, point.y),
+    right: Math.max(start.x, point.x), bottom: Math.max(start.y, point.y) }
+}
+
+function startSelection(event: PointerEvent) {
+  if (!selectableImage.value || !event.isPrimary || event.button !== 0 || cutBusy.value) return
+  const start = pointerPosition(event)
+  const surface = event.currentTarget as HTMLElement
+  const key = (event.target as HTMLElement).closest<HTMLElement>('[data-crop-corner]')?.dataset.cropCorner
+  const corner = corners.find(item => item.id === key)
+  const resize = corner && selectionRect.value ? { rect: selectionRect.value, corner: corner.id } : undefined
+  surface.setPointerCapture(event.pointerId)
+  drag.value = { id: event.pointerId, start, end: start, resize }
+}
+
+function moveSelection(event: PointerEvent) {
+  if (drag.value?.id === event.pointerId) drag.value.end = pointerPosition(event, !drag.value.resize)
+}
+
+function cancelSelection(event: PointerEvent) {
+  if (drag.value?.id === event.pointerId) drag.value = null
+}
+
+function applySelection(rect: PreviewRect, resized: boolean) {
+  const { width, height } = pixelSize.value
+  if (!width || !height) return
+  const min = resized ? Math.round : Math.floor
+  const max = resized ? Math.round : Math.ceil
+  // FITS pixel Y starts at the bottom; the rendered PNG starts at the top.
+  cut.value = {
+    ...cut.value, mode: 'pixel',
+    x_min: String(min(rect.left * width)),
+    x_max: String(max(rect.right * width)),
+    y_min: String(min((1 - rect.bottom) * height)),
+    y_max: String(max((1 - rect.top) * height)),
+  }
+}
+
+function finishSelection(event: PointerEvent) {
+  const selection = drag.value
+  if (!selection || selection.id !== event.pointerId) return
+  drag.value = null
+  const point = pointerPosition(event, !selection.resize)
+  const dx = Math.abs(selection.start.x - point.x)
+  const dy = Math.abs(selection.start.y - point.y)
+  if (selection.resize ? dx === 0 && dy === 0 : dx < 0.004 || dy < 0.004) return
+  applySelection(dragRect(selection, point), Boolean(selection.resize))
+}
+
+function nudgeCorner(event: KeyboardEvent, corner: Corner) {
+  const rect = selectionRect.value
+  if (!rect || cutBusy.value || drag.value) return
+  const step = event.shiftKey ? 10 : 1
+  const { width, height } = pixelSize.value
+  let dx = 0, dy = 0
+  if (event.key === 'ArrowLeft') dx = -step / width
+  else if (event.key === 'ArrowRight') dx = step / width
+  else if (event.key === 'ArrowUp') dy = -step / height
+  else if (event.key === 'ArrowDown') dy = step / height
+  else return
+  event.preventDefault()
+  applySelection(resizeRect(rect, corner, dx, dy), true)
+}
+
+const cutOutline = computed(() => {
+  const selection = drag.value
+  const rect = selection ? dragRect(selection, selection.end) : selectionRect.value
+  if (!rect || rect.right <= rect.left || rect.bottom <= rect.top) return null
+  const percent = (value: number) => String(value * 100) + '%'
+  return { left: percent(rect.left), top: percent(rect.top),
+    width: percent(rect.right - rect.left), height: percent(rect.bottom - rect.top) }
 })
 
 function resetCutout(d: ImageDetail | null) {
+  drag.value = null
+  cropOpen.value = false
   previewLoaded.value = false
-  if (cutPreview.value) URL.revokeObjectURL(cutPreview.value)
-  cutPreview.value = ''
+  clearCutPreview()
   cutError.value = ''
   const c = defaultCutout()
   if (d) {
@@ -92,27 +228,54 @@ function resetCutout(d: ImageDetail | null) {
   cut.value = c
 }
 
+function toggleCrop() {
+  if (cropOpen.value) {
+    cropOpen.value = false
+    drag.value = null
+    clearCutPreview()
+    cutError.value = ''
+  } else {
+    cut.value = { ...cut.value, mode: 'pixel', x_min: '', y_min: '', x_max: '', y_max: '' }
+    cropOpen.value = true
+  }
+}
+
 async function previewCutout() {
-  if (!detail.value) return
+  const imageId = detail.value?.id
+  if (!imageId || cutBusy.value) return
+  clearCutPreview()
+  const controller = new AbortController()
+  cutPreviewRequest = controller
   cutError.value = ''
   cutBusy.value = true
   try {
-    const res = await fetch(cutoutUrl(detail.value.id, cut.value, 'png'), { credentials: 'include' })
+    const res = await fetch(cutoutUrl(imageId, cut.value, 'png'), {
+      credentials: 'include',
+      signal: controller.signal,
+    })
     if (!res.ok) {
       let msg = bi(`裁切失败（${res.status}）。`, `Cutout failed (${res.status}).`)
       try {
         msg = (await res.json())?.error?.message || msg
-      } catch { /* 非 JSON 响应，保留默认提示 */ }
+      } catch { /* Keep the fallback for non-JSON responses. */ }
       throw new Error(msg)
     }
-    if (cutPreview.value) URL.revokeObjectURL(cutPreview.value)
-    cutPreview.value = URL.createObjectURL(await res.blob())
+    const blob = await res.blob()
+    if (controller.signal.aborted || detail.value?.id !== imageId) return
+    if (blob.type !== 'image/png' || !blob.size) {
+      throw new Error(bi('未收到有效的裁切预览。', 'No valid cutout preview was returned.'))
+    }
+    cutPreview.value = URL.createObjectURL(blob)
+
   } catch (e) {
-    if (cutPreview.value) URL.revokeObjectURL(cutPreview.value)
-    cutPreview.value = ''
-    cutError.value = e instanceof Error ? e.message : String(e)
+    if (!controller.signal.aborted && detail.value?.id === imageId) {
+      cutError.value = e instanceof Error ? e.message : String(e)
+    }
   } finally {
-    cutBusy.value = false
+    if (cutPreviewRequest === controller) {
+      cutPreviewRequest = null
+      cutBusy.value = false
+    }
   }
 }
 
@@ -218,6 +381,7 @@ function toggle(param: string, value: string) {
 }
 
 async function openDetail(item: ImageItem) {
+  clearCutPreview()
   detail.value = null
   detailLoading.value = true
   try {
@@ -449,25 +613,39 @@ onMounted(load)
         <figure v-if="detail.has_preview" class="image-source-preview">
           <div class="image-preview-frame image-preview-source">
             <img :key="detail.id" class="image-preview" :src="previewUrl(detail.id)" :alt="detail.target_name || detail.filename" @load="previewLoaded = true" @error="previewLoaded = false" />
-            <div v-if="cutOutline" class="cutout-outline" :style="cutOutline" aria-hidden="true"></div>
+            <div
+              v-if="selectableImage" class="cutout-selection-surface"
+              @pointerdown="startSelection" @pointermove="moveSelection"
+              @pointerup="finishSelection" @pointercancel="cancelSelection" @lostpointercapture="cancelSelection">
+              <div v-if="cutOutline" class="cutout-outline" :style="cutOutline">
+                <template v-if="selectionRect && (!drag || drag.resize)">
+                  <button
+                    v-for="corner in corners" :key="corner.id" type="button" class="cutout-corner"
+                    :class="'cutout-corner--' + corner.id" :data-crop-corner="corner.id" data-tooltip=""
+                    :aria-label="bi('调整裁切框' + corner.zh, 'Resize crop from ' + corner.en)"
+                    :disabled="cutBusy" @keydown="nudgeCorner($event, corner.id)"></button>
+                </template>
+              </div>
+            </div>
           </div>
-          <figcaption v-if="detail.can_download && previewLoaded" class="cutout-guide">
-            <span v-if="cutOutline" class="cutout-guide-swatch" aria-hidden="true"></span>
-            {{ cutOutline ? bi('原图 · 框内为当前裁切范围', 'Original image · Current cutout outlined')
-              : boundsPending ? bi('原图 · 正在定位裁切范围…', 'Original image · Locating cutout…')
-              : boundsUrl ? bi('原图 · 无法定位裁切框，请检查输入坐标', 'Original image · Cutout could not be located; check the coordinates')
-              : bi('原图 · 输入有效坐标后显示裁切范围', 'Original image · Enter valid coordinates to show the cutout') }}
+          <figcaption v-if="cropOpen && cut.mode === 'sky' && boundsUrl && !boundsPending && !cutOutline" class="cutout-guide">
+            {{ bi('无法定位裁切框，请检查输入坐标', 'Cutout could not be located; check the coordinates') }}
           </figcaption>
         </figure>
 
         <div class="image-detail-actions">
+          <button
+            v-if="detail.can_download" type="button" class="button-secondary"
+            :aria-expanded="cropOpen" aria-controls="image-cutout-panel" :disabled="cutBusy" @click="toggleCrop">
+            {{ cropOpen ? bi('退出裁切', 'Exit Crop') : bi('裁切', 'Crop') }}
+          </button>
           <button type="button" class="button-primary" :disabled="!detail.can_download" @click="download(detail)">
             {{ bi(`下载原始 FITS（${size(detail.file_size)}）`, `Download FITS (${size(detail.file_size)})`) }}
           </button>
         </div>
         <p v-if="!detail.can_download" class="image-denied-note">{{ denied(detail) }}</p>
 
-        <section v-if="detail.can_download" class="cutout-panel">
+        <section v-if="cropOpen && detail.can_download" id="image-cutout-panel" class="cutout-panel">
           <div class="cutout-head">
             <h3>{{ bi('在线 FITS 裁切', 'FITS Cutout') }}</h3>
             <div class="ui-segmented" role="group" :aria-label="bi('裁切坐标模式', 'Cutout coordinate mode')">
@@ -505,9 +683,12 @@ onMounted(load)
             </button>
           </div>
           <StatusNotice v-if="cutError" :title="bi('裁切失败', 'Cutout Failed')" :message="cutError" @dismiss="cutError = ''" />
-          <div v-if="cutPreview" class="image-preview-frame cutout-preview-frame">
-            <img class="cutout-preview" :src="cutPreview" :alt="bi('裁切预览', 'Cutout preview')" />
-          </div>
+          <figure v-if="cutPreview" ref="cutResult" class="cutout-result">
+            <figcaption>{{ bi('裁切结果', 'Cutout result') }}</figcaption>
+            <div class="image-preview-frame cutout-preview-frame">
+              <img class="cutout-preview" :src="cutPreview" :alt="bi('裁切预览', 'Cutout preview')" @load="cutResult?.scrollIntoView({ block: 'nearest', behavior: 'instant' })" />
+            </div>
+          </figure>
         </section>
 
         <dl class="image-kv-list">
