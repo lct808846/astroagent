@@ -67,6 +67,17 @@ app.router.routes.insert(
 class SyntheticModel:
     def invoke(self, messages):
         message = next(m.content for m in reversed(messages) if m.type == "human")
+        if isinstance(message, list):
+            message = next(
+                (
+                    block["text"]
+                    for block in message
+                    if isinstance(block, dict) and block.get("type") == "text"
+                ),
+                "",
+            )
+        # Project instructions are contextual, not the synthetic user query.
+        message = message.split("\n\n当前科研项目上下文（", 1)[0]
         if "__fail_model__" in message:
             raise TimeoutError("synthetic")
         if messages[-1].type == "tool":
