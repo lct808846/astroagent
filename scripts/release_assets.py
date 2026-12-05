@@ -44,6 +44,12 @@ COMPONENTS = {
     "ingress": (".dockerignore", GCP_DOCKERFILE, "containers/gcp/Caddyfile"),
     "postgres": (".dockerignore", GCP_DOCKERFILE, "containers/gcp/10-application.sh"),
     "compute-worker": (*APP_INPUTS, "containers/application/requirements-compute.lock"),
+    "latex-compiler": (
+        "containers/latex/Dockerfile",
+        "containers/latex/texmf.cnf",
+        "src/astroagent/latex_diagnostics.py",
+        "src/astroagent/latex_worker.py",
+    ),
     "plot-executor": APP_INPUTS,
     "plot-python": (
         "containers/plotting/python.Dockerfile",
@@ -223,10 +229,13 @@ def validate_manifest(manifest, repository):
         raise ValueError("Unexpected release manifest fields.")
     if manifest["format"] != 1 or manifest["repository"] != repository:
         raise ValueError("Incorrect release manifest version or repository.")
-    validate_version(manifest["version"])
+    version = validate_version(manifest["version"])
     if not COMMIT.fullmatch(manifest["commit"]):
         raise ValueError("Invalid release commit SHA.")
-    if set(manifest["images"]) != set(COMPONENTS):
+    expected_images = set(COMPONENTS)
+    if version < (2, 5, 0):
+        expected_images.remove("latex-compiler")
+    if set(manifest["images"]) != expected_images:
         raise ValueError("Release requires every expected image.")
     for component, reference in manifest["images"].items():
         name, _, digest = reference.partition("@")
@@ -347,6 +356,8 @@ def deploy_ssh(version, sha, repository, registry_user):
         raise ValueError("Server configuration did not pass deploy_env.py verification.")
     _, compute = site.stdout.split()
     services = ["backend", "frontend", "ingress"]
+    if "latex-compiler" in manifest["images"]:
+        services.append("latex-compiler")
     if compute == "1":
         compose.extend(("--profile", "compute"))
         services.append("compute-worker")

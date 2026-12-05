@@ -7,6 +7,7 @@
 
 元数据表结构三种模式完全相同，切换时不需要迁移数据。
 """
+
 from __future__ import annotations
 
 import os
@@ -15,12 +16,12 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import BinaryIO, Iterator
+from typing import BinaryIO
 
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 
-DEFAULT_MAX_BYTES = 2 * 1024 * 1024 * 1024   # 单文件 2 GiB
-DEFAULT_QUOTA_BYTES = 200 * 1024 * 1024      # local 模式总配额，演示期 200 MiB
+DEFAULT_MAX_BYTES = 2 * 1024 * 1024 * 1024  # 单文件 2 GiB
+DEFAULT_QUOTA_BYTES = 200 * 1024 * 1024  # local 模式总配额，演示期 200 MiB
 CHUNK = 1024 * 1024
 
 
@@ -41,10 +42,11 @@ def _env_int(name: str, default: int) -> int:
 @dataclass(frozen=True)
 class BlobRef:
     """一条图像文件的位置记录，三种模式共用。"""
-    mode: str          # local | s3 | external
-    locator: str       # local: 摘要；s3: key；external: 原始路径或 URL
+
+    mode: str  # local | s3 | external
+    locator: str  # local: 摘要；s3: key；external: 原始路径或 URL
     size: int
-    sha256: str = ""   # external 模式允许为空（未校验）
+    sha256: str = ""  # external 模式允许为空（未校验）
 
 
 class BlobStore:
@@ -132,8 +134,10 @@ class ExternalBlobStore(BlobStore):
     def _check(self, locator: str) -> Path:
         p = Path(locator).resolve()
         if not self.allowed_roots:
-            raise BlobError("blob_external_disabled",
-                            "未配置允许的外部目录（ASTROAGENT_IMAGE_EXTERNAL_ROOTS）。")
+            raise BlobError(
+                "blob_external_disabled",
+                "未配置允许的外部目录（ASTROAGENT_IMAGE_EXTERNAL_ROOTS）。",
+            )
         if not any(p == r or r in p.parents for r in self.allowed_roots):
             raise BlobError("blob_external_forbidden", "该路径不在允许的外部目录范围内。")
         return p
@@ -173,9 +177,9 @@ class S3BlobStore(BlobStore):
         try:
             import boto3  # noqa: F401
         except ImportError as exc:
-            raise BlobError("blob_s3_unavailable",
-                            "未安装 boto3，无法使用对象存储模式。") from exc
+            raise BlobError("blob_s3_unavailable", "未安装 boto3，无法使用对象存储模式。") from exc
         import boto3
+
         self.bucket, self.prefix = bucket, prefix
         self.client = boto3.client("s3", **kw)
 
@@ -191,6 +195,7 @@ class S3BlobStore(BlobStore):
 
     def open(self, ref: BlobRef) -> BinaryIO:
         import io
+
         buf = io.BytesIO()
         self.client.download_fileobj(self.bucket, ref.locator, buf)
         buf.seek(0)

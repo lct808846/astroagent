@@ -22,6 +22,9 @@ const reference = computed(() => ({ catalog_id: props.detail.entry.id, version: 
 type PosFilter = { column: string; min_value: number | string | null; max_value: number | string | null; text_contains: string }
 const filters = ref<PosFilter[]>([])
 const filterColumns = computed(() => props.detail.data.columns ?? [])
+const filterColumnOptions = computed(() =>
+  filterColumns.value.map(c => ({ value: c.name, label: `${c.name}${c.unit ? ` [${c.unit}]` : ''}` })),
+)
 function isNumericColumn(name: string) {
   const kind = String(filterColumns.value.find(c => c.name === name)?.kind ?? '')
   return kind === 'number' || kind === 'integer'
@@ -81,24 +84,28 @@ async function run(next = 0, download = false) {
         <label>{{ bi('匹配模式', 'Match Mode') }}<UiSelect v-model="mode" :options="options" :aria-label="bi('坐标匹配模式', 'Coordinate match mode')" /></label>
       </div>
       <!-- colfilter-v1 -->
-      <fieldset style="border:1px solid #ccc;border-radius:6px;padding:8px;margin:4px 0">
-        <legend style="font-size:12px">匹配结果的列筛选（只保留满足全部条件的候选体，最多 10 条）</legend>
-        <div v-for="(f, i) in filters" :key="i" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px">
-          <select v-model="f.column">
-            <option v-for="c in filterColumns" :key="c.name" :value="c.name">{{ c.name }}{{ c.unit ? ' [' + c.unit + ']' : '' }}</option>
-          </select>
-          <template v-if="isNumericColumn(f.column)">
-            <input v-model.number="f.min_value" type="number" step="any" placeholder="最小值（可空）" style="width:120px" />
-            <span>≤ 值 ≤</span>
-            <input v-model.number="f.max_value" type="number" step="any" placeholder="最大值（可空）" style="width:120px" />
-          </template>
-          <input v-else v-model.trim="f.text_contains" placeholder="包含文本" style="width:160px" />
-          <button type="button" class="button-secondary" @click="filters.splice(i, 1)">删除</button>
+      <div class="cmp-rf-table">
+        <div class="cmp-rf-title">
+          <strong>{{ bi('匹配结果的列筛选', 'Candidate Column Filters') }}</strong>
+          <span class="ui-pill ui-pill-neutral">{{ bi('最多 10 条', 'Up to 10') }}</span>
         </div>
-        <button type="button" class="button-secondary" :disabled="filters.length >= 10 || !filterColumns.length" @click="addFilter">+ 添加条件</button>
-      </fieldset>
+        <p class="cmp-rf-hint">{{ bi('只保留满足全部条件的候选体。', 'Keep only candidates satisfying all rules.') }}</p>
+        <div v-for="(f, i) in filters" :key="i" class="cmp-rf-row">
+          <UiSelect v-model="f.column" :options="filterColumnOptions" variant="compact" :aria-label="bi('筛选列', 'Filter column')" />
+          <template v-if="isNumericColumn(f.column)">
+            <input v-model.number="f.min_value" type="number" step="any" :placeholder="bi('最小值（可空）', 'Min (optional)')" />
+            <span class="cmp-rf-hint">≤</span>
+            <input v-model.number="f.max_value" type="number" step="any" :placeholder="bi('最大值（可空）', 'Max (optional)')" />
+          </template>
+          <input v-else v-model.trim="f.text_contains" :placeholder="bi('包含文本', 'Contains text')" />
+          <button type="button" class="catalog-condition-remove" @click="filters.splice(i, 1)">{{ bi('移除', 'Remove') }}</button>
+        </div>
+        <div class="cmp-rf-row">
+          <button type="button" class="button-secondary catalog-mini-btn" :disabled="filters.length >= 10 || !filterColumns.length" @click="addFilter">{{ bi('+ 添加列筛选', '+ Add Filter') }}</button>
+        </div>
+      </div>
       <div class="catalog-actions">
-        <label><input v-model="keep" type="checkbox" />{{ bi('保留未匹配坐标', 'Keep unmatched coordinates') }}</label>
+        <label class="catalog-check-chip"><input v-model="keep" type="checkbox" /><span>{{ bi('保留未匹配坐标', 'Keep unmatched coordinates') }}</span></label>
         <button type="submit" class="button-primary" :disabled="loading">{{ bi('开始匹配', 'Run Match') }}</button>
       </div>
     </form>

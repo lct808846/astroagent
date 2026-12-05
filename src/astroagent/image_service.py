@@ -5,11 +5,12 @@
 - 精筛在以查询点为切点的切平面上进行：大圆边在切平面上是直线，检索圆仍是圆
 - 所有函数接收 db（行为字典的 psycopg 连接）
 """
+
 from __future__ import annotations
 
 import math
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -24,12 +25,28 @@ MAX_CANDIDATES = 20000
 MAX_PAGE_SIZE = 200
 
 MatchMode = Literal["center", "covers", "overlaps"]
-SortKey = Literal["distance", "created", "obs_date", "target_name", "s_ra", "s_dec",
-                  "s_fov", "t_exptime", "file_size"]
+SortKey = Literal[
+    "distance",
+    "created",
+    "obs_date",
+    "target_name",
+    "s_ra",
+    "s_dec",
+    "s_fov",
+    "t_exptime",
+    "file_size",
+]
 CalibLevel = Annotated[int, Field(ge=0, le=3)]
 _KEY_RE = re.compile(r"^[A-Z0-9_\-]{1,40}$")
-_LIST_FIELDS = ("band", "filters", "collection", "facility", "instrument",
-                "dataproduct_type", "data_rights")
+_LIST_FIELDS = (
+    "band",
+    "filters",
+    "collection",
+    "facility",
+    "instrument",
+    "dataproduct_type",
+    "data_rights",
+)
 
 
 class ImageSearch(BaseModel):
@@ -103,7 +120,7 @@ class ImageSearch(BaseModel):
     def _utc(cls, v: datetime | None) -> datetime | None:
         if v is None or v.tzinfo is not None:
             return v
-        return v.replace(tzinfo=timezone.utc)
+        return v.replace(tzinfo=UTC)
 
     @field_validator("header_key")
     @classmethod
@@ -114,12 +131,17 @@ class ImageSearch(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def _check(self) -> "ImageSearch":
+    def _check(self) -> ImageSearch:
         if (self.ra is None) != (self.dec is None):
             raise ValueError("ra 与 dec 必须同时提供")
-        pairs = (("fov_min", "fov_max"), ("scale_min", "scale_max"),
-                 ("mjd_min", "mjd_max"), ("exptime_min", "exptime_max"),
-                 ("wave_min", "wave_max"), ("obs_from", "obs_to"))
+        pairs = (
+            ("fov_min", "fov_max"),
+            ("scale_min", "scale_max"),
+            ("mjd_min", "mjd_max"),
+            ("exptime_min", "exptime_max"),
+            ("wave_min", "wave_max"),
+            ("obs_from", "obs_to"),
+        )
         for lo, hi in pairs:
             a, b = getattr(self, lo), getattr(self, hi)
             if a is not None and b is not None and a > b:
@@ -135,16 +157,28 @@ class ImageSearch(BaseModel):
 
 # ---------------------------------------------------------------- 条件拼装
 
-_DL_SQL = ("(downloadable AND (data_rights = 'public' OR "
-           "(data_rights = 'proprietary' AND release_date IS NOT NULL AND release_date <= now())))")
+_PUBLIC_SQL = (
+    "(data_rights = 'public' OR "
+    "(data_rights = 'proprietary' AND release_date IS NOT NULL AND release_date <= now()))"
+)
+_DL_SQL = f"(downloadable AND {_PUBLIC_SQL})"
 
-_SEP_SQL = ("degrees(2 * asin(least(1.0, sqrt("
-            "power(sin(radians(s_dec - %s) / 2), 2) + "
-            "cos(radians(s_dec)) * cos(radians(%s)) * power(sin(radians(s_ra - %s) / 2), 2)))))")
+_SEP_SQL = (
+    "degrees(2 * asin(least(1.0, sqrt("
+    "power(sin(radians(s_dec - %s) / 2), 2) + "
+    "cos(radians(s_dec)) * cos(radians(%s)) * power(sin(radians(s_ra - %s) / 2), 2)))))"
+)
 
-SORT_COLS = {"created": "created", "obs_date": "obs_date", "target_name": "target_name",
-             "s_ra": "s_ra", "s_dec": "s_dec", "s_fov": "s_fov",
-             "t_exptime": "t_exptime", "file_size": "file_size"}
+SORT_COLS = {
+    "created": "created",
+    "obs_date": "obs_date",
+    "target_name": "target_name",
+    "s_ra": "s_ra",
+    "s_dec": "s_dec",
+    "s_fov": "s_fov",
+    "t_exptime": "t_exptime",
+    "file_size": "file_size",
+}
 _DEFAULT_ORDER = {"distance": "asc", "target_name": "asc", "s_ra": "asc", "s_dec": "asc"}
 
 LIST_COLS = (
@@ -179,7 +213,16 @@ def _header_value(text: str) -> Any:
     return t
 
 
-def _where(q: ImageSearch, admin: bool, skip: frozenset[str] = frozenset()) -> tuple[str, list]:
+def require_image_library(db) -> None:
+    if not db.execute("SELECT to_regclass(%s) AS installed", (T,)).fetchone()["installed"]:
+        raise ServiceError(
+            503, "image_library_not_installed", "天文图像库尚未初始化，请等待本机管理员安装。"
+        )
+
+
+def _where(
+    q: ImageSearch, admin: bool, skip: frozenset[str] = frozenset(), *, model: bool = False
+) -> tuple[str, list]:
     """返回 (SQL 条件, 参数)。skip 中的分组不加入，用于分面统计。"""
     parts: list[str] = []
     params: list[Any] = []
@@ -190,13 +233,18 @@ def _where(q: ImageSearch, admin: bool, skip: frozenset[str] = frozenset()) -> t
         parts.append(sql)
         params.extend(p)
 
-    if not (admin and q.include_archived):
+    if model:
+        add("release", _PUBLIC_SQL)
+    if model or not (admin and q.include_archived):
         add("visible", "NOT archived")
     if q.q:
         pat = _like(q.q)
-        add("text", "(target_name ILIKE %s OR obs_id ILIKE %s OR filename ILIKE %s OR "
-                    "facility_name ILIKE %s OR instrument_name ILIKE %s OR obs_collection ILIKE %s)",
-            *([pat] * 6))
+        add(
+            "text",
+            "(target_name ILIKE %s OR obs_id ILIKE %s OR filename ILIKE %s OR "
+            "facility_name ILIKE %s OR instrument_name ILIKE %s OR obs_collection ILIKE %s)",
+            *([pat] * 6),
+        )
     if q.target_name:
         add("target", "target_name ILIKE %s", _like(q.target_name))
     if q.obs_id:
@@ -268,6 +316,7 @@ def _where(q: ImageSearch, admin: bool, skip: frozenset[str] = frozenset()) -> t
 
 # ---------------------------------------------------------------- 位置精筛
 
+
 def _gnomonic(ra0: float, dec0: float, ra: float, dec: float) -> tuple[float, float] | None:
     """球面点投影到以 (ra0, dec0) 为切点的切平面。夹角不足 90° 才有定义。"""
     a0, d0, a, d = (math.radians(x) for x in (ra0, dec0, ra, dec))
@@ -331,12 +380,15 @@ def _position_sql(q: ImageSearch) -> tuple[str, list]:
     r = 0.0 if q.match == "covers" else q.radius
     sep_params = [dec, dec, ra]
     if q.match == "center":
-        return (f"s_ra IS NOT NULL AND sky_tile = ANY(%s) AND dec_max >= %s AND dec_min <= %s "
-                f"AND {_SEP_SQL} <= %s",
-                [tiles_for_cone(ra, dec, r), dec - r, dec + r, *sep_params, r])
-    return (f"s_ra IS NOT NULL AND dec_max >= %s AND dec_min <= %s "
-            f"AND {_SEP_SQL} <= %s + s_radius",
-            [dec - r, dec + r, *sep_params, r])
+        return (
+            f"s_ra IS NOT NULL AND sky_tile = ANY(%s) AND dec_max >= %s AND dec_min <= %s "
+            f"AND {_SEP_SQL} <= %s",
+            [tiles_for_cone(ra, dec, r), dec - r, dec + r, *sep_params, r],
+        )
+    return (
+        f"s_ra IS NOT NULL AND dec_max >= %s AND dec_min <= %s AND {_SEP_SQL} <= %s + s_radius",
+        [dec - r, dec + r, *sep_params, r],
+    )
 
 
 def _exact(q: ImageSearch, row: dict) -> tuple[bool, float]:
@@ -352,6 +404,7 @@ def _exact(q: ImageSearch, row: dict) -> tuple[bool, float]:
 
 
 # ---------------------------------------------------------------- 检索
+
 
 def _effective_sort(q: ImageSearch) -> tuple[str, str]:
     sort = q.sort or ("distance" if q.has_position else "created")
@@ -373,12 +426,20 @@ def _item(row: dict, sep: float | None = None) -> dict[str, Any]:
 
 
 def _page(items: list, total: int, q: ImageSearch, truncated: bool) -> dict[str, Any]:
-    return {"items": items, "total": total, "page": q.page, "page_size": q.page_size,
-            "pages": max(1, math.ceil(total / q.page_size)), "truncated": truncated}
+    return {
+        "items": items,
+        "total": total,
+        "page": q.page,
+        "page_size": q.page_size,
+        "pages": max(1, math.ceil(total / q.page_size)),
+        "truncated": truncated,
+    }
 
 
-def search_images(db, q: ImageSearch, *, admin: bool = False) -> dict[str, Any]:
-    where, params = _where(q, admin)
+def search_images(
+    db, q: ImageSearch, *, admin: bool = False, model: bool = False
+) -> dict[str, Any]:
+    where, params = _where(q, admin, model=model)
     dl = _dl_expr(admin)
     sort, order = _effective_sort(q)
     offset = (q.page - 1) * q.page_size
@@ -389,7 +450,8 @@ def search_images(db, q: ImageSearch, *, admin: bool = False) -> dict[str, Any]:
         rows = db.execute(
             f"SELECT {LIST_COLS}, {dl} AS can_download FROM {T} WHERE {where} "
             f"ORDER BY {col} {order} NULLS LAST, id LIMIT %s OFFSET %s",
-            [*params, q.page_size, offset]).fetchall()
+            [*params, q.page_size, offset],
+        ).fetchall()
         return _page([_item(r) for r in rows], total, q, False)
 
     psql, pparams = _position_sql(q)
@@ -397,7 +459,8 @@ def search_images(db, q: ImageSearch, *, admin: bool = False) -> dict[str, Any]:
     select = "id, s_ra, s_dec, s_region" + (f", {sort_col} AS sv" if sort_col else "")
     cand = db.execute(
         f"SELECT {select} FROM {T} WHERE {where} AND {psql} LIMIT %s",
-        [*params, *pparams, MAX_CANDIDATES + 1]).fetchall()
+        [*params, *pparams, MAX_CANDIDATES + 1],
+    ).fetchall()
     truncated = len(cand) > MAX_CANDIDATES
     cand = cand[:MAX_CANDIDATES]
 
@@ -417,36 +480,50 @@ def search_images(db, q: ImageSearch, *, admin: bool = False) -> dict[str, Any]:
         with_v.sort(key=lambda h: (h[0]["sv"], str(h[0]["id"])), reverse=desc)
         hits = with_v + no_v
 
-    page_hits = hits[offset:offset + q.page_size]
+    page_hits = hits[offset : offset + q.page_size]
     if not page_hits:
         return _page([], total, q, truncated)
     ids = [h[0]["id"] for h in page_hits]
     seps = {h[0]["id"]: h[1] for h in page_hits}
-    rows = {r["id"]: r for r in db.execute(
-        f"SELECT {LIST_COLS}, {dl} AS can_download FROM {T} WHERE id = ANY(%s)", [ids]).fetchall()}
+    rows = {
+        r["id"]: r
+        for r in db.execute(
+            f"SELECT {LIST_COLS}, {dl} AS can_download FROM {T} WHERE id = ANY(%s)", [ids]
+        ).fetchall()
+    }
     return _page([_item(rows[i], seps[i]) for i in ids if i in rows], total, q, truncated)
 
 
 # ---------------------------------------------------------------- 分面统计
 
-FACET_COLS = {"collection": "obs_collection", "facility": "facility_name",
-              "instrument": "instrument_name", "band": "em_band", "filter": "em_filter",
-              "product": "dataproduct_type", "calib": "calib_level", "rights": "data_rights"}
+FACET_COLS = {
+    "collection": "obs_collection",
+    "facility": "facility_name",
+    "instrument": "instrument_name",
+    "band": "em_band",
+    "filter": "em_filter",
+    "product": "dataproduct_type",
+    "calib": "calib_level",
+    "rights": "data_rights",
+}
 RANGE_GROUPS = frozenset({"fov", "scale", "quality", "time", "exptime", "wave"})
 RANGE_COLS = ("s_fov", "s_pixel_scale", "t_exptime", "seeing", "airmass", "obs_date")
 
 
-def image_facets(db, q: ImageSearch, *, admin: bool = False) -> dict[str, Any]:
+def image_facets(db, q: ImageSearch, *, admin: bool = False, model: bool = False) -> dict[str, Any]:
     """各筛选项的可选值与数量。每个分面不受自身条件限制，其余条件照常生效。位置条件不参与。"""
     facets: dict[str, list] = {}
     for group, col in FACET_COLS.items():
-        where, params = _where(q, admin, skip=frozenset({group}))
+        where, params = _where(q, admin, skip=frozenset({group}), model=model)
         rows = db.execute(
             f"SELECT {col} AS value, count(*) AS n FROM {T} WHERE {where} "
-            f"GROUP BY {col} ORDER BY n DESC, {col} LIMIT 200", params).fetchall()
-        facets[group] = [{"value": r["value"], "count": r["n"]}
-                         for r in rows if r["value"] not in ("", None)]
-    where, params = _where(q, admin, skip=RANGE_GROUPS)
+            f"GROUP BY {col} ORDER BY n DESC, {col} LIMIT 200",
+            params,
+        ).fetchall()
+        facets[group] = [
+            {"value": r["value"], "count": r["n"]} for r in rows if r["value"] not in ("", None)
+        ]
+    where, params = _where(q, admin, skip=RANGE_GROUPS, model=model)
     sel = ", ".join(f"min({c}) AS {c}_min, max({c}) AS {c}_max" for c in RANGE_COLS)
     row = db.execute(f"SELECT {sel}, count(*) AS n FROM {T} WHERE {where}", params).fetchone()
     ranges = {c: {"min": row[f"{c}_min"], "max": row[f"{c}_max"]} for c in RANGE_COLS}
@@ -455,11 +532,21 @@ def image_facets(db, q: ImageSearch, *, admin: bool = False) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- 详情
 
+
 def _uuid(value: Any) -> UUID:
     try:
         return UUID(str(value))
     except ValueError:
         raise ServiceError(404, "image_not_found", "图像不存在。") from None
+
+
+def get_model_image(db, image_id: UUID) -> dict[str, Any] | None:
+    row = db.execute(
+        f"SELECT {LIST_COLS}, {_DL_SQL} AS can_download, (preview_digest <> '') AS has_preview "
+        f"FROM {T} WHERE id = %s AND NOT archived AND {_PUBLIC_SQL}",
+        (image_id,),
+    ).fetchone()
+    return _item(row) if row else None
 
 
 def get_image_row(db, image_id: Any, *, admin: bool = False) -> dict | None:
@@ -483,7 +570,15 @@ def get_image(db, image_id: Any, *, admin: bool = False) -> dict[str, Any] | Non
     d["corners"] = region.get("corners") or []
     d["has_thumb"] = bool(d.get("thumb_digest"))
     d["has_preview"] = bool(d.get("preview_digest"))
-    for k in ("thumb_digest", "preview_digest", "sky_tile", "ra_min", "ra_max", "dec_min", "dec_max"):
+    for k in (
+        "thumb_digest",
+        "preview_digest",
+        "sky_tile",
+        "ra_min",
+        "ra_max",
+        "dec_min",
+        "dec_max",
+    ):
         d.pop(k, None)
     if not admin:
         d.pop("locator", None)

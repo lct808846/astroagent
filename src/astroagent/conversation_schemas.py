@@ -14,12 +14,16 @@ from astroagent.skill_schemas import SkillResolution
 from astroagent.trace_schemas import RunTrace
 
 
-class ConversationCreate(BaseModel):
+class ConversationTitle(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(default="新会话", min_length=1, max_length=80)
 
 
-class ConversationRename(ConversationCreate):
+class ConversationCreate(ConversationTitle):
+    project_id: UUID | None = None
+
+
+class ConversationRename(ConversationTitle):
     title: str = Field(min_length=1, max_length=80)
     expected_metadata_revision: StrictInt | None = Field(default=None, ge=0)
 

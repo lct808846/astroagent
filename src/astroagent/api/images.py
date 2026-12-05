@@ -4,42 +4,64 @@
 - 全部是 GET，不涉及 CSRF
 - 下载只支持 local / external 存储。S3BlobStore.open 会把整个对象读入内存，暂不开放
 """
-import os
-import re
-from contextlib import contextmanager
-from typing import Iterator, Literal
-from urllib.parse import quote
 
 import io
 import math
+import os
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Literal
+from urllib.parse import quote
 
+import numpy as np
 from astropy import units as u
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.nddata import Cutout2D, NoOverlapError
 from astropy.wcs import WCS
-
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 from starlette.background import BackgroundTask
 
 from astroagent.api.catalogs import Context
 from astroagent.errors import ServiceError
-from astroagent.image_blobstore import (BlobError, BlobRef, ExternalBlobStore,
-                                        LocalBlobStore, build_store)
+from astroagent.image_blobstore import (
+    BlobError,
+    BlobRef,
+    ExternalBlobStore,
+    LocalBlobStore,
+    build_store,
+)
 from astroagent.image_db import SCHEMA
-from astroagent.image_ingest import (PREVIEW_PX, PreviewStore, pick_hdu, plane_of,
-                                       render_png)
-from astroagent.image_service import (ImageSearch, _uuid, get_image, get_image_row,
-                                      image_facets, search_images)
+from astroagent.image_ingest import PREVIEW_PX, PreviewStore, pick_hdu, plane_of, render_png
+from astroagent.image_service import (
+    ImageSearch,
+    _uuid,
+    get_image,
+    get_image_row,
+    image_facets,
+    require_image_library,
+    search_images,
+)
 
 router = APIRouter(prefix="/api/v1/images", tags=["images"])
 
 CHUNK = 1024 * 1024
 SEARCH_TIMEOUT = "30s"
-_LIST_PARAMS = frozenset({"band", "filters", "collection", "facility", "instrument",
-                          "dataproduct_type", "calib_level", "data_rights"})
+_LIST_PARAMS = frozenset(
+    {
+        "band",
+        "filters",
+        "collection",
+        "facility",
+        "instrument",
+        "dataproduct_type",
+        "calib_level",
+        "data_rights",
+    }
+)
 _STORE_CLASS = {"local": LocalBlobStore, "external": ExternalBlobStore}
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
@@ -57,12 +79,16 @@ def _quiet(store, user):
     """账号有效性检查，不写审计。用于缩略图、预览这类高频读取。逻辑与 access() 一致。"""
     with store.auth.connect() as db:
         if not db.execute(
-                "SELECT to_regclass('astronomy_catalog.metadata') AS installed").fetchone()["installed"]:
+            "SELECT to_regclass('astronomy_catalog.metadata') AS installed"
+        ).fetchone()["installed"]:
             raise ServiceError(503, "catalog_not_installed", "共享星表数据库等待本机管理员安装。")
+        require_image_library(db)
         db.execute("SELECT set_config('statement_timeout', %s, true)", ("5s",))
         row = db.execute(
             "SELECT admin FROM public.auth_users WHERE id=%s AND generation=%s "
-            "AND active AND NOT disabled", (user["id"], user["generation"])).fetchone()
+            "AND active AND NOT disabled",
+            (user["id"], user["generation"]),
+        ).fetchone()
         if not row:
             raise ServiceError(403, "account_unavailable", "账号暂不可用。")
         yield db
@@ -83,7 +109,8 @@ def parse_query(request: Request) -> ImageSearch:
         return ImageSearch.model_validate(data)
     except ValidationError as exc:
         detail = "；".join(
-            f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors()[:3])
+            f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors()[:3]
+        )
         raise ServiceError(422, "image_query_invalid", f"检索条件无效：{detail}") from None
 
 
@@ -92,6 +119,7 @@ def search(request: Request, ctx: Context):
     store, user = ctx
     q = parse_query(request)
     with store.access(user, "image_search", timeout=SEARCH_TIMEOUT) as db:
+        require_image_library(db)
         return search_images(db, q, admin=bool(user.get("admin")))
 
 
@@ -100,6 +128,7 @@ def facets(request: Request, ctx: Context):
     store, user = ctx
     q = parse_query(request)
     with store.access(user, "image_facets", timeout=SEARCH_TIMEOUT) as db:
+        require_image_library(db)
         return image_facets(db, q, admin=bool(user.get("admin")))
 
 
@@ -108,6 +137,7 @@ def detail(image_id: str, ctx: Context):
     store, user = ctx
     iid = _uuid(image_id)
     with store.access(user, "image_detail", str(iid)) as db:
+        require_image_library(db)
         item = get_image(db, iid, admin=bool(user.get("admin")))
         if item is None:
             raise ServiceError(404, "image_not_found", "图像不存在。")
@@ -120,8 +150,8 @@ def _png(ctx, image_id: str, kind: str, request: Request) -> Response:
     col = "thumb_digest" if kind == "thumb" else "preview_digest"
     with _quiet(store, user) as db:
         row = db.execute(
-            f"SELECT {col} AS digest FROM {SCHEMA}.images WHERE id = %s AND NOT archived",
-            (iid,)).fetchone()
+            f"SELECT {col} AS digest FROM {SCHEMA}.images WHERE id = %s AND NOT archived", (iid,)
+        ).fetchone()
     digest = row["digest"] if row else ""
     if not digest:
         raise ServiceError(404, "image_preview_missing", "没有可用的预览图。")
@@ -129,8 +159,11 @@ def _png(ctx, image_id: str, kind: str, request: Request) -> Response:
     if data is None:
         raise ServiceError(404, "image_preview_missing", "没有可用的预览图。")
     etag = f'"{digest}"'
-    headers = {"ETag": etag, "Cache-Control": "private, max-age=3600",
-               "X-Content-Type-Options": "nosniff"}
+    headers = {
+        "ETag": etag,
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+    }
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     return Response(content=data, media_type="image/png", headers=headers)
@@ -149,8 +182,9 @@ def preview(image_id: str, request: Request, ctx: Context):
 def _open_blob(row: dict):
     mode = row["store_mode"]
     if mode == "s3":
-        raise ServiceError(501, "image_download_s3_unsupported",
-                           "对象存储中的图像暂不支持在线下载。")
+        raise ServiceError(
+            501, "image_download_s3_unsupported", "对象存储中的图像暂不支持在线下载。"
+        )
     cls = _STORE_CLASS.get(mode)
     blob = _blobs()
     if cls is None or not isinstance(blob, cls):
@@ -159,8 +193,9 @@ def _open_blob(row: dict):
     try:
         return blob.open(ref)
     except BlobError as exc:
-        raise ServiceError(503, getattr(exc, "code", "blob_unavailable"),
-                           "暂时无法读取图像文件。") from None
+        raise ServiceError(
+            503, getattr(exc, "code", "blob_unavailable"), "暂时无法读取图像文件。"
+        ) from None
 
 
 def _iter(fh, start: int, length: int) -> Iterator[bytes]:
@@ -189,11 +224,14 @@ def download(image_id: str, request: Request, ctx: Context):
     iid = _uuid(image_id)
     # 先取出文件位置并释放数据库连接，再读文件，避免大文件传输期间一直占着连接
     with store.access(user, "image_download", str(iid)) as db:
+        require_image_library(db)
         row = get_image_row(db, iid, admin=bool(user.get("admin")))
         if row is None:
             raise ServiceError(404, "image_not_found", "图像不存在。")
         if not row["can_download"]:
-            raise ServiceError(403, "image_download_forbidden", "该图像在数据保护期内或已禁止下载。")
+            raise ServiceError(
+                403, "image_download_forbidden", "该图像在数据保护期内或已禁止下载。"
+            )
 
     fh = _open_blob(row)
     handed_over = False
@@ -203,7 +241,7 @@ def download(image_id: str, request: Request, ctx: Context):
         start, end, status = 0, size - 1, 200
         header = request.headers.get("range", "").strip()
         m = _RANGE.match(header) if header else None
-        if m and (m.group(1) or m.group(2)):          # 多区间或格式不符：忽略 Range，返回完整文件
+        if m and (m.group(1) or m.group(2)):  # 多区间或格式不符：忽略 Range，返回完整文件
             a, b = m.groups()
             if a == "":
                 n = int(b)
@@ -217,64 +255,94 @@ def download(image_id: str, request: Request, ctx: Context):
                 return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
             status = 206
         length = max(0, end - start + 1)
-        headers = {"Accept-Ranges": "bytes", "Content-Length": str(length),
-                   "Content-Disposition": _disposition(row["filename"]),
-                   "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(length),
+            "Content-Disposition": _disposition(row["filename"]),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        }
         if status == 206:
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         handed_over = True
-        return StreamingResponse(_iter(fh, start, length), status_code=status,
-                                 media_type="application/fits", headers=headers,
-                                 background=BackgroundTask(fh.close))
+        return StreamingResponse(
+            _iter(fh, start, length),
+            status_code=status,
+            media_type="application/fits",
+            headers=headers,
+            background=BackgroundTask(fh.close),
+        )
     finally:
         if not handed_over:
             fh.close()
 
 
 @router.get("/{image_id}/cutout")
-def cutout(image_id: str, ctx: Context,
-           x_min: int | None = None, y_min: int | None = None,
-           x_max: int | None = None, y_max: int | None = None,
-           ra: float | None = None, dec: float | None = None, fov_deg: float | None = None,
-           format: Literal["fits", "png"] = "fits") -> Response:
+def cutout(
+    image_id: str,
+    ctx: Context,
+    x_min: int | None = None,
+    y_min: int | None = None,
+    x_max: int | None = None,
+    y_max: int | None = None,
+    ra: float | None = None,
+    dec: float | None = None,
+    fov_deg: float | None = None,
+    format: Literal["fits", "png", "bounds"] = "fits",
+) -> Response:
     """按像素框或天球框裁切原始 FITS，返回 FITS 或 PNG。权限等同下载。"""
     store, user = ctx
     iid = _uuid(image_id)
     pixel_given = None not in (x_min, y_min, x_max, y_max)
     sky_given = None not in (ra, dec, fov_deg)
     if pixel_given == sky_given:
-        raise ServiceError(422, "cutout_params_invalid",
-                            "请提供像素框 (x_min,y_min,x_max,y_max) 或天球框 (ra,dec,fov_deg) 二选一。")
+        raise ServiceError(
+            422,
+            "cutout_params_invalid",
+            "请提供像素框 (x_min,y_min,x_max,y_max) 或天球框 (ra,dec,fov_deg) 二选一。",
+        )
     if pixel_given:
         if x_min >= x_max or y_min >= y_max:
-            raise ServiceError(422, "cutout_params_invalid", "像素框范围无效：需满足 x_min<x_max 且 y_min<y_max。")
+            raise ServiceError(
+                422, "cutout_params_invalid", "像素框范围无效：需满足 x_min<x_max 且 y_min<y_max。"
+            )
     else:
         if not (0 < fov_deg <= 60):
             raise ServiceError(422, "cutout_params_invalid", "fov_deg 必须在 (0, 60] 范围内。")
 
-    with store.access(user, "image_download", str(iid)) as db:
+    geometry_only = format == "bounds"
+    access = (
+        _quiet(store, user) if geometry_only else store.access(user, "image_download", str(iid))
+    )
+    with access as db:
+        if not geometry_only:
+            require_image_library(db)
         row = get_image_row(db, iid, admin=bool(user.get("admin")))
         if row is None:
             raise ServiceError(404, "image_not_found", "图像不存在。")
         if not row["can_download"]:
-            raise ServiceError(403, "image_download_forbidden", "该图像在数据保护期内或已禁止下载。")
+            raise ServiceError(
+                403, "image_download_forbidden", "该图像在数据保护期内或已禁止下载。"
+            )
 
-    fh = _open_blob(row)
-    try:
-        raw = fh.read()
-    finally:
-        fh.close()
-
-    try:
-        with fits.open(io.BytesIO(raw), memmap=False) as hdul:
-            idx = pick_hdu(hdul, row["hdu_index"])
-            hdu = hdul[idx]
-            header = hdu.header.copy()
-            plane = plane_of(hdu.data)
-    except ServiceError:
-        raise
-    except Exception as exc:
-        raise ServiceError(422, "fits_unreadable", "无法解析该 FITS 文件。") from exc
+    # Geometry requests need the header and shape, not the image samples.
+    with _open_blob(row) as fh:
+        source = fh if geometry_only else io.BytesIO(fh.read())
+        try:
+            with fits.open(source, memmap=False) as hdul:
+                idx = pick_hdu(hdul, row["hdu_index"])
+                hdu = hdul[idx]
+                header = hdu.header.copy()
+                if geometry_only:
+                    if len(hdu.shape) < 2 or any(n <= 0 for n in hdu.shape):
+                        raise ValueError("no image plane")
+                    plane = np.broadcast_to(np.uint8(0), hdu.shape[-2:])
+                else:
+                    plane = plane_of(hdu.data)
+        except ServiceError:
+            raise
+        except Exception as exc:
+            raise ServiceError(422, "fits_unreadable", "无法解析该 FITS 文件。") from exc
 
     if pixel_given:
         try:
@@ -291,7 +359,9 @@ def cutout(image_id: str, ctx: Context,
             if not wcs.has_celestial:
                 raise ValueError("no celestial wcs")
         except Exception as exc:
-            raise ServiceError(422, "wcs_unavailable", "该图像缺少有效的天球坐标信息，无法按坐标裁切。") from exc
+            raise ServiceError(
+                422, "wcs_unavailable", "该图像缺少有效的天球坐标信息，无法按坐标裁切。"
+            ) from exc
         position = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
         size = fov_deg * u.deg
 
@@ -310,10 +380,26 @@ def cutout(image_id: str, ctx: Context,
     if cut.data.size == 0:
         raise ServiceError(422, "cutout_out_of_bounds", "裁切范围与图像无重叠。")
 
+    if geometry_only:
+        ys, xs = cut.slices_original
+        height, width = plane.shape
+        return JSONResponse(
+            {
+                "x_min": xs.start,
+                "x_max": xs.stop,
+                "y_min": ys.start,
+                "y_max": ys.stop,
+                "width": width,
+                "height": height,
+            },
+            headers={"Cache-Control": "private, no-store"},
+        )
+
     if format == "png":
         payload = render_png(cut.data, PREVIEW_PX)
-        return Response(content=payload, media_type="image/png",
-                         headers={"Cache-Control": "private, no-store"})
+        return Response(
+            content=payload, media_type="image/png", headers={"Cache-Control": "private, no-store"}
+        )
 
     out_header = header
     if cut.wcs is not None:
@@ -321,6 +407,8 @@ def cutout(image_id: str, ctx: Context,
     buf = io.BytesIO()
     fits.PrimaryHDU(data=cut.data, header=out_header).writeto(buf)
     name = (row["filename"] or image_id).rsplit(".", 1)[0] + "_cutout.fits"
-    return Response(content=buf.getvalue(), media_type="application/fits",
-                     headers={"Content-Disposition": _disposition(name),
-                              "Cache-Control": "private, no-store"})
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/fits",
+        headers={"Content-Disposition": _disposition(name), "Cache-Control": "private, no-store"},
+    )

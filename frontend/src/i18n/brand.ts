@@ -1,6 +1,6 @@
 export const BRAND = {
   productName: 'Siderfolio',
-  version: '2.4',
+  version: '2.5',
   supportEmail: 'support@siderfolio.com',
   institute: {
     zhName: '大理大学天文与信息研究院',
@@ -8,6 +8,7 @@ export const BRAND = {
     enName: 'Institute of Astronomy and Information, Dali University',
     enShort: 'IAI',
     url: 'https://www.dali.edu.cn/twy/',
+    profileUrl: 'https://www.dali.edu.cn/twy/yjygk/yjyjs/f2259276acae4226a21dd93c9aa095f0.htm',
     mottoZh: '务实拼搏 · 追求卓越',
     mottoEn: 'Pragmatic, Persevering, Pursuing Excellence',
   },

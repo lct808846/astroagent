@@ -13,9 +13,11 @@ from uuid import uuid4
 from psycopg.rows import dict_row
 
 from astroagent.auth_security import cipher, digest, keyed, opaque
+from astroagent.catalog_domain import ensure_installed_domain_schemas
 from astroagent.catalog_store import ensure_catalog_schema
 from astroagent.errors import ServiceError
 from astroagent.feedback import install_feedback_schema
+from astroagent.image_db import ensure_schema as ensure_image_schema
 from astroagent.mcp_registry_store import install_v21_mcp_schema
 from astroagent.paper_store import ensure_paper_schema, install_paper_schema
 
@@ -310,6 +312,11 @@ class AuthStore:
                 )
             install_v21_mcp_schema(db)
             ensure_catalog_schema(db)
+            if db.execute(
+                "SELECT to_regclass('astronomy_catalog.metadata') AS installed"
+            ).fetchone()["installed"]:
+                ensure_image_schema(db)
+            ensure_installed_domain_schemas(db)
             ensure_paper_schema(db)
             db.execute(
                 (
@@ -345,6 +352,11 @@ class AuthStore:
             install_feedback_schema(db)
             install_v21_mcp_schema(db)
             ensure_catalog_schema(db)
+            if db.execute(
+                "SELECT to_regclass('astronomy_catalog.metadata') AS installed"
+            ).fetchone()["installed"]:
+                ensure_image_schema(db)
+            ensure_installed_domain_schemas(db)
             install_paper_schema(db)
             self.audit(db, None, "identity_initialized", "ok")
 

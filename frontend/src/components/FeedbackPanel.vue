@@ -5,6 +5,7 @@ import { identityRequest } from '../identity-state'
 import { sessionFetch } from '../session-http'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
+import UiDatePicker from './UiDatePicker.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 import type { components } from '../types/generated'
 import { useI18n } from '../stores/locale'
@@ -309,12 +310,32 @@ onMounted(() => {
 
       <div class="feedback-filter-field">
         <label :for="filterFromId">{{ bi('开始日期', 'From') }}</label>
-        <input :id="filterFromId" v-model="from" type="date" :max="to || undefined" :disabled="busy" />
+        <UiDatePicker
+          :id="filterFromId"
+          v-model="from"
+          variant="compact"
+          :max="to || undefined"
+          :range-start="from"
+          :range-end="to"
+          :placeholder="bi('起始日期', 'Start date')"
+          :aria-label="bi('开始日期', 'Start date')"
+          :disabled="busy"
+        />
       </div>
 
       <div class="feedback-filter-field">
         <label :for="filterToId">{{ bi('结束日期', 'To') }}</label>
-        <input :id="filterToId" v-model="to" type="date" :min="from || undefined" :disabled="busy" />
+        <UiDatePicker
+          :id="filterToId"
+          v-model="to"
+          variant="compact"
+          :min="from || undefined"
+          :range-start="from"
+          :range-end="to"
+          :placeholder="bi('结束日期', 'End date')"
+          :aria-label="bi('结束日期', 'End date')"
+          :disabled="busy"
+        />
       </div>
 
       <div class="feedback-filter-actions">
@@ -1480,9 +1501,9 @@ onMounted(() => {
 .feedback-copy-btn {
   margin-left: auto;
   min-height: 24px;
-  padding: 2px 8px;
+  padding: 2px 10px;
   font-size: 11px;
-  border-radius: 6px;
+  border-radius: var(--radius-button, 999px);
 }
 
 .feedback-body-surface {

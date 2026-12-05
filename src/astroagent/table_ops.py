@@ -678,7 +678,7 @@ def run_crossmatch(
     req: CrossmatchOperatorRequest,
     *,
     allow_empty: bool = False,
-    max_output_rows: int = MAX_TABLE_ROWS,
+    max_output_rows: int | None = MAX_TABLE_ROWS,
 ) -> OperatorOutcome:
     left_coords, left_mask = _build_skycoord(
         left_table, req.left_ra_col, req.left_dec_col, req.left_frame, req.left_unit
@@ -696,7 +696,7 @@ def run_crossmatch(
     bulk_counts: list[int] | None = None
     if left_coords is not None and right_coords is not None:
         left_icrs, right_icrs = left_coords.icrs, right_coords.icrs
-        if req.mode == "nearest" and max_output_rows > MAX_TABLE_ROWS:
+        if req.mode == "nearest" and (max_output_rows is None or max_output_rows > MAX_TABLE_ROWS):
             left_xyz = left_icrs.cartesian.xyz.value.T
             right_xyz = right_icrs.cartesian.xyz.value.T
             tree = cKDTree(right_xyz)
@@ -768,7 +768,7 @@ def run_crossmatch(
         if not cands:
             if req.join_type == "left":
                 merged_rows.append([*l_row, *right_null_row, None, "0", None])
-                if len(merged_rows) > max_output_rows:
+                if max_output_rows is not None and len(merged_rows) > max_output_rows:
                     raise _op_error(f"交叉匹配输出超过 {max_output_rows} 行上限，请缩小匹配范围。")
             continue
 
@@ -796,7 +796,7 @@ def run_crossmatch(
                     _format_float(next_sep_val),
                 ]
             )
-            if len(merged_rows) > max_output_rows:
+            if max_output_rows is not None and len(merged_rows) > max_output_rows:
                 raise _op_error(
                     f"交叉匹配输出超过 {max_output_rows} 行上限，"
                     "请缩小搜索半径或改用 nearest 模式。"

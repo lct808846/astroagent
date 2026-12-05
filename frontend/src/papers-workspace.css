@@ -96,16 +96,16 @@
 .ov-btn-emerald {
   min-height: 34px;
   height: 34px;
-  padding: 0 13px;
-  border-radius: 9px;
+  padding: 0 15px;
+  border-radius: var(--radius-button, 999px);
   font-size: 12.5px;
 }
 
 .ov-btn-emerald.is-sm {
   min-height: 30px;
   height: 30px;
-  padding: 0 12px;
-  border-radius: 7px;
+  padding: 0 13px;
+  border-radius: var(--radius-button, 999px);
   font-size: 12.5px;
 }
 

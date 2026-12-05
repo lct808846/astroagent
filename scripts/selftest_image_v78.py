@@ -1,21 +1,28 @@
 """v78 自检：存储后端、容量保护、天区分块、球面距离、建表。"""
-import io
+
 import hashlib
+import io
 import os
 import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, "/app/src")
-from astroagent.image_blobstore import (BlobError, ExternalBlobStore, LocalBlobStore,
-                                        build_store, max_upload_bytes)
+from astroagent.image_blobstore import (
+    BlobError,
+    ExternalBlobStore,
+    LocalBlobStore,
+    build_store,
+    max_upload_bytes,
+)
 from astroagent.image_db import angular_sep_deg, sky_tile, tiles_for_cone
 
 fails = []
 
 
 def check(name, cond, info=""):
-    print(("  OK  " if cond else "  FAIL") + f"  {name}" + (f"  {info}" if info and not cond else ""))
+    print(
+        ("  OK  " if cond else "  FAIL") + f"  {name}" + (f"  {info}" if info and not cond else "")
+    )
     if not cond:
         fails.append(name)
 
@@ -74,15 +81,19 @@ print(f"  当前占用：{st.usage()} 字节")
 print("== 5. 建表 ==")
 if os.environ.get("ASTROAGENT_DATABASE_URL"):
     import psycopg
+
     from astroagent.image_db import SCHEMA, ensure_schema
+
     with psycopg.connect(os.environ["ASTROAGENT_DATABASE_URL"]) as conn:
         with conn.cursor() as cur:
             cur.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
             cur.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
             ensure_schema(cur)
             ensure_schema(cur)  # 可重复执行
-            cur.execute("SELECT count(*) FROM information_schema.columns "
-                        f"WHERE table_schema='{SCHEMA}' AND table_name='images'")
+            cur.execute(
+                "SELECT count(*) FROM information_schema.columns "
+                f"WHERE table_schema='{SCHEMA}' AND table_name='images'"
+            )
             n = cur.fetchone()[0]
         conn.rollback()  # 自检不留痕迹
     check("建表可重复执行", n > 30, f"{n} 个字段")

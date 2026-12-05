@@ -36,6 +36,7 @@ SENSITIVE = (
     "containers/application/Dockerfile",
     "containers/frontend/Dockerfile",
     "containers/gcp",
+    "containers/latex",
     "containers/release/docker-bake.hcl",
     "frontend/server.mjs",
     "scripts/compute_schema.sql",
@@ -150,6 +151,8 @@ class Deployment:
             self.verify.append("--rag")
         self.verify.append("verify")
         self.services = ["backend", "frontend", "ingress"]
+        if "latex-compiler" in capture([*self.compose, "config", "--services"]).splitlines():
+            self.services.append("latex-compiler")
         if settings["compute"]:
             self.compose += ["--profile", "compute"]
             self.services.append("compute-worker")

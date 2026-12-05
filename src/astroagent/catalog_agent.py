@@ -13,15 +13,26 @@ from astroagent.catalog_schemas import (
     CatalogWorkbenchCard,
 )
 from astroagent.catalog_service import read_selection, resolve_query
+from astroagent.database_agent import DatabaseAgent
+from astroagent.database_schemas import DATABASE_TOOL_NAMES
 from astroagent.errors import ServiceError
 
 
 class CatalogAgent:
-    def __init__(self, store, user):
+    def __init__(self, store, user, *, tasks=None):
         self.store = store
         self.user = {key: user.get(key) for key in ("id", "generation", "admin")}
+        self.tasks = tasks
 
     def run(self, name, arguments, cards):
+        if name in DATABASE_TOOL_NAMES:
+            reader = DatabaseAgent(self.store, self.user, self.tasks)
+            if name == "get_database_overview":
+                return reader.overview(arguments)
+            if name == "query_image_library":
+                return reader.images(arguments)
+            return reader.catalogs(arguments)
+
         if name == "find_shared_catalogs":
             with self.store.access(self.user, "agent_directory") as db:
                 directory = self.store.list(
@@ -50,17 +61,10 @@ class CatalogAgent:
                             for col in (row["cols"] or ())
                             if isinstance(col, dict) and col.get("name")
                         ]
-            if directory.items:
-                self.add_card(
-                    cards,
-                    CatalogWorkbenchCard(
-                        action="directory",
-                        search=arguments.search or (arguments.band or ""),
-                    ),
-                )
             return {
                 "status": "ready",
                 "total_items": directory.total_items,
+                "directory_url": "/catalogs",
                 "catalogs": [
                     {
                         "catalog_id": str(item.id),
@@ -81,7 +85,7 @@ class CatalogAgent:
                     for item in shown
                 ],
                 "message": (
-                    "浏览器卡片将显示天文数据库中匹配的星表。"
+                    "请用文字概括匹配的星表，完整目录可在天文数据库页面查看。"
                     if directory.items
                     else (
                         "当前检索条件未匹配到星表。"
@@ -92,6 +96,12 @@ class CatalogAgent:
 
         with self.store.access(self.user, "agent_prepare") as db:
             card = CatalogWorkbenchCard.model_validate(arguments.model_dump())
+            if card.action == "directory":
+                return {
+                    "status": "ready",
+                    "directory_url": "/catalogs",
+                    "message": "可在天文数据库页面查看完整星表目录，无需在对话中打开操作卡片。",
+                }, None
             if card.action == "import" and card.remote_imports:
                 self.store.require_admin(db, self.user)
                 for item in card.remote_imports:
@@ -121,7 +131,12 @@ class CatalogAgent:
                                 }:
                                     raise
                                 table, more, refs = execute_advanced(
-                                    db, self.store, self.user, card.statement, limit=10, model=True
+                                    db,
+                                    self.store,
+                                    self.user,
+                                    card.statement,
+                                    limit=10,
+                                    model="summary",
                                 )
                                 if detail.entry.policy.allow_model_rows:
                                     for source in refs:

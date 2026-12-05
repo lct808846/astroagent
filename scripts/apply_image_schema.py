@@ -1,8 +1,7 @@
 """v78 建表脚本，可重复执行。用法：python3 scripts/apply_image_schema.py"""
-import os
-import sys
 
-sys.path.insert(0, "/app/src")
+import os
+
 import psycopg
 
 from astroagent.image_db import SCHEMA, ensure_schema
@@ -19,9 +18,12 @@ with psycopg.connect(url) as conn:
     with conn.cursor() as cur:
         cur.execute(
             "SELECT count(*) FROM information_schema.columns "
-            "WHERE table_schema=%s AND table_name='images'", (SCHEMA,))
+            "WHERE table_schema=%s AND table_name='images'",
+            (SCHEMA,),
+        )
         cols = cur.fetchone()[0]
-        cur.execute("SELECT count(*) FROM pg_indexes WHERE schemaname=%s AND tablename='images'",
-                    (SCHEMA,))
+        cur.execute(
+            "SELECT count(*) FROM pg_indexes WHERE schemaname=%s AND tablename='images'", (SCHEMA,)
+        )
         idx = cur.fetchone()[0]
 print(f"OK images 表就绪：{cols} 个字段，{idx} 个索引")

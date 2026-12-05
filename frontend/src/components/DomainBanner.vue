@@ -3,8 +3,10 @@ import { ref, watch } from 'vue'
 import { request } from '../api'
 import { identityUser } from '../identity-state'
 import { activeDomain } from '../domains'
+import { useI18n } from '../stores/locale'
 import StatusNotice from './StatusNotice.vue'
 
+const { bi } = useI18n()
 const emit = defineEmits<{ installed: [] }>()
 const installed = ref<boolean | null>(null)
 const busy = ref(false)
@@ -38,8 +40,10 @@ async function install() {
     )
     if (key !== activeDomain.key) return
     installed.value = true
-    msg.value = `已创建 ${r.domain_tables} 张表（天文 ${r.astronomy_tables} 张）` +
-      (r.missing?.length ? `，缺少：${r.missing.join('、')}` : '，结构一致')
+    msg.value = bi(
+      `已创建 ${r.domain_tables} 张表（基准 ${r.astronomy_tables} 张）${r.missing?.length ? `，缺少：${r.missing.join('、')}` : '，结构一致'}`,
+      `Created ${r.domain_tables} tables (base ${r.astronomy_tables})${r.missing?.length ? `, missing: ${r.missing.join(', ')}` : ', schema synced'}`,
+    )
     emit('installed')
   } catch (e) {
     if (key === activeDomain.key) error.value = errText(e)
@@ -53,19 +57,56 @@ watch(() => activeDomain.key, check, { immediate: true })
 
 <template>
   <div v-if="activeDomain.key !== 'astronomy'" class="dom-banner" role="status">
-    <strong>当前：{{ activeDomain.label || activeDomain.key }}数据库</strong>
-    <span class="dom-tag">扩展领域演示</span>
-    <button v-if="installed === false && identityUser?.admin" type="button" class="dom-btn" :disabled="busy" @click="install">
-      {{ busy ? '正在安装…' : `安装${activeDomain.label}数据库` }}
+    <span class="dom-title">{{ bi(`当前：${activeDomain.label || activeDomain.key}数据库`, `Active: ${activeDomain.label || activeDomain.key} Archive`) }}</span>
+    <span class="ui-pill ui-pill-accent">{{ bi('多领域扩展', 'Domain Preview') }}</span>
+    <button
+      v-if="installed === false && identityUser?.admin"
+      type="button"
+      class="button-primary dom-install-btn"
+      :disabled="busy"
+      @click="install"
+    >
+      {{ busy ? bi('正在安装…', 'Installing…') : bi(`安装${activeDomain.label}数据库`, `Install ${activeDomain.label} Archive`) }}
     </button>
+    <span v-else-if="installed === true && !msg" class="ui-pill ui-pill-success">{{ bi('已就绪', 'Ready') }}</span>
     <span v-if="msg" class="dom-msg">{{ msg }}</span>
     <StatusNotice v-if="error" :message="error" @dismiss="error = ''" />
   </div>
 </template>
 
 <style scoped>
-.dom-banner { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 440px; padding: 8px 12px; border: 1px solid var(--line, #d5dcdc); border-radius: 10px; background: var(--surface, #fff); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08); font-size: 12px; }
-.dom-tag { padding: 1px 6px; border-radius: 6px; background: rgba(47, 125, 109, 0.12); color: #2f7d6d; }
-.dom-btn { padding: 4px 10px; border: 1px solid currentColor; border-radius: 8px; background: transparent; font: inherit; cursor: pointer; }
-.dom-msg { flex-basis: 100%; opacity: 0.8; }
+.dom-banner {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 440px;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface, 14px);
+  background: var(--surface-sidebar, var(--surface-card));
+  color: var(--ink);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  box-shadow: var(--shadow-float), inset 0 1px 0 var(--specular-top, transparent);
+  font-size: 12.5px;
+}
+.dom-title {
+  font-weight: 600;
+  color: var(--ink);
+}
+.dom-install-btn {
+  min-height: 30px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+.dom-msg {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
 </style>

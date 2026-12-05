@@ -11,6 +11,8 @@ import type {
   CatalogMatchResult,
   CatalogRegionItem,
   CatalogRegionSearch,
+  CatalogPosition,
+  CatalogSearch,
 } from '../api/catalogs'
 import { useI18n } from '../stores/locale'
 import CatalogConversationTarget, { type ConversationDeliveryTarget, type CopiedConversationTarget } from './CatalogConversationTarget.vue'
@@ -280,9 +282,7 @@ function pairProjectById(projectId: string) {
 }
 
 function regionColumnNames(entry: CatalogRegionItem): string[] {
-  return (entry.result?.columns ?? []).map((column: any) =>
-    typeof column === 'string' ? column : column?.name,
-  ).filter(Boolean)
+  return (entry.result?.columns ?? []).map(column => column.name)
 }
 
 function toggleRegionColumn(catalogId: string, column: string) {
@@ -296,87 +296,16 @@ function regionExportable() {
   return regional.value.filter(entry => entry.status === 'success')
 }
 
-// region-filter-v73
-type RegionOperator = '=' | '!=' | '<' | '<=' | '>' | '>=' | 'between' | 'contains' | 'is_null' | 'is_not_null'
-type RegionRule = { id: number; column: string; operator: RegionOperator; value: string; value_max: string }
-const regionOperators: Array<{ value: RegionOperator; label: string }> = [
-  { value: '=', label: '等于' }, { value: '!=', label: '不等于' },
-  { value: '<', label: '小于' }, { value: '<=', label: '小于等于' },
-  { value: '>', label: '大于' }, { value: '>=', label: '大于等于' },
-  { value: 'between', label: '介于' }, { value: 'contains', label: '包含文本' },
-  { value: 'is_null', label: '为空' }, { value: 'is_not_null', label: '不为空' },
-]
-const regionFilters = ref<Record<string, RegionRule[]>>({})
-const regionColumnCache = ref<Record<string, string[]>>({})
 const matchView = ref<'pair' | 'multi'>('pair')
-let regionRuleSeq = 0
-const regionFilterEntries = computed(() => Object.values(regionEntries) as any[])
-function regionEntryLabel(entry: any): string {
-  return String(entry?.name ?? entry?.title ?? entry?.key ?? entry?.id ?? '')
-}
-function regionUsesValue(op: RegionOperator) {
-  return op !== 'is_null' && op !== 'is_not_null'
-}
-function regionFilterColumns(id: string): string[] {
-  const cached = regionColumnCache.value[id]
-  if (cached && cached.length) return cached
-  const hit = (regional.value as any[]).find(item => String(item?.reference?.catalog_id) === id)
-  return hit ? regionColumnNames(hit) : []
-}
-async function loadRegionColumns(entry: any) {
-  const id = String(entry.id)
-  if (regionColumnCache.value[id]?.length) return
-  const api = catalogsApi as any
-  if (typeof api.regionColumns !== 'function') return
-  try {
-    const res = await api.regionColumns({ catalog_id: id, version: entry.latest_version })
-    const names = (res?.columns ?? []).map((c: any) => String(c?.name ?? c)).filter(Boolean)
-    regionColumnCache.value[id] = names
-    for (const rule of regionFilters.value[id] ?? []) {
-      if (!rule.column && names.length) rule.column = names[0]
-    }
-  } catch {
-    // 列清单读取失败时，仍可手动输入列名
-  }
-}
-function addRegionRule(entry: any) {
-  const id = String(entry.id)
-  if (!regionFilters.value[id]) regionFilters.value[id] = []
-  const list = regionFilters.value[id]
-  if (list.length >= 12) return
-  list.push({ id: ++regionRuleSeq, column: regionFilterColumns(id)[0] ?? '', operator: '=', value: '', value_max: '' })
-  void loadRegionColumns(entry)
-}
-function removeRegionRule(id: string, ruleId: number) {
-  const list = regionFilters.value[id]
-  if (list) regionFilters.value[id] = list.filter(rule => rule.id !== ruleId)
-}
-function regionConditionsPayload(): Record<string, unknown[]> {
-  const out: Record<string, unknown[]> = {}
-  for (const [id, rules] of Object.entries(regionFilters.value)) {
-    if (!(regionEntries as any)[id]) continue
-    const list = rules
-      .filter(rule => rule.column
-        && (!regionUsesValue(rule.operator) || rule.value !== '')
-        && (rule.operator !== 'between' || rule.value_max !== ''))
-      .map(rule => ({
-        column: rule.column,
-        operator: rule.operator,
-        value: regionUsesValue(rule.operator) ? rule.value : null,
-        value_max: rule.operator === 'between' ? rule.value_max : null,
-      }))
-    if (list.length) out[id] = list
-  }
-  return out
-}
+const regionFilterEntries = computed(() => Object.values(regionEntries))
+
 function regionFilterActive(): boolean {
-  return Object.keys(regionConditionsPayload()).length > 0 || Object.keys(regionSearchesPayload()).length > 0 || regionFrame.value !== 'icrs'
+  return Object.keys(regionSearchesPayload()).length > 0 || regionFrame.value !== 'icrs'
 }
 
-// search-panel-v74
-type RegionFrame = 'icrs' | 'fk5' | 'fk4' | 'galactic' | 'ecliptic' | 'supergalactic'
+type RegionFrame = CatalogPosition['frame']
 const regionFrame = ref<RegionFrame>('icrs')
-const regionSearches = ref<Record<string, any>>({})
+const regionSearches = ref<Record<string, CatalogSearch>>({})
 const regionFrameOptions: Array<{ value: RegionFrame; label: string; hint: string }> = [
   { value: 'icrs', label: '赤道 ICRS', hint: '赤经 / 赤纬' },
   { value: 'fk5', label: '赤道 FK5 (J2000)', hint: '赤经 / 赤纬' },
@@ -386,20 +315,36 @@ const regionFrameOptions: Array<{ value: RegionFrame; label: string; hint: strin
   { value: 'supergalactic', label: '超银道坐标', hint: '超银经 SGL / 超银纬 SGB' },
 ]
 const regionFrameHint = computed(() => regionFrameOptions.find(f => f.value === regionFrame.value)?.hint ?? '')
-function setRegionSearch(id: string, value: any) {
+const expandedRegionFilters = ref<Record<string, boolean>>({})
+function isRegionFilterExpanded(id: string): boolean {
+  return Boolean(expandedRegionFilters.value[id])
+}
+function toggleRegionFilter(id: string) {
+  expandedRegionFilters.value = {
+    ...expandedRegionFilters.value,
+    [id]: !expandedRegionFilters.value[id],
+  }
+}
+function regionSearchSummary(id: string): string {
+  const s = regionSearches.value[id]
+  if (!s) return ''
+  const parts: string[] = []
+  const cCount = Object.keys(s.constraints ?? {}).length
+  if (cCount) parts.push(`${cCount} 条筛选`)
+  const compCount = (s.computed ?? []).length
+  if (compCount) parts.push(`${compCount} 个计算列`)
+  return parts.join(' · ') || '已设条件'
+}
+function setRegionSearch(id: string, value: CatalogSearch | null) {
   if (value) regionSearches.value[id] = value
   else delete regionSearches.value[id]
 }
-function regionSearchesPayload(): Record<string, any> {
-  const out: Record<string, any> = {}
-  for (const [id, value] of Object.entries(regionSearches.value)) {
-    if ((regionEntries as any)[id] && value) out[id] = value
-  }
-  return out
+function regionSearchesPayload(): Record<string, CatalogSearch> {
+  return Object.fromEntries(Object.entries(regionSearches.value).filter(([id]) => id in regionEntries))
 }
-function regionPositionPayload() {
+function regionPositionPayload(): CatalogPosition | null {
   if (regionFrame.value === 'icrs') return null
-  const c: any = cone()
+  const c = cone()
   return { frame: regionFrame.value, lon: c.ra_deg, lat: c.dec_deg, shape: 'cone', radius_arcmin: c.radius_deg * 60 }
 }
 
@@ -431,7 +376,8 @@ function runRegion(initial?: CatalogRegionSearch) {
     regional.value = []
     regional.value = await catalogsApi.region(initial || {
       cone: cone(),
-      ...({ conditions: regionConditionsPayload(), searches: regionSearchesPayload(), position: regionPositionPayload() } as {}),
+      searches: regionSearchesPayload(),
+      position: regionPositionPayload(),
       catalogs: Object.values(regionEntries).map(entry => ({
         catalog_id: entry.id,
         version: entry.latest_version,
@@ -752,13 +698,46 @@ onMounted(async () => {
             <h3>{{ bi('检索条件（每张星表单独设置）', 'Search Conditions by Catalog') }}</h3>
           </div>
           <p v-if="!selectedRegionCount" class="cmp-rf-hint">选好星表后，可在这里为每张星表设置逐列条件、快捷条件和计算列，规则与单星表筛选查询完全一致。</p>
-          <details v-for="entry in regionFilterEntries" :key="entry.id" class="cmp-rf-table">
-            <summary>
-              <strong>{{ regionEntryLabel(entry) }}</strong>
-              <span v-if="regionSearches[String(entry.id)]" class="ui-pill ui-pill-neutral">已设条件</span>
-            </summary>
-            <CatalogSearchPanel :catalog-id="String(entry.id)" :version="entry.latest_version" :show-position="false" @change="setRegionSearch(String(entry.id), $event)" />
-          </details>
+          <div v-else class="cmp-rf-accordions">
+            <div
+              v-for="entry in regionFilterEntries"
+              :key="entry.id"
+              class="cmp-rf-accordion"
+              :class="{ 'is-open': isRegionFilterExpanded(String(entry.id)) }"
+            >
+              <button
+                type="button"
+                class="cmp-rf-accordion-head"
+                :aria-expanded="isRegionFilterExpanded(String(entry.id))"
+                @click="toggleRegionFilter(String(entry.id))"
+              >
+                <span class="cmp-rf-accordion-title">
+                  <strong>{{ entry.name }}</strong>
+                  <span v-if="regionSearchSummary(String(entry.id))" class="ui-pill ui-pill-accent">
+                    {{ regionSearchSummary(String(entry.id)) }}
+                  </span>
+                </span>
+                <svg class="cmp-rf-chevron" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="m6 8 4 4 4-4" />
+                </svg>
+              </button>
+              <div
+                class="cmp-rf-accordion-body"
+                :class="{ 'is-open': isRegionFilterExpanded(String(entry.id)) }"
+                :aria-hidden="!isRegionFilterExpanded(String(entry.id))"
+              >
+                <div class="cmp-rf-accordion-inner">
+                  <CatalogSearchPanel
+                    :catalog-id="String(entry.id)"
+                    :version="entry.latest_version"
+                    :show-position="false"
+                    compact
+                    @change="setRegionSearch(String(entry.id), $event)"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="cmp-config-section">
           <div class="cmp-config-head">
@@ -766,10 +745,8 @@ onMounted(async () => {
           </div>
           <!-- region-frame-v74 -->
           <div class="cmp-sp-row">
-            <label>中心坐标所用坐标系
-              <select v-model="regionFrame" aria-label="中心坐标所用坐标系">
-                <option v-for="f in regionFrameOptions" :key="f.value" :value="f.value">{{ f.label }}</option>
-              </select>
+            <label class="cmp-sp-grow">中心坐标所用坐标系
+              <UiSelect v-model="regionFrame" :options="regionFrameOptions" full-width aria-label="中心坐标所用坐标系" />
             </label>
           </div>
           <p v-if="regionFrame !== 'icrs'" class="cmp-rf-hint">下方两栏请分别填写{{ regionFrameHint }}（度）。后台会换算到各星表的坐标系；导出暂只支持 ICRS。</p>
@@ -854,31 +831,33 @@ onMounted(async () => {
                 <UiSelect v-model="regionFormat" :options="formatOptions" variant="compact" aria-label="天区导出格式" />
                 <button
                   type="button"
-                  class="sql-wb-page-btn"
+                  class="button-secondary catalog-mini-btn"
                   :disabled="busy || !regionExportable().length"
                   @click="deliverRegion()"
                 >
-                  导出全部结果
+                  {{ bi('导出全部结果', 'Export All Results') }}
                 </button>
               </div>
             </div>
             <article v-for="entry in regional" :key="entry.reference.catalog_id" class="cmp-region-result-block">
               <details v-if="regionColumnNames(entry).length" class="cmp-region-columns">
                 <summary>
-                  导出字段（{{ regionColumns[entry.reference.catalog_id]?.length || '全部' }}）
+                  {{ bi(`导出字段（${regionColumns[entry.reference.catalog_id]?.length || '全部'}）`, `Export Columns (${regionColumns[entry.reference.catalog_id]?.length || 'All'})`) }}
                 </summary>
-                <label
-                  v-for="column in regionColumnNames(entry)"
-                  :key="column"
-                  class="cmp-region-column"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="regionColumns[entry.reference.catalog_id]?.includes(column) ?? false"
-                    @change="toggleRegionColumn(entry.reference.catalog_id, column)"
-                  />
-                  {{ column }}
-                </label>
+                <div class="catalog-checks cmp-region-columns-grid">
+                  <label
+                    v-for="column in regionColumnNames(entry)"
+                    :key="column"
+                    class="catalog-check-chip"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="regionColumns[entry.reference.catalog_id]?.includes(column) ?? false"
+                      @change="toggleRegionColumn(entry.reference.catalog_id, column)"
+                    />
+                    <span>{{ column }}</span>
+                  </label>
+                </div>
               </details>
               <div class="cmp-region-result-head">
                 <div class="cmp-region-result-title">
@@ -915,9 +894,11 @@ onMounted(async () => {
     <!-- Mode 2: Two-Catalog Crossmatch -->
     <div v-else class="cmp-match-layout">
       <!-- multi-switch-v73 -->
-      <div class="cmp-match-switch" role="tablist" aria-label="交叉匹配方式">
-        <button type="button" role="tab" class="sql-wb-page-btn" :class="{ 'is-active': matchView === 'pair' }" :aria-selected="matchView === 'pair'" @click="matchView = 'pair'">两表匹配</button>
-        <button type="button" role="tab" class="sql-wb-page-btn" :class="{ 'is-active': matchView === 'multi' }" :aria-selected="matchView === 'multi'" @click="matchView = 'multi'">多表匹配（最多 10 张）</button>
+      <div class="cmp-match-switch">
+        <div class="ui-segmented" role="tablist" :aria-label="bi('交叉匹配方式', 'Cross-match mode')">
+          <button type="button" role="tab" :aria-selected="matchView === 'pair'" :aria-pressed="matchView === 'pair'" @click="matchView = 'pair'">{{ bi('两表匹配', 'Pairwise Match') }}</button>
+          <button type="button" role="tab" :aria-selected="matchView === 'multi'" :aria-pressed="matchView === 'multi'" @click="matchView = 'multi'">{{ bi('多表匹配（最多 10 张）', 'Multi-Table Match (up to 10)') }}</button>
+        </div>
       </div>
       <template v-if="matchView === 'pair'">
       <form class="cmp-match-deck" @submit.prevent="runMatch()">
@@ -1074,19 +1055,24 @@ onMounted(async () => {
             </label>
           </div>
 
-          <button
-            type="submit"
-            class="button-primary cmp-match-run-btn"
-            :disabled="busy || !left.longitude || !left.latitude || !right.longitude || !right.latitude"
-          >
-            {{ busy ? bi('正在交叉匹配…', 'Matching…') : bi('开始交叉匹配', 'Run Cross-Match') }}
-          </button>
-          <button
-            v-if="left.detail?.entry.policy.allow_download && right.detail?.entry.policy.allow_download"
-            type="button" class="button-secondary" :disabled="busy" @click="submitBulkMatch"
-          >
-{{ bi('提交整表匹配', 'Submit Full-Table Job') }}
-</button>
+          <div class="cmp-match-actions">
+            <button
+              v-if="left.detail?.entry.policy.allow_download && right.detail?.entry.policy.allow_download"
+              type="button"
+              class="button-secondary"
+              :disabled="busy"
+              @click="submitBulkMatch"
+            >
+              {{ bi('提交整表匹配', 'Submit Full-Table Job') }}
+            </button>
+            <button
+              type="submit"
+              class="button-primary cmp-match-run-btn"
+              :disabled="busy || !left.longitude || !left.latitude || !right.longitude || !right.latitude"
+            >
+              {{ busy ? bi('正在交叉匹配…', 'Matching…') : bi('开始交叉匹配', 'Run Cross-Match') }}
+            </button>
+          </div>
         </div>
 
         <div v-if="match.useCone" class="cmp-inline-cone">
@@ -1130,9 +1116,9 @@ onMounted(async () => {
               <span class="ui-pill ui-pill-mono">{{ bi('角距单位：角秒', 'Separation unit: arcsec') }}</span>
             </template>
             <span v-else-if="left.detail && right.detail" class="sql-wb-idle-note">
-              {{ bi(`已就绪：${left.detail.entry.name} × ${right.detail.entry.name} · 半径 ${match.radius}″（每侧上限 1,000 行）`, `Ready: ${left.detail.entry.name} × ${right.detail.entry.name} · ${match.radius}″ (up to 1,000 rows/side)`) }}
+              {{ bi(`已就绪：${left.detail.entry.name} × ${right.detail.entry.name} · 半径 ${match.radius}″`, `Ready: ${left.detail.entry.name} × ${right.detail.entry.name} · ${match.radius}″`) }}
             </span>
-            <span v-else class="sql-wb-idle-note">{{ bi('最近邻角距匹配 · 每侧上限 1,000 行', 'Nearest-neighbor separation match · up to 1,000 rows/side') }}</span>
+            <span v-else class="sql-wb-idle-note">{{ bi('最近邻角距匹配', 'Nearest-neighbor separation match') }}</span>
           </div>
 
           <div v-if="result" class="catalog-actions">

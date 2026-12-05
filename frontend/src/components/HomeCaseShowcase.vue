@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import HomeScientificPlate, { type ScientificPlateId } from './HomeScientificPlate.vue'
+import { N_BODY_DEMO } from '../compute-presets'
 import { identityUser } from '../identity-state'
 import { useAppearance } from '../stores/appearance'
 import { useI18n } from '../stores/locale'
@@ -198,7 +199,9 @@ const activeCase = computed(() => cases.value.find(c => c.id === activeCaseId.va
 const activeStep = computed(() => activeCase.value.steps[activeStepIndex.value] ?? activeCase.value.steps[0]!)
 
 function entryLinkFor(caseSpec: CaseSpec) {
-  const target = `/workbench?tool=${caseSpec.targetQuery.tool}`
+  const target = caseSpec.id === 'nbody-diag'
+    ? `/workbench?tool=compute&nbody_demo=${N_BODY_DEMO}`
+    : `/workbench?tool=${caseSpec.targetQuery.tool}`
   if (identityUser.value) return target
   return { path: '/login', query: { next: target } }
 }

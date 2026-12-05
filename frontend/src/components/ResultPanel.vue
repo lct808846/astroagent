@@ -374,7 +374,7 @@ const executedComputeTaskIds = computed(() =>
 )
 
 const activeConversationScope = computed(() =>
-  props.conversationId || props.turn?.conversation_id || 'draft',
+  (props.conversationId ?? props.turn?.conversation_id) || 'draft',
 )
 
 const runningDirectPlots = computed(() =>
@@ -448,37 +448,27 @@ const executedPlotRunIds = computed(() =>
 // 3b. Model-generated table analysis executions scoped to THIS conversation
 const conversationTableEntries = computed<ScopedTableEntry[]>(() => {
   void props.focusNonce
+  const cid = activeConversationScope.value
+  if (isStandaloneSnapshot.value || cid === 'draft') return []
   const list: ScopedTableEntry[] = []
   const seenRuns = new Set<string>()
   for (let i = conversationTurns.value.length - 1; i >= 0; i--) {
     const t = conversationTurns.value[i]!
+    if (t.conversation_id !== cid) continue
     const proposals = t.response?.table_analysis_proposals || []
     proposals.forEach((proposal, idx) => {
       const saved = readStoredTool(`astroagent.chat_table.${t.turn_id}.${idx}`)
-      const runId = saved?.runId || ''
-      const datasetId = saved?.datasetId || proposal.dataset_id || ''
-      const projectId = saved?.projectId || proposal.project_id || props.projectId || ''
-      if (runId) seenRuns.add(runId)
+      if (!saved?.runId || seenRuns.has(saved.runId)) return
+      seenRuns.add(saved.runId)
       list.push({
         key: `table:${t.turn_id}:${idx}`,
         turnId: t.turn_id,
         title: proposal.title || bi('数据表分析', 'Table Analysis'),
         operator: proposal.operator,
-        projectId,
-        datasetId,
-        runId,
+        projectId: saved.projectId || proposal.project_id || props.projectId || '',
+        datasetId: saved.datasetId || proposal.dataset_id || '',
+        runId: saved.runId,
       })
-    })
-  }
-  if (props.tableRunId && !seenRuns.has(props.tableRunId)) {
-    list.unshift({
-      key: `table-active:${props.tableRunId}`,
-      turnId: props.turn?.turn_id || '',
-      title: bi('数据表确定性分析', 'Deterministic Table Analysis'),
-      operator: 'analysis',
-      projectId: props.projectId || '',
-      datasetId: props.tableDatasetId || '',
-      runId: props.tableRunId,
     })
   }
   return list
@@ -594,8 +584,8 @@ const hasAnyConversationItems = computed(() =>
   conversationComputeEntries.value.some(item => !!item.taskId) ||
   conversationPlotEntries.value.some(item => !!item.runId) ||
   runningDirectPlots.value.length > 0 ||
-  conversationTableEntries.value.some(item => !!item.runId || !!item.datasetId) ||
-  visibleProjectDatasets.value.length > 0 ||
+  conversationTableEntries.value.length > 0 ||
+  conversationDatasets.value.length > 0 ||
   conversationQueryEntries.value.length > 0 ||
   Boolean(artifact.value?.figures?.length),
 )
@@ -615,31 +605,24 @@ const effectiveTableRunId = computed(() => activeTableRunId.value || props.table
 const projectDatasets = ref<AnalysisDataset[]>([])
 let projectDatasetsSeq = 0
 
-function datasetOriginConversationId(ds: AnalysisDataset): string {
-  const origin = ds.lineage?.origin as Record<string, unknown> | undefined
-  return typeof origin?.conversation_id === 'string' ? origin.conversation_id : ''
-}
-
-const visibleProjectDatasets = computed(() => {
+const conversationDatasets = computed(() => {
   const cid = activeConversationScope.value
-  if (props.projectScopedBrowse || !cid || cid === 'draft') {
-    return projectDatasets.value
-  }
-  const activeDsId = effectiveTableDatasetId.value
+  if (isStandaloneSnapshot.value || cid === 'draft') return []
+  const runIds = new Set(conversationTableEntries.value.map(entry => entry.runId))
   return projectDatasets.value.filter(ds => {
-    if (activeDsId && ds.id === activeDsId) return true
-    const dsCid = datasetOriginConversationId(ds)
-    return !dsCid || dsCid === cid
+    const origin = ds.lineage.origin?.conversation_id
+    if (origin) return origin === cid
+    return !!ds.lineage.run_id && runIds.has(ds.lineage.run_id)
   })
 })
 
 async function refreshProjectDatasets() {
   const pid = effectiveTableProjectId.value
-  if (isStandaloneSnapshot.value || !pid) {
+  const seq = ++projectDatasetsSeq
+  if (isStandaloneSnapshot.value || activeConversationScope.value === 'draft' || !pid) {
     projectDatasets.value = []
     return
   }
-  const seq = ++projectDatasetsSeq
   try {
     const page = await tablesApi.list(pid)
     if (seq === projectDatasetsSeq) {
@@ -653,7 +636,7 @@ async function refreshProjectDatasets() {
 }
 
 watch(
-  [effectiveTableProjectId, () => props.focusNonce, () => props.tableDatasetId],
+  [effectiveTableProjectId, activeConversationScope, isStandaloneSnapshot, () => props.focusNonce, () => props.tableDatasetId],
   () => {
     void refreshProjectDatasets()
   },
@@ -860,12 +843,12 @@ function resetArtifact() {
 }
 
 const persistScopeId = computed(() =>
-  isStandaloneSnapshot.value || props.projectScopedBrowse ? '' : (props.conversationId || props.turn?.conversation_id || ''),
+  isStandaloneSnapshot.value || props.projectScopedBrowse ? '' : (props.conversationId ?? props.turn?.conversation_id ?? ''),
 )
 const activeScopeKey = computed(() =>
   isStandaloneSnapshot.value
     ? `snap:${props.artifactPath || ''}:${props.turn?.turn_id || ''}`
-    : (props.conversationId || props.turn?.conversation_id || ''),
+    : (props.conversationId ?? props.turn?.conversation_id ?? ''),
 )
 let suppressPersist = false
 let hydratedConversationId = ''
@@ -971,6 +954,18 @@ function persistCurrentView() {
     tableDatasetId: activeTableDatasetId.value || undefined,
     tableRunId: activeTableRunId.value || undefined,
   })
+}
+
+function backToOverview() {
+  pendingOverviewTarget = null
+  pendingTurnRestoreCid = ''
+  view.value = 'overview'
+  const cid = persistScopeId.value
+  if (cid) {
+    hydratedConversationId = cid
+    lastAppliedTurnCid = ''
+    setConversationResultView(cid, { view: 'overview' })
+  }
 }
 
 function syncDefaultView() {
@@ -1110,8 +1105,10 @@ watch(
 )
 
 watch(
-  () => props.turn?.turn_id,
-  () => {
+  [activeScopeKey, () => props.turn?.turn_id],
+  ([scope], [previousScope]) => {
+    // The scope watcher already restored the view if both changed together.
+    if (scope !== previousScope) return
     resetArtifact()
     index.value = 0
     page.value = 0
@@ -1287,7 +1284,7 @@ async function save() {
 
       <!-- Top Utility Strip: Back to Overview + Clean Formatted UTC Timestamp -->
       <div v-if="canShowBackToOverview || showTurnTimestamp" class="results-nav-strip">
-        <button v-if="canShowBackToOverview" type="button" class="results-back-btn" @click="view = 'overview'">
+        <button v-if="canShowBackToOverview" type="button" class="results-back-btn" @click="backToOverview">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
           <span>{{ bi('本次对话概览', 'Conversation Overview') }}</span>
         </button>
@@ -1317,7 +1314,7 @@ async function save() {
         <div v-else class="overview-sections">
           <!-- Model-Generated Artifacts & Tasks in THIS conversation -->
           <section
-            v-if="conversationComputeEntries.some(i => i.taskId) || conversationPlotEntries.some(i => i.runId) || runningDirectPlots.length || conversationTableEntries.some(i => i.runId || i.datasetId) || conversationQueryEntries.length || artifact?.figures?.length"
+            v-if="conversationComputeEntries.some(i => i.taskId) || conversationPlotEntries.some(i => i.runId) || runningDirectPlots.length || conversationTableEntries.length || conversationQueryEntries.length || artifact?.figures?.length"
             class="overview-group"
           >
             <header class="overview-group-head">
@@ -1338,7 +1335,7 @@ async function save() {
                 <span class="live-dot" aria-hidden="true" />
               </div>
               <button
-                v-for="item in conversationTableEntries.filter(i => i.runId || i.datasetId)"
+                v-for="item in conversationTableEntries"
                 :key="item.key"
                 type="button"
                 class="overview-row"
@@ -1438,19 +1435,18 @@ async function save() {
             </div>
           </section>
 
-          <!-- Saved Tables / Copied Catalogs in THIS Conversation / Personal Space -->
-          <section v-if="visibleProjectDatasets.length" class="overview-group">
+          <section v-if="conversationDatasets.length" class="overview-group">
             <header class="overview-group-head">
-              <span>{{ bi('对话与空间数据表', 'Conversation & Space Datasets') }}</span>
-              <em>{{ visibleProjectDatasets.length }}</em>
+              <span>{{ bi('本对话数据表', 'Conversation Datasets') }}</span>
+              <em>{{ conversationDatasets.length }}</em>
             </header>
             <div class="overview-list">
               <button
-                v-for="ds in visibleProjectDatasets"
+                v-for="ds in conversationDatasets"
                 :key="ds.id"
                 type="button"
                 class="overview-row"
-                @click="openTablesView(effectiveTableProjectId, ds.id)"
+                @click="openTablesView(ds.project_id, ds.id)"
               >
                 <span class="overview-row-badge is-gaia">{{ bi('表', 'TBL') }}</span>
                 <span class="overview-row-copy">

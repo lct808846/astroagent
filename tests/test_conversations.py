@@ -63,6 +63,27 @@ def submit(client, conversation, message="合成查询", request_id=None, revisi
     )
 
 
+def test_create_preserves_explicit_project_membership_and_rejects_missing_project(client):
+    base = "/api/v1/projects"
+    personal = client.post(f"{base}/default").json()
+    custom = client.post(base, json={"name": "Synthetic project"}).json()
+    preexisting = create(client, "Legacy conversation")
+    for project in (personal, custom):
+        response = client.post(
+            "/api/v1/conversations", json={"title": "Synthetic", "project_id": project["id"]}
+        )
+        assert response.status_code == 201, response.text
+        conversation = response.json()
+        detail = client.get(f"{base}/{project['id']}").json()
+        assert detail["conversation_ids"] == [conversation["id"]]
+        assert detail["revision"] == project["revision"] + 1
+    before = client.get("/api/v1/conversations").json()
+    rejected = client.post("/api/v1/conversations", json={"project_id": str(uuid4())})
+    assert rejected.status_code == 404
+    assert client.get("/api/v1/conversations").json() == before
+    assert preexisting["id"] not in client.get(f"{base}/memberships").json()
+
+
 def test_first_question_names_default_conversation_once_and_survives_follow_up(client):
     conversation = create(client, "新会话")
     question = "查询 Gaia DR3 source_id 5853498713190525696 的测量信息并说明限制。"

@@ -25,11 +25,22 @@ from astroagent.usage import limits_key
 
 
 class TenantServices:
-    def __init__(self, store, local, control_guard, external_mcp=None, catalogs=None, papers=None):
+    def __init__(
+        self,
+        store,
+        local,
+        control_guard,
+        external_mcp=None,
+        catalogs=None,
+        papers=None,
+        *,
+        catalog_tasks=None,
+    ):
         self.store, self.local = store, local
         self.control_guard = control_guard
         self.external_mcp = external_mcp
         self.catalogs = catalogs
+        self.catalog_tasks = catalog_tasks
         self.papers = papers
         self.services = {}
         self.lock = threading.RLock()
@@ -98,7 +109,9 @@ class TenantServices:
                 service.memory.initialize()
                 service.external_mcp = self.external_mcp
                 if self.catalogs is not None:
-                    service.catalog_agent = CatalogAgent(self.catalogs, user)
+                    service.catalog_agent = CatalogAgent(
+                        self.catalogs, user, tasks=self.catalog_tasks
+                    )
                 if self.papers is not None:
                     service.paper_agent = PaperAgent(self.papers, user)
             except BaseException:
@@ -151,6 +164,7 @@ class IdentityRuntime:
         try:
             self.dummy_hash = PASSWORDS.hash(opaque())
             self.external_mcp = ExternalMcpRegistryService(self.store, local)
+            self.catalog_tasks = CatalogTasks(self.catalogs)
             self.tenants = TenantServices(
                 self.store,
                 local,
@@ -158,10 +172,10 @@ class IdentityRuntime:
                 external_mcp=self.external_mcp,
                 catalogs=self.catalogs,
                 papers=self.papers,
+                catalog_tasks=self.catalog_tasks,
             )
             self.mail = MailWorker(self.store, self.ensure_control_lock)
             self.mail.start()
-            self.catalog_tasks = CatalogTasks(self.catalogs)
             self.catalog_tasks.start()
         except BaseException as exc:
             self.lock_connection.__exit__(type(exc), exc, exc.__traceback__)
@@ -291,6 +305,18 @@ def purge_user_account(
         db.execute("DELETE FROM astronomy_catalog.members WHERE user_id=%s", (user_id,))
     if _table_exists(db, "astronomy_catalog.tasks"):
         db.execute("DELETE FROM astronomy_catalog.tasks WHERE owner=%s", (user_id,))
+    from astroagent.domains import all_domains
+
+    for domain in all_domains():
+        if domain.db_schema != "astronomy_catalog" and _table_exists(
+            db, f"{domain.db_schema}.members"
+        ):
+            db.execute(
+                sql.SQL("DELETE FROM {}.members WHERE user_id=%s").format(
+                    sql.Identifier(domain.db_schema)
+                ),
+                (user_id,),
+            )
     if _table_exists(db, "public.mcp_external_servers"):
         db.execute(
             "UPDATE public.mcp_external_servers SET updated_by=NULL WHERE updated_by=%s", (user_id,)

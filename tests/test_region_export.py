@@ -69,9 +69,13 @@ def env(monkeypatch):
     monkeypatch.setattr(catalog_service, "require_permission", require_permission)
     monkeypatch.setattr(catalog_service, "read_selection", read_selection)
     monkeypatch.setattr(
-        catalog_service, "result_table", lambda detail, result: SimpleNamespace(key=detail.entry.key)
+        catalog_service,
+        "result_table",
+        lambda detail, result: SimpleNamespace(key=detail.entry.key),
     )
-    monkeypatch.setattr(catalog_service, "provenance", lambda detail, result: {"key": detail.entry.key})
+    monkeypatch.setattr(
+        catalog_service, "provenance", lambda detail, result: {"key": detail.entry.key}
+    )
     monkeypatch.setattr(catalog_service, "export_bundle", export_bundle)
     return SimpleNamespace(calls=calls, denied=denied)
 
@@ -131,8 +135,9 @@ def test_schema_rejects_bad_column_lists(columns):
 def test_schema_limits_catalog_count():
     with pytest.raises(ValidationError):
         make_request()
+    assert len(make_request(*[(uuid4(), 1, None) for _ in range(10)]).catalogs) == 10
     with pytest.raises(ValidationError):
-        make_request(*[(uuid4(), 1, None)] * 5)
+        make_request(*[(uuid4(), 1, None) for _ in range(11)])
 
 
 def test_schema_defaults_to_all_columns_and_ecsv():

@@ -8,8 +8,12 @@ import re
 import numpy as np
 from scipy.spatial import cKDTree
 
-from astroagent.catalog_schemas import MAX_CATALOG_ROWS, CatalogPlotResult, CatalogRows
-from astroagent.catalog_schemas import CatalogColumnFilter
+from astroagent.catalog_schemas import (
+    MAX_CATALOG_ROWS,
+    CatalogColumnFilter,
+    CatalogPlotResult,
+    CatalogRows,
+)
 from astroagent.catalog_service import read_selection
 from astroagent.errors import ServiceError
 from astroagent.table_schemas import TableColumnMeta
@@ -185,6 +189,7 @@ def match_positions(db, detail, options, *, export=False):
             if spec.text_contains and spec.text_contains.lower() not in str(raw).lower():
                 return False
         return True
+
     rows = []
     for index, candidates in enumerate(candidate_lists):
         identifier, ra, dec = positions[index]

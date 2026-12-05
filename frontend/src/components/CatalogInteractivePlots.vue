@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { catalogsApi } from '../api/catalogs'
-import type { CatalogDetail, CatalogQuery } from '../api/catalogs'
+import type { CatalogColumn, CatalogDetail, CatalogPlotData, CatalogQuery } from '../api/catalogs'
 import { activeDomain } from '../domains'
 import UiSelect from './UiSelect.vue'
 
@@ -56,6 +56,11 @@ const AXN: Record<string, string[]> = {
 const FRAMES = [{ value: 'galactic', label: '银道坐标' }, { value: 'icrs', label: '赤道 ICRS' }, { value: 'ecliptic', label: '黄道坐标' }]
 const PROJ = [{ value: 'aitoff', label: 'Aitoff' }, { value: 'mollweide', label: 'Mollweide' }, { value: 'hammer', label: 'Hammer' }, { value: 'cartesian', label: '直角（经纬度）' }]
 const ORIGINS = [{ value: 'sun', label: '日心' }, { value: 'galaxy', label: '银心' }]
+const MAX_POINT_OPTIONS = [
+  { value: 5000, label: '5,000 点' },
+  { value: 20000, label: '20,000 点' },
+  { value: 50000, label: '50,000 点' },
+] as const
 const STAT_KEYS = ['count', 'missing_rate', 'mean', 'std', 'min', 'p05', 'p25', 'median', 'p75', 'p95', 'max']
 const VIR = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]]
 const CAT = ['#2f7d6d', '#d1495b', '#edae49', '#00798c', '#7b5ea7', '#8d6a3f', '#3d5a80', '#e07a5f', '#6a994e', '#bc4749']
@@ -70,39 +75,42 @@ const f = reactive({
   logX: false, logY: false, logZ: false, bins: 40, cumulative: false, normalize: false, maxPoints: 50000,
 })
 const picked = ref<string[]>([])
-const res = ref<any>(null)
+const res = ref<CatalogPlotData | null>(null)
 const busy = ref(false)
 const constraintText = ref('')
 const selMask = ref<Uint8Array | null>(null)
 const view = reactive({ yaw: -0.7, pitch: 0.4, zoom: 1 })
 const canvas = ref<HTMLCanvasElement | null>(null)
 const wrap = ref<HTMLDivElement | null>(null)
-let lastReq: any = {}
+let lastReq: Record<string, unknown> = {}
 let SX = new Float32Array(0)
 let SY = new Float32Array(0)
-let drag: any = null
+type Drag = { mode: 'box' | 'rotate'; x0: number; y0: number; x1: number; y1: number; yaw: number; pitch: number }
+type ColorBar = [min: number, max: number, label: string]
+type Axis = [label: string | undefined, min: number, max: number]
+let drag: Drag | null = null
 let frameReq = 0
 let ro: ResizeObserver | null = null
 
-const cols = computed<any[]>(() => (props.detail?.data?.columns ?? []).filter((c: any) => c && c.name))
-function isNum(c: any) { return ['number', 'integer', 'float', 'int'].includes(String(c?.kind ?? '').toLowerCase()) }
-function opt(c: any) { return { value: c.name, label: c.unit ? `${c.name} (${c.unit})` : c.name } }
+const cols = computed(() => (props.detail.data.columns ?? []).filter(column => column.name))
+function isNum(c: CatalogColumn) { return ['number', 'integer', 'float', 'int'].includes(String(c?.kind ?? '').toLowerCase()) }
+function opt(c: CatalogColumn) { return { value: c.name, label: c.unit ? `${c.name} (${c.unit})` : c.name } }
 const axisOpts = computed(() => [{ value: '', label: ['cmd', 'variable'].includes(f.kind) ? '（自动识别）' : '（不选）' }, ...cols.value.filter(isNum).map(opt)])
 const numOpts = computed(() => [{ value: '', label: '（不选）' }, ...cols.value.filter(isNum).map(opt)])
-const txtOpts = computed(() => [{ value: '', label: f.kind === 'variable' ? '（自动识别）' : '（不选）' }, ...cols.value.filter((c: any) => !isNum(c)).map(opt)])
+const txtOpts = computed(() => [{ value: '', label: f.kind === 'variable' ? '（自动识别）' : '（不选）' }, ...cols.value.filter(c => !isNum(c)).map(opt)])
 const has = (k: string) => (SHOW[f.kind] ?? []).includes(k)
 const dimOk = computed(() => DIMS.has(f.kind))
 const use3d = computed(() => dimOk.value && f.dim === '3d')
 const absLabel = computed(() => (f.kind === 'kinematics' ? '换算为切向速度 km/s（需要视差）' : '使用绝对星等（由视差计算）'))
 const is3d = computed(() => !!res.value && res.value.dim === '3d' && !!res.value.z && !res.value.grid && !res.value.hist)
 const selCount = computed(() => { const m = selMask.value; let n = 0; if (m) for (let i = 0; i < m.length; i++) n += m[i]; return n })
-const catVals = computed<any[]>(() => res.value?.categories?.values ?? [])
-const catColor = computed(() => { const m: Record<string, string> = {}; catVals.value.forEach((v: any, k: number) => { m[v[0]] = CAT[k % CAT.length] }); return m })
+const catVals = computed(() => res.value?.categories?.values ?? [])
+const catColor = computed(() => { const m: Record<string, string> = {}; catVals.value.forEach((v, k) => { m[v[0]] = CAT[k % CAT.length] }); return m })
 
 function n(v: unknown) { const t = String(v ?? '').trim(); if (!t) return null; const x = Number(t); return Number.isFinite(x) ? x : null }
 function payload() {
   const dim = DIMS.has(f.kind) ? f.dim : '2d'
-  const p: any = { kind: f.kind, dim, selection: { ...(props.selection ?? {}) }, max_points: f.maxPoints }
+  const p: Record<string, unknown> = { kind: f.kind, dim, selection: { ...(props.selection ?? {}) }, max_points: f.maxPoints }
   const put = (k: string, v: unknown) => { if (v !== null && v !== undefined && v !== '') p[k] = v }
   if (has('x')) put('x', f.x)
   if (has('y')) put('y', f.y)
@@ -149,7 +157,7 @@ function cmap(t: number) {
   const u = clamp(Number.isFinite(t) ? t : 0, 0, 1) * 4, i = Math.min(3, Math.floor(u)), w = u - i, a = VIR[i], b = VIR[i + 1]
   return `rgb(${Math.round(a[0] + (b[0] - a[0]) * w)},${Math.round(a[1] + (b[1] - a[1]) * w)},${Math.round(a[2] + (b[2] - a[2]) * w)})`
 }
-function range(a: any[] | null, pad = true): number[] {
+function range(a: (number | null)[] | null, pad = true): number[] {
   let lo = Infinity, hi = -Infinity
   for (const v of a ?? []) if (v !== null && v !== undefined && Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v }
   if (!Number.isFinite(lo)) { lo = 0; hi = 1 }
@@ -163,19 +171,29 @@ function ticks(lo: number, hi: number, k = 5) {
   for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9 && out.length < 20; v += step) out.push(Number(v.toFixed(10)))
   return out
 }
-function fmt(v: any) {
+function fmt(v: unknown) {
   const x = Number(v); if (!Number.isFinite(x)) return ''
   return Math.abs(x) >= 1e5 || (Math.abs(x) < 1e-3 && x !== 0) ? x.toExponential(1) : String(Number(x.toPrecision(4)))
 }
 function seg(g: CanvasRenderingContext2D, a: number[], b: number[]) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke() }
-function styler(r: any) {
-  const cnt = r.x.length
+function styler(r: CatalogPlotData) {
+  const cnt = r.x?.length ?? 0
   let col: (i: number) => string = () => PT
-  let bar: any[] | null = null
-  if (r.c) { const [lo, hi] = range(r.c, false); col = i => (r.c[i] === null ? '#b9bdbd' : cmap((r.c[i] - lo) / (hi - lo))); bar = [lo, hi, r.labels?.c ?? ''] }
-  else if (r.cat) { const m = catColor.value; col = i => m[r.cat[i]] ?? '#999' }
+  let bar: ColorBar | null = null
+  const colors = r.c, categories = r.cat, sizes = r.s
+  if (colors) {
+    const [lo, hi] = range(colors, false)
+    col = i => { const value = colors[i]; return value == null ? '#b9bdbd' : cmap((value - lo) / (hi - lo)) }
+    bar = [lo, hi, r.labels.c ?? '']
+  } else if (categories) {
+    const palette = catColor.value
+    col = i => palette[categories[i]] ?? '#999'
+  }
   let size: (i: number) => number = () => (cnt > 20000 ? 1.5 : cnt > 3000 ? 2 : 3)
-  if (r.s) { const [lo, hi] = range(r.s, false); size = i => (r.s[i] === null ? 1.5 : 1.5 + 4.5 * (r.s[i] - lo) / (hi - lo)) }
+  if (sizes) {
+    const [lo, hi] = range(sizes, false)
+    size = i => { const value = sizes[i]; return value == null ? 1.5 : 1.5 + 4.5 * (value - lo) / (hi - lo) }
+  }
   return { col, size, bar }
 }
 function frame2d(W: number, H: number, rx: number[], ry: number[], invX: boolean, invY: boolean, bar: boolean, outline: boolean) {
@@ -183,7 +201,7 @@ function frame2d(W: number, H: number, rx: number[], ry: number[], invX: boolean
   const pw = W - M.l - M.r, ph = H - M.t - M.b
   if (outline) {
     const s = Math.min(pw / 5.8, ph / 2.9), ox = M.l + pw / 2, oy = M.t + ph / 2
-    return { M, pw, ph, rx: null as any, ry: null as any, X: (v: number) => ox + v * s, Y: (v: number) => oy - v * s }
+    return { M, pw, ph, rx, ry, X: (v: number) => ox + v * s, Y: (v: number) => oy - v * s }
   }
   return {
     M, pw, ph, rx, ry,
@@ -191,10 +209,10 @@ function frame2d(W: number, H: number, rx: number[], ry: number[], invX: boolean
     Y: (v: number) => M.t + (invY ? v - ry[0] : ry[1] - v) / (ry[1] - ry[0]) * ph,
   }
 }
-function axes2d(g: CanvasRenderingContext2D, fr: any, lx: string, ly: string, outline: any[] | null) {
+function axes2d(g: CanvasRenderingContext2D, fr: ReturnType<typeof frame2d>, lx: string, ly: string, outline: number[][] | null) {
   g.strokeStyle = AX; g.fillStyle = TX; g.lineWidth = 1
   if (outline) {
-    g.beginPath(); outline.forEach((q: any, k: number) => { const x = fr.X(q[0]), y = fr.Y(q[1]); k ? g.lineTo(x, y) : g.moveTo(x, y) }); g.closePath(); g.stroke()
+    g.beginPath(); outline.forEach((q, k) => { const x = fr.X(q[0]), y = fr.Y(q[1]); if (k) g.lineTo(x, y); else g.moveTo(x, y) }); g.closePath(); g.stroke()
     g.strokeStyle = 'rgba(120,135,135,0.35)'
     seg(g, [fr.X(-2.83), fr.Y(0)], [fr.X(2.83), fr.Y(0)]); seg(g, [fr.X(0), fr.Y(-1.42)], [fr.X(0), fr.Y(1.42)])
     g.textAlign = 'center'; g.textBaseline = 'top'
@@ -211,7 +229,7 @@ function axes2d(g: CanvasRenderingContext2D, fr: any, lx: string, ly: string, ou
   for (const v of ticks(Math.min(fr.ry[0], fr.ry[1]), Math.max(fr.ry[0], fr.ry[1]))) { const y = fr.Y(v); seg(g, [M.l - 4, y], [M.l, y]); g.fillText(fmt(v), M.l - 6, y) }
   g.save(); g.translate(14, M.t + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(ly, 0, 0); g.restore()
 }
-function colorBar(g: CanvasRenderingContext2D, W: number, H: number, bar: any[]) {
+function colorBar(g: CanvasRenderingContext2D, W: number, H: number, bar: ColorBar) {
   const x = W - 62, top = 22, h = H - 90
   for (let i = 0; i < h; i++) { g.fillStyle = cmap(1 - i / h); g.fillRect(x, top + i, 12, 1) }
   g.fillStyle = TX; g.textAlign = 'left'; g.textBaseline = 'middle'
@@ -233,13 +251,13 @@ function projector(W: number, H: number, bar: boolean) {
     return [cx + x1 * sc, cy - (z * cp - y1 * sp) * sc, y1 * cp + z * sp]
   }
 }
-function axis3(g: CanvasRenderingContext2D, a: number[], b: number[], spec: any[]) {
+function axis3(g: CanvasRenderingContext2D, a: number[], b: number[], spec: Axis) {
   seg(g, a, b)
   g.fillStyle = TX; g.textAlign = 'center'; g.textBaseline = 'middle'
   g.fillText(fmt(spec[1]), a[0], a[1] + 12); g.fillText(fmt(spec[2]), b[0], b[1] + 12)
   g.font = 'bold 12px sans-serif'; g.fillText(String(spec[0] ?? ''), (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 14); g.font = '12px sans-serif'
 }
-function cube(g: CanvasRenderingContext2D, P: any, ax: any[], ay: any[], az: any[]) {
+function cube(g: CanvasRenderingContext2D, P: ReturnType<typeof projector>, ax: Axis, ay: Axis, az: Axis) {
   g.strokeStyle = 'rgba(120,135,135,0.3)'; g.lineWidth = 1
   for (const a of [-1, 1]) for (const b of [-1, 1]) { seg(g, P(-1, a, b), P(1, a, b)); seg(g, P(a, -1, b), P(a, 1, b)); seg(g, P(a, b, -1), P(a, b, 1)) }
   g.strokeStyle = AX; g.lineWidth = 1.5
@@ -248,11 +266,11 @@ function cube(g: CanvasRenderingContext2D, P: any, ax: any[], ay: any[], az: any
   axis3(g, P(-1, -1, -1), P(-1, -1, 1), az)
   g.lineWidth = 1
 }
-function graticule(g: CanvasRenderingContext2D, P: any, label: string) {
+function graticule(g: CanvasRenderingContext2D, P: ReturnType<typeof projector>, label: string) {
   const sph = (l: number, b: number) => { const L = l * Math.PI / 180, B = b * Math.PI / 180; return [Math.cos(B) * Math.cos(L), Math.cos(B) * Math.sin(L), Math.sin(B)] }
   const ring = (pts: number[][], strong: boolean) => {
     g.strokeStyle = strong ? 'rgba(80,100,100,0.6)' : 'rgba(90,110,110,0.22)'
-    g.beginPath(); pts.forEach((q, k) => { const p = P(q[0], q[1], q[2]); k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]) }); g.stroke()
+    g.beginPath(); pts.forEach((q, k) => { const p = P(q[0], q[1], q[2]); if (k) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]) }); g.stroke()
   }
   for (const b of [-60, -30, 0, 30, 60]) ring(Array.from({ length: 61 }, (_, k) => sph(k * 6, b)), b === 0)
   for (let l = 0; l < 360; l += 30) ring(Array.from({ length: 31 }, (_, k) => sph(l, -90 + k * 6)), l === 0)
@@ -264,7 +282,8 @@ function graticule(g: CanvasRenderingContext2D, P: any, label: string) {
 }
 
 // ---------- 各类图 ----------
-function drawPoints2d(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
+function drawPoints2d(g: CanvasRenderingContext2D, W: number, H: number, r: CatalogPlotData) {
+  if (!r.x || !r.y) return
   const st = styler(r)
   const fr = frame2d(W, H, range(r.x), range(r.y), !!r.invert_x, !!r.invert_y, !!st.bar, !!r.outline)
   axes2d(g, fr, r.labels?.x ?? '', r.labels?.y ?? '', r.outline)
@@ -283,7 +302,8 @@ function drawPoints2d(g: CanvasRenderingContext2D, W: number, H: number, r: any)
   highlight(g)
   if (st.bar) colorBar(g, W, H, st.bar)
 }
-function drawPoints3d(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
+function drawPoints3d(g: CanvasRenderingContext2D, W: number, H: number, r: CatalogPlotData) {
+  if (!r.x || !r.y || !r.z) return
   const st = styler(r)
   const sky = r.kind === 'sky', cmd = r.kind === 'cmd'
   let rx = range(r.x), ry = range(r.y), rz = range(r.z)
@@ -311,9 +331,11 @@ function drawPoints3d(g: CanvasRenderingContext2D, W: number, H: number, r: any)
   highlight(g)
   if (st.bar) colorBar(g, W, H, st.bar)
 }
-function gridMax(C: any[][]) { let m = 0; for (const row of C) for (const v of row) if (v > m) m = v; return m }
-function drawHeat(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
-  const G = r.grid, xe = G.x_edges, ye = G.y_edges, C = G.counts, mx = gridMax(C)
+function gridMax(C: number[][]) { let m = 0; for (const row of C) for (const v of row) if (v > m) m = v; return m }
+function drawHeat(g: CanvasRenderingContext2D, W: number, H: number, r: CatalogPlotData) {
+  const G = r.grid
+  if (!G) return
+  const xe = G.x_edges, ye = G.y_edges, C = G.counts, mx = gridMax(C)
   const fr = frame2d(W, H, [xe[0], xe[xe.length - 1]], [ye[0], ye[ye.length - 1]], !!r.invert_x, !!r.invert_y, true, !!r.outline)
   for (let i = 0; i < C.length; i++) for (let j = 0; j < C[i].length; j++) {
     const v = C[i][j]; if (!v || !mx) continue
@@ -325,14 +347,16 @@ function drawHeat(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
   colorBar(g, W, H, [0, mx, lastReq.normalize ? '比例(对数色阶)' : '计数(对数色阶)'])
   SX = new Float32Array(0); SY = new Float32Array(0)
 }
-function drawSurface(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
-  const G = r.grid, xe = G.x_edges, ye = G.y_edges, C = G.counts, nx = C.length, ny = C[0]?.length ?? 0, mx = gridMax(C)
+function drawSurface(g: CanvasRenderingContext2D, W: number, H: number, r: CatalogPlotData) {
+  const G = r.grid
+  if (!G) return
+  const xe = G.x_edges, ye = G.y_edges, C = G.counts, nx = C.length, ny = C[0]?.length ?? 0, mx = gridMax(C)
   const P = projector(W, H, true)
   cube(g, P, [r.labels?.x, xe[0], xe[nx]], [r.labels?.y, ye[0], ye[ny]], [lastReq.normalize ? '比例' : '计数', 0, mx])
   if (nx < 2 || ny < 2 || !mx) { SX = new Float32Array(0); SY = new Float32Array(0); return }
   const t = (v: number) => Math.log1p((v || 0) / mx * 100) / Math.log1p(100)
   const cx = (i: number) => -1 + (2 * i + 1) / nx, cy = (j: number) => -1 + (2 * j + 1) / ny
-  const quads: any[] = []
+  const quads: { pts: number[][]; d: number; c: number }[] = []
   for (let i = 0; i < nx - 1; i++) for (let j = 0; j < ny - 1; j++) {
     const h = [t(C[i][j]), t(C[i + 1][j]), t(C[i + 1][j + 1]), t(C[i][j + 1])]
     const pts = [P(cx(i), cy(j), h[0] * 2 - 1), P(cx(i + 1), cy(j), h[1] * 2 - 1), P(cx(i + 1), cy(j + 1), h[2] * 2 - 1), P(cx(i), cy(j + 1), h[3] * 2 - 1)]
@@ -348,9 +372,10 @@ function drawSurface(g: CanvasRenderingContext2D, W: number, H: number, r: any) 
   colorBar(g, W, H, [0, mx, '计数(对数色阶)'])
   SX = new Float32Array(0); SY = new Float32Array(0)
 }
-function drawHist(g: CanvasRenderingContext2D, W: number, H: number, r: any) {
+function drawHist(g: CanvasRenderingContext2D, W: number, H: number, r: CatalogPlotData) {
+  if (!r.hist) return
   const e = r.hist.edges, c = r.hist.counts
-  let mx = 1e-12; for (const v of c) if ((v ?? 0) > mx) mx = v
+  let mx = 1e-12; for (const v of c) if (v !== null && v > mx) mx = v
   const fr = frame2d(W, H, [e[0], e[e.length - 1]], [0, mx * 1.05], false, false, false, false)
   g.fillStyle = 'rgba(47,125,109,0.75)'
   for (let i = 0; i < c.length; i++) {
@@ -414,7 +439,7 @@ function resetView() { view.yaw = -0.7; view.pitch = 0.4; view.zoom = 1; request
 
 // ---------- 框选结果与导出 ----------
 function rawAxes() {
-  const r = res.value, q = lastReq, o: Record<string, any> = {}
+  const r = res.value, q = lastReq, o: Partial<Record<'x' | 'y' | 'z', { col: string | null; pow10?: boolean }>> = {}
   if (!r) return o
   if (r.kind === 'scatter') { if (!q.log_x) o.x = { col: r.axes.x }; if (!q.log_y) o.y = { col: r.axes.y }; if (r.z && !q.log_z) o.z = { col: r.axes.z } }
   if (r.kind === 'cmd') { if (!q.color_minus) o.x = { col: r.axes.x }; if (!q.absolute && !q.extinction) o.y = { col: r.axes.y }; if (r.z) o.z = { col: r.axes.z } }
@@ -425,11 +450,12 @@ function selToConstraints() {
   const r = res.value, m = selMask.value
   if (!r || !m) return
   const map = rawAxes(), lines: string[] = []
-  for (const key of ['x', 'y', 'z']) {
+  for (const key of ['x', 'y', 'z'] as const) {
     const spec = map[key]
-    if (!spec || !spec.col || !r[key]) continue
+    const values = r[key]
+    if (!spec?.col || !values) continue
     let lo = Infinity, hi = -Infinity
-    for (let i = 0; i < m.length; i++) if (m[i]) { const v = r[key][i]; if (v !== null && v < lo) lo = v; if (v !== null && v > hi) hi = v }
+    for (let i = 0; i < m.length; i++) if (m[i]) { const v = values[i]; if (v !== undefined && v < lo) lo = v; if (v !== undefined && v > hi) hi = v }
     if (!Number.isFinite(lo)) continue
     if (spec.pow10) { lo = Math.pow(10, lo); hi = Math.pow(10, hi) }
     lines.push(`${spec.col}: ${Number(lo.toPrecision(7))}..${Number(hi.toPrecision(7))}`)
@@ -445,33 +471,34 @@ function exportCsv(onlySel = false) {
   const lines: string[] = []
   if (r.hist) {
     lines.push('bin_low,bin_high,count')
-    r.hist.counts.forEach((c: any, i: number) => lines.push(`${r.hist.edges[i]},${r.hist.edges[i + 1]},${c ?? ''}`))
+    const { counts, edges } = r.hist
+    counts.forEach((c, i) => lines.push(`${edges[i]},${edges[i + 1]},${c ?? ''}`))
   } else if (r.grid) {
     const G = r.grid
     lines.push('x_low,x_high,y_low,y_high,count')
-    G.counts.forEach((row: any[], i: number) => row.forEach((c: any, j: number) => lines.push(`${G.x_edges[i]},${G.x_edges[i + 1]},${G.y_edges[j]},${G.y_edges[j + 1]},${c ?? ''}`)))
+    G.counts.forEach((row, i) => row.forEach((c, j) => lines.push(`${G.x_edges[i]},${G.x_edges[i + 1]},${G.y_edges[j]},${G.y_edges[j + 1]},${c ?? ''}`)))
   } else if (r.x) {
-    const keys = ['x', 'y', 'z', 'c', 's', 'cat'].filter(k => Array.isArray(r[k]))
+    const keys = (['x', 'y', 'z', 'c', 's', 'cat'] as const).filter(k => Array.isArray(r[k]))
     lines.push(keys.map(k => JSON.stringify(r.labels?.[k] || k)).join(','))
     const m = selMask.value
     for (let i = 0; i < r.x.length; i++) {
       if (onlySel && !(m && m[i])) continue
-      lines.push(keys.map(k => { const v = r[k][i]; return v === null || v === undefined ? '' : k === 'cat' ? JSON.stringify(String(v)) : String(v) }).join(','))
+      lines.push(keys.map(k => { const v = r[k]?.[i]; return v === null || v === undefined ? '' : k === 'cat' ? JSON.stringify(String(v)) : String(v) }).join(','))
     }
   } else return
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }))
   download(`${props.detail?.entry?.key ?? 'catalog'}-${r.kind}${onlySel ? '-selected' : ''}.csv`, url)
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
-function showStat(v: any, k: string) {
+function showStat(v: number | null | undefined, k: string) {
   if (v === null || v === undefined) return '—'
   return k === 'missing_rate' ? (v * 100).toFixed(1) + '%' : k === 'count' ? String(v) : fmt(v)
 }
-function corrBg(v: any) { return v === null ? '' : `background: rgba(${v > 0 ? '47,125,109' : '209,73,91'},${Math.abs(v) * 0.45})` }
+function corrBg(v: number | null) { return v === null ? '' : `background: rgba(${v > 0 ? '47,125,109' : '209,73,91'},${Math.abs(v) * 0.45})` }
 
 watch(() => f.kind, k => {
   picked.value = []; selMask.value = null; constraintText.value = ''
-  const nums = cols.value.filter(isNum).map((c: any) => c.name)
+  const nums = cols.value.filter(isNum).map(c => c.name)
   if (k === 'cmd' || k === 'variable') { f.x = ''; f.y = ''; f.z = '' }
   if ((k === 'scatter' || k === 'density') && !f.x) f.x = nums[0] ?? ''
   if ((k === 'scatter' || k === 'density') && !f.y) f.y = nums[1] ?? ''
@@ -494,114 +521,144 @@ onBeforeUnmount(() => {
 <template>
   <div class="p3">
     <aside class="p3-side">
-      <label class="p3-f">图表类型<UiSelect v-model="f.kind" :options="plotKinds" aria-label="图表类型" /></label>
-      <p class="p3-hint">{{ HINT[f.kind] }}</p>
-      <div v-if="dimOk" class="p3-seg">
-        <button type="button" class="sql-wb-page-btn" :class="{ on: f.dim === '3d' }" @click="f.dim = '3d'">三维</button>
-        <button type="button" class="sql-wb-page-btn" :class="{ on: f.dim === '2d' }" @click="f.dim = '2d'">二维</button>
-      </div>
-
-      <div v-if="has('frame') || has('origin')" class="p3-group">
-        <h4>坐标</h4>
-        <label v-if="has('frame')" class="p3-f">坐标系<UiSelect v-model="f.frame" :options="FRAMES" aria-label="坐标系" /></label>
-        <label v-if="has('projection') && !use3d" class="p3-f">投影<UiSelect v-model="f.projection" :options="PROJ" aria-label="投影" /></label>
-        <label v-if="has('skyDensity') && !use3d" class="p3-chk"><input v-model="f.skyDensity" type="checkbox" />改为密度图</label>
-        <label v-if="has('origin')" class="p3-f">原点<UiSelect v-model="f.origin" :options="ORIGINS" aria-label="原点" /></label>
-      </div>
-
-      <div v-if="has('x') || has('y') || has('z')" class="p3-group">
-        <h4>坐标轴</h4>
-        <label v-if="has('x')" class="p3-f">{{ AXN[f.kind]?.[0] }}<UiSelect v-model="f.x" :options="axisOpts" aria-label="X" /></label>
-        <label v-if="has('colorMinus')" class="p3-f">减去（颜色 = X − 此列，可不选）<UiSelect v-model="f.colorMinus" :options="numOpts" aria-label="颜色相减" /></label>
-        <label v-if="has('y')" class="p3-f">{{ AXN[f.kind]?.[1] }}<UiSelect v-model="f.y" :options="axisOpts" aria-label="Y" /></label>
-        <label v-if="has('z') && (use3d || f.kind === 'stats')" class="p3-f">{{ AXN[f.kind]?.[2] }}<UiSelect v-model="f.z" :options="axisOpts" aria-label="Z" /></label>
-        <label v-if="has('extinction')" class="p3-f">消光改正列（从星等中减去）<UiSelect v-model="f.extinction" :options="numOpts" aria-label="消光" /></label>
-        <div v-if="has('log')" class="p3-row">
-          <label class="p3-chk"><input v-model="f.logX" type="checkbox" />X 取对数</label>
-          <label v-if="f.kind !== 'hist'" class="p3-chk"><input v-model="f.logY" type="checkbox" />Y 取对数</label>
-          <label v-if="use3d && f.kind === 'scatter'" class="p3-chk"><input v-model="f.logZ" type="checkbox" />Z 取对数</label>
-        </div>
-      </div>
-
-      <div v-if="has('color') || has('size')" class="p3-group">
-        <h4>颜色与大小</h4>
-        <label v-if="has('color')" class="p3-f">按列着色<UiSelect v-model="f.color" :options="numOpts" aria-label="着色" /></label>
-        <label v-if="has('size')" class="p3-f">按列定点大小<UiSelect v-model="f.size" :options="numOpts" aria-label="点大小" /></label>
-        <label v-if="has('keep') && f.color" class="p3-chk"><input v-model="f.keepMissing" type="checkbox" />着色列缺失时保留（灰色）</label>
-      </div>
-
-      <div v-if="has('absolute') || has('plx') || has('requireRv') || has('absB')" class="p3-group">
-        <h4>天体物理条件</h4>
-        <label v-if="has('absolute')" class="p3-chk"><input v-model="f.absolute" type="checkbox" />{{ absLabel }}</label>
-        <label v-if="has('requireRv')" class="p3-chk"><input v-model="f.requireRv" type="checkbox" />必须有视向速度</label>
-        <div v-if="has('plx')" class="p3-grid">
-          <label class="p3-f">视差零点 (mas)<input v-model="f.plxZp" /></label>
-          <label class="p3-f">视差信噪比 ≥<input v-model="f.plxSnrMin" placeholder="如 5" /></label>
-          <label class="p3-f">最大距离 (pc)<input v-model="f.maxDist" placeholder="不限" /></label>
-        </div>
-        <label v-if="has('absB')" class="p3-f">银纬 |b| ≥ (°)<input v-model="f.absBMin" placeholder="不限，如 20 可排除银盘" /></label>
-      </div>
-
-      <div v-if="has('relErr') || has('clip') || has('bins')" class="p3-group">
-        <h4>质量与统计</h4>
-        <div class="p3-grid">
-          <label v-if="has('relErr')" class="p3-f">相对误差 ≤ (%)<input v-model="f.relErr" placeholder="不限" /></label>
-          <label v-if="has('clip')" class="p3-f">离群剔除 (倍 σ)<input v-model="f.clip" placeholder="不剔除，如 3" /></label>
-          <label v-if="has('bins')" class="p3-f">分箱数<input v-model.number="f.bins" type="number" min="5" max="200" /></label>
-        </div>
-        <div class="p3-row">
-          <label v-if="has('cumul')" class="p3-chk"><input v-model="f.cumulative" type="checkbox" />累积</label>
-          <label v-if="has('cumul') || has('norm')" class="p3-chk"><input v-model="f.normalize" type="checkbox" />归一化</label>
-        </div>
-      </div>
-
-      <div v-if="has('category')" class="p3-group">
-        <h4>分类筛选</h4>
-        <label class="p3-f">分类列<UiSelect v-model="f.category" :options="txtOpts" aria-label="分类列" /></label>
-        <template v-if="catVals.length">
-          <p class="p3-hint">勾选后点「开始绘图」生效；都不勾选表示全部。</p>
-          <div class="p3-cats">
-            <label v-for="v in catVals" :key="v[0]" class="p3-chk">
-              <input v-model="picked" type="checkbox" :value="v[0]" />
-              <span class="p3-dot" :style="{ background: catColor[v[0]] }" />{{ v[0] }}（{{ v[1] }}）
-            </label>
+      <div class="p3-side-scroll">
+        <div class="p3-group p3-group-primary">
+          <label class="p3-f">图表类型<UiSelect v-model="f.kind" :options="plotKinds" aria-label="图表类型" /></label>
+          <p class="p3-hint">{{ HINT[f.kind] }}</p>
+          <div v-if="dimOk" class="ui-segmented p3-seg" role="group" aria-label="绘图维度">
+            <button type="button" :aria-pressed="f.dim === '3d'" @click="f.dim = '3d'">三维 3D</button>
+            <button type="button" :aria-pressed="f.dim === '2d'" @click="f.dim = '2d'">二维 2D</button>
           </div>
-        </template>
+        </div>
+
+        <div v-if="has('frame') || has('origin')" class="p3-group">
+          <h4>坐标设置</h4>
+          <label v-if="has('frame')" class="p3-f">坐标系<UiSelect v-model="f.frame" :options="FRAMES" aria-label="坐标系" /></label>
+          <label v-if="has('projection') && !use3d" class="p3-f">投影<UiSelect v-model="f.projection" :options="PROJ" aria-label="投影" /></label>
+          <label v-if="has('skyDensity') && !use3d" class="p3-chk"><input v-model="f.skyDensity" type="checkbox" /><span>改为密度图</span></label>
+          <label v-if="has('origin')" class="p3-f">原点<UiSelect v-model="f.origin" :options="ORIGINS" aria-label="原点" /></label>
+        </div>
+
+        <div v-if="has('x') || has('y') || has('z')" class="p3-group">
+          <h4>坐标轴</h4>
+          <label v-if="has('x')" class="p3-f">{{ AXN[f.kind]?.[0] }}<UiSelect v-model="f.x" :options="axisOpts" aria-label="X" /></label>
+          <label v-if="has('colorMinus')" class="p3-f">减去（颜色 = X − 此列，可不选）<UiSelect v-model="f.colorMinus" :options="numOpts" aria-label="颜色相减" /></label>
+          <label v-if="has('y')" class="p3-f">{{ AXN[f.kind]?.[1] }}<UiSelect v-model="f.y" :options="axisOpts" aria-label="Y" /></label>
+          <label v-if="has('z') && (use3d || f.kind === 'stats')" class="p3-f">{{ AXN[f.kind]?.[2] }}<UiSelect v-model="f.z" :options="axisOpts" aria-label="Z" /></label>
+          <label v-if="has('extinction')" class="p3-f">消光改正列（从星等中减去）<UiSelect v-model="f.extinction" :options="numOpts" aria-label="消光" /></label>
+          <div v-if="has('log')" class="p3-row">
+            <label class="p3-chk"><input v-model="f.logX" type="checkbox" /><span>X 取对数</span></label>
+            <label v-if="f.kind !== 'hist'" class="p3-chk"><input v-model="f.logY" type="checkbox" /><span>Y 取对数</span></label>
+            <label v-if="use3d && f.kind === 'scatter'" class="p3-chk"><input v-model="f.logZ" type="checkbox" /><span>Z 取对数</span></label>
+          </div>
+        </div>
+
+        <div v-if="has('color') || has('size')" class="p3-group">
+          <h4>颜色与大小</h4>
+          <label v-if="has('color')" class="p3-f">按列着色<UiSelect v-model="f.color" :options="numOpts" aria-label="着色" /></label>
+          <label v-if="has('size')" class="p3-f">按列定点大小<UiSelect v-model="f.size" :options="numOpts" aria-label="点大小" /></label>
+          <label v-if="has('keep') && f.color" class="p3-chk"><input v-model="f.keepMissing" type="checkbox" /><span>着色列缺失时保留（灰色）</span></label>
+        </div>
+
+        <div v-if="isAstronomy && (has('absolute') || has('plx') || has('requireRv') || has('absB'))" class="p3-group">
+          <h4>天体物理条件</h4>
+          <label v-if="has('absolute')" class="p3-chk"><input v-model="f.absolute" type="checkbox" /><span>{{ absLabel }}</span></label>
+          <label v-if="has('requireRv')" class="p3-chk"><input v-model="f.requireRv" type="checkbox" /><span>必须有视向速度</span></label>
+          <div v-if="has('plx')" class="p3-grid">
+            <label class="p3-f">视差零点 (mas)<input v-model="f.plxZp" /></label>
+            <label class="p3-f">视差信噪比 ≥<input v-model="f.plxSnrMin" placeholder="如 5" /></label>
+            <label class="p3-f">最大距离 (pc)<input v-model="f.maxDist" placeholder="不限" /></label>
+          </div>
+          <label v-if="has('absB')" class="p3-f">银纬 |b| ≥ (°)<input v-model="f.absBMin" placeholder="不限，如 20 可排除银盘" /></label>
+        </div>
+
+        <div v-if="has('relErr') || has('clip') || has('bins')" class="p3-group">
+          <h4>质量与统计</h4>
+          <div class="p3-grid">
+            <label v-if="has('relErr')" class="p3-f">相对误差 ≤ (%)<input v-model="f.relErr" placeholder="不限" /></label>
+            <label v-if="has('clip')" class="p3-f">离群剔除 (倍 σ)<input v-model="f.clip" placeholder="不剔除，如 3" /></label>
+            <label v-if="has('bins')" class="p3-f">分箱数<input v-model.number="f.bins" type="number" min="5" max="200" /></label>
+          </div>
+          <div class="p3-row">
+            <label v-if="has('cumul')" class="p3-chk"><input v-model="f.cumulative" type="checkbox" /><span>累积</span></label>
+            <label v-if="has('cumul') || has('norm')" class="p3-chk"><input v-model="f.normalize" type="checkbox" /><span>归一化</span></label>
+          </div>
+        </div>
+
+        <div v-if="has('category')" class="p3-group">
+          <h4>分类筛选</h4>
+          <label class="p3-f">分类列<UiSelect v-model="f.category" :options="txtOpts" aria-label="分类列" /></label>
+          <template v-if="catVals.length">
+            <p class="p3-hint">勾选后点「开始绘图」生效；都不勾选表示全部。</p>
+            <div class="p3-cats">
+              <label v-for="v in catVals" :key="v[0]" class="p3-chk">
+                <input v-model="picked" type="checkbox" :value="v[0]" />
+                <span class="p3-dot" :style="{ background: catColor[v[0]] }" /><span>{{ v[0] }}（{{ v[1] }}）</span>
+              </label>
+            </div>
+          </template>
+        </div>
+
+        <div class="p3-group">
+          <label class="p3-f">最多读取点数
+            <UiSelect v-model="f.maxPoints" :options="MAX_POINT_OPTIONS" aria-label="最多读取点数" />
+          </label>
+          <p class="p3-hint">样本沿用当前查询条件。</p>
+        </div>
       </div>
 
-      <label class="p3-f">最多读取点数
-        <select v-model.number="f.maxPoints"><option :value="5000">5000</option><option :value="20000">20000</option><option :value="50000">50000</option></select>
-      </label>
-      <p class="p3-hint">样本沿用当前查询条件（位置、逐列条件、快捷条件）。</p>
-      <button type="button" class="sql-wb-page-btn p3-go" :disabled="busy" @click="run">{{ busy ? '正在处理…' : f.kind === 'stats' ? '计算统计' : '开始绘图' }}</button>
+      <footer class="p3-side-footer">
+        <button type="button" class="button-primary p3-go" :disabled="busy" @click="run">
+          {{ busy ? '正在处理…' : f.kind === 'stats' ? '计算统计' : '开始绘图' }}
+        </button>
+      </footer>
     </aside>
 
     <section class="p3-main">
       <template v-if="res">
-        <p class="p3-hint">符合条件 {{ res.total_rows }} 行，读取 {{ res.read_rows }} 行，参与绘图 {{ res.plotted }} 行。</p>
+        <div class="p3-stage-head">
+          <div class="ui-pill-list">
+            <span class="ui-pill ui-pill-neutral">符合条件 {{ res.total_rows }} 行</span>
+            <span class="ui-pill ui-pill-neutral">读取 {{ res.read_rows }} 行</span>
+            <span class="ui-pill ui-pill-success">参与绘图 {{ res.plotted }} 行</span>
+          </div>
+          <div v-if="!res.stats" class="p3-stage-actions">
+            <button v-if="res.dim === '3d'" type="button" class="button-secondary catalog-mini-btn" @click="resetView">重置视角</button>
+            <template v-if="detail.entry.policy.allow_download">
+              <button type="button" class="button-secondary catalog-mini-btn" @click="exportPng">导出 PNG</button>
+              <button type="button" class="button-secondary catalog-mini-btn" @click="exportCsv(false)">导出 CSV</button>
+            </template>
+          </div>
+        </div>
         <p v-for="w in res.warnings" :key="w" class="p3-warn">{{ w }}</p>
       </template>
-      <p v-else class="p3-hint">在左侧选好图表类型和条件后，点「开始绘图」。</p>
+
+      <div v-else class="p3-empty-stage">
+        <svg class="p3-empty-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 19V5" />
+          <path d="M4 19h16" />
+          <circle cx="9" cy="14" r="1.5" />
+          <circle cx="13" cy="10" r="1.5" />
+          <circle cx="17" cy="7.5" r="1.5" />
+          <circle cx="16" cy="14.5" r="1.5" />
+        </svg>
+        <p class="ui-empty-inline">在左侧选好图表类型与参数后，点击左下角「开始绘图」生成交互式 2D / 3D 视图。</p>
+      </div>
 
       <div v-show="res && !res.stats" ref="wrap" class="p3-canvas">
         <canvas ref="canvas" @mousedown="onDown" @wheel.prevent="onWheel" @dblclick="clearSel" />
       </div>
       <div v-if="res && !res.stats" class="p3-bar">
         <span class="p3-hint">{{ is3d || (res.grid && res.dim === '3d') ? '拖动旋转 · 滚轮缩放 · Shift + 拖动框选 · 双击清除选择' : '拖动框选 · 双击清除选择' }}</span>
-        <button v-if="res.dim === '3d'" type="button" class="sql-wb-page-btn" @click="resetView">重置视角</button>
-        <template v-if="detail.entry.policy.allow_download">
-          <button type="button" class="sql-wb-page-btn" @click="exportPng">导出 PNG</button>
-          <button type="button" class="sql-wb-page-btn" @click="exportCsv(false)">导出 CSV</button>
-        </template>
       </div>
       <div v-if="res && res.cat && !res.c" class="p3-legend">
-        <span v-for="v in catVals" :key="v[0]"><span class="p3-dot" :style="{ background: catColor[v[0]] }" />{{ v[0] }}</span>
+        <span v-for="v in catVals" :key="v[0]" class="ui-pill ui-pill-neutral"><span class="p3-dot" :style="{ background: catColor[v[0]] }" />{{ v[0] }}</span>
       </div>
-      <div v-if="selCount" class="p3-bar">
-        <strong>已选 {{ selCount }} 个点</strong>
-        <button type="button" class="sql-wb-page-btn" @click="selToConstraints">复制为检索条件</button>
-        <button v-if="detail.entry.policy.allow_download" type="button" class="sql-wb-page-btn" @click="exportCsv(true)">导出选中 CSV</button>
-        <button type="button" class="sql-wb-page-btn" @click="clearSel">清除选择</button>
+      <div v-if="selCount" class="p3-bar p3-sel-bar">
+        <span class="ui-pill ui-pill-accent">已选 {{ selCount }} 个点</span>
+        <button type="button" class="button-secondary catalog-mini-btn" @click="selToConstraints">复制为检索条件</button>
+        <button v-if="detail.entry.policy.allow_download" type="button" class="button-secondary catalog-mini-btn" @click="exportCsv(true)">导出选中 CSV</button>
+        <button type="button" class="button-secondary catalog-mini-btn" @click="clearSel">清除选择</button>
       </div>
       <pre v-if="constraintText" class="p3-pre">{{ constraintText }}</pre>
 
@@ -637,30 +694,109 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.p3 { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-.p3-side { flex: 1 1 250px; max-width: 330px; display: flex; flex-direction: column; gap: 10px; max-height: 74vh; overflow: auto; padding-right: 4px; }
-.p3-main { flex: 3 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.p3-f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.p3 {
+  display: grid;
+  grid-template-columns: 312px minmax(0, 1fr);
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.p3-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 12px);
+  background: var(--surface-card, var(--paper));
+  overflow: hidden;
+}
+.p3-side-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.p3-side-footer {
+  flex: none;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+.p3-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 12px);
+  background: var(--surface-card, var(--paper));
+  overflow-y: auto;
+}
+.p3-stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.p3-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.p3-empty-stage {
+  flex: 1 1 auto;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 24px;
+}
+.p3-empty-icon {
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.65;
+}
+.p3-f { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 500; color: var(--muted); }
 .p3-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.p3-row, .p3-cats { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.p3-chk { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 6px; width: auto !important; font-size: 12px; white-space: nowrap; }
-.p3-chk input { width: auto !important; margin: 0; flex: 0 0 auto; }
-.p3 input:not([type="checkbox"]), .p3 select { min-width: 0; padding: 5px 8px; border: 1px solid var(--line, #d5dcdc); border-radius: 8px; background: transparent; font: inherit; }
-.p3-group { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line, #d5dcdc); border-radius: 10px; }
-.p3-group h4, .p3-stats h4 { margin: 0; font-size: 12px; }
-.p3-hint { margin: 0; font-size: 12px; opacity: 0.7; }
-.p3-warn { margin: 0; font-size: 12px; color: #9a6a00; }
-.p3-seg { display: inline-flex; gap: 6px; }
-.p3-seg .on { font-weight: 600; box-shadow: inset 0 0 0 1px currentColor; }
-.p3-go { align-self: flex-start; }
-.p3-canvas { width: 100%; overflow: hidden; border: 1px solid var(--line, #d5dcdc); border-radius: 10px; background: #fff; }
+.p3-row, .p3-cats { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.p3-chk { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 6px; width: auto !important; font-size: 12px; color: var(--ink); white-space: nowrap; cursor: pointer; }
+.p3-chk input { width: auto !important; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
+.p3 input:not([type="checkbox"]) { min-width: 0; min-height: 36px; height: 36px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); font: 400 13px/1.4 var(--font-ui); }
+.p3-group { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-control, 10px); background: var(--surface-subtle); }
+.p3-group h4, .p3-stats h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.p3-hint { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.p3-warn { margin: 0; padding: 7px 10px; border-radius: var(--radius-control, 8px); border: 1px solid var(--line); border-left: 3px solid var(--warning); background: var(--warning-soft); font-size: 12px; color: var(--warning); }
+.p3-seg { align-self: flex-start; }
+.p3-go { width: 100%; }
+.p3-canvas { width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-control, 10px); background: #ffffff; }
 .p3-canvas canvas { display: block; cursor: crosshair; }
 .p3-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
-.p3-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; }
-.p3-dot { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 50%; vertical-align: -1px; }
-.p3-pre { margin: 0; padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.04); font-size: 12px; white-space: pre-wrap; }
-.p3-stats { max-height: 66vh; overflow: auto; }
-.p3-stats table { margin-bottom: 12px; border-collapse: collapse; font-size: 12px; }
-.p3-stats th, .p3-stats td { padding: 4px 8px; border-bottom: 1px solid var(--line, #d5dcdc); text-align: right; white-space: nowrap; }
+.p3-sel-bar { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--surface-subtle); }
+.p3-legend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.p3-dot { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; vertical-align: -1px; }
+.p3-pre { margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--surface-subtle); color: var(--ink); font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; }
+.p3-stats { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.p3-stats table { width: 100%; margin-bottom: 14px; border-collapse: collapse; font-family: var(--font-ui); font-size: 12.5px; font-variant-numeric: tabular-nums; background: var(--paper); }
+.p3-stats th, .p3-stats td { padding: 7px 10px; border-bottom: 1px solid var(--line); border-right: 0; font-family: var(--font-ui); text-align: right; white-space: nowrap; }
+.p3-stats thead th { background: var(--surface-subtle); color: var(--muted); font-weight: 600; }
 .p3-stats td:first-child, .p3-stats th:first-child { text-align: left; }
+@media (max-width: 860px) {
+  .p3 { grid-template-columns: 1fr; height: auto; }
+  .p3-side-scroll { max-height: none; }
+}
 </style>

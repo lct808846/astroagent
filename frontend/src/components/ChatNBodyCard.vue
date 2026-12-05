@@ -19,12 +19,13 @@ export interface ComputeResultPayload {
 
 const props = defineProps<{
   proposal: NBodyProposalResult
-  turnId: string
-  proposalIndex: number
+  turnId?: string
+  proposalIndex?: number
   projectId?: string
   computeStatus?: ComputeStatus | null
 }>()
 const emit = defineEmits<{
+  dismiss: []
   refine: [prompt: string]
   'open-result': [payload: ComputeResultPayload]
 }>()
@@ -35,7 +36,7 @@ const nbodyEngineOptions = computed<readonly UiSelectOption<'rebound' | 'petar'>
   { value: 'rebound', label: bi('REBOUND（IAS15 高精度少体）', 'REBOUND (IAS15 high-order few-body)') },
   { value: 'petar', label: bi('PeTar（Tree + Hermite + SDAR）', 'PeTar (Tree + Hermite + SDAR)') },
 ])
-const storageKey = computed(() => `astroagent.chat_nbody.${props.turnId}.${props.proposalIndex}`)
+const storageKey = computed(() => props.turnId ? `astroagent.chat_nbody.${props.turnId}.${props.proposalIndex ?? 0}` : '')
 
 function cloneParams(source: NBodyProposalResult): ComputeParameters {
   return {
@@ -51,7 +52,7 @@ function cloneParams(source: NBodyProposalResult): ComputeParameters {
   }
 }
 
-const editing = ref(false)
+const editing = ref(!props.turnId)
 const draftName = ref(props.proposal.name)
 const draftParams = ref<ComputeParameters>(cloneParams(props.proposal))
 const busy = ref(false)
@@ -213,7 +214,7 @@ function normalizedParams(): ComputeParameters {
 
 function persistTask(projectId: string, taskId: string) {
   try {
-    saveResultLink(storageKey.value, JSON.stringify({ projectId, taskId }))
+    if (storageKey.value) saveResultLink(storageKey.value, JSON.stringify({ projectId, taskId }))
   } catch { /* Ignore storage quota restrictions. */ }
 }
 
@@ -251,7 +252,7 @@ async function pollTask(projectId: string, taskId: string, notifyOnComplete = fa
 }
 
 async function confirmAndRun() {
-  if (busy.value || isActive.value || validationError.value) return
+  if (busy.value || isActive.value || validationError.value || !engineAvailable.value) return
   busy.value = true
   error.value = ''
   result.value = null
@@ -265,7 +266,7 @@ async function confirmAndRun() {
     }
     const created = await computeApi.create(targetProject, {
       name: draftName.value.trim(),
-      source: 'conversation',
+      source: props.turnId ? 'conversation' : 'template',
       parameters: normalizedParams(),
     })
     const confirmed = await computeApi.confirm(targetProject, created.id, {
@@ -331,7 +332,7 @@ watch(selectedSample, () => { if (selectedPlot.value === 'snapshot') plotFailed.
 
 onMounted(() => {
   try {
-    const saved = readResultLink(storageKey.value)
+    const saved = storageKey.value ? readResultLink(storageKey.value) : ''
     if (saved) {
       const parsed = JSON.parse(saved) as { projectId?: string; taskId?: string }
       if (parsed.projectId && parsed.taskId) {
@@ -363,10 +364,14 @@ onBeforeUnmount(() => {
         <button type="button" class="tool-card-ghost" :disabled="busy || isActive" @click="editing = !editing">
           {{ editing ? bi('收起编辑', 'Done Editing') : bi('编辑参数', 'Edit Parameters') }}
         </button>
-        <button type="button" class="tool-card-ghost" @click="askModelToAdjust">{{ bi('让模型调整', 'Refine') }}</button>
+        <button v-if="!turnId" type="button" class="tool-card-ghost" :disabled="busy || isActive" @click="emit('dismiss')">{{ bi('关闭示例', 'Close Demo') }}</button>
+        <button v-else type="button" class="tool-card-ghost" @click="askModelToAdjust">{{ bi('让模型调整', 'Refine') }}</button>
       </div>
     </header>
 
+    <p v-if="!turnId" class="tool-more-note">
+      {{ proposal.explanation }}
+    </p>
     <div class="tool-kpi-bar">
       <div class="tool-kpi-cell"><small>{{ bi('粒子数', 'Bodies') }}</small><b>{{ draftParams.particles.length }}</b></div>
       <div class="tool-kpi-cell"><small>{{ bi('总时长', 'Duration') }}</small><b>{{ fmtNum(draftParams.duration) }} yr</b></div>

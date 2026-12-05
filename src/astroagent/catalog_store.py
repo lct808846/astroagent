@@ -157,6 +157,16 @@ MIGRATION_DDL = (
         "ON astronomy_catalog.datasets(icrs_dec, icrs_ra) "
         "WHERE NOT archived AND icrs_ra IS NOT NULL"
     ),
+    (
+        "CREATE INDEX IF NOT EXISTS catalog_datasets_tags_gin "
+        "ON astronomy_catalog.datasets USING gin (tags) "
+        "WHERE NOT archived"
+    ),
+    (
+        "CREATE INDEX IF NOT EXISTS catalog_datasets_facility "
+        "ON astronomy_catalog.datasets(facility) "
+        "WHERE NOT archived AND facility <> ''"
+    ),
 )
 
 ENTRY = """
@@ -259,8 +269,8 @@ def install_catalog_schema(db):
     ensure_catalog_schema(db)
 
 
-def _not_found():
-    return ServiceError(404, "catalog_not_found", "该天文数据或分类不存在，或已被归档。")
+def _not_found(domain_label: str = "天文"):
+    return ServiceError(404, "catalog_not_found", f"该{domain_label}数据或分类不存在，或已被归档。")
 
 
 class CatalogStore:
@@ -268,6 +278,22 @@ class CatalogStore:
         self.auth = auth_store
         self.original_dir = data_dir / "astronomy_catalog" / "originals"
         self.preview_dir = data_dir / "astronomy_catalog" / "previews"
+        self.domain_key = "astronomy"
+        self.domain_label = "天文"
+        self.domain_nav_label = "天文数据库"
+
+    @property
+    def _is_astronomy(self) -> bool:
+        return self.domain_key == "astronomy"
+
+    @property
+    def _table_word(self) -> str:
+        return "星表" if self._is_astronomy else "数据表"
+
+    def _not_installed_message(self) -> str:
+        if self._is_astronomy:
+            return "共享星表数据库等待本机管理员安装。"
+        return f"{self.domain_nav_label}等待本机管理员安装。"
 
     @contextmanager
     def access(self, user, action, target=None, version=None, *, timeout="5s"):
@@ -277,9 +303,7 @@ class CatalogStore:
                 if not db.execute(
                     "SELECT to_regclass('astronomy_catalog.metadata') AS installed"
                 ).fetchone()["installed"]:
-                    raise ServiceError(
-                        503, "catalog_not_installed", "共享星表数据库等待本机管理员安装。"
-                    )
+                    raise ServiceError(503, "catalog_not_installed", self._not_installed_message())
                 ready = True
                 db.execute("SELECT set_config('statement_timeout', %s, true)", (timeout,))
                 row = db.execute(
@@ -294,9 +318,12 @@ class CatalogStore:
                 self.audit(db, user, target, version, action, "ok")
         except (ServiceError, QueryCanceled) as exc:
             if isinstance(exc, QueryCanceled):
-                exc = ServiceError(
-                    503, "catalog_timeout", "星表操作超时，请缩小查询范围。", retryable=True
+                timeout_msg = (
+                    "星表操作超时，请缩小查询范围。"
+                    if self._is_astronomy
+                    else f"{self.domain_nav_label}查询超时，请缩小查询范围。"
                 )
+                exc = ServiceError(503, "catalog_timeout", timeout_msg, retryable=True)
             if ready:
                 with self.auth.connect() as db:
                     self.audit(db, user, target, version, action, exc.error.code)
@@ -333,6 +360,7 @@ class CatalogStore:
         allow_model_summary=False,
         allow_model_rows=False,
         model_only=False,
+        page_size=60,
     ):
         is_admin = bool(user.get("admin"))
         groups = (
@@ -465,17 +493,25 @@ class CatalogStore:
                 order = score_sql + order
                 order_params = list(tokens)
         rows = db.execute(
-            ENTRY + where_sql + " ORDER BY " + order + " LIMIT 61 OFFSET %s",
-            [*params, *order_params, (page - 1) * 60],
+            ENTRY + where_sql + " ORDER BY " + order + " LIMIT %s OFFSET %s",
+            [*params, *order_params, page_size + 1, (page - 1) * page_size],
         ).fetchall()
-        items = [{**row, "can_manage": is_admin} for row in rows[:60]]
+        items = [{**row, "can_manage": is_admin} for row in rows[:page_size]]
         return CatalogPage(
             items=items,
             groups=groups,
-            has_more=len(rows) > 60,
+            has_more=len(rows) > page_size,
             counts_by_type=counts_by_type,
             total_items=int(total_items),
         )
+
+    @staticmethod
+    def resources(db, *, category=None, limit=250):
+        return db.execute(
+            "SELECT * FROM astronomy_catalog.resources WHERE (%s::text IS NULL OR category=%s) "
+            "ORDER BY category,created DESC LIMIT %s",
+            (category, category, limit),
+        ).fetchall()
 
     @staticmethod
     def facets(db):
@@ -493,15 +529,16 @@ class CatalogStore:
             "facilities": [r["facility"] for r in facility_rows],
         }
 
-    @staticmethod
-    def require_admin(db, user):
+    def require_admin(self, db, user):
         row = db.execute(
             "SELECT admin FROM public.auth_users WHERE id=%s AND generation=%s "
             "AND active AND NOT disabled FOR SHARE",
             (user["id"], user["generation"]),
         ).fetchone()
         if not row or not row["admin"]:
-            raise ServiceError(403, "catalog_admin_required", "仅系统管理员可维护天文数据库。")
+            raise ServiceError(
+                403, "catalog_admin_required", f"仅系统管理员可维护{self.domain_nav_label}。"
+            )
 
     def ensure_default_group(self, db):
         existing = db.execute(
@@ -554,7 +591,7 @@ class CatalogStore:
             (name, group_id),
         ).fetchone()
         if not updated:
-            raise _not_found()
+            raise _not_found(self.domain_label)
         self.audit(db, user, group_id, None, "group_renamed", "ok")
         return {"id": updated["id"], "name": updated["name"], "role": "maintainer"}
 
@@ -570,29 +607,30 @@ class CatalogStore:
             (group_id,),
         ).fetchone()
         if has_datasets:
-            raise ServiceError(
-                409,
-                "catalog_group_not_empty",
-                "该专题下仍有天文数据或归档版本记录，为保护科研溯源暂不允许删除非空专题。",
+            msg = (
+                "该专题下仍有天文数据或归档版本记录，为保护科研溯源暂不允许删除非空专题。"
+                if self._is_astronomy
+                else f"该专题下仍有{self.domain_label}数据或归档版本记录，"
+                "为保护数据溯源暂不允许删除非空专题。"
             )
+            raise ServiceError(409, "catalog_group_not_empty", msg)
         db.execute("DELETE FROM astronomy_catalog.members WHERE group_id=%s", (group_id,))
         deleted = db.execute(
             "DELETE FROM astronomy_catalog.groups WHERE id=%s RETURNING id",
             (group_id,),
         ).fetchone()
         if not deleted:
-            raise _not_found()
+            raise _not_found(self.domain_label)
         self.audit(db, user, group_id, None, "group_deleted", "ok")
 
-    @staticmethod
-    def entry(db, user, catalog_id, *, lock=True):
+    def entry(self, db, user, catalog_id, *, lock=True):
         row = db.execute(
             ENTRY + " WHERE d.id=%s AND NOT d.archived "
             "AND d.latest_version>0" + (" FOR SHARE OF d" if lock else ""),
             (catalog_id,),
         ).fetchone()
         if not row:
-            raise _not_found()
+            raise _not_found(self.domain_label)
         return CatalogEntry.model_validate({**row, "can_manage": bool(user.get("admin"))})
 
     def detail(self, db, user, catalog_id, version=None):
@@ -604,7 +642,7 @@ class CatalogStore:
             (catalog_id, version),
         ).fetchone()
         if not row:
-            raise _not_found()
+            raise _not_found(self.domain_label)
         versions = db.execute(
             "SELECT version FROM astronomy_catalog.versions "
             "WHERE dataset_id=%s ORDER BY version DESC",
@@ -640,7 +678,9 @@ class CatalogStore:
                 (catalog_id, group_id),
             ).fetchone():
                 raise ServiceError(
-                    409, "catalog_category_key_conflict", "目标分类已有使用相同查询名称的星表。"
+                    409,
+                    "catalog_category_key_conflict",
+                    f"目标分类已有使用相同查询名称的{self._table_word}。",
                 )
             fields.append("group_id=%s")
             values.append(group_id)
@@ -690,17 +730,21 @@ class CatalogStore:
         if anchor and anchor.id == catalog_id:
             return
         if catalog.asset_type != "catalog" or (anchor and anchor.asset_type != "catalog"):
-            raise ServiceError(422, "catalog_order_invalid", "只支持调整星表目录中的条目。")
+            raise ServiceError(
+                422, "catalog_order_invalid", f"只支持调整{self._table_word}目录中的条目。"
+            )
         for group in sorted({catalog.group_id, group_id}, key=str):
             locked = db.execute(
                 "SELECT id FROM astronomy_catalog.groups WHERE id=%s FOR NO KEY UPDATE",
                 (group,),
             ).fetchone()
             if not locked:
-                raise _not_found()
+                raise _not_found(self.domain_label)
         current = self.entry(db, user, catalog_id, lock=False)
         if current.group_id != catalog.group_id:
-            raise ServiceError(409, "catalog_order_changed", "星表分类已变化，请重新拖拽。")
+            raise ServiceError(
+                409, "catalog_order_changed", f"{self._table_word}分类已变化，请重新拖拽。"
+            )
         items = db.execute(
             "SELECT id FROM astronomy_catalog.datasets WHERE group_id=%s AND id<>%s "
             "AND NOT archived AND latest_version>0 AND asset_type='catalog' "
@@ -711,7 +755,9 @@ class CatalogStore:
         position = len(ordering)
         if anchor:
             if anchor.id not in ordering:
-                raise ServiceError(409, "catalog_order_changed", "目标星表位置已变化，请重新拖拽。")
+                raise ServiceError(
+                    409, "catalog_order_changed", f"目标{self._table_word}位置已变化，请重新拖拽。"
+                )
             position = ordering.index(anchor.id) + (payload.placement == "after")
         if group_id != catalog.group_id:
             if db.execute(
@@ -719,7 +765,9 @@ class CatalogStore:
                 (group_id, catalog.key),
             ).fetchone():
                 raise ServiceError(
-                    409, "catalog_category_key_conflict", "目标分类已有使用相同查询名称的星表。"
+                    409,
+                    "catalog_category_key_conflict",
+                    f"目标分类已有使用相同查询名称的{self._table_word}。",
                 )
             db.execute(
                 "UPDATE astronomy_catalog.datasets SET group_id=%s WHERE id=%s",

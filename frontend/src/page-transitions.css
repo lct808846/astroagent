@@ -91,6 +91,11 @@
   }
 }
 
+@keyframes sf-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   /* ------------------------------------------------------------------------
      1. Shared Workbench Chrome (Portal entry vs in-app page switches)
@@ -108,6 +113,7 @@
   /* Left sidebars glide in calmly from left-bottom (skip hidden/collapsed drawers) */
   :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']),
   :root:not([data-motion='reduced']) .catalog-workspace .catalog-directory,
+  :root:not([data-motion='reduced']) .image-library .image-filters,
   :root:not([data-motion='reduced']) .literature-workspace .lit-list-pane,
   :root:not([data-motion='reduced']) .project-workspace > .project-sidebar,
   :root:not([data-motion='reduced']) .rag-workspace > .rag-question,
@@ -132,6 +138,7 @@
   /* Main pane headers / toolbars */
   :root:not([data-motion='reduced']) .workbench .chat-heading,
   :root:not([data-motion='reduced']) .catalog-workspace .catalog-pane-header,
+  :root:not([data-motion='reduced']) .image-library .image-pane-header,
   :root:not([data-motion='reduced']) .literature-workspace .lit-detail-bar,
   :root:not([data-motion='reduced']) .project-workspace > .project-main > .workspace-pane-header,
   :root:not([data-motion='reduced']) .admin-workspace .admin-pane-header,
@@ -230,6 +237,10 @@
      4. Astronomical Catalogs (CatalogWorkspace.vue)
      ------------------------------------------------------------------------ */
 
+  :root:not([data-motion='reduced']) .domain-banner {
+    animation: sf-emerge 440ms var(--sf-ease-emerge) 60ms backwards;
+  }
+
   :root:not([data-motion='reduced']) .catalog-directory .catalog-sidebar-head {
     animation: sf-emerge 500ms var(--sf-ease-emerge) 115ms backwards;
   }
@@ -247,30 +258,67 @@
   :root:not([data-motion='reduced']) .catalog-directory .catalog-tree > .catalog-tree-group:nth-child(4) { animation-delay: 335ms; }
   :root:not([data-motion='reduced']) .catalog-directory .catalog-tree > .catalog-tree-group:nth-child(5) { animation-delay: 390ms; }
 
+  :root:not([data-motion='reduced']) .catalog-directory .catalog-sidebar-footer,
+  :root:not([data-motion='reduced']) .catalog-directory .workspace-account-footer,
+  :root:not([data-motion='reduced']) .image-filters .workspace-account-footer {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 360ms backwards;
+  }
+
   /* Discovery portal */
   :root:not([data-motion='reduced']) .catalog-overview-card .catalog-dir-header {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 145ms backwards;
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 135ms backwards;
   }
 
   :root:not([data-motion='reduced']) .catalog-overview-card .catalog-sky-search-bar {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 225ms backwards;
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 200ms backwards;
   }
 
   :root:not([data-motion='reduced']) .catalog-overview-card .catalog-facet-bar {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 305ms backwards;
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 265ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-active-chips {
+    animation: sf-emerge 460ms var(--sf-ease-emerge) 300ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-advanced-filters {
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 330ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-advanced-inputs > .catalog-advanced-field {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 375ms backwards;
+  }
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-advanced-inputs > .catalog-advanced-field:nth-child(2) {
+    animation-delay: 425ms;
+  }
+
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-advanced-checks > .catalog-check-chip {
+    animation: sf-emerge 460ms var(--sf-ease-emerge) 470ms backwards;
+  }
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-advanced-checks > .catalog-check-chip:nth-child(1) { animation-delay: 400ms; }
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-advanced-checks > .catalog-check-chip:nth-child(2) { animation-delay: 440ms; }
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-advanced-checks > .catalog-check-chip:nth-child(3) { animation-delay: 480ms; }
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-advanced-checks > .catalog-check-chip:nth-child(4) { animation-delay: 520ms; }
+
+  :root:not([data-motion='reduced']) .catalog-overview-card > .ui-empty-inline,
+  :root:not([data-motion='reduced']) .catalog-overview-card .catalog-pagination {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 420ms backwards;
   }
 
   :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 540ms backwards;
+    --catalog-card-delay: calc(
+      var(--catalog-results-start, 570ms)
+      + min(var(--catalog-card-index, 0), 8) * 50ms
+      + max(0, var(--catalog-card-index, 0) - 8) * 6ms
+    );
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) var(--catalog-card-delay) backwards;
   }
-  :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card:nth-child(1) { animation-delay: 135ms; }
-  :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card:nth-child(2) { animation-delay: 195ms; }
-  :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card:nth-child(3) { animation-delay: 255ms; }
-  :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card:nth-child(4) { animation-delay: 315ms; }
-  :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card:nth-child(5) { animation-delay: 375ms; }
-  :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card:nth-child(6) { animation-delay: 435ms; }
-  :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card:nth-child(7) { animation-delay: 485ms; }
-  :root:not([data-motion='reduced']) .catalog-project-grid > .catalog-project-card:nth-child(8) { animation-delay: 525ms; }
+  .catalog-project-grid[data-filter-switch] {
+    --catalog-results-start: 25ms;
+  }
+  :root:not([data-motion='reduced']) .catalog-overview-empty[data-filter-switch] {
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 25ms backwards;
+  }
 
   /* Catalog detail */
   :root:not([data-motion='reduced']) .catalog-hero-card .catalog-breadcrumb {
@@ -293,16 +341,139 @@
     animation: sf-emerge 540ms var(--sf-ease-emerge) 380ms backwards;
   }
 
+  :root:not([data-motion='reduced']) .catalog-hero-card > .catalog-data-notes {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 420ms backwards;
+  }
+
   :root:not([data-motion='reduced']) .catalog-hero-card .catalog-disclosures {
-    animation: sf-emerge 540ms var(--sf-ease-emerge) 445ms backwards;
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 465ms backwards;
   }
 
   :root:not([data-motion='reduced']) .catalog-main > :nth-child(2) {
     animation: sf-emerge 580ms var(--sf-ease-emerge) 330ms backwards;
   }
+  :root:not([data-motion='reduced']) .catalog-main > :nth-child(3) {
+    animation: sf-emerge 580ms var(--sf-ease-emerge) 410ms backwards;
+  }
+  :root:not([data-motion='reduced']) .catalog-main > :nth-child(4) {
+    animation: sf-emerge 580ms var(--sf-ease-emerge) 480ms backwards;
+  }
 
-  :root:not([data-motion='reduced']) .catalog-scroll.is-tool-workbench > * {
-    animation: sf-emerge 560ms var(--sf-ease-emerge) 130ms backwards;
+  :root:not([data-motion='reduced']) .catalog-main .cmp-sp > .cmp-sp-block {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 320ms backwards;
+  }
+  :root:not([data-motion='reduced']) .catalog-main .cmp-sp > .cmp-sp-block:nth-of-type(1) { animation-delay: 130ms; }
+  :root:not([data-motion='reduced']) .catalog-main .cmp-sp > .cmp-sp-block:nth-of-type(2) { animation-delay: 195ms; }
+  :root:not([data-motion='reduced']) .catalog-main .cmp-sp > .cmp-sp-block:nth-of-type(3) { animation-delay: 260ms; }
+  :root:not([data-motion='reduced']) .catalog-main .cmp-sp > .cmp-sp-block:nth-of-type(4) { animation-delay: 325ms; }
+
+  :root:not([data-motion='reduced']) .catalog-query-mode-content {
+    animation: sf-emerge 280ms var(--sf-ease-emerge) backwards;
+  }
+
+  /* Tool workbenches (SQL, Cross-Catalog Region, Cross-Match & Multi-Match) */
+  :root:not([data-motion='reduced']) .sql-wb-toolbar {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 75ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .sql-wb-editor-pane {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 135ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .sql-wb-results-pane {
+    animation: sf-emerge 560ms var(--sf-ease-emerge) 205ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-region-layout .cmp-region-config {
+    animation: sf-fade-in 520ms var(--sf-ease-emerge) 60ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-region-config > .cmp-config-section {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 310ms backwards;
+  }
+  :root:not([data-motion='reduced']) .cmp-region-config > .cmp-config-section:nth-of-type(1) { animation-delay: 115ms; }
+  :root:not([data-motion='reduced']) .cmp-region-config > .cmp-config-section:nth-of-type(2) { animation-delay: 185ms; }
+  :root:not([data-motion='reduced']) .cmp-region-config > .cmp-config-section:nth-of-type(3) { animation-delay: 255ms; }
+
+  /* A downward translation here extends the form's scrollable area. */
+  :root:not([data-motion='reduced']) .cmp-region-config > .cmp-config-footer {
+    animation: sf-fade-in 520ms var(--sf-ease-emerge) 315ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-region-layout .cmp-region-results {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 115ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-region-results > .sql-wb-results-bar {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 160ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-region-results .sql-wb-ready-state,
+  :root:not([data-motion='reduced']) .cmp-region-results .sql-wb-delivery-bar {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 230ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-region-results .cmp-region-result-block {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 420ms backwards;
+  }
+  :root:not([data-motion='reduced']) .cmp-region-results .cmp-region-result-block:nth-of-type(1) { animation-delay: 160ms; }
+  :root:not([data-motion='reduced']) .cmp-region-results .cmp-region-result-block:nth-of-type(2) { animation-delay: 230ms; }
+  :root:not([data-motion='reduced']) .cmp-region-results .cmp-region-result-block:nth-of-type(3) { animation-delay: 300ms; }
+  :root:not([data-motion='reduced']) .cmp-region-results .cmp-region-result-block:nth-of-type(4) { animation-delay: 370ms; }
+
+  :root:not([data-motion='reduced']) .cmp-match-switch {
+    animation: sf-emerge 460ms var(--sf-ease-emerge) 70ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-match-deck {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 110ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-match-deck > .cmp-pair-bar {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 130ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-match-sides > * {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 260ms backwards;
+  }
+  :root:not([data-motion='reduced']) .cmp-match-sides > :nth-child(1) { animation-delay: 175ms; }
+  :root:not([data-motion='reduced']) .cmp-match-sides > :nth-child(2) { animation-delay: 220ms; }
+  :root:not([data-motion='reduced']) .cmp-match-sides > :nth-child(3) { animation-delay: 260ms; }
+
+  :root:not([data-motion='reduced']) .cmp-match-deck > .cmp-match-controls {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 305ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-match-results-pane {
+    animation: sf-emerge 560ms var(--sf-ease-emerge) 345ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-match-results-pane > .sql-wb-results-bar {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 375ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-match-results-pane .sql-wb-ready-state {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 420ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-mm-deck {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 115ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-mm-grid > .cmp-mm-card {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 380ms backwards;
+  }
+  :root:not([data-motion='reduced']) .cmp-mm-grid > .cmp-mm-card:nth-child(1) { animation-delay: 165ms; }
+  :root:not([data-motion='reduced']) .cmp-mm-grid > .cmp-mm-card:nth-child(2) { animation-delay: 225ms; }
+  :root:not([data-motion='reduced']) .cmp-mm-grid > .cmp-mm-card:nth-child(3) { animation-delay: 285ms; }
+  :root:not([data-motion='reduced']) .cmp-mm-grid > .cmp-mm-card:nth-child(4) { animation-delay: 345ms; }
+
+  :root:not([data-motion='reduced']) .cmp-mm-footer {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 295ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .cmp-mm-results {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 140ms backwards;
   }
 
   /* ------------------------------------------------------------------------
@@ -779,5 +950,81 @@
 
   :root:not([data-motion='reduced']) .papers-workspace .ov-history-stage {
     animation: sf-emerge 520ms var(--sf-ease-emerge) 95ms backwards;
+  }
+
+  /* ------------------------------------------------------------------------
+     11. Astronomical Image Library (ImageLibrary.vue)
+     ------------------------------------------------------------------------ */
+
+  :root:not([data-motion='reduced']) .image-filters .image-sidebar-head {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 115ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .image-filters .image-filter-form {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 160ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .image-filters .image-filter-form > * {
+    animation: sf-emerge 460ms var(--sf-ease-emerge) 380ms backwards;
+  }
+  :root:not([data-motion='reduced']) .image-filters .image-filter-form > :nth-child(1) { animation-delay: 165ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-filter-form > :nth-child(2) { animation-delay: 205ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-filter-form > :nth-child(3) { animation-delay: 245ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-filter-form > :nth-child(4) { animation-delay: 285ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-filter-form > :nth-child(5) { animation-delay: 325ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-filter-form > :nth-child(6) { animation-delay: 365ms; }
+
+  :root:not([data-motion='reduced']) .image-filters .image-facet {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 460ms backwards;
+  }
+  :root:not([data-motion='reduced']) .image-filters .image-facet:nth-of-type(1) { animation-delay: 215ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-facet:nth-of-type(2) { animation-delay: 265ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-facet:nth-of-type(3) { animation-delay: 315ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-facet:nth-of-type(4) { animation-delay: 365ms; }
+  :root:not([data-motion='reduced']) .image-filters .image-facet:nth-of-type(5) { animation-delay: 415ms; }
+
+  :root:not([data-motion='reduced']) .image-library .image-results {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 85ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .image-library .image-empty-wrap {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 160ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .image-grid > .image-card {
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 540ms backwards;
+  }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(1) { animation-delay: 135ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(2) { animation-delay: 195ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(3) { animation-delay: 255ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(4) { animation-delay: 315ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(5) { animation-delay: 375ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(6) { animation-delay: 435ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(7) { animation-delay: 485ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(8) { animation-delay: 525ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(9) { animation-delay: 565ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(10) { animation-delay: 600ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(11) { animation-delay: 635ms; }
+  :root:not([data-motion='reduced']) .image-grid > .image-card:nth-child(12) { animation-delay: 665ms; }
+
+  :root:not([data-motion='reduced']) .image-results .pagination {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 420ms backwards;
+  }
+
+  /* Image detail drawer staggered content reveal */
+  :root:not([data-motion='reduced']) .image-detail-body > .image-preview-frame {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 75ms backwards;
+  }
+  :root:not([data-motion='reduced']) .image-detail-body > .image-detail-actions {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 130ms backwards;
+  }
+  :root:not([data-motion='reduced']) .image-detail-body > .cutout-panel {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 185ms backwards;
+  }
+  :root:not([data-motion='reduced']) .image-detail-body > .image-kv-list {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 240ms backwards;
+  }
+  :root:not([data-motion='reduced']) .image-detail-body > .image-fits-disclosure {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 295ms backwards;
   }
 }

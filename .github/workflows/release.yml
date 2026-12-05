@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [backend, frontend, ingress, postgres, compute-worker, plot-executor, plot-python, plot-gnuplot]
+        component: [backend, frontend, ingress, postgres, compute-worker, latex-compiler, plot-executor, plot-python, plot-gnuplot]
     steps:
       - uses: actions/checkout@v4
         with:

@@ -163,7 +163,7 @@ export function defaultCutout(): CutoutQuery {
 }
 
 /** 校验并转成查询串；不合法直接抛出中文提示 */
-export function cutoutParams(q: CutoutQuery, format: 'fits' | 'png'): URLSearchParams {
+export function cutoutParams(q: CutoutQuery, format: 'fits' | 'png' | 'bounds'): URLSearchParams {
   const p = new URLSearchParams()
   const num = (v: string, label: string) => {
     const n = Number(v.trim())
@@ -185,6 +185,7 @@ export function cutoutParams(q: CutoutQuery, format: 'fits' | 'png'): URLSearchP
     const y1 = num(q.y_min, '起始 Y')
     const x2 = num(q.x_max, '结束 X')
     const y2 = num(q.y_max, '结束 Y')
+    if (![x1, y1, x2, y2].every(Number.isSafeInteger)) throw new Error('像素坐标必须为整数。')
     if (x1 >= x2) throw new Error('结束 X 必须大于起始 X。')
     if (y1 >= y2) throw new Error('结束 Y 必须大于起始 Y。')
     p.set('x_min', String(x1))
@@ -196,8 +197,17 @@ export function cutoutParams(q: CutoutQuery, format: 'fits' | 'png'): URLSearchP
   return p
 }
 
-export const cutoutUrl = (id: string, q: CutoutQuery, format: 'fits' | 'png') =>
+export const cutoutUrl = (id: string, q: CutoutQuery, format: 'fits' | 'png' | 'bounds') =>
   apiUrl(`/api/v1/images/${id}/cutout?${cutoutParams(q, format).toString()}`)
+
+export interface CutoutBounds {
+  x_min: number
+  x_max: number
+  y_min: number
+  y_max: number
+  width: number
+  height: number
+}
 
 export const downloadCutout = (id: string, q: CutoutQuery, filename: string) =>
   downloadBinary(`/api/v1/images/${id}/cutout?${cutoutParams(q, 'fits').toString()}`, filename)

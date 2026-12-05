@@ -3,6 +3,7 @@ import { activeDomain, extraDomains, loadDomains, switchDomain } from '../domain
 import { computed, inject, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from './BrandMark.vue'
+import { BRAND } from '../i18n/brand'
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
 
@@ -52,7 +53,7 @@ void loadDomains()
           <BrandMark variant="mono" :size="19" />
         </span>
         <b>Siderfolio</b>
-        <span class="version">2.4</span>
+        <span class="version">{{ BRAND.version }}</span>
       </button>
       <span class="workspace-title">{{ title }}</span>
       <nav class="workspace-global-nav" :aria-label="t('nav.globalAria')">

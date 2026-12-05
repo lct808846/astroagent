@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from astroagent.ads import AdsService
 from astroagent.catalog_schemas import CATALOG_TOOL_NAMES
 from astroagent.config import Settings
+from astroagent.database_schemas import DATABASE_TOOL_NAMES
 from astroagent.errors import ServiceError
 from astroagent.external_mcp_client import validate_external_tool_arguments
 from astroagent.gaia import GaiaService
@@ -144,8 +145,18 @@ Pan-STARRS (II/349/ps1)、LAMOST (V/156/dr7lrs)、Cantat-Gaudin+2020 (J/A+A/640/
 或合法自定义星表 ID；返回结果仅描述实际交付行、参考历元与单位，不认定为确认匹配。
 项目数据表分析请先调用 list_project_tables 获取真实 dataset_id、列名、单位与参考历元，
 再调用 prepare_table_analysis 生成统计、筛选/派生、坐标变换、交叉匹配或拟合方案卡片交由用户确认。
-用户需要查询站内天文星表数据库时，若工具可用，请用 find_shared_catalogs 查找，或直接用
-prepare_shared_catalog_action 在本条对话打开查询、导入、跨库查询、匹配或管理员维护卡片。
+用户问站内数据库总览、资产数量或有哪些数据时，优先调用 get_database_overview 获取实时汇总。
+说明汇总的授权范围，区分空库和库未启用，不把可能重叠的图像数量直接相加。
+站内直接查表、SQL / ADQL、跨库天区检索、坐标匹配和统计使用 query_database_catalogs；
+没有确定编号时先找表和字段，再执行查询并解释返回结果。独立天文图像库检索和详情使用
+query_image_library。按名称查找附近或覆盖目标的图像时，先用 query_simbad 获取可靠 ICRS 坐标。
+SIMBAD 只用于名称解析。图像命中数和链接以站内图像库工具返回为准，并注明两者的来源。
+「覆盖中心」是图像足迹包含给定点，使用 match=covers，省略 radius。
+按指定半径查圆形天区时使用 overlaps。点覆盖为零时按用户要求另查备选；
+若要求最近入库，移除空间条件，按 created 降序，并将备选和原始命中数分别报告。
+视场角直径 fov_diameter_deg 用度。使用简短的 Markdown 链接文字，链接地址沿用工具返回的站内路径。
+用户需要查看完整数据、导出、转存、导入或管理员维护时，使用 prepare_shared_catalog_action
+准备相应操作卡片，或给出工具返回的图像详情入口。按返回结果说明授权、截断和未执行的步骤。
 用户要求从 Gaia、VizieR、SDSS 或 TAP 获取数据并加入站内天文数据库时，使用
 prepare_shared_catalog_action 的 import 与 remote_imports 准备任务。按用户给出的名称填写分类，
 未指定分类时省略 category。确认卡片提交后才开始取数和发布。
@@ -891,7 +902,7 @@ class AstroAgent:
                         )
                     )
                     continue
-                if name in CATALOG_TOOL_NAMES:
+                if name in (CATALOG_TOOL_NAMES | DATABASE_TOOL_NAMES):
                     span = (
                         trace_recorder.start_span(kind="tool_shared_catalog", name=entry.title)
                         if trace_recorder
@@ -917,6 +928,9 @@ class AstroAgent:
                             status="error" if code else "ok",
                             transport="internal",
                             error_code=code,
+                            result_count=value.get("total")
+                            if name == "query_image_library"
+                            else None,
                             result_ref={
                                 "type": "catalog",
                                 "catalog_id": str(reference.catalog_id),
@@ -927,7 +941,7 @@ class AstroAgent:
                         )
                     messages.append(
                         ToolMessage(
-                            content=json.dumps(value, ensure_ascii=False),
+                            content=json.dumps(value, ensure_ascii=False, default=str),
                             tool_call_id=call["id"],
                             name=name,
                         )

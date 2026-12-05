@@ -43,8 +43,8 @@ export function loadDomains(): Promise<void> {
   if (!pending) {
     pending = fetch('/api/v1/domains', { credentials: 'include' })
       .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() })
-      .then((d: any) => {
-        const list: DomainInfo[] = d?.domains ?? []
+      .then((data: { domains?: DomainInfo[] } | null) => {
+        const list = data?.domains ?? []
         const a = list.find(x => x.key === 'astronomy')
         if (a) {
           domainNav.catalogs = a.nav_label || domainNav.catalogs

@@ -274,6 +274,18 @@
       "AnalysisRunRecord": {
         "additionalProperties": false,
         "properties": {
+          "conversation_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -1487,6 +1499,26 @@
         "title": "CatalogExport",
         "type": "object"
       },
+      "CatalogFacets": {
+        "properties": {
+          "facilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Facilities",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "title": "CatalogFacets",
+        "type": "object"
+      },
       "CatalogFromProjectTable": {
         "additionalProperties": false,
         "properties": {
@@ -2085,7 +2117,6 @@
           },
           "offset": {
             "default": 0,
-            "maximum": 1000.0,
             "minimum": 0.0,
             "title": "Offset",
             "type": "integer"
@@ -2268,7 +2299,6 @@
         "properties": {
           "offset": {
             "default": 0,
-            "maximum": 1000.0,
             "minimum": 0.0,
             "title": "Offset",
             "type": "integer"
@@ -5905,6 +5935,18 @@
       "ConversationCreate": {
         "additionalProperties": false,
         "properties": {
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
           "title": {
             "default": "新会话",
             "maxLength": 80,
@@ -7877,7 +7919,6 @@
             "$ref": "#/components/schemas/ExportCatalogMatchSide"
           },
           "offset": {
-            "maximum": 1000,
             "minimum": 0,
             "title": "Offset",
             "type": "integer"
@@ -28160,10 +28201,72 @@
   },
   "info": {
     "title": "Siderfolio",
-    "version": "2.4.0"
+    "version": "2.5.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/account/export": {
+      "get": {
+        "operationId": "export_account_data_api_v1_account_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "ZIP with account metadata and user-visible conversation text"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Export Account Data",
+        "tags": [
+          "account"
+        ]
+      }
+    },
     "/api/v1/admin/applications": {
       "get": {
         "operationId": "list_applications_api_v1_admin_applications_get",
@@ -31221,6 +31324,27 @@
           }
         },
         "summary": "List Catalogs",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/facets": {
+      "get": {
+        "operationId": "catalog_facets_api_v1_catalogs_facets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogFacets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Catalog Facets",
         "tags": [
           "catalogs"
         ]
@@ -35669,7 +35793,8 @@
               "default": "fits",
               "enum": [
                 "fits",
-                "png"
+                "png",
+                "bounds"
               ],
               "title": "Format",
               "type": "string"
@@ -50526,6 +50651,23 @@
               "title": "Operator",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "conversation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Conversation Id"
+            }
           }
         ],
         "requestBody": {
@@ -50759,6 +50901,10 @@
             "multipart/form-data": {
               "schema": {
                 "properties": {
+                  "conversation_id": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
                   "file": {
                     "format": "binary",
                     "type": "string"

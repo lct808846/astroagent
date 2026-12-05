@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal
+from typing import Literal
 
 from psycopg import Error, sql
 from psycopg.rows import tuple_row
@@ -48,7 +49,32 @@ def _distance(node, exp, parse_one):
     return parse_one(f"DEGREES(ACOS(LEAST(1.0,GREATEST(-1.0,{product}))))", read="postgres")
 
 
-def execute_advanced(db, store, user, statement, *, offset=0, limit=50, export=False, model=False):
+def _is_count_summary(query, exp):
+    if not isinstance(query, exp.Select) or len(query.expressions) != 1:
+        return False
+    value = query.expressions[0]
+    if isinstance(value, exp.Alias):
+        value = value.this
+    return (
+        isinstance(value, exp.Count)
+        and isinstance(value.this, exp.Star)
+        and not any(query.args.get(key) for key in ("joins", "group", "having", "with_"))
+        and sum(1 for _ in query.find_all(exp.Select)) == 1
+        and sum(1 for _ in query.find_all(exp.Table)) == 1
+    )
+
+
+def execute_advanced(
+    db,
+    store,
+    user,
+    statement,
+    *,
+    offset=0,
+    limit=50,
+    export=False,
+    model: Literal["summary", "result"] | None = None,
+):
     from sqlglot import exp, parse, parse_one
     from sqlglot.errors import ParseError
     from sqlglot.optimizer.scope import Scope, traverse_scope
@@ -83,6 +109,13 @@ def execute_advanced(db, store, user, statement, *, offset=0, limit=50, export=F
 
     ctes = {}
     refs = []
+    permission = None
+    if export:
+        permission = "allow_download"
+    elif model:
+        permission = "allow_model_summary"
+        if model == "result" and not _is_count_summary(query, exp):
+            permission = "allow_model_rows"
     for scope in traverse_scope(query):
         for table, source in scope.selected_sources.values():
             if isinstance(source, Scope):
@@ -101,10 +134,8 @@ def execute_advanced(db, store, user, statement, *, offset=0, limit=50, export=F
                 if len(rows) != 1:
                     raise _invalid(f"星表 {key} 不存在，或存在同名星表。")
                 detail = store.detail(db, user, rows[0]["id"])
-                if export or model:
-                    require_permission(
-                        [detail], "allow_download" if export else "allow_model_summary"
-                    )
+                if permission:
+                    require_permission([detail], permission)
                 internal = f"__siderfolio_source_{len(ctes)}"
                 projections = [
                     sql.SQL("{} AS {}").format(

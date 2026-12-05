@@ -348,8 +348,12 @@ class CatalogPosition(StrictRequestModel):
 
 class CatalogSearch(StrictRequestModel):
     position: CatalogPosition | None = None
-    constraints: dict[CatalogName, Annotated[str, Field(max_length=256)]] = Field(default_factory=dict, max_length=64)
-    computed: list[Literal["_r", "_Glon", "_Glat", "_ELON", "_ELAT"]] = Field(default_factory=list, max_length=5)
+    constraints: dict[CatalogName, Annotated[str, Field(max_length=256)]] = Field(
+        default_factory=dict, max_length=64
+    )
+    computed: list[Literal["_r", "_Glon", "_Glat", "_ELON", "_ELAT"]] = Field(
+        default_factory=list, max_length=5
+    )
 
 
 class CatalogQuery(StrictRequestModel):
@@ -389,10 +393,13 @@ class CatalogRegionSearch(StrictRequestModel):
     catalogs: list[CatalogLocator] = Field(min_length=1, max_length=10)
     cone: CatalogCone
 
-
-    conditions: dict[str, Annotated[list[CatalogCondition], Field(max_length=12)]] = Field(default_factory=dict)
+    conditions: dict[str, Annotated[list[CatalogCondition], Field(max_length=12)]] = Field(
+        default_factory=dict
+    )
     position: CatalogPosition | None = None
     searches: dict[str, CatalogSearch] = Field(default_factory=dict, max_length=10)
+
+
 class CatalogRegionItem(BaseModel):
     reference: CatalogLocator
     result: CatalogResult | None = None
@@ -446,7 +453,7 @@ class CatalogMatchRequest(StrictRequestModel):
     left: CatalogMatchSide
     right: CatalogMatchSide
     radius_arcsec: Annotated[FiniteNumber, Field(ge=0.05, le=300)] = 2.0
-    offset: int = Field(default=0, ge=0, le=1000)
+    offset: int = Field(default=0, ge=0)
 
 
 class CatalogMatchResult(BaseModel):
@@ -634,7 +641,7 @@ class CatalogMultiMatchRequest(StrictRequestModel):
     primary: CatalogMultiMatchSide
     secondaries: list[CatalogMultiMatchSide] = Field(min_length=1, max_length=9)
     radius_arcsec: Annotated[FiniteNumber, Field(ge=0.05, le=300)] = 2.0
-    offset: int = Field(default=0, ge=0, le=1000)
+    offset: int = Field(default=0, ge=0)
 
 
 class CatalogMultiMatchResult(CatalogMatchResult):
@@ -657,8 +664,15 @@ class CatalogSearchCompile(StrictRequestModel):
     query: CatalogQuery
 
 
+class CatalogFacets(BaseModel):
+    tags: list[str] = Field(default_factory=list)
+    facilities: list[str] = Field(default_factory=list)
+
+
 class CatalogPlotDataRequest(StrictRequestModel):
-    kind: Literal["sky", "space", "cmd", "kinematics", "variable", "scatter", "hist", "density", "stats"]
+    kind: Literal[
+        "sky", "space", "cmd", "kinematics", "variable", "scatter", "hist", "density", "stats"
+    ]
     dim: Literal["2d", "3d"] = "3d"
     selection: CatalogQuery = Field(default_factory=CatalogQuery)
     x: CatalogName | None = None
@@ -669,7 +683,9 @@ class CatalogPlotDataRequest(StrictRequestModel):
     color_minus: CatalogName | None = None
     extinction: CatalogName | None = None
     category: CatalogName | None = None
-    categories: list[Annotated[str, Field(max_length=128)]] = Field(default_factory=list, max_length=50)
+    categories: list[Annotated[str, Field(max_length=128)]] = Field(
+        default_factory=list, max_length=50
+    )
     frame: Literal["icrs", "galactic", "ecliptic"] = "galactic"
     projection: Literal["aitoff", "mollweide", "hammer", "cartesian"] = "aitoff"
     sky_density: bool = False

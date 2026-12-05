@@ -18,6 +18,25 @@ def _load_release_assets():
     return module
 
 
+def test_release_manifest_requires_latex_from_v25():
+    mod = _load_release_assets()
+    repo = "owner/siderfolio"
+    images = {name: f"ghcr.io/{repo}-{name}@sha256:{'a' * 64}" for name in mod.COMPONENTS}
+    manifest = {
+        "format": 1,
+        "version": "v2.5.0",
+        "commit": "b" * 40,
+        "repository": repo,
+        "images": images,
+    }
+    mod.validate_manifest(manifest, repo)
+    del images["latex-compiler"]
+    with pytest.raises(ValueError, match="every expected image"):
+        mod.validate_manifest(manifest, repo)
+    manifest["version"] = "v2.4.0"
+    mod.validate_manifest(manifest, repo)
+
+
 def _git(repo: Path, *args: str) -> str:
     return subprocess.check_output(
         ["git", "-C", str(repo), *args],

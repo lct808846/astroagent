@@ -28,6 +28,7 @@ export interface TableDirectPlotPayload {
 const props = defineProps<{
   proposal: TableAnalysisProposalResult
   turnId: string
+  conversationId: string
   proposalIndex: number
   projectId?: string
 }>()
@@ -141,7 +142,7 @@ async function confirmAndRun() {
   try {
     const pid = await resolveProject()
     const payload = { ...(props.proposal.parameters || {}) }
-    const res = await tablesApi.runOperator(pid, props.proposal.operator as TableOperatorName, payload)
+    const res = await tablesApi.runOperator(pid, props.proposal.operator as TableOperatorName, payload, props.conversationId)
     runResult.value = res
     try {
       saveResultLink(

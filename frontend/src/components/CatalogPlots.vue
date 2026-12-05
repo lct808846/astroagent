@@ -37,6 +37,15 @@ function showClassic() {
 </template>
 
 <style scoped>
-.catalog-plot-views { display: grid; gap: 12px; }
-.catalog-plot-views > .ui-segmented { justify-self: start; }
+.catalog-plot-views {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.catalog-plot-views > .ui-segmented {
+  align-self: flex-start;
+  flex: none;
+}
 </style>

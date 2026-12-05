@@ -117,15 +117,7 @@ export const useProjects = defineStore('projects', {
       return created
     },
     async startConversationDetail(projectId: string): Promise<Conversation> {
-      const created = await api.create()
-      const detail = await projectsApi.detail(projectId)
-      await projectsApi.move(projectId, created.id, {
-        expected_revision: detail.revision,
-        expected_conversation_revision: created.revision,
-        expected_metadata_revision: created.metadata_revision,
-        expected_source_project_id: null,
-        expected_source_revision: null,
-      }, false)
+      const created = await api.create(undefined, projectId)
       this.memberships = { ...this.memberships, [created.id]: projectId }
       void this.load(true).catch(() => undefined)
       return created

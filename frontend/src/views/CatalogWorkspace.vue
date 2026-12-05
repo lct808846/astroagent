@@ -23,11 +23,13 @@ import CatalogTaskCenter from '../components/CatalogTaskCenter.vue'
 import CatalogResources from '../components/CatalogResources.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
+import UiDatePicker from '../components/UiDatePicker.vue'
 import UiSelect from '../components/UiSelect.vue'
 import CatalogFilterChoices from '../components/CatalogFilterChoices.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { useSidebarResize } from '../utils/useSidebarResize'
+import { sourceQueryRadiusArcmin } from '../utils/catalogScope'
 
 const { bi, locale, intlLocale } = useI18n()
 const bandOptionItems = computed(() => bandOptions(locale.value))
@@ -79,26 +81,13 @@ const filterAllowModelRows = ref(false)
 const facetTags = ref<string[]>([])
 const facetFacilities = ref<string[]>([])
 async function loadFilterFacets() {
-  const tagSet = new Set<string>()
-  const facSet = new Set<string>()
   try {
-    for (let p = 1; p <= 20; p++) {
-      const res = await catalogsApi.list({ page: p })
-      for (const item of res.items as unknown as Array<{ tags?: string[]; facility?: string }>) {
-        for (const t of item.tags ?? []) tagSet.add(t)
-        if (item.facility) facSet.add(item.facility)
-      }
-      if (!res.has_more) break
-    }
+    const res = await catalogsApi.facets()
+    facetTags.value = [...(res.tags || [])]
+    facetFacilities.value = [...(res.facilities || [])]
   } catch { /* 候选值加载失败不影响主流程 */ }
-  facetTags.value = Array.from(tagSet).sort()
-  facetFacilities.value = Array.from(facSet).sort()
 }
 loadFilterFacets()
-// filters-v2 watch
-watch([filterTags, filterFacility, filterTargetName, obsDateFrom, obsDateTo,
-  filterAllowDownload, filterAllowCopy, filterAllowModelSummary, filterAllowModelRows],
-  () => { page.value = 1; readDirectory() }, { deep: true })
 function dateToMjd(dateStr: string): number | undefined {
   if (!dateStr) return undefined
   const ms = Date.parse(dateStr + 'T00:00:00Z')
@@ -124,9 +113,39 @@ const canApplySkyCone = computed(
   () => trimNumericInput(skyRa.value) !== '' && trimNumericInput(skyDec.value) !== '',
 )
 
+const directoryFilters = computed(() => ({
+  group_id: filterCategoryId.value || undefined,
+  asset_type: 'catalog' as const,
+  band: filterBand.value || undefined,
+  ra_deg: activeCone.value?.ra_deg,
+  dec_deg: activeCone.value?.dec_deg,
+  radius_deg: activeCone.value?.radius_deg,
+  tags: filterTags.value.length ? filterTags.value : undefined,
+  facility: filterFacility.value.length ? filterFacility.value : undefined,
+  target_name: filterTargetName.value.trim() || undefined,
+  obs_mjd_min: dateToMjd(obsDateFrom.value),
+  obs_mjd_max: dateToMjd(obsDateTo.value),
+  allow_download: filterAllowDownload.value || undefined,
+  allow_copy: filterAllowCopy.value || undefined,
+  allow_model_summary: filterAllowModelSummary.value || undefined,
+  allow_model_rows: filterAllowModelRows.value || undefined,
+}))
+const directoryFilterKey = computed(() => JSON.stringify(directoryFilters.value))
 const directory = ref<CatalogPage | null>(null)
+const appliedDirectoryFilterKey = ref('')
+const isFilterSwitch = ref(false)
 const allCatalogEntries = ref<CatalogEntry[]>([])
 const detail = ref<CatalogDetail | null>(null)
+const sourceRequestRadius = computed(() => isAstro.value && detail.value
+  ? sourceQueryRadiusArcmin(detail.value.data.coverage, detail.value.data.origin_query, detail.value.data.institution)
+  : null)
+
+function catalogDescription(entry: CatalogEntry): string {
+  // The original M67 description describes the first import, not later versions.
+  return isAstro.value && entry.key === 'twomass_m67'
+    ? bi('M67 天区的 2MASS 近红外点源样本。', '2MASS near-infrared point sources in the M67 field.')
+    : entry.description
+}
 const error = ref(''), toast = ref('')
 const loading = ref(false), loadingDetail = ref(false)
 const mode = ref<WorkspaceMode>(parseMode(route.query.mode))
@@ -198,7 +217,7 @@ const totalCatalogCount = computed(() =>
 
 function isSidebarCatalogActive(entryId: string): boolean {
   if (mode.value === 'sql') return (sqlCatalogId.value || catalogId.value) === entryId
-  if (mode.value === 'region' || mode.value === 'match') return comparisonSelectedIds.value.includes(entryId)
+  if (mode.value === 'region' || mode.value === 'match') return false
   return catalogId.value === entryId
 }
 
@@ -309,13 +328,15 @@ function moveBesideCard(event: DragEvent, target: CatalogEntry) {
 }
 
 const modalTitle = computed(() => {
-  if (modalKind.value === 'project') return bi('新建数据分类', 'New Catalog Group')
+  if (modalKind.value === 'project') return bi('新建数据分类', 'New Data Group')
   if (modalKind.value === 'online') return bi('在线导入星表', 'Online Catalog Import')
   if (modalKind.value === 'tasks') return bi('任务中心', 'Task Center')
   if (modalKind.value === 'resources') return bi('资源下载', 'Resource Downloads')
   if (modalExisting.value) return bi(`发布新版本 · ${modalExisting.value.entry.name}`, `Publish New Version · ${modalExisting.value.entry.name}`)
   const target = groups.value.find(group => group.id === modalGroupId.value)
-  return modalLockGroup.value && target ? bi(`导入星表 · ${target.name}`, `Import Catalog · ${target.name}`) : bi('导入星表', 'Import Catalog')
+  return modalLockGroup.value && target
+    ? bi(`导入${tableWord.value} · ${target.name}`, `Import Table · ${target.name}`)
+    : bi(`导入${tableWord.value}`, isAstro.value ? 'Import Catalog' : 'Import Table')
 })
 
 let copyTimer: ReturnType<typeof setTimeout> | undefined
@@ -346,27 +367,16 @@ async function readCatalogIndex() {
 
 async function readDirectory() {
   const revision = ++listRevision
+  const filters = directoryFilters.value
+  const filterKey = directoryFilterKey.value
   loading.value = true
   try {
-    const result = await catalogsApi.list({
-      group_id: filterCategoryId.value || undefined,
-      asset_type: 'catalog',
-      band: filterBand.value || undefined,
-      ra_deg: activeCone.value?.ra_deg,
-      dec_deg: activeCone.value?.dec_deg,
-      radius_deg: activeCone.value?.radius_deg,
-      tags: filterTags.value.length ? filterTags.value : undefined,
-      facility: filterFacility.value.length ? filterFacility.value : undefined,
-      target_name: filterTargetName.value.trim() || undefined,
-      obs_mjd_min: dateToMjd(obsDateFrom.value),
-      obs_mjd_max: dateToMjd(obsDateTo.value),
-      allow_download: filterAllowDownload.value || undefined,
-      allow_copy: filterAllowCopy.value || undefined,
-      allow_model_summary: filterAllowModelSummary.value || undefined,
-      allow_model_rows: filterAllowModelRows.value || undefined,
-      page: page.value,
-    })
+    const result = await catalogsApi.list({ ...filters, page: page.value })
     if (revision === listRevision) {
+      if (appliedDirectoryFilterKey.value !== filterKey) {
+        isFilterSwitch.value = directory.value !== null && mode.value === 'directory' && !catalogId.value
+        appliedDirectoryFilterKey.value = filterKey
+      }
       directory.value = result
     }
   } catch (failure) {
@@ -393,7 +403,7 @@ async function readDetail(id: string, version?: number) {
   } finally { if (revision === detailRevision) loadingDetail.value = false }
 }
 
-watch([filterBand, filterCategoryId, activeCone], () => {
+watch(directoryFilterKey, () => {
   if (page.value === 1) void readDirectory()
   else page.value = 1
 })
@@ -411,6 +421,9 @@ watch([catalogId, () => route.query.version], ([id, value]) => {
   }
   void readDetail(id, version)
 }, { immediate: true })
+watch([mode, catalogId], ([activeMode, id]) => {
+  if (activeMode !== 'directory' || id) isFilterSwitch.value = false
+})
 
 async function resolveTargetName() {
   const name = targetQuery.value.trim()
@@ -467,10 +480,39 @@ function clearSkyCone() {
   activeCone.value = null
 }
 
+const hasAdvancedFilters = computed(() => Boolean(
+  filterTags.value.length
+  || filterFacility.value.length
+  || filterTargetName.value.trim()
+  || obsDateFrom.value
+  || obsDateTo.value
+  || filterAllowDownload.value
+  || filterAllowCopy.value
+  || filterAllowModelSummary.value
+  || filterAllowModelRows.value,
+))
+
+const hasAnyFilter = computed(() => Boolean(
+  filterBand.value || filterCategoryId.value || activeCone.value || hasAdvancedFilters.value,
+))
+
+function clearAdvancedFilters() {
+  filterTags.value = []
+  filterFacility.value = []
+  filterTargetName.value = ''
+  obsDateFrom.value = ''
+  obsDateTo.value = ''
+  filterAllowDownload.value = false
+  filterAllowCopy.value = false
+  filterAllowModelSummary.value = false
+  filterAllowModelRows.value = false
+}
+
 function clearAllFilters() {
   filterBand.value = ''
   filterCategoryId.value = ''
   clearSkyCone()
+  clearAdvancedFilters()
 }
 
 function closeProjectMenu(restoreFocus = false) {
@@ -1043,7 +1085,7 @@ function bandLabel(band: string): string {
                         <h2>{{ detail.entry.name }}</h2>
                         <span class="ui-pill ui-pill-accent">{{ groupLabel(detail.entry.group_name) }}</span>
                       </div>
-                      <p class="catalog-desc">{{ detail.entry.description }}</p>
+                      <p class="catalog-desc">{{ catalogDescription(detail.entry) }}</p>
                     </div>
                     <div class="catalog-actions">
                       <UiSelect
@@ -1085,8 +1127,11 @@ function bandLabel(band: string): string {
                     <span class="ui-pill ui-pill-ads">{{ detail.data.institution }} · {{ detail.data.source_table }}</span>
                     <span v-if="detail.entry.band" class="ui-pill ui-pill-neutral">{{ bandLabel(detail.entry.band) }}</span>
                     <span v-if="detail.entry.facility" class="ui-pill ui-pill-neutral">{{ detail.entry.facility }}</span>
-                    <span v-if="isAstro && detail.entry.icrs_ra !== null && detail.entry.icrs_ra !== undefined" class="ui-pill ui-pill-mono">
-                      {{ bi('中心', 'Center') }} {{ detail.entry.icrs_ra.toFixed(2) }}°, {{ detail.entry.icrs_dec?.toFixed(2) }}°<template v-if="detail.entry.radius_deg"> · {{ bi('半径', 'Radius') }} {{ formatSkyRadius(detail.entry.radius_deg) }}</template>
+                    <span v-if="isAstro && detail.data.version === detail.entry.latest_version && detail.entry.icrs_ra !== null && detail.entry.icrs_ra !== undefined" class="ui-pill ui-pill-mono">
+                      {{ bi('中心', 'Center') }} {{ detail.entry.icrs_ra.toFixed(2) }}°, {{ detail.entry.icrs_dec?.toFixed(2) }}°<template v-if="detail.entry.radius_deg"> · {{ bi('数据覆盖半径', 'Data Coverage Radius') }} {{ formatSkyRadius(detail.entry.radius_deg) }}</template>
+                    </span>
+                    <span v-if="sourceRequestRadius !== null" class="ui-pill ui-pill-mono">
+                      {{ bi('取数半径', 'Source Query Radius') }} {{ sourceRequestRadius.toLocaleString(intlLocale, { minimumFractionDigits: 1, maximumFractionDigits: 6 }) }}′
                     </span>
                     <span class="ui-pill ui-pill-neutral">{{ bi('日期', 'Date') }} {{ detail.data.collected_on }}</span>
                     <span v-if="detail.entry.policy.allow_download" class="ui-pill ui-pill-success">{{ bi('允许导出下载', 'Download Allowed') }}</span>
@@ -1095,9 +1140,21 @@ function bandLabel(band: string): string {
                     <span v-for="tag in detail.entry.tags" :key="tag" class="ui-pill ui-pill-neutral"># {{ tag }}</span>
                   </div>
 
-                  <ul v-if="detail.data.warnings?.length" class="catalog-warnings">
-                    <li v-for="warning in detail.data.warnings" :key="warning">{{ warning }}</li>
-                  </ul>
+                  <details v-if="detail.data.warnings?.length" class="catalog-data-notes">
+                    <summary>
+                      <span class="catalog-data-notes-label">
+                        <span class="catalog-data-notes-dot" aria-hidden="true"></span>
+                        {{ bi('数据使用说明', 'Data usage notes') }}
+                      </span>
+                      <span class="catalog-data-notes-meta">
+                        {{ bi(`${detail.data.warnings.length} 条说明`, detail.data.warnings.length === 1 ? '1 note' : `${detail.data.warnings.length} notes`) }}
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+                      </span>
+                    </summary>
+                    <ul class="catalog-data-notes-list">
+                      <li v-for="warning in detail.data.warnings" :key="warning">{{ warning }}</li>
+                    </ul>
+                  </details>
 
                   <div class="catalog-disclosures">
                     <details class="catalog-disclosure">
@@ -1105,7 +1162,7 @@ function bandLabel(band: string): string {
                       <div class="catalog-disclosure-body">
                         <dl class="catalog-provenance">
                           <div><dt>{{ bi('引用', 'Citation') }}</dt><dd>{{ detail.data.citation }}</dd></div>
-                          <div><dt>{{ bi('覆盖范围与观测条件', 'Coverage & Scope') }}</dt><dd>{{ detail.data.coverage }}</dd></div>
+                          <div><dt>{{ bi('原始范围与取数条件', 'Original Scope & Query Conditions') }}</dt><dd>{{ detail.data.coverage }}</dd></div>
                           <div><dt>{{ bi('原始文件 SHA-256', 'Original SHA-256') }}</dt><dd><code>{{ detail.data.sha256 }}</code></dd></div>
                         </dl>
                         <a
@@ -1245,48 +1302,28 @@ function bandLabel(band: string): string {
                   </span>
                 </div>
 
-                <!-- Faceted Filters: Collection + Band -->
+                <!-- Faceted Filters: Collection + Band + Tag/Facility Pickers -->
                 <div class="catalog-facet-bar">
-                  <span class="ui-pill ui-pill-neutral">{{ bi(`当前匹配 ${displayedAssets.length} 张${tableWord}`, `${displayedAssets.length} matching catalogs`) }}</span>
+                  <span class="ui-pill ui-pill-neutral">{{ bi(`当前匹配 ${displayedAssets.length} 张${tableWord}`, `${displayedAssets.length} matching ${isAstro ? 'catalogs' : 'tables'}`) }}</span>
 
-                  <div class="catalog-facet-selects" :style="isAstro ? undefined : 'flex-basis:100%;width:100%'">
+                  <div class="catalog-facet-selects">
                     <UiSelect
                       v-model="filterCategoryId"
                       :options="groupFilterOptions"
                       variant="compact"
                       :aria-label="bi('按数据分类筛选', 'Filter by group')"
                     />
-                    <UiSelect v-if="isAstro"
+                    <UiSelect
+                      v-if="isAstro"
                       v-model="filterBand"
                       :options="bandOptionItems"
                       variant="compact"
                       :aria-label="bi('按波段筛选', 'Filter by band')"
                     />
-<!-- filters-v2 -->
-<div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-end;width:100%;margin:8px 0;font-size:12px">
-  <CatalogFilterChoices v-model="filterTags" :values="facetTags" :label="bi('标签', 'Tags')" />
-  <CatalogFilterChoices v-if="isAstro" v-model="filterFacility" :values="facetFacilities" :label="bi('观测设施', 'Facilities')" />
-  <label v-if="isAstro" style="display:flex;flex-direction:column">目标天体名
-    <input v-model.trim="filterTargetName" placeholder="如 M45" />
-  </label>
-  <label v-if="isAstro" style="display:flex;flex-direction:column">观测时间
-    <span><input v-model="obsDateFrom" type="date" /> 至 <input v-model="obsDateTo" type="date" /></span>
-  </label>
-  <span style="display:flex;flex-direction:column">
-    <label><input type="checkbox" v-model="filterAllowDownload" /> 仅可下载</label>
-    <label><input type="checkbox" v-model="filterAllowCopy" /> 仅可复制到项目</label>
-  </span>
-  <span style="display:flex;flex-direction:column">
-    <label><input type="checkbox" v-model="filterAllowModelSummary" /> 仅支持模型摘要</label>
-    <label><input type="checkbox" v-model="filterAllowModelRows" /> 仅支持模型逐行读取</label>
-  </span>
-  <button type="button" class="button-secondary catalog-mini-btn"
-    @click="filterTags = []; filterFacility = []; filterTargetName = ''; obsDateFrom = ''; obsDateTo = ''; filterAllowDownload = false; filterAllowCopy = false; filterAllowModelSummary = false; filterAllowModelRows = false">
-    清空以上条件
-  </button>
-</div>
+                    <CatalogFilterChoices v-model="filterTags" :values="facetTags" :label="bi('标签筛选', 'Tags')" hide-picked />
+                    <CatalogFilterChoices v-if="isAstro" v-model="filterFacility" :values="facetFacilities" :label="bi('观测设施', 'Facilities')" hide-picked />
                     <button
-                      v-if="filterBand || filterCategoryId || activeCone"
+                      v-if="hasAnyFilter"
                       type="button"
                       class="button-secondary catalog-mini-btn"
                       @click="clearAllFilters"
@@ -1296,14 +1333,97 @@ function bandLabel(band: string): string {
                   </div>
                 </div>
 
+                <div v-if="filterTags.length || (isAstro && filterFacility.length)" class="catalog-active-chips" role="list" :aria-label="bi('已选标签与设施筛选', 'Active tag and facility filters')">
+                  <span class="catalog-active-chips-label">{{ bi('已选条件', 'Active') }}</span>
+                  <button
+                    v-for="tag in filterTags"
+                    :key="`tag:${tag}`"
+                    type="button"
+                    class="ui-pill ui-pill-accent catalog-filter-chip"
+                    :aria-label="bi(`移除标签 ${tag}`, `Remove tag ${tag}`)"
+                    @click="filterTags = filterTags.filter(item => item !== tag)"
+                  >
+                    <span class="catalog-filter-chip-prefix">#</span>
+                    <span>{{ tag }}</span>
+                    <span class="catalog-filter-chip-x" aria-hidden="true">×</span>
+                  </button>
+                  <button
+                    v-for="fac in (isAstro ? filterFacility : [])"
+                    :key="`fac:${fac}`"
+                    type="button"
+                    class="ui-pill ui-pill-gaia catalog-filter-chip"
+                    :aria-label="bi(`移除观测设施 ${fac}`, `Remove facility ${fac}`)"
+                    @click="filterFacility = filterFacility.filter(item => item !== fac)"
+                  >
+                    <span class="catalog-filter-chip-prefix">{{ bi('设施', 'Facility') }}</span>
+                    <span>{{ fac }}</span>
+                    <span class="catalog-filter-chip-x" aria-hidden="true">×</span>
+                  </button>
+                </div>
+
+                <div class="catalog-advanced-filters">
+                  <div v-if="isAstro" class="catalog-advanced-inputs">
+                    <label class="catalog-advanced-field">
+                      <span>{{ bi('目标天体名', 'Target Name') }}</span>
+                      <input v-model.trim="filterTargetName" :placeholder="bi('如 M45、M67', 'e.g. M45, M67')" />
+                    </label>
+                    <div class="catalog-advanced-field catalog-advanced-date-range">
+                      <span>{{ bi('观测时间范围', 'Observation Date Range') }}</span>
+                      <div class="catalog-date-pair">
+                        <UiDatePicker
+                          v-model="obsDateFrom"
+                          :max="obsDateTo || undefined"
+                          :range-start="obsDateFrom"
+                          :range-end="obsDateTo"
+                          :placeholder="bi('起始日期', 'Start date')"
+                          :aria-label="bi('起始观测日期', 'Start observation date')"
+                        />
+                        <span class="catalog-date-sep" aria-hidden="true">—</span>
+                        <UiDatePicker
+                          v-model="obsDateTo"
+                          :min="obsDateFrom || undefined"
+                          :range-start="obsDateFrom"
+                          :range-end="obsDateTo"
+                          :placeholder="bi('结束日期', 'End date')"
+                          :aria-label="bi('结束观测日期', 'End observation date')"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div class="catalog-checks catalog-advanced-checks">
+                    <label class="catalog-check-chip">
+                      <input v-model="filterAllowDownload" type="checkbox" />
+                      <span>{{ bi('仅可下载', 'Downloadable') }}</span>
+                    </label>
+                    <label class="catalog-check-chip">
+                      <input v-model="filterAllowCopy" type="checkbox" />
+                      <span>{{ bi('仅可复制到项目', 'Copyable to Project') }}</span>
+                    </label>
+                    <label class="catalog-check-chip">
+                      <input v-model="filterAllowModelSummary" type="checkbox" />
+                      <span>{{ bi('仅支持模型摘要', 'AI Summary') }}</span>
+                    </label>
+                    <label class="catalog-check-chip">
+                      <input v-model="filterAllowModelRows" type="checkbox" />
+                      <span>{{ bi('仅支持模型逐行读取', 'AI Row Access') }}</span>
+                    </label>
+                  </div>
+                </div>
+
                 <p v-if="loadingDetail || (loading && !directory)" class="ui-empty-inline">{{ bi('正在检索' + domainLabel + '数据库…', 'Searching catalog archive…') }}</p>
 
-                <div v-else-if="displayedAssets.length" class="catalog-project-grid">
+                <div
+                  v-else-if="displayedAssets.length"
+                  :key="appliedDirectoryFilterKey"
+                  class="catalog-project-grid"
+                  :data-filter-switch="isFilterSwitch || undefined"
+                >
                   <article
-                    v-for="entry in displayedAssets"
+                    v-for="(entry, index) in displayedAssets"
                     :key="entry.id"
                     class="catalog-project-card"
                     :class="entryDropTarget?.id === entry.id ? `catalog-drop-${entryDropTarget.placement}` : undefined"
+                    :style="{ '--catalog-card-index': index }"
                     :draggable="entry.can_manage"
                     @dragstart="startCategoryDrag($event, entry)"
                     @dragend="stopCategoryDrag"
@@ -1321,7 +1441,7 @@ function bandLabel(band: string): string {
                         <span class="ui-pill ui-pill-neutral catalog-ver-pill">v{{ entry.latest_version }}</span>
                       </div>
 
-                      <p class="catalog-asset-desc">{{ entry.description }}</p>
+                      <p class="catalog-asset-desc">{{ catalogDescription(entry) }}</p>
 
                       <div class="ui-pill-list catalog-asset-meta-pills">
                         <span class="ui-pill ui-pill-neutral">{{ groupLabel(entry.group_name) }}</span>
@@ -1331,7 +1451,7 @@ function bandLabel(band: string): string {
                           {{ entry.icrs_ra.toFixed(2) }}°, {{ entry.icrs_dec?.toFixed(2) }}°
                         </span>
                         <span v-if="entry.radius_deg" class="ui-pill ui-pill-mono">
-                          {{ bi('半径', 'R') }} {{ formatSkyRadius(entry.radius_deg) }}
+                          {{ bi('数据覆盖半径', 'Data Coverage Radius') }} {{ formatSkyRadius(entry.radius_deg) }}
                         </span>
                       </div>
                     </button>
@@ -1342,11 +1462,16 @@ function bandLabel(band: string): string {
                   </article>
                 </div>
 
-                <div v-else class="catalog-overview-empty">
+                <div
+                  v-else
+                  :key="`empty:${appliedDirectoryFilterKey}`"
+                  class="catalog-overview-empty"
+                  :data-filter-switch="isFilterSwitch || undefined"
+                >
                   <p class="ui-empty-inline">
-                    {{ filterBand || filterCategoryId || activeCone
-                      ? (isAstro ? bi('当前组合筛选条件下没有匹配的星表，可尝试放大天区半径或重置筛选。', 'No catalogs match the active filters. Try widening the cone radius or resetting filters.') : bi('当前条件下没有匹配的数据表。', 'No tables match the active filters.'))
-                      : `${bi('' + domainLabel + '数据库尚无已发布' + tableWord + '。', 'No published catalogs in archive yet.')}${isAdmin ? bi('可从侧栏导入' + tableWord + '。', 'Import a catalog from the sidebar.') : ''}` }}
+                    {{ hasAnyFilter
+                      ? (isAstro ? bi('当前组合筛选条件下没有匹配的星表，可尝试放大天区半径或重置筛选。', 'No catalogs match the active filters. Try widening the cone radius or resetting filters.') : bi('当前筛选条件下没有匹配的数据表，可尝试重置筛选。', 'No tables match the active filters. Try resetting filters.'))
+                      : `${bi(`${domainLabel}数据库尚无已发布${tableWord}。`, `No published ${isAstro ? 'catalogs' : 'tables'} in archive yet.`)}${isAdmin ? bi(`可从侧栏导入${tableWord}。`, `Import a ${isAstro ? 'catalog' : 'table'} from the sidebar.`) : ''}` }}
                   </p>
                 </div>
               </section>
@@ -1396,7 +1521,7 @@ function bandLabel(band: string): string {
             role="menuitem"
             @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openModal('import', id) }"
           >
-            <span aria-hidden="true">＋</span>{{ bi('导入星表到该分类', 'Import to Group') }}
+            <span aria-hidden="true">＋</span>{{ bi(`导入${tableWord}到该分类`, 'Import to Group') }}
           </button>
           <button
             type="button"
@@ -1408,14 +1533,16 @@ function bandLabel(band: string): string {
           <div v-if="projectMenuTarget.items.some(e => e.asset_type === 'catalog')" class="conversation-menu-divider" role="separator" />
         </template>
         <template v-if="projectMenuTarget.items.some(e => e.asset_type === 'catalog')">
-          <button v-if="isAstro"
+          <button
+            v-if="isAstro"
             type="button"
             role="menuitem"
             @click="() => { const first = projectMenuTarget!.items.find(e => e.asset_type === 'catalog')!; closeProjectMenu(false); openSqlFor(first.id) }"
           >
             <span aria-hidden="true">▸</span>{{ bi('SQL 查询分类星表', 'SQL Query Group Catalogs') }}
           </button>
-          <button v-if="isAstro"
+          <button
+            v-if="isAstro"
             type="button"
             role="menuitem"
             @click="() => { const id = projectMenuTarget!.id; closeProjectMenu(false); void openToolForProject('region', id) }"
@@ -1480,7 +1607,7 @@ function bandLabel(band: string): string {
           <button type="button" class="catalog-modal-close" :aria-label="bi('关闭弹窗', 'Close modal')" @click="closeModal">×</button>
         </header>
         <div class="catalog-modal-body">
-          <div v-if="modalKind === 'import' && !modalExisting" class="catalog-actions">
+          <div v-if="isAstro && modalKind === 'import' && !modalExisting" class="catalog-actions">
             <button type="button" class="button-secondary" @click="modalKind = 'online'">{{ bi('从外部数据库导入', 'Import from External Archive') }}</button>
           </div>
           <CatalogOnlineImport

@@ -2,11 +2,14 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { bandOptions, catalogsApi } from '../api/catalogs'
 import type { CatalogBand, CatalogDetail, CatalogGroup } from '../api/catalogs'
+import { activeDomain, isDefaultCollection } from '../domains'
 import { useI18n } from '../stores/locale'
 import UiSelect from './UiSelect.vue'
 
 const { bi, locale } = useI18n()
 const bandOptionItems = computed(() => bandOptions(locale.value))
+const isAstro = computed(() => activeDomain.key === 'astronomy')
+const domainLabel = computed(() => (isAstro.value ? '天文' : activeDomain.label || activeDomain.key))
 
 const props = defineProps<{ detail: CatalogDetail; groups?: CatalogGroup[] }>()
 const emit = defineEmits<{ changed: []; publish: []; archived: []; error: [unknown]; notice: [string] }>()
@@ -15,7 +18,7 @@ const policy = ref({ ...props.detail.entry.policy })
 const editOpen = ref(false)
 const editForm = reactive({
   name: props.detail.entry.name,
-  group_id: props.detail.entry.group_name === '公共天文数据库' ? '' : props.detail.entry.group_id,
+  group_id: isDefaultCollection(props.detail.entry.group_name) ? '' : props.detail.entry.group_id,
   band: (props.detail.entry.band || '') as CatalogBand,
   facility: props.detail.entry.facility || '',
   target_name: props.detail.entry.target_name || '',
@@ -27,14 +30,14 @@ const dialog = ref<HTMLDialogElement | null>(null)
 
 const groupOptions = computed(() =>
   [{ value: '', label: bi('未分类', 'Uncategorized') }, ...(props.groups || [])
-    .filter(group => group.name !== '公共天文数据库')
+    .filter(group => !isDefaultCollection(group.name))
     .map(group => ({ value: group.id, label: group.name }))],
 )
 
 watch(() => props.detail, next => {
   policy.value = { ...next.entry.policy }
   editForm.name = next.entry.name
-  editForm.group_id = next.entry.group_name === '公共天文数据库' ? '' : next.entry.group_id
+  editForm.group_id = isDefaultCollection(next.entry.group_name) ? '' : next.entry.group_id
   editForm.band = (next.entry.band || '') as CatalogBand
   editForm.facility = next.entry.facility || ''
   editForm.target_name = next.entry.target_name || ''
@@ -110,11 +113,11 @@ async function saveMetadata() {
       <div class="catalog-input-row">
         <label>{{ bi('数据名称', 'Name') }}<input v-model.trim="editForm.name" maxlength="128" required /></label>
         <label v-if="groupOptions.length">{{ bi('所属分类', 'Group') }}<UiSelect v-model="editForm.group_id" :options="groupOptions" :aria-label="bi('所属分类', 'Group')" /></label>
-        <label>{{ bi('波段', 'Band') }}<UiSelect v-model="editForm.band" :options="bandOptionItems" :aria-label="bi('波段', 'Band')" /></label>
+        <label v-if="isAstro">{{ bi('波段', 'Band') }}<UiSelect v-model="editForm.band" :options="bandOptionItems" :aria-label="bi('波段', 'Band')" /></label>
       </div>
       <div class="catalog-input-row">
-        <label>{{ bi('望远镜 / 仪器', 'Facility / Instrument') }}<input v-model.trim="editForm.facility" maxlength="128" /></label>
-        <label>{{ bi('代表目标名', 'Target Name') }}<input v-model.trim="editForm.target_name" maxlength="128" /></label>
+        <label v-if="isAstro">{{ bi('望远镜 / 仪器', 'Facility / Instrument') }}<input v-model.trim="editForm.facility" maxlength="128" /></label>
+        <label v-if="isAstro">{{ bi('代表目标名', 'Target Name') }}<input v-model.trim="editForm.target_name" maxlength="128" /></label>
         <label>{{ bi('标签（逗号分隔）', 'Tags (comma-separated)') }}<input v-model.trim="editForm.tags" maxlength="480" /></label>
       </div>
       <label>{{ bi('说明', 'Description') }}<textarea v-model.trim="editForm.description" maxlength="2000" rows="2" required /></label>
@@ -126,7 +129,7 @@ async function saveMetadata() {
     <Teleport to="body">
       <dialog ref="dialog" class="catalog-archive-dialog" :aria-label="bi('归档数据', 'Archive data')">
         <div class="catalog-dialog-body">
-          <h2>{{ bi('归档天文数据', 'Archive Astronomical Asset') }}</h2>
+          <h2>{{ bi(`归档${domainLabel}数据`, `Archive ${isAstro ? 'Astronomical ' : ''}Asset`) }}</h2>
           <p>{{ bi('归档后所有用户将无法从数据库目录或旧版本链接打开此数据。系统会保留原始文件和版本记录以供审计。', 'Once archived, users cannot open this asset from the directory or old links. Raw files and version logs remain for audit.') }}</p>
           <div class="catalog-actions catalog-dialog-actions">
             <button type="button" :disabled="busy" @click="dialog?.close()">{{ bi('取消', 'Cancel') }}</button>

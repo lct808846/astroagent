@@ -340,8 +340,13 @@ class ConversationRepository:
             len(encode(dict(r)).encode()) for r in db.execute("SELECT * FROM project_conversations")
         )
 
-    def create(self, title):
+    def create(self, title, *, project_id=None):
+        from astroagent.projects import ProjectRepository
+
         with self.connection() as db, self.transaction(db):
+            if project_id is not None:
+                projects = ProjectRepository(self)
+                projects._project(db, project_id)
             value = dict(
                 id=str(uuid4()),
                 title=title,
@@ -367,6 +372,12 @@ class ConversationRepository:
                     value["metadata_revision"],
                 ),
             )
+            if project_id is not None:
+                db.execute(
+                    "INSERT INTO project_conversations VALUES (?,?)", (value["id"], project_id)
+                )
+                self._touch_project(db, value["id"])
+                projects._budget(db)
             return value
 
     def list(self, *, include_archived: bool = False):
@@ -502,6 +513,9 @@ class ConversationRepository:
             ).fetchone()
             if owner:
                 ProjectRepository._idle(db, owner[0])
+            from astroagent.table_store import delete_conversation_tables
+
+            delete_conversation_tables(db, identifier, owner_project_id=owner[0] if owner else None)
             ProjectRepository.detach_conversation(db, identifier)
             db.execute("DELETE FROM conversations WHERE id=?", (identifier,))
 

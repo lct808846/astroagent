@@ -94,11 +94,12 @@ export const tablesApi = {
   upload: (
     projectId: string,
     file: File,
-    options?: { name?: string; hduIndex?: number | null; selectedColumns?: string[] | null },
+    options?: { name?: string; hduIndex?: number | null; selectedColumns?: string[] | null; conversationId?: string },
   ) => {
     const form = new FormData()
     form.set('file', file)
     if (options?.name) form.set('name', options.name)
+    if (options?.conversationId) form.set('conversation_id', options.conversationId)
     if (options?.hduIndex !== undefined && options.hduIndex !== null) {
       form.set('hdu_index', String(options.hduIndex))
     }
@@ -123,8 +124,10 @@ export const tablesApi = {
     ),
   remove: (projectId: string, datasetId: string) =>
     request<void>(`${projectRoot(projectId)}/${encodeURIComponent(datasetId)}`, 'DELETE'),
-  runOperator: (projectId: string, operator: TableOperatorName, payload: Record<string, unknown>) =>
-    request<AnalysisRunResponse>(`${projectRoot(projectId)}/runs/${operator}`, 'POST', payload),
+  runOperator: (projectId: string, operator: TableOperatorName, payload: Record<string, unknown>, conversationId?: string) => {
+    const suffix = conversationId ? '?conversation_id=' + encodeURIComponent(conversationId) : ''
+    return request<AnalysisRunResponse>(projectRoot(projectId) + '/runs/' + operator + suffix, 'POST', payload)
+  },
   sendToPlot: (projectId: string, datasetId: string, name?: string) =>
     request<SendToPlotResponse>(
       `${projectRoot(projectId)}/${encodeURIComponent(datasetId)}/send-to-plot`,

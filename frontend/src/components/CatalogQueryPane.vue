@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import CatalogSearchPanel from './CatalogSearchPanel.vue'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ApiError } from '../api'
 import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
-import type { CatalogDetail, CatalogFormat, CatalogQuery, CatalogQueryInput, CatalogResult } from '../api/catalogs'
+import type { CatalogDetail, CatalogFormat, CatalogQuery, CatalogQueryInput, CatalogResult, CatalogSearch } from '../api/catalogs'
+import { activeDomain } from '../domains'
 import { useI18n } from '../stores/locale'
 import CatalogConversationTarget, { type ConversationDeliveryTarget, type CopiedConversationTarget } from './CatalogConversationTarget.vue'
 import CatalogPreview from './CatalogPreview.vue'
@@ -12,6 +13,7 @@ import CatalogPositionMatch from './CatalogPositionMatch.vue'
 import UiSelect from './UiSelect.vue'
 
 const { bi } = useI18n()
+const isAstro = computed(() => activeDomain.key === 'astronomy')
 
 const props = defineProps<{
   detail: CatalogDetail
@@ -27,8 +29,10 @@ const emit = defineEmits<{
 }>()
 type Condition = NonNullable<CatalogQuery['conditions']>[number]
 type Rule = { id: number; column: string; operator: Condition['operator']; value: string; value_max: string }
-const modes = computed(() => [{ value: 'form', label: bi('筛选查询', 'Filter Query') }, { value: 'sql', label: 'SQL / ADQL' }])
-const mode = ref(props.initialStatement ? 'sql' : 'form')
+const modes = computed(() => (isAstro.value
+  ? [{ value: 'form', label: bi('筛选查询', 'Filter Query') }, { value: 'sql', label: 'SQL / ADQL' }]
+  : [{ value: 'form', label: bi('筛选查询', 'Filter Query') }]))
+const mode = ref(props.initialStatement && isAstro.value ? 'sql' : 'form')
 const statement = ref(props.initialStatement || `SELECT * FROM cat.${props.detail.entry.key} LIMIT 50`)
 const sqlInputRef = ref<HTMLTextAreaElement | null>(null)
 const columns = computed(() => (props.detail.data.columns ?? []).map(column => ({ value: column.name, label: column.name })))
@@ -47,22 +51,16 @@ const rules = ref<Rule[]>((startingQuery?.conditions || []).map((rule, index) =>
   ...rule, id: index + 1, value: String(rule.value ?? ''), value_max: String(rule.value_max ?? ''),
 })))
 let nextRule = rules.value.length
-// search-panel-v74
-const searchState = ref<any>(null)
-const searchColumns = computed(() => (((props.detail as any)?.data?.columns ?? []) as any[]))
-const searchCatalogId = computed(() => String((props.detail as any)?.entry?.id ?? ''))
-const searchVersion = computed(() => Number((props.detail as any)?.data?.version ?? (props.detail as any)?.version ?? (props.detail as any)?.entry?.latest_version ?? 1))
-function onSearchChange(value: any) {
+const searchState = ref<CatalogSearch | null>(null)
+const searchColumns = computed(() => props.detail.data.columns ?? [])
+const searchCatalogId = computed(() => props.detail.entry.id)
+const searchVersion = computed(() => props.detail.data.version)
+function onSearchChange(value: CatalogSearch | null) {
   searchState.value = value
 }
-async function searchToSql(value: any) {
-  const api = catalogsApi as any
-  if (typeof api.searchCompile !== 'function') {
-    emit('error', new Error('缺少 searchCompile 接口'))
-    return
-  }
+async function searchToSql(value: CatalogSearch | null) {
   try {
-    const res = await api.searchCompile({
+    const res = await catalogsApi.searchCompile({
       catalog_id: searchCatalogId.value,
       version: searchVersion.value,
       query: {
@@ -77,7 +75,7 @@ async function searchToSql(value: any) {
       },
     })
     statement.value = res.sql
-    mode.value = 'sql' as any
+    mode.value = 'sql'
     if (res.notes?.length) emit('notice', '已生成 SQL。' + res.notes.join('；') + '。')
   } catch (e) {
     emit('error', e)
@@ -151,7 +149,7 @@ function currentQuery(): CatalogQueryInput {
     order_by: form.orderBy || null,
     descending: form.direction === 'desc',
     row_limit: form.limit,
-    ...({ search: searchState.value } as {}),
+    search: searchState.value,
     offset: 0,
     page_size: 50,
     cone: form.useCone ? { ra_deg: Number(form.ra), dec_deg: Number(form.dec), radius_deg: Number(form.radius) / 60 } : null,
@@ -240,101 +238,103 @@ onMounted(() => {
         </span>
         <div>
           <h2>{{ bi('查询与预览', 'Query & Preview') }}</h2>
-          <p class="catalog-section-sub">{{ bi('通过条件筛选器或只读 SQL / ADQL 检索当前星表版本', 'Query this catalog version via filters or read-only SQL / ADQL') }}</p>
+          <p class="catalog-section-sub">{{ isAstro ? bi('通过条件筛选器或只读 SQL / ADQL 检索当前星表版本', 'Query this catalog version via filters or read-only SQL / ADQL') : bi('通过逐列条件与筛选器检索当前数据表版本', 'Query this table version via column constraints and filters') }}</p>
         </div>
       </div>
       <div class="catalog-actions">
-        <div class="ui-segmented catalog-segmented" :aria-label="bi('查询方式', 'Query mode')">
+        <div v-if="modes.length > 1" class="ui-segmented catalog-segmented" :aria-label="bi('查询方式', 'Query mode')">
           <button v-for="item in modes" :key="item.value" type="button" :aria-pressed="mode === item.value" @click="mode = item.value">{{ item.label }}</button>
         </div>
         <button v-if="detail.entry.policy.allow_download" type="button" class="button-secondary" :disabled="busy" @click="deliver('original')">{{ bi('下载原始文件', 'Download Original') }}</button>
         <button v-if="detail.entry.policy.allow_download" type="button" class="button-secondary" :disabled="busy" @click="deliver('archive')">{{ bi('下载整表', 'Download Full Table') }}</button>
         <button type="button" class="button-secondary" @click="openUtility('plots')">{{ bi('统计与绘图', 'Stats & Plots') }}</button>
-        <button v-if="detail.data.coordinates" type="button" class="button-secondary" @click="openUtility('positions')">{{ bi('匹配坐标列表', 'Match Coordinates') }}</button>
+        <button v-if="isAstro && detail.data.coordinates" type="button" class="button-secondary" @click="openUtility('positions')">{{ bi('匹配坐标列表', 'Match Coordinates') }}</button>
       </div>
     </header>
 
     <form class="catalog-form" @submit.prevent="run()">
-      <template v-if="mode === 'form'">
-        <CatalogSearchPanel class="cmp-sp-in-pane" :columns="searchColumns" :catalog-id="searchCatalogId" :version="searchVersion" allow-sql @change="onSearchChange" @to-sql="searchToSql" />
-        <div class="catalog-input-row">
-          <label>{{ bi('排序字段', 'Sort Column') }}<UiSelect v-model="form.orderBy" :options="sortOptions" :aria-label="bi('排序字段', 'Sort Column')" /></label>
-          <label>{{ bi('排序方向', 'Sort Order') }}<UiSelect v-model="form.direction" :options="orderOptions" :disabled="!form.orderBy" :aria-label="bi('排序方向', 'Sort Order')" /></label>
-          <label>{{ bi('最多行数', 'Row Limit') }}<input v-model.number="form.limit" type="number" min="1" max="250000" required /></label>
-        </div>
-        <details class="catalog-disclosure">
-          <summary>{{ bi('选择返回字段', 'Select Columns') }}{{ selected.length ? bi(`（已选 ${selected.length} 列）`, ` (${selected.length} selected)`) : bi('（默认全部）', ' (All by default)') }}</summary>
-          <div class="catalog-disclosure-body">
-            <div class="catalog-checks">
-              <label v-for="column in detail.data.columns" :key="column.name" class="catalog-check-chip">
-                <input v-model="selected" type="checkbox" :value="column.name" />
-                <span>{{ column.name }}</span>
-              </label>
-            </div>
-            <small>{{ bi('留空时返回全部字段。', 'Leave empty to return all columns.') }}</small>
-          </div>
-        </details>
-        <div v-if="rules.length" class="catalog-rules-stack">
-          <div v-for="(rule, index) in rules" :key="rule.id" class="catalog-condition">
-            <UiSelect v-model="rule.column" :options="columns" :aria-label="bi(`条件 ${index + 1} 字段`, `Rule ${index + 1} column`)" />
-            <UiSelect v-model="rule.operator" :options="comparisons" :aria-label="bi(`条件 ${index + 1} 运算符`, `Rule ${index + 1} operator`)" />
-            <input v-if="usesValue(rule.operator)" v-model="rule.value" :aria-label="bi(`条件 ${index + 1} 值`, `Rule ${index + 1} value`)" maxlength="256" :placeholder="bi('输入筛选值', 'Enter value')" required />
-            <input v-if="rule.operator === 'between'" v-model="rule.value_max" :aria-label="bi(`条件 ${index + 1} 上界`, `Rule ${index + 1} upper bound`)" maxlength="256" :placeholder="bi('输入上界', 'Upper bound')" required />
-            <button type="button" class="catalog-condition-remove" :aria-label="bi(`移除条件 ${index + 1}`, `Remove rule ${index + 1}`)" @click="rules.splice(index, 1)">{{ bi('移除', 'Remove') }}</button>
-          </div>
-        </div>
-        <div class="catalog-actions">
-          <button type="button" class="button-secondary" :disabled="rules.length === 12" @click="addRule">{{ bi('+ 添加筛选条件', '+ Add Filter') }}</button>
-          <label v-if="detail.data.coordinates" class="catalog-check">
-            <input v-model="form.useCone" type="checkbox" />
-            <span>{{ bi('按天区圆锥筛选', 'Filter by sky cone') }}</span>
-          </label>
-        </div>
-        <div v-if="form.useCone" class="catalog-cone-box">
+      <div :key="mode" class="catalog-form catalog-query-mode-content">
+        <template v-if="mode === 'form'">
+          <CatalogSearchPanel class="cmp-sp-in-pane" :columns="searchColumns" :catalog-id="searchCatalogId" :version="searchVersion" :show-position="isAstro" :show-computed="isAstro" :allow-sql="isAstro" @change="onSearchChange" @to-sql="searchToSql" />
           <div class="catalog-input-row">
-            <label>{{ bi('中心赤经（ICRS °）', 'Center RA (ICRS deg)') }}<input v-model="form.ra" inputmode="decimal" :placeholder="bi('例如 132.83', 'e.g. 132.83')" required /></label>
-            <label>{{ bi('中心赤纬（ICRS °）', 'Center Dec (ICRS deg)') }}<input v-model="form.dec" inputmode="decimal" :placeholder="bi('例如 11.82', 'e.g. 11.82')" required /></label>
-            <label>{{ bi('半径（角分）', 'Radius (arcmin)') }}<input v-model="form.radius" inputmode="decimal" :placeholder="bi('例如 3', 'e.g. 3')" required /></label>
+            <label>{{ bi('排序字段', 'Sort Column') }}<UiSelect v-model="form.orderBy" :options="sortOptions" :aria-label="bi('排序字段', 'Sort Column')" /></label>
+            <label>{{ bi('排序方向', 'Sort Order') }}<UiSelect v-model="form.direction" :options="orderOptions" :disabled="!form.orderBy" :aria-label="bi('排序方向', 'Sort Order')" /></label>
+            <label>{{ bi('最多行数', 'Row Limit') }}<input v-model.number="form.limit" type="number" min="1" max="250000" required /></label>
           </div>
-        </div>
-      </template>
-
-      <template v-else>
-        <div class="catalog-sql-editor-shell">
-          <div class="catalog-sql-editor-bar">
-            <div class="ui-pill-list">
-              <span class="ui-pill ui-pill-accent">{{ bi('只读 SQL / ADQL', 'Read-only SQL / ADQL') }}</span>
-              <span class="ui-pill ui-pill-mono">FROM cat.{{ detail.entry.key }}</span>
+          <details class="catalog-disclosure">
+            <summary>{{ bi('选择返回字段', 'Select Columns') }}{{ selected.length ? bi(`（已选 ${selected.length} 列）`, ` (${selected.length} selected)`) : bi('（默认全部）', ' (All by default)') }}</summary>
+            <div class="catalog-disclosure-body">
+              <div class="catalog-checks">
+                <label v-for="column in detail.data.columns" :key="column.name" class="catalog-check-chip">
+                  <input v-model="selected" type="checkbox" :value="column.name" />
+                  <span>{{ column.name }}</span>
+                </label>
+              </div>
+              <small>{{ bi('留空时返回全部字段。', 'Leave empty to return all columns.') }}</small>
             </div>
-            <span class="catalog-shortcut-hint">{{ bi('Ctrl + Enter 快速运行', 'Ctrl + Enter to run') }}</span>
+          </details>
+          <div v-if="rules.length" class="catalog-rules-stack">
+            <div v-for="(rule, index) in rules" :key="rule.id" class="catalog-condition">
+              <UiSelect v-model="rule.column" :options="columns" :aria-label="bi(`条件 ${index + 1} 字段`, `Rule ${index + 1} column`)" />
+              <UiSelect v-model="rule.operator" :options="comparisons" :aria-label="bi(`条件 ${index + 1} 运算符`, `Rule ${index + 1} operator`)" />
+              <input v-if="usesValue(rule.operator)" v-model="rule.value" :aria-label="bi(`条件 ${index + 1} 值`, `Rule ${index + 1} value`)" maxlength="256" :placeholder="bi('输入筛选值', 'Enter value')" required />
+              <input v-if="rule.operator === 'between'" v-model="rule.value_max" :aria-label="bi(`条件 ${index + 1} 上界`, `Rule ${index + 1} upper bound`)" maxlength="256" :placeholder="bi('输入上界', 'Upper bound')" required />
+              <button type="button" class="catalog-condition-remove" :aria-label="bi(`移除条件 ${index + 1}`, `Remove rule ${index + 1}`)" @click="rules.splice(index, 1)">{{ bi('移除', 'Remove') }}</button>
+            </div>
           </div>
-          <textarea
-            ref="sqlInputRef"
-            v-model="statement"
-            class="catalog-sql catalog-sql-textarea"
-            :aria-label="bi('只读查询语句', 'Read-only query statement')"
-            rows="4"
-            maxlength="4096"
-            spellcheck="false"
-            required
-            @keydown.ctrl.enter.prevent="run()"
-            @keydown.meta.enter.prevent="run()"
-          />
-          <div class="catalog-sql-fields-strip catalog-sql-fields-compact">
-            <span class="catalog-sql-helper-label">{{ bi('字段快插', 'Columns') }}</span>
-            <button
-              v-for="col in detail.data.columns"
-              :key="col.name"
-              type="button"
-              class="catalog-col-chip"
-              @click="insertColumnToken(col.name)"
-            >
-              <code>{{ col.name }}</code>
-            </button>
+          <div class="catalog-actions">
+            <button type="button" class="button-secondary" :disabled="rules.length === 12" @click="addRule">{{ bi('+ 添加筛选条件', '+ Add Filter') }}</button>
+            <label v-if="isAstro && detail.data.coordinates" class="catalog-check">
+              <input v-model="form.useCone" type="checkbox" />
+              <span>{{ bi('按天区圆锥筛选', 'Filter by sky cone') }}</span>
+            </label>
           </div>
-        </div>
-        <small>{{ bi('支持选列、WHERE、AND、BETWEEN、IS [NOT] NULL、ORDER BY、TOP 或 LIMIT。ICRS 星表支持 CONTAINS 天区条件（半径单位为度）。', 'Supports SELECT columns, WHERE, AND, BETWEEN, IS [NOT] NULL, ORDER BY, TOP / LIMIT, and CONTAINS cone queries in degrees for ICRS catalogs.') }}</small>
-      </template>
+          <div v-if="form.useCone" class="catalog-cone-box">
+            <div class="catalog-input-row">
+              <label>{{ bi('中心赤经（ICRS °）', 'Center RA (ICRS deg)') }}<input v-model="form.ra" inputmode="decimal" :placeholder="bi('例如 132.83', 'e.g. 132.83')" required /></label>
+              <label>{{ bi('中心赤纬（ICRS °）', 'Center Dec (ICRS deg)') }}<input v-model="form.dec" inputmode="decimal" :placeholder="bi('例如 11.82', 'e.g. 11.82')" required /></label>
+              <label>{{ bi('半径（角分）', 'Radius (arcmin)') }}<input v-model="form.radius" inputmode="decimal" :placeholder="bi('例如 3', 'e.g. 3')" required /></label>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="catalog-sql-editor-shell">
+            <div class="catalog-sql-editor-bar">
+              <div class="ui-pill-list">
+                <span class="ui-pill ui-pill-accent">{{ bi('只读 SQL / ADQL', 'Read-only SQL / ADQL') }}</span>
+                <span class="ui-pill ui-pill-mono">FROM cat.{{ detail.entry.key }}</span>
+              </div>
+              <span class="catalog-shortcut-hint">{{ bi('Ctrl + Enter 快速运行', 'Ctrl + Enter to run') }}</span>
+            </div>
+            <textarea
+              ref="sqlInputRef"
+              v-model="statement"
+              class="catalog-sql catalog-sql-textarea"
+              :aria-label="bi('只读查询语句', 'Read-only query statement')"
+              rows="4"
+              maxlength="4096"
+              spellcheck="false"
+              required
+              @keydown.ctrl.enter.prevent="run()"
+              @keydown.meta.enter.prevent="run()"
+            />
+            <div class="catalog-sql-fields-strip catalog-sql-fields-compact">
+              <span class="catalog-sql-helper-label">{{ bi('字段快插', 'Columns') }}</span>
+              <button
+                v-for="col in detail.data.columns"
+                :key="col.name"
+                type="button"
+                class="catalog-col-chip"
+                @click="insertColumnToken(col.name)"
+              >
+                <code>{{ col.name }}</code>
+              </button>
+            </div>
+          </div>
+          <small>{{ bi('支持选列、WHERE、AND、BETWEEN、IS [NOT] NULL、ORDER BY、TOP 或 LIMIT。ICRS 星表支持 CONTAINS 天区条件（半径单位为度）。', 'Supports SELECT columns, WHERE, AND, BETWEEN, IS [NOT] NULL, ORDER BY, TOP / LIMIT, and CONTAINS cone queries in degrees for ICRS catalogs.') }}</small>
+        </template>
+      </div>
 
       <div class="catalog-actions">
         <button type="submit" class="button-primary" :disabled="busy">{{ busy ? bi('处理中…', 'Running…') : bi('运行查询', 'Run Query') }}</button>
@@ -376,7 +376,7 @@ onMounted(() => {
       </div>
     </template>
     <Teleport to="body">
-      <dialog ref="utilityDialog" class="catalog-modal-dialog is-wide" :aria-label="bi('星表分析', 'Catalog Analysis')" @close="utility = ''">
+      <dialog ref="utilityDialog" class="catalog-modal-dialog" :class="utility === 'plots' ? 'is-xl' : 'is-wide'" :aria-label="bi('星表分析', 'Catalog Analysis')" @close="utility = ''">
         <header class="catalog-modal-header">
           <h2>{{ utility === 'plots' ? bi('统计与绘图', 'Stats & Plots') : bi('坐标列表匹配', 'Coordinate Match') }}</h2>
           <button type="button" class="catalog-modal-close" :aria-label="bi('关闭', 'Close')" @click="utilityDialog?.close()">×</button>

@@ -113,6 +113,7 @@ async def inspect_upload(project_id: UUID, request: Request, service: Tables):
                             "name": {"type": "string"},
                             "hdu_index": {"type": "integer"},
                             "selected_columns": {"type": "string"},
+                            "conversation_id": {"type": "string", "format": "uuid"},
                         },
                     }
                 }
@@ -132,6 +133,10 @@ async def upload_table(project_id: UUID, request: Request, service: Tables):
             filename = (file.filename or "table.csv").replace("\\", "/").rsplit("/", 1)[-1]
             name_val = form.get("name")
             name = str(name_val).strip() if isinstance(name_val, str) and name_val.strip() else None
+            conversation_val = form.get("conversation_id")
+            if conversation_val is not None and not isinstance(conversation_val, str):
+                raise ValueError("Conversation must be a UUID string")
+            conversation_id = str(UUID(conversation_val)) if conversation_val is not None else None
             hdu_raw = form.get("hdu_index")
             hdu_index: int | None = None
             if isinstance(hdu_raw, str) and hdu_raw.strip() != "":
@@ -153,6 +158,7 @@ async def upload_table(project_id: UUID, request: Request, service: Tables):
                 name=name,
                 hdu_index=hdu_index,
                 selected_columns=selected_columns,
+                conversation_id=conversation_id,
             )
     except ServiceError:
         raise
@@ -243,8 +249,15 @@ async def run_operator(
     operator: OperatorName,
     payload: dict[str, Any],
     service: Tables,
+    conversation_id: UUID | None = None,
 ):
-    return await run_in_threadpool(service.run_operator, str(project_id), operator, payload)
+    return await run_in_threadpool(
+        service.run_operator,
+        str(project_id),
+        operator,
+        payload,
+        conversation_id=str(conversation_id) if conversation_id is not None else None,
+    )
 
 
 @router.post(

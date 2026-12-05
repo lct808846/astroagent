@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogPlotRequest, CatalogPlotResult, CatalogQuery } from '../api/catalogs'
+import { activeDomain } from '../domains'
 import { useI18n } from '../stores/locale'
 import UiSelect from './UiSelect.vue'
 
@@ -9,11 +10,18 @@ const { bi, intlLocale } = useI18n()
 
 const props = defineProps<{ detail: CatalogDetail; selection?: CatalogQuery | null }>()
 const emit = defineEmits<{ error: [unknown] }>()
-const kinds = computed(() => [
-  { value: 'stats', label: bi('列统计', 'Column Stats') }, { value: 'sky', label: bi('天区分布', 'Sky Distribution') },
-  { value: 'cmd', label: bi('色星等图', 'CMD') }, { value: 'scatter', label: bi('散点图', 'Scatter') },
-  { value: 'hist', label: bi('直方图', 'Histogram') }, { value: 'density', label: bi('二维密度', '2D Density') },
-] as const)
+const isAstro = computed(() => activeDomain.key === 'astronomy')
+const kinds = computed(() => {
+  const all = [
+    { value: 'stats', label: bi('列统计', 'Column Stats') },
+    { value: 'sky', label: bi('天区分布', 'Sky Distribution') },
+    { value: 'cmd', label: bi('色星等图', 'CMD') },
+    { value: 'scatter', label: bi('散点图', 'Scatter') },
+    { value: 'hist', label: bi('直方图', 'Histogram') },
+    { value: 'density', label: bi('二维密度', '2D Density') },
+  ] as const
+  return isAstro.value ? all : all.filter(item => ['stats', 'scatter', 'hist', 'density'].includes(item.value))
+})
 const fields = computed(() => (props.detail.data.columns || [])
   .filter(col => col.kind === 'integer' || col.kind === 'number')
   .map(col => ({ value: col.name, label: `${col.name}${col.unit ? ` (${col.unit})` : ''}` })))

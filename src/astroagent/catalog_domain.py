@@ -4,13 +4,17 @@
 通过 MappedAuth 包装连接，在执行前把 schema 名和默认分组名替换为本领域的值。
 天文 store 不经过本模块，行为与原来完全一致。
 """
+
+import inspect
 import re
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 
 from psycopg import sql
 
 from astroagent.domains import KEY_RE
+from astroagent.domains import get as _get_domain
 
 BASE_SCHEMA = "astronomy_catalog"
 _RX = re.compile(r"\bastronomy_catalog\b")
@@ -47,11 +51,14 @@ class SchemaMap:
     def params(self, p):
         if not self.names or p is None:
             return p
-        f = lambda v: self.names.get(v, v) if isinstance(v, str) else v
+
+        def renamed(value):
+            return self.names.get(value, value) if isinstance(value, str) else value
+
         if isinstance(p, dict):
-            return {k: f(v) for k, v in p.items()}
+            return {k: renamed(v) for k, v in p.items()}
         if isinstance(p, (list, tuple)):
-            return type(p)(f(v) for v in p)
+            return type(p)(renamed(v) for v in p)
         return p
 
 
@@ -67,7 +74,9 @@ class MappedCursor:
         return self if r is self._c else r
 
     def executemany(self, query, seq, *a, **k):
-        return self._c.executemany(self._m.statement(query), [self._m.params(p) for p in seq], *a, **k)
+        return self._c.executemany(
+            self._m.statement(query), [self._m.params(p) for p in seq], *a, **k
+        )
 
     def copy(self, statement, *a, **k):
         return self._c.copy(self._m.statement(statement), *a, **k)
@@ -90,7 +99,9 @@ class MappedConnection:
     def __getattr__(self, name):
         return getattr(self._db, name)
 
-    def execute(self, statement, parameters=(), *a, **k):
+    def execute(self, statement, parameters=None, *a, **k):
+        if parameters is None:
+            return self._db.execute(self._m.statement(statement), *a, **k)
         return self._db.execute(self._m.statement(statement), self._m.params(parameters), *a, **k)
 
     def cursor(self, *a, **k):
@@ -122,20 +133,52 @@ def domain_store(base_store, domain):
     store.original_dir = data_dir / domain.db_schema / "originals"
     store.preview_dir = data_dir / domain.db_schema / "previews"
     store.domain_key = domain.key
+    store.domain_label = domain.label
+    store.domain_nav_label = domain.nav_label
     return store
 
 
-# ---------- v77-mount：按请求路径选择领域 store，并把通用接口挂载到领域前缀 ----------
-import inspect
-import threading
+def ensure_installed_domain_schemas(db) -> None:
+    """对已安装的扩展领域执行幂等表结构与索引升级（不自动新建未安装领域）。"""
+    from astroagent.catalog_store import DEFAULT_COLLECTION_NAME, ensure_catalog_schema
+    from astroagent.domains import enabled_domains
 
-from astroagent.domains import get as _get_domain
+    for domain in enabled_domains():
+        if domain.db_schema == BASE_SCHEMA:
+            continue
+        installed = db.execute(
+            "SELECT to_regclass(%s) AS t", (f"{domain.db_schema}.metadata",)
+        ).fetchone()
+        if not installed or not installed["t"]:
+            continue
+        schema_map = SchemaMap(
+            domain.db_schema, {DEFAULT_COLLECTION_NAME: domain.default_collection_name}
+        )
+        ensure_catalog_schema(MappedConnection(db, schema_map))
+
+
+# ---------- v77-mount：按请求路径选择领域 store，并把通用接口挂载到领域前缀 ----------
+
 
 PREFIX_DOMAIN: dict = {}
 MOUNT_REPORT: dict = {}
 _LOCK = threading.Lock()
-ASTRO_ONLY = ("/match", "resolve", "spectrum", "image", "position", "crossmatch", "region", "cone",
-              "remote", "online", "vizier", "gaia", "/sql", "adql")
+ASTRO_ONLY = (
+    "/match",
+    "resolve",
+    "spectrum",
+    "image",
+    "position",
+    "crossmatch",
+    "region",
+    "cone",
+    "remote",
+    "online",
+    "vizier",
+    "gaia",
+    "/sql",
+    "adql",
+)
 
 
 def store_for_key(base_store, key):
@@ -185,7 +228,9 @@ def mount_domain(app, api_module, domain):
     schema = domain.db_schema
 
     def unavailable():
-        raise ServiceError(404, "domain_feature_unavailable", f"{domain.label}数据库暂不支持此功能。")
+        raise ServiceError(
+            404, "domain_feature_unavailable", f"{domain.label}数据库暂不支持此功能。"
+        )
 
     def empty_list():
         return []
@@ -203,7 +248,8 @@ def mount_domain(app, api_module, domain):
         base = rt.catalogs
         with base.auth.connect() as db:
             row = db.execute(
-                "SELECT admin FROM public.auth_users WHERE id=%s AND generation=%s AND active AND NOT disabled",
+                "SELECT admin FROM public.auth_users "
+                "WHERE id=%s AND generation=%s AND active AND NOT disabled",
                 (user["id"], user["generation"]),
             ).fetchone()
         if not row or not row["admin"]:
@@ -211,26 +257,54 @@ def mount_domain(app, api_module, domain):
         with store_for_key(base, domain.key).auth.connect() as db:
             cs.install_catalog_schema(db)
         q = "SELECT table_name FROM information_schema.tables WHERE table_schema=%s"
+        astro_only_tables = {"images"}
         with base.auth.connect() as db:
-            a = {r["table_name"] for r in db.execute(q, (BASE_SCHEMA,)).fetchall()}
+            a = {
+                r["table_name"]
+                for r in db.execute(q, (BASE_SCHEMA,)).fetchall()
+                if r["table_name"] not in astro_only_tables
+            }
             g = {r["table_name"] for r in db.execute(q, (schema,)).fetchall()}
-        return {"installed": True, "astronomy_tables": len(a), "domain_tables": len(g), "missing": sorted(a - g)}
+        return {
+            "installed": True,
+            "astronomy_tables": len(a),
+            "domain_tables": len(g),
+            "missing": sorted(a - g),
+        }
 
     rep = MOUNT_REPORT.setdefault(domain.key, {"copied": [], "skipped": []})
-    for src, prefix in ((api_module.router, domain.api_prefix), (api_module.admin_router, admin_prefix_of(domain))):
+    for src, prefix in (
+        (api_module.router, domain.api_prefix),
+        (api_module.admin_router, admin_prefix_of(domain)),
+    ):
         PREFIX_DOMAIN[prefix] = domain.key
         r = APIRouter(prefix=prefix, tags=[domain.key])
         if src is api_module.router:
-            r.add_api_route("/domain-status", status, methods=["GET"], include_in_schema=False, name=f"{domain.key}_domain_status")
+            r.add_api_route(
+                "/domain-status",
+                status,
+                methods=["GET"],
+                include_in_schema=False,
+                name=f"{domain.key}_domain_status",
+            )
         else:
-            r.add_api_route("/install", install, methods=["POST"], include_in_schema=False, name=f"{domain.key}_domain_install")
+            r.add_api_route(
+                "/install",
+                install,
+                methods=["POST"],
+                include_in_schema=False,
+                name=f"{domain.key}_domain_install",
+            )
         for route in src.routes:
             if not isinstance(route, APIRoute):
                 continue
-            sub = route.path[len(src.prefix):]
+            sub = route.path[len(src.prefix) :]
             methods = sorted(route.methods or [])
-            extra = dict(dependencies=list(route.dependencies or []),
-                         name=f"{domain.key}_{route.name}", include_in_schema=False)
+            extra = dict(
+                dependencies=list(route.dependencies or []),
+                name=f"{domain.key}_{route.name}",
+                include_in_schema=False,
+            )
             why = _skip_reason(sub, route.endpoint)
             label = f"{','.join(methods)} {prefix}{sub}"
             if why:
@@ -238,11 +312,17 @@ def mount_domain(app, api_module, domain):
                 r.add_api_route(sub, ep, methods=methods, **extra)
                 rep["skipped"].append(f"{label}（{why}）")
             else:
-                r.add_api_route(sub, route.endpoint, methods=methods,
-                                response_model=route.response_model, status_code=route.status_code,
-                                response_class=route.response_class,
-                                response_model_exclude_none=route.response_model_exclude_none,
-                                response_model_by_alias=route.response_model_by_alias, **extra)
+                r.add_api_route(
+                    sub,
+                    route.endpoint,
+                    methods=methods,
+                    response_model=route.response_model,
+                    status_code=route.status_code,
+                    response_class=route.response_class,
+                    response_model_exclude_none=route.response_model_exclude_none,
+                    response_model_by_alias=route.response_model_by_alias,
+                    **extra,
+                )
                 rep["copied"].append(label)
         app.include_router(r)
     return rep

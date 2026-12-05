@@ -254,7 +254,11 @@ def _read_selection_core(db, detail, query, *, all_rows=False, row_cap=None):
         )
     source = sql.SQL(" FROM astronomy_catalog.rows WHERE ") + sql.SQL(" AND ").join(clauses)
     total = db.execute(sql.SQL("SELECT count(*) AS count") + source, params).fetchone()["count"]
-    limit = min(total, query.row_limit)
+    limit = (
+        total
+        if (all_rows and "row_limit" not in query.model_fields_set)
+        else min(total, query.row_limit)
+    )
     if row_cap is not None and limit > row_cap:
         raise _invalid(f"每侧最多匹配 {row_cap} 行，请缩小范围或设置行数上限。")
     offset = 0 if all_rows else query.offset
@@ -313,7 +317,7 @@ def export_region(store, user, request):
     return buffer.getvalue()
 
 
-def region_search(store, user, request):
+def region_search(store, user, request, *, model=False):
     items = []
     statuses = {
         "catalog_not_found": "unavailable",
@@ -321,13 +325,26 @@ def region_search(store, user, request):
         "catalog_coordinates_unavailable": "invalid_coordinates",
         "catalog_timeout": "timeout",
     }
+    if model:
+        statuses["catalog_action_denied"] = "unavailable"
     if len({(item.catalog_id, item.version) for item in request.catalogs}) != len(request.catalogs):
         raise _invalid("请勿重复选择同一星表版本。")
     for reference in request.catalogs:
         try:
             with store.access(user, "region_query", reference.catalog_id, reference.version) as db:
                 detail = store.detail(db, user, reference.catalog_id, reference.version)
-                result = read_selection(db, detail, CatalogQuery(cone=request.cone, row_limit=50, conditions=(getattr(request, "conditions", None) or {}).get(str(reference.catalog_id), []), search=_region_search_for(request, reference)))
+                if model:
+                    require_permission([detail], "allow_model_summary")
+                query = CatalogQuery(
+                    cone=request.cone,
+                    row_limit=50,
+                    offset=50 if model and not detail.entry.policy.allow_model_rows else 0,
+                    conditions=(getattr(request, "conditions", None) or {}).get(
+                        str(reference.catalog_id), []
+                    ),
+                    search=_region_search_for(request, reference),
+                )
+                result = read_selection(db, detail, query)
                 item = CatalogRegionItem(reference=reference, result=result, status="success")
         except ServiceError as exc:
             if exc.error.code not in statuses:
@@ -452,7 +469,7 @@ def copy_to_project(tenant, project_id, name, table, metadata, *, conversation_i
     )
 
 
-def crossmatch(db, details, request, *, bulk=False):
+def crossmatch(db, details, request, *, bulk=False, row_cap=None):
     tables, inputs, sources = [], [], []
     for side, detail in zip((request.left, request.right), details, strict=True):
         if detail.entry.asset_type != "catalog":
@@ -479,7 +496,7 @@ def crossmatch(db, details, request, *, bulk=False):
             detail,
             selection,
             all_rows=True,
-            row_cap=MAX_CATALOG_ROWS if bulk else MATCH_MAX_ROWS,
+            row_cap=row_cap,
         )
         table = result_table(detail, result)
         tables.append(table)
@@ -505,7 +522,7 @@ def crossmatch(db, details, request, *, bulk=False):
             *tables,
             options,
             allow_empty=True,
-            max_output_rows=MAX_CATALOG_ROWS if bulk else MATCH_MAX_ROWS,
+            max_output_rows=None,
         )
     finally:
         _MATCH_SLOTS.release()
@@ -795,7 +812,7 @@ def _multi_filter_table(table, filters):
     return table
 
 
-def _multi_prepare_side(db, detail, side, bulk):
+def _multi_prepare_side(db, detail, side, *, row_cap=None):
     if detail.entry.asset_type != "catalog":
         raise _invalid("交叉匹配仅支持星表数据。", "catalog_not_table")
     label = getattr(detail.entry, "name", None) or str(detail.entry.id)
@@ -824,22 +841,24 @@ def _multi_prepare_side(db, detail, side, bulk):
         detail,
         selection,
         all_rows=True,
-        row_cap=MAX_CATALOG_ROWS if bulk else MATCH_MAX_ROWS,
+        row_cap=row_cap,
     )
     table = _multi_filter_table(result_table(detail, result), side.column_filters)
     return table, (lon, lat, coords.frame), provenance(detail, result), label
 
 
-def crossmatch_multi(db, details, request, *, bulk=False):
+def crossmatch_multi(db, details, request, *, bulk=False, row_cap=None):
     from astroagent.catalog_schemas import CatalogMultiMatchResult
 
     sides = [request.primary, *request.secondaries]
     if len(details) != len(sides):
         raise _invalid("星表数量与请求不一致。")
-    prepared = [_multi_prepare_side(db, d, s, bulk) for d, s in zip(details, sides, strict=True)]
+    prepared = [
+        _multi_prepare_side(db, detail, side, row_cap=row_cap)
+        for detail, side in zip(details, sides, strict=True)
+    ]
     current, (p_lon, p_lat, p_frame), _, p_label = prepared[0]
     sources = [item[2] for item in prepared]
-    cap = MAX_CATALOG_ROWS if bulk else MATCH_MAX_ROWS
     option_dumps, summaries, warnings, sep_columns = [], [], [], []
     per_table = [{"index": 1, "role": "primary", "catalog": p_label, "rows": len(current.rows)}]
     if not _MATCH_SLOTS.acquire(timeout=2):
@@ -865,7 +884,7 @@ def crossmatch_multi(db, details, request, *, bulk=False):
                 right_prefix=f"t{k}_",
             )
             outcome = run_crossmatch(
-                current, right_table, options, allow_empty=True, max_output_rows=cap
+                current, right_table, options, allow_empty=True, max_output_rows=None
             )
             if outcome.derived_table is None:
                 raise _invalid(f"与星表「{label}」匹配失败：没有生成结果表。")
@@ -873,19 +892,23 @@ def crossmatch_multi(db, details, request, *, bulk=False):
             renamed = []
             for col in current.columns:
                 if col.name in _MULTI_DIAG:
-                    col = col.model_copy(update={"name": f"t{k}_" + col.name.removeprefix("match_")})
+                    col = col.model_copy(
+                        update={"name": f"t{k}_" + col.name.removeprefix("match_")}
+                    )
                 renamed.append(col)
             current.columns = renamed
             sep_columns.append(f"t{k}_sep_arcsec")
             matched_k = int((outcome.summary or {}).get("matched_left_rows", 0))
-            per_table.append({
-                "index": k,
-                "role": "secondary",
-                "catalog": label,
-                "radius_arcsec": float(radius),
-                "matched": matched_k,
-                "rows": len(right_table.rows),
-            })
+            per_table.append(
+                {
+                    "index": k,
+                    "role": "secondary",
+                    "catalog": label,
+                    "radius_arcsec": float(radius),
+                    "matched": matched_k,
+                    "rows": len(right_table.rows),
+                }
+            )
             warnings.extend(f"[t{k} {label}] {w}" for w in outcome.warnings)
             option_dumps.append(options.model_dump(mode="json"))
             summaries.append(outcome.summary)
@@ -900,9 +923,7 @@ def crossmatch_multi(db, details, request, *, bulk=False):
         )
     names = [c.name for c in current.columns]
     sep_idx = [names.index(n) for n in sep_columns if n in names]
-    matched_all = sum(
-        1 for row in current.rows if all(row[i] not in (None, "") for i in sep_idx)
-    )
+    matched_all = sum(1 for row in current.rows if all(row[i] not in (None, "") for i in sep_idx))
     page = CatalogMultiMatchResult(
         columns=current.columns,
         rows=current.rows[request.offset : request.offset + 50],
@@ -934,15 +955,15 @@ def catalog_columns(store, user, reference):
         return {
             "catalog_id": str(reference.catalog_id),
             "version": reference.version,
-            "columns": [c.model_dump(mode="json") for c in (getattr(detail.data, "columns", None) or [])],
+            "columns": [
+                c.model_dump(mode="json") for c in (getattr(detail.data, "columns", None) or [])
+            ],
             "longitude": getattr(coords, "longitude", None),
             "latitude": getattr(coords, "latitude", None),
         }
 
 
 # ===== unified search (v74) =====
-import math as _math
-import re as _re
 
 _EQUATORIAL = ("icrs", "fk5", "fk4")
 _NUM = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
@@ -972,6 +993,7 @@ def _frame_key(raw):
 
 def _frame_obj(key):
     from astropy.coordinates import FK4, FK5, ICRS, BarycentricMeanEcliptic, Galactic, Supergalactic
+
     return {
         "icrs": ICRS(),
         "fk5": FK5(equinox="J2000"),
@@ -992,14 +1014,18 @@ def _parse_angle(value, frame, is_lon):
         pass
     import astropy.units as u
     from astropy.coordinates import Angle
+
     degree_marked = any(ch in text for ch in "dD°")
-    hours = is_lon and frame in _EQUATORIAL and not degree_marked and (
-        _re.search(r"[hH:]", text) is not None or len(text.split()) >= 2
+    hours = (
+        is_lon
+        and frame in _EQUATORIAL
+        and not degree_marked
+        and (re.search(r"[hH:]", text) is not None or len(text.split()) >= 2)
     )
     try:
         return float(Angle(text, unit=u.hourangle if hours else u.deg).deg)
     except Exception:
-        raise _invalid(f"无法识别坐标「{text}」，请填写度数，或时分秒 / 度分秒格式。")
+        raise _invalid(f"无法识别坐标「{text}」，请填写度数，或时分秒 / 度分秒格式。") from None
 
 
 def _to_frame(lon, lat, src, dst):
@@ -1007,6 +1033,7 @@ def _to_frame(lon, lat, src, dst):
         return lon % 360.0, lat
     import astropy.units as u
     from astropy.coordinates import SkyCoord
+
     c = SkyCoord(lon * u.deg, lat * u.deg, frame=_frame_obj(src)).transform_to(_frame_obj(dst))
     sph = c.spherical
     return float(sph.lon.wrap_at(360 * u.deg).deg) % 360.0, float(sph.lat.deg)
@@ -1014,6 +1041,7 @@ def _to_frame(lon, lat, src, dst):
 
 def _parse_constraint(column, text):
     from astroagent.catalog_schemas import CatalogCondition
+
     out = []
     for part in [p.strip() for p in str(text or "").split("&") if p.strip()]:
         flat = part.replace(" ", "").upper()
@@ -1023,7 +1051,7 @@ def _parse_constraint(column, text):
         if flat in ("!NULL", "!=NULL", "NOTNULL", "<>NULL"):
             out.append(CatalogCondition(column=column, operator="is_not_null"))
             continue
-        m = _re.fullmatch(rf"({_NUM})\s*\.\.\s*({_NUM})", part)
+        m = re.fullmatch(rf"({_NUM})\s*\.\.\s*({_NUM})", part)
         if m:
             a, b = m.group(1), m.group(2)
             if float(a) > float(b):
@@ -1034,11 +1062,11 @@ def _parse_constraint(column, text):
         for token in ("<=", ">=", "!=", "<>", "<", ">", "="):
             if part.startswith(token):
                 op = "!=" if token in ("!=", "<>") else token
-                val = part[len(token):].strip()
+                val = part[len(token) :].strip()
                 break
         if not val:
             raise _invalid(f"列 {column} 的条件「{part}」缺少数值。")
-        if op == "=" and _re.fullmatch(rf"{_NUM}(?:\s*,\s*{_NUM})+", val):
+        if op == "=" and re.fullmatch(rf"{_NUM}(?:\s*,\s*{_NUM})+", val):
             raise _invalid(f"列 {column}：暂不支持逗号列表「{val}」（多个值取或），请分开查询。")
         if "*" in val:
             core = val.strip("*")
@@ -1052,15 +1080,23 @@ def _parse_constraint(column, text):
 
 def _apply_search(detail, query, search):
     from astroagent.catalog_schemas import CatalogCondition, CatalogCone
+
     data = detail.data
     coords = getattr(data, "coordinates", None)
     lon_col = getattr(coords, "longitude", None)
     lat_col = getattr(coords, "latitude", None)
-    cat_frame = _frame_key(getattr(coords, "frame", None) or getattr(data, "coordinate_frame", None))
+    cat_frame = _frame_key(
+        getattr(coords, "frame", None) or getattr(data, "coordinate_frame", None)
+    )
     conditions = list(query.conditions or [])
     update = {}
-    ctx = {"lon": lon_col, "lat": lat_col, "frame": cat_frame, "center": None,
-           "computed": list(search.computed or [])}
+    ctx = {
+        "lon": lon_col,
+        "lat": lat_col,
+        "frame": cat_frame,
+        "center": None,
+        "computed": list(search.computed or []),
+    }
     pos = search.position
     if pos is not None:
         if not lon_col or not lat_col:
@@ -1078,22 +1114,36 @@ def _apply_search(detail, query, search):
         else:
             same = pos.frame == cat_frame or {pos.frame, cat_frame} <= {"icrs", "fk5"}
             if not same:
-                raise _invalid("矩形区域目前只支持与星表相同的赤道坐标系（ICRS / FK5），其他坐标系请使用圆锥。")
+                raise _invalid(
+                    "矩形区域目前只支持与星表相同的赤道坐标系（ICRS / FK5），其他坐标系请使用圆锥。"
+                )
             width = float(pos.width_arcmin or pos.radius_arcmin)
             height = float(pos.height_arcmin or width)
             lat_lo = max(-90.0, clat - height / 120.0)
             lat_hi = min(90.0, clat + height / 120.0)
-            conditions.append(CatalogCondition(
-                column=lat_col, operator="between", value=f"{lat_lo:.8f}", value_max=f"{lat_hi:.8f}"))
+            conditions.append(
+                CatalogCondition(
+                    column=lat_col,
+                    operator="between",
+                    value=f"{lat_lo:.8f}",
+                    value_max=f"{lat_hi:.8f}",
+                )
+            )
             edge = max(abs(lat_lo), abs(lat_hi))
             if edge < 89.999:
-                half = (width / 120.0) / _math.cos(_math.radians(edge))
+                half = (width / 120.0) / math.cos(math.radians(edge))
                 if half < 180.0:
                     lo, hi = clon - half, clon + half
                     if lo < 0.0 or hi >= 360.0:
                         raise _invalid("矩形跨越了 0° 经线，请改用圆锥检索。")
-                    conditions.append(CatalogCondition(
-                        column=lon_col, operator="between", value=f"{lo:.8f}", value_max=f"{hi:.8f}"))
+                    conditions.append(
+                        CatalogCondition(
+                            column=lon_col,
+                            operator="between",
+                            value=f"{lo:.8f}",
+                            value_max=f"{hi:.8f}",
+                        )
+                    )
             update["cone"] = None
     elif query.cone is not None:
         ctx["center"] = (float(query.cone.ra_deg), float(query.cone.dec_deg))
@@ -1120,9 +1170,10 @@ def _add_computed(result, ctx, query):
     names = [getattr(c, "name", None) for c in columns]
     lon, lat = ctx.get("lon"), ctx.get("lat")
     if wanted and lon in names and lat in names:
-        import numpy as np
         import astropy.units as u
+        import numpy as np
         from astropy.coordinates import BarycentricMeanEcliptic, SkyCoord
+
         i, j = names.index(lon), names.index(lat)
         good, lons, lats = [], [], []
         for k, row in enumerate(rows):
@@ -1131,7 +1182,9 @@ def _add_computed(result, ctx, query):
             except (TypeError, ValueError, IndexError):
                 continue
             if a == a and b == b:
-                good.append(k); lons.append(a); lats.append(b)
+                good.append(k)
+                lons.append(a)
+                lats.append(b)
         values = {name: [None] * len(rows) for name in wanted}
         if good:
             frame = _frame_obj(ctx.get("frame") or "icrs")
@@ -1151,7 +1204,7 @@ def _add_computed(result, ctx, query):
             for name in wanted:
                 if name in series:
                     arr, digits = series[name]
-                    for k, v in zip(good, arr):
+                    for k, v in zip(good, arr, strict=True):
                         values[name][k] = f"{float(v):.{digits}f}"
         if columns:
             meta_cls = type(columns[0])
@@ -1159,8 +1212,15 @@ def _add_computed(result, ctx, query):
             from astroagent.table_schemas import TableColumnMeta as meta_cls
         for name in wanted:
             unit, desc = _COMPUTED_META[name]
-            columns.append(meta_cls(name=name, kind="number", dtype="float64", unit=unit,
-                                    description=desc + "（检索时计算）"))
+            columns.append(
+                meta_cls(
+                    name=name,
+                    kind="number",
+                    dtype="float64",
+                    unit=unit,
+                    description=desc + "（检索时计算）",
+                )
+            )
             for k, row in enumerate(rows):
                 row.append(values[name][k])
     update = {"columns": columns, "rows": rows, "query": query}
@@ -1195,6 +1255,7 @@ def read_selection(*args, **kwargs):
 
 def _region_search_for(request, reference):
     from astroagent.catalog_schemas import CatalogSearch
+
     base = (getattr(request, "searches", None) or {}).get(str(reference.catalog_id))
     position = getattr(request, "position", None)
     if base is None and position is None:
@@ -1219,13 +1280,17 @@ def _sql_literal(value, numeric):
 def _search_sql(detail, query, search):
     data = detail.data
     coords = getattr(data, "coordinates", None)
-    kinds = {getattr(c, "name", ""): str(getattr(c, "kind", "")) for c in (getattr(data, "columns", None) or [])}
+    kinds = {
+        getattr(c, "name", ""): str(getattr(c, "kind", ""))
+        for c in (getattr(data, "columns", None) or [])
+    }
     key = getattr(detail.entry, "key", None) or "catalog"
     where, notes = [], []
     if query.cone is not None and coords is not None:
         where.append(
             f"1 = CONTAINS(POINT('ICRS', {coords.longitude}, {coords.latitude}), "
-            f"CIRCLE('ICRS', {query.cone.ra_deg:.8f}, {query.cone.dec_deg:.8f}, {query.cone.radius_deg:.8f}))"
+            f"CIRCLE('ICRS', {query.cone.ra_deg:.8f}, {query.cone.dec_deg:.8f}, "
+            f"{query.cone.radius_deg:.8f}))"
         )
     for cond in query.conditions or []:
         col, op = cond.column, cond.operator
@@ -1235,7 +1300,10 @@ def _search_sql(detail, query, search):
         elif op == "is_not_null":
             where.append(f"{col} IS NOT NULL")
         elif op == "between":
-            where.append(f"{col} BETWEEN {_sql_literal(cond.value, num)} AND {_sql_literal(cond.value_max, num)}")
+            where.append(
+                f"{col} BETWEEN {_sql_literal(cond.value, num)} "
+                f"AND {_sql_literal(cond.value_max, num)}"
+            )
         elif op == "contains":
             where.append(f"{col} LIKE {_sql_literal('%' + str(cond.value) + '%', False)}")
         elif op == "!=":
@@ -1261,6 +1329,8 @@ def compile_search_sql(store, user, payload):
     with store.access(user, "region_query", payload.catalog_id, payload.version) as db:
         detail = store.detail(db, user, payload.catalog_id, payload.version)
         query = payload.query
-        effective = _apply_search(detail, query, query.search)[0] if query.search is not None else query
+        effective = (
+            _apply_search(detail, query, query.search)[0] if query.search is not None else query
+        )
         sql, notes = _search_sql(detail, effective, query.search)
     return {"sql": sql, "notes": notes}

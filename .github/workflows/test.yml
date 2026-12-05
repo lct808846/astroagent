@@ -130,7 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [backend, frontend, ingress, postgres, compute-worker, plot-executor]
+        target: [backend, frontend, ingress, postgres, compute-worker, latex-compiler, plot-executor]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -155,3 +155,33 @@ jobs:
             --tmpfs /tmp:rw,nosuid,nodev,size=32m,mode=1777 \
             --mount "type=bind,src=$PWD/scripts/ci_verify.py,dst=/ci_verify.py,readonly" \
             --entrypoint python astroagent-ci-compute-worker:local /ci_verify.py compute
+      - name: Verify isolated XeLaTeX produces a PDF
+        if: matrix.target == 'latex-compiler'
+        run: |
+          docker run --rm -i --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true --memory 1536m --cpus 2 --pids-limit 64 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777 \
+            --entrypoint python astroagent-ci-latex-compiler:local - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "/app/worker")
+          from latex_worker import execute_job, probe_compiler_meta
+
+          spool = Path("/tmp/latex-smoke")
+          job = spool / "jobs" / ("a" * 32)
+          (job / "src").mkdir(parents=True)
+          (job / "src/main.tex").write_text(
+              r"\documentclass{article}\begin{document}Siderfolio\end{document}",
+              encoding="utf-8",
+          )
+          (job / "spec.json").write_text(
+              json.dumps({"main_file": "main.tex", "engine": "xelatex", "timeout_seconds": 30}),
+              encoding="utf-8",
+          )
+          execute_job(spool, job, probe_compiler_meta())
+          result = json.loads((job / "out/result.json").read_text(encoding="utf-8"))
+          assert result["status"] == "succeeded", result["error_summary"]
+          assert (job / "out/output.pdf").read_bytes().startswith(b"%PDF-")
+          PY

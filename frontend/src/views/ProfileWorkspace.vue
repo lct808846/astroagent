@@ -397,39 +397,6 @@ onMounted(() => { void loadSummary() })
         <p v-else class="settings-loading" role="status">{{ bi('正在读取模型使用情况…', 'Loading model usage…') }}</p>
         <p class="settings-footnote">{{ bi('注：仅统计外部对话、论文协作 AI 助手、科研绘图方案与文献问答模型调用（不含本地轻量模型与直接表格绘图），等待中、执行中与跳过的任务不计入；不等于服务商计费调用数。Token 汇总已记录的输入与输出用量，缺失值显示“—”。', 'Note: Tracks remote chat, Paper Studio AI, plot-planning, and RAG model calls only (excluding local helper models and direct table plotting). Does not reflect provider billing; missing token counts show "—".') }}</p>
       </section>
-
-      <section class="settings-group profile-section" aria-labelledby="profile-workspace-title">
-        <div class="settings-group-head">
-          <div>
-            <h2 id="profile-workspace-title">{{ bi('科研工作区资产概览', 'Workspace Assets') }}</h2>
-            <p class="profile-section-sub">{{ bi('统计范围仅限当前登录账号的独立数据空间', 'Scoped strictly to your personal schema') }}</p>
-          </div>
-          <RouterLink to="/settings?section=data" class="settings-action-link">{{ bi('管理科研项目与备份 ↗', 'Manage Projects & Backups ↗') }}</RouterLink>
-        </div>
-
-        <div v-if="summary" class="profile-asset-grid">
-          <div class="profile-asset-item">
-            <span>{{ bi('会话与消息', 'Conversations & Turns') }}</span>
-            <strong>{{ bi(`${summary.workspace.conversations_count} 个会话 · ${summary.workspace.turns_count} 条消息`, `${summary.workspace.conversations_count} chats · ${summary.workspace.turns_count} turns`) }}</strong>
-            <small>{{ bi(`完成 ${summary.workspace.completed_turns} 条`, `${summary.workspace.completed_turns} completed`) }}<template v-if="summary.workspace.failed_turns > 0"> · {{ bi(`未完成 ${summary.workspace.failed_turns} 条`, `${summary.workspace.failed_turns} failed`) }}</template></small>
-          </div>
-          <div class="profile-asset-item">
-            <span>{{ bi('项目与快照', 'Projects & Snapshots') }}</span>
-            <strong>{{ bi(`${summary.workspace.projects_count} 个项目 · ${summary.workspace.snapshots_count} 份快照`, `${summary.workspace.projects_count} projects · ${summary.workspace.snapshots_count} snapshots`) }}</strong>
-            <small>{{ bi(`科研流程 ${summary.workspace.workflows_count} 条运行记录`, `${summary.workspace.workflows_count} workflow runs`) }}</small>
-          </div>
-          <div class="profile-asset-item">
-            <span>{{ bi('本地知识库与文献问答', 'Knowledge & RAG') }}</span>
-            <strong>{{ bi(`${summary.workspace.knowledge_documents_count} 篇文档 · ${summary.workspace.rag_answers_count} 次问答`, `${summary.workspace.knowledge_documents_count} docs · ${summary.workspace.rag_answers_count} answers`) }}</strong>
-            <small>{{ bi('仅包含上传至本账号的科研材料', 'Includes materials uploaded to this account only') }}</small>
-          </div>
-          <div class="profile-asset-item">
-            <span>{{ bi('科研绘图与会话命名', 'Plotting & Auto-Naming') }}</span>
-            <strong>{{ bi(`${summary.workspace.plot_datasets_count} 份数据集 · ${summary.workspace.plot_operations_count} 次绘图`, `${summary.workspace.plot_datasets_count} datasets · ${summary.workspace.plot_operations_count} plots`) }}</strong>
-            <small>{{ bi(`本地轻量助手任务 ${summary.workspace.local_tasks_count} 次`, `${summary.workspace.local_tasks_count} local assistant runs`) }}</small>
-          </div>
-        </div>
-      </section>
     </div>
   </div>
 </template>

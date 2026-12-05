@@ -38,6 +38,7 @@ const ProfileWorkspace = defineAsyncComponent(() => import('./ProfileWorkspace.v
 import LocalTitleStatus from '../components/LocalTitleStatus.vue'
 import { api, safeLink } from '../api'
 import { computeApi, type ComputeStatus } from '../api/compute'
+import { hierarchicalTripleDemo, N_BODY_DEMO } from '../compute-presets'
 import { projectsApi } from '../api/projects'
 import { tablesApi } from '../api/tables'
 import { deleteConversationResultViews, readResultsPanelStates, saveResultsPanelStates } from '../conversation-panel-state'
@@ -61,7 +62,8 @@ const appearance = useAppearance()
 const { bi, intlLocale } = useI18n()
 const innerWorkspaceKey = computed(() => {
   if (route.path === '/literature' || route.path.startsWith('/literature/')) return 'literature'
-  if (route.path === '/catalogs' || route.path.startsWith('/catalogs/')) return 'catalogs'
+  if (route.path === '/catalogs' || route.path.startsWith('/catalogs/')) return `catalogs-${activeDomain.key}`
+  if (route.path === '/images' || route.path.startsWith('/images/')) return 'images'
   if (route.path === '/papers' || route.path.startsWith('/papers/')) return 'papers'
   return 'workbench'
 })
@@ -95,6 +97,12 @@ const inspectedSnapshotTurn = computed<Turn | null>(() => inspectedSnapshot.valu
 let pendingDrawerRequest: { projectId: string; tab: DrawerTab; snapshotId?: string; promptDelete?: boolean } | null = null
 const profileMode = computed(() => route.path === '/profile')
 const computeStatus = ref<ComputeStatus | null>(null)
+const showNBodyDemo = ref(false)
+const nbodyDemoReview = ref<HTMLElement | null>(null)
+const nbodyDemo = computed(() => hierarchicalTripleDemo(
+  bi('层级三体演示：近双星与远伴星', 'Hierarchical triple demo: inner binary and outer companion'),
+  bi('已载入固定的三颗恒星初始条件。请核对或编辑参数，只有点击「确认运行模拟」才会提交任务。', 'Fixed initial conditions for three stars are loaded. Review or edit them; the job is submitted only when you select Confirm & Run.'),
+))
 function handleInlineRefine(mode: 'auto' | 'plot' | 'compute', promptText: string) {
   toolMode.value = mode
   draft.value = promptText
@@ -305,7 +313,8 @@ const defaultSpaceSources = computed(() => projectsStore.defaultProjectId ? proj
 const currentProjectSources = computed(() => effectiveProject.value ? projectsStore.sourceCounts[effectiveProject.value.id] : defaultSpaceSources.value)
 const currentProjectHasInstructions = computed(() => !!(effectiveProject.value?.description || '').trim())
 const currentProjectTooltip = computed(() => {
-  const name = effectiveProject.value?.name || bi('个人空间', 'Personal Space')
+  const name = effectiveProject.value?.name
+  if (!name) return bi('管理个人空间的指令与知识库', 'Manage Personal Space instructions and knowledge')
   return bi(`管理${name}的指令、知识库与快照`, `Manage instructions, knowledge and snapshots for ${name}`)
 })
 function openProjectManager(projectId: string, tab: DrawerTab = 'context', promptDelete = false, snapshotId?: string) {
@@ -944,7 +953,7 @@ async function syncChatTableAttachments(conversationIdValue: string, files: Chat
     }
   }
   for (const att of tableFiles) {
-    const dedupeKey = `${pid}:${att.sha256}`
+    const dedupeKey = `${conversationIdValue}:${pid}:${att.sha256}`
     if (syncedTableAttachments.has(dedupeKey)) continue
     const raw = attachments.rawFile(att.sha256)
     let fileToUpload: File | null = raw ?? null
@@ -955,6 +964,7 @@ async function syncChatTableAttachments(conversationIdValue: string, files: Chat
     try {
       await tablesApi.upload(pid, fileToUpload, {
         name: att.filename.replace(/\.[^.]+$/, ''),
+        conversationId: conversationIdValue,
       })
       syncedTableAttachments.add(dedupeKey)
     } catch {
@@ -972,8 +982,7 @@ async function submit(submission: Submission, fromComposer: boolean) {
     let id = conversationId.value
     if (!id) {
       const origin = route.fullPath
-      const targetProjectId = submission.projectId
-      id = (await store.create()) ?? ''
+      id = (await store.create(true, submission.projectId || undefined)) ?? ''
       if (route.fullPath !== origin) return
       if (!id) {
         if (store.error) {
@@ -982,23 +991,6 @@ async function submit(submission: Submission, fromComposer: boolean) {
         }
         return
       }
-      if (targetProjectId && targetProjectId !== projectsStore.defaultProjectId) {
-        try {
-          const destProject = await projectsApi.detail(targetProjectId)
-          await projectsApi.move(targetProjectId, id, {
-            expected_revision: destProject.revision,
-            expected_conversation_revision: store.current?.revision ?? 0,
-            expected_metadata_revision: store.current?.metadata_revision ?? 0,
-            expected_source_project_id: null,
-            expected_source_revision: null,
-          }, false)
-          projectsStore.memberships = { ...projectsStore.memberships, [id]: targetProjectId }
-          void projectsStore.load(true).catch(() => undefined)
-        } catch (reason) {
-          store.report(reason)
-        }
-      }
-      if (route.fullPath !== origin) return
       draftProjectId.value = ''
       models.select(id, selectedModel)
       attachments.move(sourceScope, id)
@@ -1094,6 +1086,12 @@ watch(() => route.params.id, async id => {
 async function applyWorkbenchHandoff() {
   if (route.path !== '/workbench' && !route.path.startsWith('/conversations/')) return
   const q = route.query
+  const requestedNBodyDemo = route.path === '/workbench' && q.tool === 'compute' && q.nbody_demo === N_BODY_DEMO
+  if (route.path !== '/workbench') showNBodyDemo.value = false
+  if (requestedNBodyDemo) {
+    showNBodyDemo.value = true
+    store.panel = 'chat'
+  }
   const requestedTool = q.tool === 'plot' || q.mode === 'plot' ? 'plot' : q.tool === 'compute' ? 'compute' : null
   const requestedResult = q.result === 'compute' || q.result === 'plot' || q.result === 'tables' ? q.result : null
   const requestedComputeTask = typeof q.compute_task === 'string' ? q.compute_task : ''
@@ -1130,6 +1128,7 @@ async function applyWorkbenchHandoff() {
     const cleanQuery = { ...q }
     delete cleanQuery.mode
     delete cleanQuery.tool
+    if (requestedNBodyDemo) delete cleanQuery.nbody_demo
     delete cleanQuery.result
     delete cleanQuery.compute_task
     delete cleanQuery.plot_run
@@ -1177,7 +1176,8 @@ async function applyWorkbenchHandoff() {
   if (hasToolQuery) {
     await nextTick()
     resizeComposer()
-    input.value?.focus()
+    if (requestedNBodyDemo) nbodyDemoReview.value?.focus()
+    else input.value?.focus()
   }
 }
 let streamScrollFrame = 0
@@ -1333,12 +1333,21 @@ onBeforeUnmount(() => {
           <span>{{ bi('此会话已归档，当前处于收纳状态。继续发送消息或取消归档将恢复至左侧会话列表。', 'This conversation is archived. Send a message or unarchive to restore it to the sidebar.') }}</span>
           <button type="button" :disabled="unarchiving" @click="restoreCurrentConversation">{{ unarchiving ? bi('正在恢复…', 'Restoring…') : bi('取消归档', 'Unarchive') }}</button>
         </div>
-      <div ref="chatScroll" class="chat-scroll" :class="{'chat-scroll-empty':showWelcome}" :aria-busy="store.loading" aria-live="polite">
+      <div ref="chatScroll" class="chat-scroll" :class="{'chat-scroll-empty':showWelcome && !showNBodyDemo}" :aria-busy="store.loading" aria-live="polite">
         <div v-if="store.loading && !store.turns.length" class="conversation-loading" role="status">
           <p class="small muted">{{ bi('正在读取会话…', 'Loading conversation…') }}</p>
           <div class="conversation-loading-question" aria-hidden="true"></div>
           <div class="conversation-loading-answer" aria-hidden="true"><span></span><span></span><span></span></div>
         </div>
+        <section v-else-if="showNBodyDemo && !conversationId" ref="nbodyDemoReview" class="turn" tabindex="-1" :aria-label="bi('层级三体参数审阅', 'Hierarchical triple parameter review')">
+          <ChatNBodyCard
+            :proposal="nbodyDemo"
+            :project-id="activeSpaceProjectId"
+            :compute-status="computeStatus"
+            @dismiss="showNBodyDemo = false"
+            @open-result="handleOpenToolResult"
+          />
+        </section>
         <div v-else-if="showWelcome" class="welcome">
           <div class="welcome-intro">
             <div class="welcome-copy">
@@ -1472,13 +1481,14 @@ onBeforeUnmount(() => {
                 :key="`${turn.turn_id}-table-${idx}`"
                 :proposal="proposal"
                 :turn-id="turn.turn_id"
+                :conversation-id="turn.conversation_id"
                 :proposal-index="idx"
                 :project-id="activeSpaceProjectId"
                 @refine="handleInlineRefine('auto', $event)"
                 @open-result="handleOpenToolResult"
               />
               <ChatCatalogCard
-                v-for="(card, index) in turn.response?.catalog_actions || []"
+                v-for="(card, index) in (turn.response?.catalog_actions || []).filter(item => item.action !== 'directory')"
                 :key="`${turn.turn_id}-catalog-${index}`"
                 :card="card"
                 :initial-open="turn.turn_id === store.turns.at(-1)?.turn_id"

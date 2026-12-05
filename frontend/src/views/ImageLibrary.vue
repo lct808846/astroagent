@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import UiSelect from '../components/UiSelect.vue'
+import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
+import { useI18n } from '../stores/locale'
 import { catalogsApi } from '../api/catalogs'
 import {
   FACET_GROUPS, defaultQuery, downloadImage, getImage, imageFacets, previewUrl, searchImages, thumbUrl,
-  cutoutUrl, cutoutParams, defaultCutout, downloadCutout, type CutoutQuery,
+  cutoutUrl, defaultCutout, downloadCutout, type CutoutBounds, type CutoutQuery,
   type ImageDetail, type ImageFacets, type ImageItem, type ImagePage, type ImageQuery,
 } from '../api/images'
+
+const { bi } = useI18n()
 
 const query = reactive<ImageQuery>(defaultQuery())
 const result = ref<ImagePage | null>(null)
@@ -22,8 +26,53 @@ const cut = ref<CutoutQuery>(defaultCutout())
 const cutPreview = ref('')
 const cutError = ref('')
 const cutBusy = ref(false)
+const cutBounds = ref<CutoutBounds | null>(null)
+const boundsPending = ref(false)
+const previewLoaded = ref(false)
+
+const boundsUrl = computed(() => {
+  const d = detail.value
+  if (!d?.has_preview || !d.can_download) return ''
+  try { return cutoutUrl(d.id, cut.value, 'bounds') } catch { return '' }
+})
+
+watch(boundsUrl, (url, _previous, onCleanup) => {
+  cutBounds.value = null
+  boundsPending.value = Boolean(url)
+  if (!url) return
+  const controller = new AbortController()
+  const timer = window.setTimeout(async () => {
+    try {
+      const response = await fetch(url, { credentials: 'include', signal: controller.signal })
+      if (response.ok) {
+        const bounds = await response.json() as CutoutBounds
+        if (!controller.signal.aborted) cutBounds.value = bounds
+      }
+    } catch { /* Keep the precise form available if the guide cannot be projected. */ }
+    finally {
+      if (!controller.signal.aborted) boundsPending.value = false
+    }
+  }, 230)
+  onCleanup(() => {
+    window.clearTimeout(timer)
+    controller.abort()
+  })
+})
+
+const cutOutline = computed(() => {
+  const b = cutBounds.value
+  if (!b || !previewLoaded.value) return null
+  // PNG rows are flipped vertically relative to FITS pixel coordinates.
+  return {
+    left: `${100 * b.x_min / b.width}%`,
+    top: `${100 * (b.height - b.y_max) / b.height}%`,
+    width: `${100 * (b.x_max - b.x_min) / b.width}%`,
+    height: `${100 * (b.y_max - b.y_min) / b.height}%`,
+  }
+})
 
 function resetCutout(d: ImageDetail | null) {
+  previewLoaded.value = false
   if (cutPreview.value) URL.revokeObjectURL(cutPreview.value)
   cutPreview.value = ''
   cutError.value = ''
@@ -50,7 +99,7 @@ async function previewCutout() {
   try {
     const res = await fetch(cutoutUrl(detail.value.id, cut.value, 'png'), { credentials: 'include' })
     if (!res.ok) {
-      let msg = `裁切失败（${res.status}）。`
+      let msg = bi(`裁切失败（${res.status}）。`, `Cutout failed (${res.status}).`)
       try {
         msg = (await res.json())?.error?.message || msg
       } catch { /* 非 JSON 响应，保留默认提示 */ }
@@ -84,19 +133,24 @@ const resolving = ref(false)
 let seq = 0
 
 const hasPosition = computed(() => Boolean(query.ra.trim() || query.dec.trim()))
-const matchOptions = [
-  { value: 'overlaps', label: '相交' }, { value: 'center', label: '中心在内' }, { value: 'covers', label: '完全覆盖' },
-] as const
+const matchOptions = computed(() => [
+  { value: 'overlaps', label: bi('相交', 'Overlaps') },
+  { value: 'center', label: bi('中心在内', 'Center inside') },
+  { value: 'covers', label: bi('完全覆盖', 'Covers point') },
+] as const)
 const sortOptions = computed(() => [
-  { value: '', label: '默认' },
-  { value: 'distance', label: '距离', disabled: !hasPosition.value },
-  { value: 'obs_date', label: '观测时间' },
-  { value: 'target_name', label: '目标名称' },
-  { value: 't_exptime', label: '曝光时间' },
-  { value: 'file_size', label: '文件大小' },
-  { value: 'created', label: '入库时间' },
+  { value: '', label: bi('默认', 'Default') },
+  { value: 'distance', label: bi('距离', 'Distance'), disabled: !hasPosition.value },
+  { value: 'obs_date', label: bi('观测时间', 'Obs Date') },
+  { value: 'target_name', label: bi('目标名称', 'Target') },
+  { value: 't_exptime', label: bi('曝光时间', 'Exposure') },
+  { value: 'file_size', label: bi('文件大小', 'File Size') },
+  { value: 'created', label: bi('入库时间', 'Ingested') },
 ])
-const orderOptions = [{ value: 'desc', label: '降序' }, { value: 'asc', label: '升序' }] as const
+const orderOptions = computed(() => [
+  { value: 'desc', label: bi('降序', 'Desc') },
+  { value: 'asc', label: bi('升序', 'Asc') },
+] as const)
 
 const visibleGroups = computed(() =>
   FACET_GROUPS.map((g) => {
@@ -107,6 +161,14 @@ const visibleGroups = computed(() =>
     }
     return { ...g, values }
   }).filter((g) => g.values.length > 0),
+)
+
+const activeFilterCount = computed(() =>
+  Object.values(query.filters).reduce((sum, items) => sum + items.length, 0)
+  + (query.q.trim() ? 1 : 0)
+  + (query.target_name.trim() ? 1 : 0)
+  + (hasPosition.value ? 1 : 0)
+  + (query.downloadable_only ? 1 : 0),
 )
 
 async function load() {
@@ -120,7 +182,7 @@ async function load() {
     facets.value = f
   } catch (e) {
     if (mine !== seq) return
-    error.value = e instanceof Error ? e.message : '检索失败。'
+    error.value = e instanceof Error ? e.message : bi('检索失败。', 'Image search failed.')
   } finally {
     if (mine === seq) loading.value = false
   }
@@ -128,7 +190,7 @@ async function load() {
 
 async function resolveTargetCoords() {
   const name = query.target_name.trim()
-  if (!name) { error.value = '请先填写目标名称。'; return }
+  if (!name) { error.value = bi('请先填写目标名称。', 'Enter a target name first.'); return }
   resolving.value = true
   error.value = ''
   try {
@@ -136,7 +198,7 @@ async function resolveTargetCoords() {
     query.ra = String(res.ra_deg)
     query.dec = String(res.dec_deg)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '解析目标名称失败。'
+    error.value = e instanceof Error ? e.message : bi('解析目标名称失败。', 'Failed to resolve target coordinates.')
   } finally {
     resolving.value = false
   }
@@ -162,7 +224,7 @@ async function openDetail(item: ImageItem) {
     detail.value = await getImage(item.id)
     resetCutout(detail.value)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取详情失败。'
+    error.value = e instanceof Error ? e.message : bi('读取详情失败。', 'Failed to load image details.')
   } finally {
     detailLoading.value = false
   }
@@ -173,13 +235,14 @@ async function download(item: { id: string; filename: string }) {
   try {
     await downloadImage(item.id, item.filename)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '下载失败。'
+    error.value = e instanceof Error ? e.message : bi('下载失败。', 'Download failed.')
   }
 }
 
 const num = (n: number | null | undefined, d = 3) => (n == null ? '—' : n.toFixed(d))
 const date = (s: string | null) => (s ? s.slice(0, 19).replace('T', ' ') : '—')
-const rights = (r: string) => (r === 'public' ? '公开' : r === 'proprietary' ? '保护期' : r)
+const rights = (r: string) => (r === 'public' ? bi('公开', 'Public') : r === 'proprietary' ? bi('保护期', 'Proprietary') : r)
+const rightsPillClass = (r: string) => (r === 'public' ? 'ui-pill-success' : r === 'proprietary' ? 'ui-pill-warning' : 'ui-pill-neutral')
 function size(b: number) {
   if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(2)} GB`
   if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(1)} MB`
@@ -187,167 +250,305 @@ function size(b: number) {
 }
 const cell = (v: unknown) => (typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v))
 const denied = (i: ImageItem) =>
-  i.release_date ? `数据保护期至 ${date(i.release_date).slice(0, 10)}，期间不可下载` : '该图像已禁止下载'
+  i.release_date
+    ? bi(`数据保护期至 ${date(i.release_date).slice(0, 10)}，期间不可下载`, `Proprietary until ${date(i.release_date).slice(0, 10)}`)
+    : bi('该图像已禁止下载', 'Download disabled for this image')
 
 onMounted(load)
 </script>
 
 <template>
-  <div class="image-library">
-    <WorkspaceHeader title="图像库" />
+  <div class="workbench workspace-panes image-library">
+    <WorkspaceHeader :title="bi('天文图像库', 'Astronomical Image Library')" />
     <div class="image-body">
-      <aside class="image-filters">
-        <form @submit.prevent="search">
-          <label class="field-label" for="img-q">关键词</label>
-          <input id="img-q" v-model.trim="query.q" maxlength="120" />
-          <label class="field-label" for="img-target">目标名称</label>
-          <div class="image-target-row">
-            <input id="img-target" v-model.trim="query.target_name" maxlength="120" placeholder="例如 NGC 752" />
-            <button type="button" class="button-secondary" :disabled="resolving" @click="resolveTargetCoords">
-              {{ resolving ? '解析中…' : '解析坐标' }}
-            </button>
+      <aside class="image-filters" :aria-label="bi('图像检索与分面筛选', 'Image search and facet filters')">
+        <div class="image-filters-scroll">
+          <div class="image-sidebar-head">
+            <span class="catalog-sidebar-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                <circle cx="9" cy="10" r="1.8" />
+                <path d="m21 15-4.5-4.5L7 20" />
+              </svg>
+            </span>
+            <h2>{{ bi('图像检索', 'Image Search') }}</h2>
+            <span v-if="activeFilterCount" class="ui-pill ui-pill-accent">{{ activeFilterCount }}</span>
           </div>
-          <div class="image-pos">
-            <div><label class="field-label" for="img-ra">赤经 °</label><input id="img-ra" v-model.trim="query.ra" inputmode="decimal" /></div>
-            <div><label class="field-label" for="img-dec">赤纬 °</label><input id="img-dec" v-model.trim="query.dec" inputmode="decimal" /></div>
-            <div><label class="field-label" for="img-rad">半径 °</label><input id="img-rad" v-model.trim="query.radius" inputmode="decimal" /></div>
-            <div>
-              <label class="field-label" for="img-match">匹配</label>
-              <UiSelect id="img-match" v-model="query.match" :options="matchOptions" />
-            </div>
-          </div>
-          <div class="image-pos">
-            <div>
-              <label class="field-label" for="img-sort">排序</label>
-              <UiSelect id="img-sort" v-model="query.sort" :options="sortOptions" />
-            </div>
-            <div>
-              <label class="field-label" for="img-order">方向</label>
-              <UiSelect id="img-order" v-model="query.order" :options="orderOptions" />
-            </div>
-          </div>
-          <label class="image-check"><input v-model="query.downloadable_only" type="checkbox" /><span>仅看可下载</span></label>
-          <div class="image-actions">
-            <button type="submit" class="button-primary">检索</button>
-            <button type="button" class="button-secondary" @click="reset">重置</button>
-          </div>
-        </form>
-        <section v-for="g in visibleGroups" :key="g.key" class="image-facet">
-          <h3>{{ g.label }}</h3>
-          <label v-for="v in g.values" :key="v.value" class="image-check">
-            <input type="checkbox" :checked="isOn(g.param, v.value)" @change="toggle(g.param, v.value)" />
-            <span>{{ v.value }}</span><small v-if="v.count !== null">{{ v.count }}</small>
-          </label>
-        </section>
-      </aside>
 
-      <main class="image-results">
-        <div class="image-summary">
-          <h1>图像库</h1>
-          <span v-if="result">共 {{ result.total }} 张<template v-if="result.truncated">（结果已截断，请缩小条件）</template></span>
-          <span v-if="loading" class="muted">加载中…</span>
-        </div>
-        <StatusNotice v-if="error" :message="error" @dismiss="error = ''" />
-        <p v-if="result && !result.items.length && !loading" class="muted">没有符合条件的图像。</p>
-        <div class="image-grid">
-          <article v-for="item in result?.items ?? []" :key="item.id" class="image-card">
-            <button type="button" class="image-thumb" :aria-label="`查看 ${item.filename} 的详情`" @click="openDetail(item)">
-              <img v-if="item.has_thumb" :src="thumbUrl(item.id)" :alt="item.target_name || item.filename" loading="lazy" />
-              <span v-else>无预览</span>
-            </button>
-            <div class="image-meta">
-              <b>{{ item.target_name || item.filename }}</b>
-              <small>{{ item.facility_name }} · {{ item.instrument_name }}</small>
-              <small>{{ item.em_filter || item.em_band || '—' }} · {{ num(item.t_exptime, 0) }} s · {{ date(item.obs_date).slice(0, 10) }}</small>
-              <small v-if="item.distance_deg != null">距离 {{ num(item.distance_deg, 4) }}°</small>
-              <div class="image-row">
-                <span class="tag">{{ rights(item.data_rights) }}</span>
-                <button type="button" :disabled="!item.can_download" :title="item.can_download ? '' : denied(item)" @click="download(item)">下载</button>
+          <form class="image-filter-form" @submit.prevent="search">
+            <div class="image-field">
+              <label class="field-label" for="img-q">{{ bi('关键词', 'Keyword') }}</label>
+              <input id="img-q" v-model.trim="query.q" maxlength="120" :placeholder="bi('目标名、观测号、望远镜…', 'Target, obs ID, facility…')" />
+            </div>
+
+            <div class="image-field">
+              <label class="field-label" for="img-target">{{ bi('目标名称', 'Target Name') }}</label>
+              <div class="image-target-row">
+                <input id="img-target" v-model.trim="query.target_name" maxlength="120" :placeholder="bi('例如 M45、NGC 752', 'e.g. M45, NGC 752')" />
+                <button type="button" class="button-secondary catalog-mini-btn" :disabled="resolving" @click="resolveTargetCoords">
+                  {{ resolving ? bi('解析中…', 'Resolving…') : bi('解析坐标', 'Resolve') }}
+                </button>
               </div>
             </div>
-          </article>
+
+            <div class="image-pos">
+              <div class="image-field">
+                <label class="field-label" for="img-ra">{{ bi('赤经 (°)', 'RA (deg)') }}</label>
+                <input id="img-ra" v-model.trim="query.ra" inputmode="decimal" placeholder="0–360" />
+              </div>
+              <div class="image-field">
+                <label class="field-label" for="img-dec">{{ bi('赤纬 (°)', 'Dec (deg)') }}</label>
+                <input id="img-dec" v-model.trim="query.dec" inputmode="decimal" placeholder="-90–90" />
+              </div>
+              <div class="image-field">
+                <label class="field-label" for="img-rad">{{ bi('半径 (°)', 'Radius (deg)') }}</label>
+                <input id="img-rad" v-model.trim="query.radius" inputmode="decimal" />
+              </div>
+              <div class="image-field">
+                <label class="field-label" for="img-match">{{ bi('空间匹配', 'Match') }}</label>
+                <UiSelect id="img-match" v-model="query.match" :options="matchOptions" variant="compact" />
+              </div>
+            </div>
+
+            <div class="image-pos">
+              <div class="image-field">
+                <label class="field-label" for="img-sort">{{ bi('排序字段', 'Sort By') }}</label>
+                <UiSelect id="img-sort" v-model="query.sort" :options="sortOptions" variant="compact" />
+              </div>
+              <div class="image-field">
+                <label class="field-label" for="img-order">{{ bi('排序方向', 'Order') }}</label>
+                <UiSelect id="img-order" v-model="query.order" :options="orderOptions" variant="compact" />
+              </div>
+            </div>
+
+            <label class="catalog-check-chip image-downloadable-chip">
+              <input v-model="query.downloadable_only" type="checkbox" />
+              <span>{{ bi('仅看可下载', 'Downloadable only') }}</span>
+            </label>
+
+            <div class="image-actions">
+              <button type="submit" class="button-primary image-search-submit" :disabled="loading">
+                {{ loading ? bi('检索中…', 'Searching…') : bi('检索图像', 'Search') }}
+              </button>
+              <button type="button" class="button-secondary" :disabled="loading" @click="reset">{{ bi('重置', 'Reset') }}</button>
+            </div>
+          </form>
+
+          <section v-for="g in visibleGroups" :key="g.key" class="image-facet">
+            <h3>{{ g.label }}</h3>
+            <div class="image-facet-list">
+              <label v-for="v in g.values" :key="v.value" class="image-check" :class="{ 'is-checked': isOn(g.param, v.value) }">
+                <input type="checkbox" :checked="isOn(g.param, v.value)" @change="toggle(g.param, v.value)" />
+                <span class="image-check-label">{{ v.value }}</span>
+                <small v-if="v.count !== null" class="image-check-count">{{ v.count }}</small>
+              </label>
+            </div>
+          </section>
         </div>
-        <div v-if="result && result.pages > 1" class="pagination">
-          <button type="button" :disabled="loading || query.page <= 1" @click="go(-1)">上一页</button>
-          <span>第 {{ result.page }} / {{ result.pages }} 页</span>
-          <button type="button" :disabled="loading || query.page >= result.pages" @click="go(1)">下一页</button>
+        <footer class="workspace-account-footer"><WorkspaceAccountMenu /></footer>
+      </aside>
+
+      <main class="image-results" :aria-busy="loading">
+        <header class="workspace-pane-header image-pane-header">
+          <div class="image-summary">
+            <span class="catalog-section-icon is-accent" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                <circle cx="9" cy="10" r="1.8" />
+                <path d="m21 15-4.5-4.5L7 20" />
+              </svg>
+            </span>
+            <div>
+              <div class="image-summary-title-row">
+                <h1>{{ bi('天文图像库', 'Astronomical Image Library') }}</h1>
+                <span v-if="result" class="ui-pill ui-pill-accent">{{ bi(`共 ${result.total} 张`, `${result.total} images`) }}</span>
+                <span v-if="result?.truncated" class="ui-pill ui-pill-warning">{{ bi('结果已截断，请缩小条件', 'Truncated; narrow filters') }}</span>
+                <span v-if="loading" class="ui-pill ui-pill-neutral">{{ bi('加载中…', 'Loading…') }}</span>
+              </div>
+              <p class="image-summary-sub">{{ bi('遵循 IVOA ObsCore 元数据规范，支持多波段分面检索、FITS 预览与按坐标/像素在线裁切。', 'IVOA ObsCore metadata archive with faceted filtering, FITS previews, and sky/pixel cutouts.') }}</p>
+            </div>
+          </div>
+        </header>
+
+        <div class="image-results-scroll">
+          <StatusNotice v-if="error" :title="bi('图像库操作未完成', 'Image Library Error')" :message="error" @dismiss="error = ''" />
+
+          <div v-if="result && !result.items.length && !loading" class="ui-card image-empty-wrap">
+            <p class="ui-empty-inline">{{ bi('没有符合当前条件的图像，请尝试放宽检索范围或重置筛选。', 'No images match the active filters. Try widening your search or resetting filters.') }}</p>
+          </div>
+
+          <div v-else class="image-grid">
+            <article v-for="item in result?.items ?? []" :key="item.id" class="ui-card image-card" :class="{ 'is-selected': detail?.id === item.id }">
+              <button type="button" class="image-thumb" :aria-label="bi(`查看 ${item.filename} 的详情`, `Inspect ${item.filename}`)" @click="openDetail(item)">
+                <img v-if="item.has_thumb" :src="thumbUrl(item.id)" :alt="item.target_name || item.filename" loading="lazy" />
+                <span v-else class="image-no-thumb">{{ bi('无预览', 'No preview') }}</span>
+                <span v-if="item.em_filter || item.em_band" class="image-thumb-badge">
+                  {{ [item.em_band, item.em_filter].filter(Boolean).join(' · ') }}
+                </span>
+              </button>
+              <div class="image-meta">
+                <div class="image-meta-head">
+                  <button type="button" class="image-title-btn" @click="openDetail(item)">
+                    {{ item.target_name || item.filename }}
+                  </button>
+                </div>
+                <small class="image-meta-line">{{ [item.facility_name, item.instrument_name].filter(Boolean).join(' · ') || '—' }}</small>
+                <small class="image-meta-line image-meta-nums">
+                  {{ num(item.t_exptime, 0) }} s · {{ date(item.obs_date).slice(0, 10) }} · {{ size(item.file_size) }}
+                </small>
+                <small v-if="item.distance_deg != null" class="image-meta-line image-meta-nums">
+                  {{ bi('角距', 'Sep') }} {{ num(item.distance_deg, 4) }}°
+                </small>
+                <div class="image-row">
+                  <span class="ui-pill" :class="rightsPillClass(item.data_rights)">{{ rights(item.data_rights) }}</span>
+                  <div class="image-card-actions">
+                    <button type="button" class="button-secondary catalog-mini-btn" @click="openDetail(item)">{{ bi('详情', 'Details') }}</button>
+                    <button
+                      type="button"
+                      class="button-secondary catalog-mini-btn"
+                      :disabled="!item.can_download"
+                      :title="item.can_download ? '' : denied(item)"
+                      @click="download(item)"
+                    >
+                      {{ bi('下载', 'Download') }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <nav v-if="result && result.pages > 1" class="pagination" :aria-label="bi('分页导航', 'Pagination')">
+            <button type="button" class="button-secondary catalog-mini-btn" :disabled="loading || query.page <= 1" @click="go(-1)">{{ bi('上一页', 'Prev') }}</button>
+            <span class="ui-pill ui-pill-neutral">{{ bi(`第 ${result.page} / ${result.pages} 页`, `Page ${result.page} / ${result.pages}`) }}</span>
+            <button type="button" class="button-secondary catalog-mini-btn" :disabled="loading || query.page >= result.pages" @click="go(1)">{{ bi('下一页', 'Next') }}</button>
+          </nav>
         </div>
       </main>
     </div>
 
-    <aside v-if="detail || detailLoading" class="image-detail" aria-label="图像详情">
-      <div class="image-detail-head">
-        <h2>{{ detail?.target_name || detail?.filename || '加载中…' }}</h2>
-        <button type="button" @click="closeDetail">关闭</button>
-      </div>
-      <template v-if="detail">
-        <img v-if="detail.has_preview" class="image-preview" :src="previewUrl(detail.id)" :alt="detail.target_name || detail.filename" />
-        <div class="image-actions">
-          <button type="button" class="button-primary" :disabled="!detail.can_download" @click="download(detail)">下载 FITS（{{ size(detail.file_size) }}）</button>
+    <Transition name="image-drawer">
+      <aside v-if="detail || detailLoading" class="image-detail" :aria-label="bi('图像详情', 'Image details')">
+      <header class="image-detail-head">
+        <div class="image-detail-title">
+          <h2>{{ detail?.target_name || detail?.filename || bi('加载中…', 'Loading…') }}</h2>
+          <div v-if="detail" class="ui-pill-list">
+            <span v-if="detail.obs_collection" class="ui-pill ui-pill-ads">{{ detail.obs_collection }}</span>
+            <span v-if="detail.em_band || detail.em_filter" class="ui-pill ui-pill-gaia">{{ [detail.em_band, detail.em_filter].filter(Boolean).join(' · ') }}</span>
+            <span class="ui-pill" :class="rightsPillClass(detail.data_rights)">{{ rights(detail.data_rights) }}</span>
+          </div>
         </div>
-        <p v-if="!detail.can_download" class="muted">{{ denied(detail) }}</p>
-          <section v-if="detail.can_download" class="cutout-panel">
-            <h3>图像裁切</h3>
-            <div class="cutout-modes">
-              <label><input v-model="cut.mode" type="radio" value="sky" :disabled="detail.s_ra == null" /> 按天球坐标</label>
-              <label><input v-model="cut.mode" type="radio" value="pixel" /> 按像素范围</label>
+        <button type="button" class="catalog-modal-close" :aria-label="bi('关闭详情', 'Close details')" @click="closeDetail">×</button>
+      </header>
+
+      <div v-if="detailLoading && !detail" class="image-detail-body">
+        <p class="ui-empty-inline">{{ bi('正在加载图像元数据与预览…', 'Loading image metadata and preview…') }}</p>
+      </div>
+
+      <div v-else-if="detail" class="image-detail-body">
+        <figure v-if="detail.has_preview" class="image-source-preview">
+          <div class="image-preview-frame image-preview-source">
+            <img :key="detail.id" class="image-preview" :src="previewUrl(detail.id)" :alt="detail.target_name || detail.filename" @load="previewLoaded = true" @error="previewLoaded = false" />
+            <div v-if="cutOutline" class="cutout-outline" :style="cutOutline" aria-hidden="true"></div>
+          </div>
+          <figcaption v-if="detail.can_download && previewLoaded" class="cutout-guide">
+            <span v-if="cutOutline" class="cutout-guide-swatch" aria-hidden="true"></span>
+            {{ cutOutline ? bi('原图 · 框内为当前裁切范围', 'Original image · Current cutout outlined')
+              : boundsPending ? bi('原图 · 正在定位裁切范围…', 'Original image · Locating cutout…')
+              : boundsUrl ? bi('原图 · 无法定位裁切框，请检查输入坐标', 'Original image · Cutout could not be located; check the coordinates')
+              : bi('原图 · 输入有效坐标后显示裁切范围', 'Original image · Enter valid coordinates to show the cutout') }}
+          </figcaption>
+        </figure>
+
+        <div class="image-detail-actions">
+          <button type="button" class="button-primary" :disabled="!detail.can_download" @click="download(detail)">
+            {{ bi(`下载原始 FITS（${size(detail.file_size)}）`, `Download FITS (${size(detail.file_size)})`) }}
+          </button>
+        </div>
+        <p v-if="!detail.can_download" class="image-denied-note">{{ denied(detail) }}</p>
+
+        <section v-if="detail.can_download" class="cutout-panel">
+          <div class="cutout-head">
+            <h3>{{ bi('在线 FITS 裁切', 'FITS Cutout') }}</h3>
+            <div class="ui-segmented" role="group" :aria-label="bi('裁切坐标模式', 'Cutout coordinate mode')">
+              <button type="button" :aria-pressed="cut.mode === 'sky'" :disabled="detail.s_ra == null" @click="cut.mode = 'sky'">
+                {{ bi('天球坐标', 'Sky WCS') }}
+              </button>
+              <button type="button" :aria-pressed="cut.mode === 'pixel'" @click="cut.mode = 'pixel'">
+                {{ bi('像素范围', 'Pixels') }}
+              </button>
             </div>
-            <div v-if="cut.mode === 'sky'" class="cutout-fields">
-              <label>赤经 <input v-model="cut.ra" inputmode="decimal" placeholder="度" /></label>
-              <label>赤纬 <input v-model="cut.dec" inputmode="decimal" placeholder="度" /></label>
-              <label>视场 <input v-model="cut.fov_deg" inputmode="decimal" placeholder="度" /></label>
-            </div>
-            <div v-else class="cutout-fields">
-              <label>起始 X <input v-model="cut.x_min" inputmode="numeric" /></label>
-              <label>起始 Y <input v-model="cut.y_min" inputmode="numeric" /></label>
-              <label>结束 X <input v-model="cut.x_max" inputmode="numeric" /></label>
-              <label>结束 Y <input v-model="cut.y_max" inputmode="numeric" /></label>
-            </div>
-            <p v-if="cut.mode === 'pixel' && detail.s_xel1 && detail.s_xel2" class="muted">
-              图像尺寸 {{ detail.s_xel1 }} × {{ detail.s_xel2 }} px
-            </p>
-            <div class="cutout-actions">
-              <button type="button" :disabled="cutBusy" @click="previewCutout">预览</button>
-              <button type="button" class="button-primary" :disabled="cutBusy" @click="saveCutout">下载 FITS</button>
-            </div>
-            <StatusNotice v-if="cutError" :message="cutError" @dismiss="cutError = ''" />
-            <img v-if="cutPreview" class="cutout-preview" :src="cutPreview" alt="裁切预览" />
-          </section>
-        <dl>
-          <dt>文件</dt><dd>{{ detail.filename }}</dd>
-          <dt>图像集 / 观测号</dt><dd>{{ detail.obs_collection }} / {{ detail.obs_id }}</dd>
-          <dt>设施 / 仪器</dt><dd>{{ detail.facility_name }} / {{ detail.instrument_name }}</dd>
-          <dt>中心坐标</dt><dd>RA {{ num(detail.s_ra, 5) }}°，Dec {{ num(detail.s_dec, 5) }}°</dd>
-          <dt>视场</dt><dd>{{ num(detail.s_fov, 4) }}°（{{ detail.s_xel1 }} × {{ detail.s_xel2 }} px，{{ num(detail.s_pixel_scale, 2) }}″/px）</dd>
-          <dt>波段 / 滤光片</dt><dd>{{ detail.em_band || '—' }} / {{ detail.em_filter || '—' }}</dd>
-          <dt>曝光</dt><dd>{{ num(detail.t_exptime, 1) }} s</dd>
-          <dt>观测时间</dt><dd>{{ date(detail.obs_date) }}</dd>
-          <dt>大气</dt><dd>airmass {{ num(detail.airmass, 3) }}，seeing {{ num(detail.seeing, 2) }}″</dd>
-          <dt>校准级别</dt><dd>{{ detail.calib_level ?? '—' }}</dd>
-          <dt>数据权限</dt><dd>{{ rights(detail.data_rights) }}<template v-if="detail.release_date">，公开日期 {{ date(detail.release_date).slice(0, 10) }}</template></dd>
-          <dt>SHA-256</dt><dd class="mono">{{ detail.sha256 }}</dd>
-          <dt>足迹角点</dt>
-          <dd><div v-for="(c, i) in detail.corners" :key="i" class="mono">{{ num(c[0], 5) }}, {{ num(c[1], 5) }}</div></dd>
+          </div>
+
+          <div v-if="cut.mode === 'sky'" class="cutout-fields cutout-fields-sky">
+            <label><span>{{ bi('赤经 (°)', 'RA (deg)') }}</span><input v-model="cut.ra" inputmode="decimal" placeholder="0–360" /></label>
+            <label><span>{{ bi('赤纬 (°)', 'Dec (deg)') }}</span><input v-model="cut.dec" inputmode="decimal" placeholder="-90–90" /></label>
+            <label><span>{{ bi('视场 (°)', 'FoV (deg)') }}</span><input v-model="cut.fov_deg" inputmode="decimal" placeholder="0.05" /></label>
+          </div>
+          <div v-else class="cutout-fields">
+            <label><span>{{ bi('起始 X', 'X Min') }}</span><input v-model="cut.x_min" inputmode="numeric" /></label>
+            <label><span>{{ bi('起始 Y', 'Y Min') }}</span><input v-model="cut.y_min" inputmode="numeric" /></label>
+            <label><span>{{ bi('结束 X', 'X Max') }}</span><input v-model="cut.x_max" inputmode="numeric" /></label>
+            <label><span>{{ bi('结束 Y', 'Y Max') }}</span><input v-model="cut.y_max" inputmode="numeric" /></label>
+          </div>
+
+          <p v-if="cut.mode === 'pixel' && detail.s_xel1 && detail.s_xel2" class="cutout-dim-hint">
+            {{ bi(`原始尺寸 ${detail.s_xel1} × ${detail.s_xel2} px`, `Full dimensions: ${detail.s_xel1} × ${detail.s_xel2} px`) }}
+          </p>
+
+          <div class="cutout-actions">
+            <button type="button" class="button-secondary catalog-mini-btn" :disabled="cutBusy" @click="previewCutout">
+              {{ cutBusy ? bi('裁切中…', 'Cropping…') : bi('预览裁切图', 'Preview Cutout') }}
+            </button>
+            <button type="button" class="button-primary catalog-mini-btn" :disabled="cutBusy" @click="saveCutout">
+              {{ bi('下载裁切 FITS', 'Download Cutout FITS') }}
+            </button>
+          </div>
+          <StatusNotice v-if="cutError" :title="bi('裁切失败', 'Cutout Failed')" :message="cutError" @dismiss="cutError = ''" />
+          <div v-if="cutPreview" class="image-preview-frame cutout-preview-frame">
+            <img class="cutout-preview" :src="cutPreview" :alt="bi('裁切预览', 'Cutout preview')" />
+          </div>
+        </section>
+
+        <dl class="image-kv-list">
+          <div><dt>{{ bi('文件名', 'Filename') }}</dt><dd class="mono">{{ detail.filename }}</dd></div>
+          <div><dt>{{ bi('图像集 / 观测号', 'Collection / Obs ID') }}</dt><dd>{{ detail.obs_collection || '—' }} / {{ detail.obs_id || '—' }}</dd></div>
+          <div><dt>{{ bi('设施 / 仪器', 'Facility / Instrument') }}</dt><dd>{{ detail.facility_name || '—' }} / {{ detail.instrument_name || '—' }}</dd></div>
+          <div><dt>{{ bi('中心坐标', 'Center WCS') }}</dt><dd class="mono">RA {{ num(detail.s_ra, 5) }}°, Dec {{ num(detail.s_dec, 5) }}°</dd></div>
+          <div><dt>{{ bi('视场与分辨率', 'Field & Scale') }}</dt><dd class="mono">{{ num(detail.s_fov, 4) }}° · {{ detail.s_xel1 ?? '—' }} × {{ detail.s_xel2 ?? '—' }} px · {{ num(detail.s_pixel_scale, 2) }}″/px</dd></div>
+          <div><dt>{{ bi('波段 / 滤光片', 'Band / Filter') }}</dt><dd>{{ detail.em_band || '—' }} / {{ detail.em_filter || '—' }}</dd></div>
+          <div><dt>{{ bi('曝光时间', 'Exposure') }}</dt><dd class="mono">{{ num(detail.t_exptime, 1) }} s</dd></div>
+          <div><dt>{{ bi('观测时间', 'Obs Date') }}</dt><dd class="mono">{{ date(detail.obs_date) }}</dd></div>
+          <div><dt>{{ bi('大气条件', 'Atmosphere') }}</dt><dd class="mono">airmass {{ num(detail.airmass, 3) }} · seeing {{ num(detail.seeing, 2) }}″</dd></div>
+          <div><dt>{{ bi('校准级别', 'Calib Level') }}</dt><dd>L{{ detail.calib_level ?? '—' }}</dd></div>
+          <div>
+            <dt>{{ bi('数据权限', 'Data Rights') }}</dt>
+            <dd>{{ rights(detail.data_rights) }}<template v-if="detail.release_date"> · {{ bi('公开日期', 'Release') }} {{ date(detail.release_date).slice(0, 10) }}</template></dd>
+          </div>
+          <div><dt>SHA-256</dt><dd class="mono image-sha">{{ detail.sha256 || '—' }}</dd></div>
+          <div v-if="detail.corners?.length">
+            <dt>{{ bi('足迹角点', 'Footprint Corners') }}</dt>
+            <dd><div v-for="(c, i) in detail.corners" :key="i" class="mono">{{ num(c[0], 5) }}°, {{ num(c[1], 5) }}°</div></dd>
+          </div>
         </dl>
-        <details>
-          <summary>FITS 头（{{ Object.keys(detail.fits_header).length }} 项）</summary>
-          <table><tbody>
-            <tr v-for="[k, v] in Object.entries(detail.fits_header)" :key="k"><th>{{ k }}</th><td>{{ cell(v) }}</td></tr>
-          </tbody></table>
+
+        <details class="catalog-disclosure image-fits-disclosure">
+          <summary>{{ bi(`FITS 头文件（${Object.keys(detail.fits_header).length} 项）`, `FITS Header (${Object.keys(detail.fits_header).length} cards)`) }}</summary>
+          <div class="catalog-disclosure-body">
+            <div class="image-fits-table-wrap">
+              <table class="catalog-data-table image-fits-table">
+                <tbody>
+                  <tr v-for="[k, v] in Object.entries(detail.fits_header)" :key="k">
+                    <th scope="row"><code>{{ k }}</code></th>
+                    <td>{{ cell(v) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </details>
-      </template>
+      </div>
     </aside>
+    </Transition>
   </div>
 </template>
-
-<style scoped>
-.cutout-panel { margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border, #333); }
-.cutout-panel h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
-.cutout-modes { display: flex; gap: 1rem; margin-bottom: 0.5rem; font-size: 0.85rem; }
-.cutout-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
-.cutout-fields label { display: flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; }
-.cutout-fields input { width: 100%; min-width: 0; }
-.cutout-actions { display: flex; gap: 0.5rem; margin-top: 0.6rem; }
-.cutout-error { color: var(--danger, #e66); font-size: 0.82rem; margin: 0.5rem 0 0; }
-.cutout-preview { display: block; width: 100%; margin-top: 0.6rem; border: 1px solid var(--border, #333); }
-</style>

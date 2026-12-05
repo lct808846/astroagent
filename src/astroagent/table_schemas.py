@@ -519,6 +519,7 @@ class AnalysisRunRecord(BaseModel):
     operator: OperatorName
     state: Literal["completed", "failed"]
     request_sha256: Digest
+    conversation_id: Identifier | None = None
     input_dataset_ids: list[str] = Field(default_factory=list)
     output_dataset_id: Identifier | None = None
     parameters: dict[str, Any] = Field(default_factory=dict)

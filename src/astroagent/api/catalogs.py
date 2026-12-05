@@ -14,6 +14,7 @@ from astroagent.api.auth import actor, runtime
 from astroagent.api.conversations import Service
 from astroagent.catalog_advanced import MAX_QUERY_ROWS, execute_advanced
 from astroagent.catalog_analysis import catalog_plot, match_positions
+from astroagent.catalog_domain import domain_store_for
 from astroagent.catalog_formats import shared_export
 from astroagent.catalog_media import (
     MAX_CATALOG_UPLOAD_BYTES,
@@ -24,6 +25,7 @@ from astroagent.catalog_media import (
     render_fits_image_png,
     spectrum_preview_to_parsed_table,
 )
+from astroagent.catalog_plot3d import catalog_plot_data
 from astroagent.catalog_schemas import (
     AssetType,
     CatalogAssetUpdate,
@@ -31,6 +33,7 @@ from astroagent.catalog_schemas import (
     CatalogCopy,
     CatalogDetail,
     CatalogExport,
+    CatalogFacets,
     CatalogFromProjectTable,
     CatalogGroup,
     CatalogGroupCreate,
@@ -40,7 +43,12 @@ from astroagent.catalog_schemas import (
     CatalogMatchExport,
     CatalogMatchRequest,
     CatalogMatchResult,
+    CatalogMultiMatchCopy,
+    CatalogMultiMatchExport,
+    CatalogMultiMatchRequest,
+    CatalogMultiMatchResult,
     CatalogPage,
+    CatalogPlotDataRequest,
     CatalogPlotRequest,
     CatalogPlotResult,
     CatalogPolicy,
@@ -54,6 +62,7 @@ from astroagent.catalog_schemas import (
     CatalogResource,
     CatalogResult,
     CatalogRows,
+    CatalogSearchCompile,
     CatalogSqlExport,
     CatalogSqlRequest,
     CatalogTask,
@@ -66,8 +75,11 @@ from astroagent.catalog_schemas import (
     TargetResolveResult,
 )
 from astroagent.catalog_service import (
+    catalog_columns,
+    compile_search_sql,
     copy_to_project,
     crossmatch,
+    crossmatch_multi,
     export_bundle,
     export_region,
     prepare_version,
@@ -80,19 +92,10 @@ from astroagent.catalog_service import (
     result_table,
 )
 from astroagent.catalog_store import CatalogStore
-from astroagent.catalog_domain import domain_store_for
 from astroagent.errors import ServiceError
 from astroagent.simbad import SimbadService
 from astroagent.table_io import ParsedTable, sha256_hex
 from astroagent.table_schemas import AnalysisDataset
-from astroagent.catalog_schemas import CatalogMultiMatchCopy, CatalogMultiMatchExport, CatalogMultiMatchRequest, CatalogMultiMatchResult
-from astroagent.catalog_service import crossmatch_multi
-from astroagent.catalog_schemas import CatalogLocator
-from astroagent.catalog_service import catalog_columns
-from astroagent.catalog_schemas import CatalogSearchCompile
-from astroagent.catalog_service import compile_search_sql
-from astroagent.catalog_schemas import CatalogPlotDataRequest
-from astroagent.catalog_plot3d import catalog_plot_data
 
 router = APIRouter(prefix="/api/v1/catalogs", tags=["catalogs"])
 admin_router = APIRouter(prefix="/api/v1/admin/catalogs", tags=["administration"])
@@ -222,9 +225,7 @@ def export_position_match(payload: CatalogPositionRequest, context: Context):
 def list_catalog_resources(context: Context):
     store, user = context
     with store.access(user, "catalog_resources_list") as db:
-        return db.execute(
-            "SELECT * FROM astronomy_catalog.resources ORDER BY category,created DESC LIMIT 250"
-        ).fetchall()
+        return store.resources(db)
 
 
 @router.post("/resources", response_model=CatalogResource, status_code=201)
@@ -331,8 +332,8 @@ def list_catalogs(
     ra_deg: Annotated[float | None, Query(ge=0, lt=360)] = None,
     dec_deg: Annotated[float | None, Query(ge=-90, le=90)] = None,
     radius_deg: Annotated[float | None, Query(gt=0, le=180)] = None,
-    tags: list[str] | None = Query(default=None),
-    facility: list[str] | None = Query(default=None),
+    tags: Annotated[list[str] | None, Query()] = None,
+    facility: Annotated[list[str] | None, Query()] = None,
     target_name: str | None = None,
     obs_mjd_min: float | None = None,
     obs_mjd_max: float | None = None,
@@ -358,8 +359,24 @@ def list_catalogs(
             band=band or None,
             ra_deg=ra_deg,
             dec_deg=dec_deg,
-            radius_deg=radius_deg, tags=tags, facility=facility, target_name=target_name, obs_mjd_min=obs_mjd_min, obs_mjd_max=obs_mjd_max, allow_download=allow_download, allow_copy=allow_copy, allow_model_summary=allow_model_summary, allow_model_rows=allow_model_rows,
+            radius_deg=radius_deg,
+            tags=tags,
+            facility=facility,
+            target_name=target_name,
+            obs_mjd_min=obs_mjd_min,
+            obs_mjd_max=obs_mjd_max,
+            allow_download=allow_download,
+            allow_copy=allow_copy,
+            allow_model_summary=allow_model_summary,
+            allow_model_rows=allow_model_rows,
         )
+
+
+@router.get("/facets", response_model=CatalogFacets)
+def catalog_facets(context: Context):
+    store, user = context
+    with store.access(user, "facets") as db:
+        return store.facets(db)
 
 
 @router.post("/resolve-target", response_model=TargetResolveResult)
@@ -603,7 +620,9 @@ def match_multi_copy(payload: CatalogMultiMatchCopy, context: Context, tenant: S
         require_permission(details, "allow_copy")
         table, _, metadata = crossmatch_multi(db, details, req)
         _audit_multi_secondaries(store, db, user, req, "crossmatch_copy_right")
-        return copy_to_project(tenant, payload.project_id, "天文数据库多表交叉匹配", table, metadata)
+        return copy_to_project(
+            tenant, payload.project_id, "天文数据库多表交叉匹配", table, metadata
+        )
 
 
 @router.post("/from-project-table", response_model=CatalogDetail)

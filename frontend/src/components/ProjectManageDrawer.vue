@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import ProjectChatResults from './ProjectChatResults.vue'
 import ResultPanel from './ResultPanel.vue'
 import StatusNotice from './StatusNotice.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
@@ -218,7 +217,7 @@ async function refresh(targetSnapshotId?: string) {
     editName.value = detail.name
     editDescription.value = detail.description || ''
     if (docs) projectsStore.setSourceCount(detail.id, docs.filter(d => d.state === 'ready' || d.state === 'partial').length)
-    const wantedSnapshot = targetSnapshotId || (snapshot.value && detail.snapshots.some(s => s.id === snapshot.value?.id) ? snapshot.value.id : '')
+    const wantedSnapshot = isDefaultCurrent.value ? '' : targetSnapshotId || (snapshot.value && detail.snapshots.some(s => s.id === snapshot.value?.id) ? snapshot.value.id : '')
     if (wantedSnapshot && detail.snapshots.some(s => s.id === wantedSnapshot)) {
       await selectSnapshot(wantedSnapshot, false)
     } else if (snapshot.value && !detail.snapshots.some(s => s.id === snapshot.value?.id)) {
@@ -240,7 +239,7 @@ async function open(
   if (!projectId) return
   const projectChanged = activeProjectId.value !== projectId
   activeProjectId.value = projectId
-  activeTab.value = options?.snapshotId ? 'snapshots' : tab
+  activeTab.value = projectId === projectsStore.defaultProjectId ? 'context' : options?.snapshotId ? 'snapshots' : tab
   if (projectChanged) {
     current.value = null
     documents.value = []
@@ -688,7 +687,7 @@ defineExpose({ open, close })
             </button>
           </header>
 
-          <div class="project-drawer-tabs">
+          <div v-if="current && !isDefaultCurrent" class="project-drawer-tabs">
             <div class="ui-segmented" role="tablist" :aria-label="bi('项目管理分组', 'Project sections')">
               <button type="button" role="tab" :aria-selected="activeTab === 'context'" @click="activeTab = 'context'">
                 <span>{{ bi('指令与知识', 'Instructions & Knowledge') }}</span>
@@ -716,7 +715,7 @@ defineExpose({ open, close })
             </p>
 
             <template v-if="current">
-              <div v-if="activeTab === 'context'" class="drawer-stack" role="tabpanel" :aria-label="bi('指令与知识', 'Instructions & Knowledge')">
+              <div v-if="isDefaultCurrent || activeTab === 'context'" class="drawer-stack" :role="isDefaultCurrent ? 'region' : 'tabpanel'" :aria-label="bi('指令与知识', 'Instructions & Knowledge')">
                 <section class="ui-card drawer-card">
                   <div class="drawer-card-head">
                     <div class="drawer-card-title">
@@ -821,17 +820,17 @@ defineExpose({ open, close })
                     </li>
                   </ul>
                 </section>
-                <ProjectChatResults :key="current.id" :project="current" :disabled="busy" @close="close" />
               </div>
 
               <!-- TAB 2: Snapshots, Single-Tool Rerun & Comparison -->
-              <div v-else-if="activeTab === 'snapshots'" class="drawer-stack" role="tabpanel" :aria-label="bi('快照与复核', 'Snapshots & Rerun')">
+              <div v-else-if="activeTab === 'snapshots'" class="drawer-stack drawer-task-stack" role="tabpanel" :aria-label="bi('快照与复核', 'Snapshots & Rerun')">
                 <section class="ui-card drawer-card">
                   <div class="drawer-card-head">
-                    <div>
-                      <h3 class="ui-card-title">{{ bi('命名快照', 'Named Snapshots') }} <span class="small muted">{{ current.snapshots.length }}/100</span></h3>
-                      <p class="small muted" style="margin: 4px 0 0;">{{ bi('固定保存完整天文交付响应，重跑与比较均保持旧结果不可变。', 'Freeze complete astronomy responses; reruns and comparisons keep earlier results immutable.') }}</p>
+                    <div class="drawer-card-title">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2" /><path d="M8 7V4h8v3M9 13h6" /></svg>
+                      <h3>{{ bi('命名快照', 'Named Snapshots') }}</h3>
                     </div>
+                    <span class="ui-pill ui-pill-neutral">{{ current.snapshots.length }} / 100</span>
                   </div>
 
                   <div v-if="current.snapshots.length" class="drawer-snapshot-list">
@@ -846,36 +845,47 @@ defineExpose({ open, close })
                       </button>
                     </div>
                   </div>
-                  <p v-else class="small muted">{{ bi('尚无命名快照，可展开下方从项目内会话保存。', 'No named snapshots yet. Save one from a project conversation below.') }}</p>
+                  <div v-else class="drawer-task-empty">
+                    <strong>{{ bi('还没有快照', 'No snapshots yet') }}</strong>
+                    <p>{{ bi('保存一条完整查询结果，后续重跑不会覆盖这份快照。', 'Save a complete query result. Future reruns won’t overwrite the snapshot.') }}</p>
+                  </div>
+                </section>
 
-                  <details class="drawer-sub-disclosure">
-                    <summary>{{ bi('从项目会话保存新快照', 'Save Snapshot from Project Chat') }}</summary>
-                    <form class="project-form" @submit.prevent="saveSnapshot">
-                      <label for="drawer-save-conversation">{{ bi('项目内会话', 'Conversation') }}</label>
-                      <UiSelect
-                        id="drawer-save-conversation"
-                        v-model="saveConversation"
-                        :aria-label="bi('项目内会话', 'Conversation')"
-                        :options="[
-                          { value: '', label: bi('选择会话', 'Select conversation') },
-                          ...members.map(c => ({ value: c.id, label: c.title })),
-                        ]"
-                      />
-                      <label for="drawer-save-turn">{{ bi('完整查询结果', 'Turn Result') }}</label>
-                      <UiSelect
-                        id="drawer-save-turn"
-                        v-model="saveTurn"
-                        :aria-label="bi('完整查询结果', 'Turn Result')"
-                        :options="[
-                          { value: '', label: bi('选择查询结果', 'Select query turn') },
-                          ...deliverable.map(t => ({ value: t.turn_id, label: `${t.message.slice(0, 50)} · ${formatShortDate(t.received_at)}` })),
-                        ]"
-                      />
-                      <label for="drawer-snapshot-name">{{ bi('快照名称', 'Snapshot Name') }}</label>
-                      <input id="drawer-snapshot-name" v-model="snapshotName" maxlength="100" :placeholder="bi('例如：M45 Gaia DR3 5′ 基线样本', 'e.g., M45 Gaia DR3 5′ baseline sample')">
+                <section class="ui-card drawer-card drawer-task-form-card">
+                  <div class="drawer-card-head">
+                    <div class="drawer-card-title">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v8m-4-4h8" /></svg>
+                      <h3>{{ bi('新建快照', 'New Snapshot') }}</h3>
+                    </div>
+                  </div>
+                  <form class="project-form drawer-task-form" @submit.prevent="saveSnapshot">
+                    <label for="drawer-save-conversation">{{ bi('项目内会话', 'Conversation') }}</label>
+                    <UiSelect
+                      id="drawer-save-conversation"
+                      v-model="saveConversation"
+                      :aria-label="bi('项目内会话', 'Conversation')"
+                      :options="[
+                        { value: '', label: bi('选择会话', 'Select conversation') },
+                        ...members.map(c => ({ value: c.id, label: c.title })),
+                      ]"
+                    />
+                    <label for="drawer-save-turn">{{ bi('完整查询结果', 'Turn Result') }}</label>
+                    <UiSelect
+                      id="drawer-save-turn"
+                      v-model="saveTurn"
+                      :aria-label="bi('完整查询结果', 'Turn Result')"
+                      :options="[
+                        { value: '', label: bi('选择查询结果', 'Select query turn') },
+                        ...deliverable.map(t => ({ value: t.turn_id, label: `${t.message.slice(0, 50)} · ${formatShortDate(t.received_at)}` })),
+                      ]"
+                    />
+                    <label for="drawer-snapshot-name">{{ bi('快照名称', 'Snapshot Name') }}</label>
+                    <input id="drawer-snapshot-name" v-model="snapshotName" maxlength="100" :placeholder="bi('例如：M45 Gaia DR3 5′ 基线样本', 'e.g., M45 Gaia DR3 5′ baseline sample')">
+                    <div class="drawer-task-actions">
+                      <small v-if="!members.length">{{ bi('项目里有会话和完整查询结果后，即可保存。', 'Add a conversation with a complete query result to save a snapshot.') }}</small>
                       <button type="submit" class="button-primary" :disabled="busy || !saveTurn || !snapshotName.trim()">{{ bi('保存完整快照', 'Save Snapshot') }}</button>
-                    </form>
-                  </details>
+                    </div>
+                  </form>
                 </section>
 
                 <section v-if="snapshot" class="ui-card drawer-card">
@@ -962,10 +972,11 @@ defineExpose({ open, close })
               </div>
 
               <!-- TAB 3: Conversations, Backup Export & Project Governance -->
-              <div v-else class="drawer-stack" role="tabpanel" :aria-label="bi('会话与备份', 'Chats & Backup')">
+              <div v-else class="drawer-stack drawer-task-stack" role="tabpanel" :aria-label="bi('会话与备份', 'Chats & Backup')">
                 <section class="ui-card drawer-card">
                   <div class="drawer-card-head">
                     <div class="drawer-card-title">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H9l-4 4zM8 9h8m-8 3h6" /></svg>
                       <h3>{{ bi('项目内会话', 'Project Conversations') }}</h3>
                       <span class="ui-pill ui-pill-neutral">{{ members.length }}</span>
                     </div>
@@ -986,7 +997,10 @@ defineExpose({ open, close })
                       <button type="button" class="drawer-chat-remove" :disabled="busy" @click="move(c.id, true)">{{ bi('移出', 'Remove') }}</button>
                     </div>
                   </div>
-                  <p v-else class="small muted">{{ bi('此项目尚无关联对话，可点击右上角新建或从下方归入已有会话。', 'No conversations in this project yet. Start a new chat or assign an existing one below.') }}</p>
+                  <div v-else class="drawer-task-empty">
+                    <strong>{{ members.length ? bi('没有匹配的会话', 'No matching conversations') : bi('还没有会话', 'No conversations yet') }}</strong>
+                    <p>{{ members.length ? bi('试试换个关键词。', 'Try a different search term.') : bi('新建对话，或把已有会话归入这个项目。', 'Start a chat or add an existing conversation to this project.') }}</p>
+                  </div>
 
                   <form v-if="movable.length" class="drawer-assign-strip" @submit.prevent="move(moveId)">
                     <label class="sr-only" for="drawer-move-conversation">{{ bi('选择要加入的会话', 'Select conversation to add') }}</label>
@@ -1007,11 +1021,13 @@ defineExpose({ open, close })
                 <section class="ui-card drawer-card">
                   <div class="drawer-card-head">
                     <div class="drawer-card-title">
-                      <h3>{{ bi('导出项目备份包（ZIP 迁移格式）', 'Export Project Archive (ZIP)') }}</h3>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM9 9h6m-3 0v6m-2-2 2 2 2-2" /></svg>
+                      <h3>{{ bi('项目备份', 'Project Backup') }}</h3>
                     </div>
+                    <span class="ui-pill ui-pill-neutral">ZIP</span>
                   </div>
-                  <p class="small muted" style="margin: 0;">{{ bi('将本项目的会话、快照、知识库与实验记录打包为离线 ZIP；可在「设置 → 数据管理」中导入恢复。', 'Bundle chats, snapshots, knowledge sources, and runs as an offline ZIP; restore via Settings → Data.') }}</p>
-                  <div class="project-form" style="margin-top: 10px;">
+                  <p class="drawer-task-description">{{ bi('打包会话、快照、知识库与实验记录，可在「设置 → 数据管理」中恢复。', 'Bundle chats, snapshots, knowledge sources, and runs for offline safekeeping.') }}</p>
+                  <div class="project-form drawer-task-form">
                     <label class="small">
                       {{ bi('备份格式', 'Archive Format') }}
                       <UiSelect
@@ -1028,7 +1044,9 @@ defineExpose({ open, close })
                         :options="knowledgeModeOptions"
                       />
                     </label>
-                    <button type="button" :disabled="busy" @click="downloadArchive">{{ bi('导出项目备份 ZIP', 'Download Project ZIP') }}</button>
+                    <div class="drawer-task-actions">
+                      <button type="button" class="button-primary" :disabled="busy" @click="downloadArchive">{{ bi('导出项目备份 ZIP', 'Download Project ZIP') }}</button>
+                    </div>
                   </div>
                 </section>
 
@@ -1224,6 +1242,57 @@ defineExpose({ open, close })
 
 .project-drawer-body > * {
   flex-shrink: 0;
+}
+
+.drawer-task-stack .drawer-card {
+  gap: 12px;
+}
+
+.drawer-task-stack .drawer-card-title svg {
+  color: var(--accent);
+}
+
+.drawer-task-empty {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface-subtle));
+}
+
+.drawer-task-empty strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.drawer-task-empty p,
+.drawer-task-description {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.drawer-task-form-card {
+  border-block-start-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+}
+
+.drawer-task-form {
+  margin: 0;
+}
+
+.drawer-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding-block-start: 6px;
+}
+
+.drawer-task-actions small {
+  flex: 1 1 180px;
+  color: var(--muted);
 }
 
 .drawer-stack {

@@ -15,6 +15,7 @@ from astroagent.catalog_store import CatalogStore, install_catalog_schema
 from astroagent.config import LocalSettings
 from astroagent.errors import ServiceError
 from astroagent.feedback import install_feedback_schema
+from astroagent.image_db import ensure_schema as ensure_image_schema
 from astroagent.paper_store import install_paper_schema
 from astroagent.postgres import COLUMNS, LOCK_ID
 
@@ -109,6 +110,7 @@ def main():
             if args.action == "install-catalogs":
                 db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
                 install_catalog_schema(db)
+                ensure_image_schema(db)
                 print("共享天文星表结构已就绪。")
                 return
             if args.action == "install-papers":

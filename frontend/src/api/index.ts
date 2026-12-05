@@ -155,7 +155,9 @@ export const api = {
   models: () => request<ChatModelCatalog>('/api/v1/models'),
   list: (includeArchived = false) => request<Conversation[]>(includeArchived ? '/api/v1/conversations?include_archived=true' : '/api/v1/conversations'),
   archived: () => request<ArchivedConversation[]>('/api/v1/conversations/archived'),
-  create: (title = '新会话') => request<Conversation>('/api/v1/conversations', 'POST', { title }),
+  create: (title = '新会话', projectId?: string) => request<Conversation>('/api/v1/conversations', 'POST', {
+    title, ...(projectId ? { project_id: projectId } : {}),
+  }),
   detail: (id: string) => request<ConversationDetail>(`/api/v1/conversations/${id}`),
   bundle: (id: string) => request<ConversationBundle>(`/api/v1/conversations/${id}/bundle`),
   rename: (id: string, title: string, expected_metadata_revision?: number) => request<Conversation>(`/api/v1/conversations/${id}`, 'PATCH', { title, expected_metadata_revision }),

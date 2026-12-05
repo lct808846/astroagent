@@ -11,6 +11,9 @@ metadata:
     - query_vizier
     - list_project_tables
     - find_shared_catalogs
+    - get_database_overview
+    - query_database_catalogs
+    - query_image_library
     - prepare_shared_catalog_action
     - prepare_table_analysis
     - prepare_scientific_plot
@@ -37,17 +40,24 @@ metadata:
     - 相关性
     - 派生列
     - 数据表
+    - 数据库总览
+    - 天文数据库
+    - 农业数据库
+    - 图像库
+    - adql
   example_prompts:
     - 检索 M45 中心 10 角分内的 VizieR 2MASS (II/246/out) 与 AllWISE (II/328/allwise) 源
     - 先查看当前项目的数据表，再准备一个 Gaia 与 2MASS 的 2 角秒天空坐标交叉匹配方案
     - 对当前项目拟合表做线性 WLS 拟合，并基于派生残差表生成双面板 Matplotlib 绘图脚本
-  delivery_summary: 调用只读 VizieR 检索或生成由后端 Astropy/NumPy/SciPy 确定性执行的表分析确认卡片，绝不在模型回复中口算统计或拟合参数。
-  boundaries: 确认前不写入派生表或执行交叉匹配/拟合；严禁模型估算回归系数、KS 检验 p 值或匹配率；跨历元交叉匹配必须保留自行未传播警示。
+  delivery_summary: 可直接检索并分析授权的站内数据或调用 VizieR。项目数据表分析通过确认卡片交付，由后端 Astropy/NumPy/SciPy 执行。
+  boundaries: 项目数据表分析及派生表写入需在卡片中确认。站内公开目录的只读计算遵守数据集模型读取权限。禁止口算回归系数、KS 检验 p 值或匹配率，跨历元匹配保留自行未传播警示。
 ---
 
 # 天文数据表分析与交叉匹配工作流
 
 本技能规范多格式天文数据表分析、VizieR 星表检索与科学拟合流程，所有数值运算必须由服务端 `Astropy` / `NumPy` / `SciPy` 确定性执行，禁止口算或编造统计结果。
+
+站内数据库请求优先使用 `get_database_overview`、`query_database_catalogs` 或 `query_image_library`，按需要直接执行只读检索、SQL、交叉匹配或统计。用户要求导入、转存或管理时准备相应操作卡片。下文的分析确认步骤用于项目数据表。
 
 ## 1. 先查清项目已有数据表与外部星表
 

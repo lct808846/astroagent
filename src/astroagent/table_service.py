@@ -208,6 +208,7 @@ class TableService:
         name: str | None = None,
         hdu_index: int | None = None,
         selected_columns: list[str] | None = None,
+        conversation_id: str | None = None,
     ) -> AnalysisDataset:
         parsed = parse_table_bytes(
             raw,
@@ -230,8 +231,10 @@ class TableService:
                     "filename": filename,
                     "hdu_index": hdu_index,
                     "selected_columns": selected_columns,
+                    **({"conversation_id": conversation_id} if conversation_id else {}),
                 },
             ),
+            require_conversation_project=True,
         )
 
     def import_from_gaia(self, project_id: str, req: TableImportGaiaRequest) -> AnalysisDataset:
@@ -503,6 +506,8 @@ class TableService:
         project_id: str,
         operator: OperatorName,
         raw_payload: dict,
+        *,
+        conversation_id: str | None = None,
     ) -> AnalysisRunResponse:
         req_hash = sha256_hex(encode(raw_payload).encode("utf-8"))
         run_id = str(uuid4())
@@ -572,9 +577,13 @@ class TableService:
                     parent_dataset_ids=input_ids,
                     operator=operator,
                     run_id=run_id,
-                    origin={"parameters": raw_payload},
+                    origin={
+                        "parameters": raw_payload,
+                        **({"conversation_id": conversation_id} if conversation_id else {}),
+                    },
                 ),
                 warnings=outcome.warnings,
+                require_conversation_project=True,
             )
 
         run_record = AnalysisRunRecord(
@@ -583,6 +592,7 @@ class TableService:
             operator=operator,
             state="completed",
             request_sha256=req_hash,
+            conversation_id=conversation_id,
             input_dataset_ids=input_ids,
             output_dataset_id=output_dataset.id if output_dataset else None,
             parameters=raw_payload,

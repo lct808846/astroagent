@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { api, ApiError } from '../api'
 import { identityUser } from '../identity-state'
+import { useProjects } from './projects'
 import type { ArchivedConversation, ChatAttachment, ChatToolMode, Conversation, ConversationBundle, ConversationDetail, Turn } from '../types'
 
 interface CachedConversation {
@@ -174,17 +175,13 @@ export const useWorkbench = defineStore('workbench', {
         if (token === this.loadToken) this.loading = false
       }
     },
-    async create(persist = true) {
+    async create(persist = true, projectId?: string) {
       if (this.creating || this.loading || this.running || this.disconnectedRequest) return
       // Reopening the unsaved draft is a local no-op. Do not toggle creating,
       // disable the composer, or refetch history on every click.
       if (!persist && !this.current && !this.turns.length) {
         this.panel = 'chat'
         return null
-      }
-      if (this.current?.title === '新会话' && this.current.revision === 0 && !this.current.turns.length && !this.turns.length) {
-        this.panel = 'chat'
-        return this.current.id
       }
       // Preparing an unsaved destination must leave the displayed conversation
       // intact. The router commits it together with the new URL.
@@ -193,10 +190,20 @@ export const useWorkbench = defineStore('workbench', {
       const token = ++this.loadToken
       let createdId: string | undefined
       try {
-        // Reuse an unused conversation anywhere in the list, not just the active one.
+        const projects = useProjects()
+        await projects.load()
+        const target = projectId || projects.defaultProjectId || (persist ? (await projects.ensureDefault()).id : '')
+        if (token !== this.loadToken) return
+        const isInTarget = (id: string) => !!target && projects.memberships[id] === target
+        if (this.current && isInTarget(this.current.id) && this.current.title === '新会话' && this.current.revision === 0 && !this.current.turns.length && !this.turns.length) {
+          this.panel = 'chat'
+          return this.current.id
+        }
+        // Never reuse a legacy unassigned draft or a draft in another project.
         await this.refreshList()
         if (token !== this.loadToken) return
         for (const candidate of this.conversations.filter(item => item.title === '新会话' && item.revision === 0)) {
+          if (!isInTarget(candidate.id)) continue
           let detail: ConversationDetail
           try { detail = await api.detail(candidate.id) }
           catch (error) {
@@ -217,7 +224,7 @@ export const useWorkbench = defineStore('workbench', {
           // An unused local draft is not a saved conversation and consumes no list slot.
           return null
         }
-        const conversation = await api.create()
+        const conversation = await projects.startConversationDetail(target)
         createdId = conversation.id
         // Keep a confirmed creation even if refreshing the sidebar fails afterward.
         if (token === this.loadToken) {

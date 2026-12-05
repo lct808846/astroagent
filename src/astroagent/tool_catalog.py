@@ -11,6 +11,12 @@ from typing import Any
 from pydantic import BaseModel
 
 from astroagent.catalog_schemas import CATALOG_TOOL_NAMES, CatalogFindTool, CatalogWorkbenchTool
+from astroagent.database_schemas import (
+    DATABASE_TOOL_NAMES,
+    CatalogReadTool,
+    DatabaseOverviewTool,
+    ImageLibraryTool,
+)
 from astroagent.literature_schemas import SaveLiteratureQuery
 from astroagent.paper_schemas import (
     PAPER_TOOL_NAMES,
@@ -49,6 +55,7 @@ BUILTIN_TOOL_NAMES = frozenset(
         "prepare_scientific_plot",
         "save_literature",
         *CATALOG_TOOL_NAMES,
+        *DATABASE_TOOL_NAMES,
         *PAPER_TOOL_NAMES,
     }
 )
@@ -240,6 +247,67 @@ def builtin_tool_entries(
             ("validation", "not_found", "timeout", "upstream", "mcp_subprocess", "mcp_protocol"),
             "正在检索 CDS VizieR 星表…",
             astro_proto,
+        ),
+        (
+            "get_database_overview",
+            "读取站内数据库总览",
+            "实时读取天文数据库、农业数据库及独立天文图像库的汇总。"
+            "database=all 查看全部；也可指定 astronomy、agriculture 或 images。"
+            "返回分类、资产类型、波段、最新版本星表行数，以及图像库公开图像数、"
+            "设施、来源和观测时间范围等。不同库可能收录同一图像，不要直接合计。"
+            "按返回的权限范围说明数字，区分空库与不可用。",
+            "builtin",
+            "account_readonly",
+            "readonly",
+            DatabaseOverviewTool,
+            False,
+            ("已登录有效账号",),
+            ("authorization", "timeout", "not_found"),
+            "正在读取站内数据库总览…",
+            None,
+        ),
+        (
+            "query_database_catalogs",
+            "执行站内星表查询",
+            "在当前账号下直接执行真实查询并回传结果。request.action 支持 find（目录检索）、"
+            "describe（查看字段、单位和来源）、select（筛选及计数）、sql（只读 SQL/ADQL）、"
+            "region（跨库天区查询）、match（两表匹配）、multi_match（多表匹配）、"
+            "positions（坐标列表匹配）、statistics（统计或读取绘图样本）、"
+            "resources（资源下载清单）、tasks（当前账号的任务状态）。"
+            "用真实 catalog_id 和 version。SQL 使用 find 返回的 cat.表名，不能访问其他系统表。"
+            "单表 COUNT(*) 可在仅开放模型摘要的星表上执行，其他 SQL 结果需要行级读取权限；"
+            "仅摘要时可用 select 或 statistics。标明截断、分页与匹配范围。"
+            "农业库使用 domain=agriculture，支持目录、详情、筛选、通用统计及资源清单。",
+            "builtin",
+            "account_readonly",
+            "readonly",
+            CatalogReadTool,
+            False,
+            ("已登录有效账号", "遵守各数据集的模型读取权限"),
+            ("authorization", "validation", "timeout", "not_found"),
+            "正在执行站内星表查询…",
+            None,
+        ),
+        (
+            "query_image_library",
+            "检索站内天文图像库",
+            "按目标、ICRS 坐标和覆盖范围、波段、观测时间、设备、曝光、产品类型等条件"
+            "直接检索站内 PostgreSQL 图像库，或用真实 image_id 查看观测详情。"
+            "查覆盖某天体中心点的图像时使用 match=covers 并省略 radius。"
+            "查与指定圆形天区相交的图像时使用 match=overlaps 并给出半径（度）。"
+            "以 applied_position 为准解释匹配数。fov_diameter_deg 是视场角直径（度）。"
+            "cutout 可按像素框或 ICRS 天区框准备 FITS / PNG 裁切链接，用户打开时生成。"
+            "模型读取公开或已解禁图像的观测元数据，按返回路径提供详情、预览、下载或裁切入口。"
+            "位置检索可能截断，按结果如实说明。",
+            "builtin",
+            "account_readonly",
+            "readonly",
+            ImageLibraryTool,
+            False,
+            ("已登录有效账号", "图像公开或已解禁"),
+            ("authorization", "validation", "timeout", "not_found"),
+            "正在检索站内天文图像库…",
+            None,
         ),
         (
             "find_shared_catalogs",
@@ -449,7 +517,7 @@ def builtin_tool_entries(
         label,
         proto,
     ) in specs:
-        if tool_id in CATALOG_TOOL_NAMES and not include_shared_catalogs:
+        if tool_id in (CATALOG_TOOL_NAMES | DATABASE_TOOL_NAMES) and not include_shared_catalogs:
             continue
         if tool_id in PAPER_TOOL_NAMES and not include_paper_collab:
             continue

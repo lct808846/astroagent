@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from astroagent import __version__
 from astroagent.api import catalogs as catalog_api
+from astroagent.api.account import router as account_router
 from astroagent.api.admin import router as admin_router
 from astroagent.api.artifacts import router as artifacts_router
 from astroagent.api.attachments import router as attachments_router
@@ -107,6 +108,7 @@ app = FastAPI(
 )
 app.include_router(health_router)
 app.include_router(auth_router)
+app.include_router(account_router)
 app.include_router(model_providers_router)
 app.include_router(admin_router)
 app.include_router(external_mcp_admin_router)
@@ -259,6 +261,22 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
                 "error": {
                     "code": "invalid_table_request",
                     "message": "天文数据表或 VizieR 查询参数无效，请核对输入。",
+                    "retryable": False,
+                }
+            },
+        )
+    if any(
+        request.url.path == domain.api_prefix
+        or request.url.path.startswith(domain.api_prefix + "/")
+        for domain in enabled_domains()
+        if domain.key != "astronomy"
+    ):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "invalid_table_request",
+                    "message": "数据表查询参数无效，请核对输入。",
                     "retryable": False,
                 }
             },

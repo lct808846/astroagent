@@ -2,7 +2,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
-import { projectsApi } from '../api/projects'
 import { conversationExport, orderedConversations, readPinnedConversations, saveConversationExport, savePinnedConversations } from '../conversation-tools'
 import { useProjects } from '../stores/projects'
 import { useI18n } from '../stores/locale'
@@ -12,7 +11,6 @@ import BrandMark from './BrandMark.vue'
 import CreateProjectDialog from './CreateProjectDialog.vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
-import UiSelect from './UiSelect.vue'
 import WorkspaceAccountMenu from './WorkspaceAccountMenu.vue'
 
 const props = defineProps<{ activeProjectId?: string }>()
@@ -33,7 +31,7 @@ const pins = ref<string[]>(readPinnedConversations()), selecting = ref(false), s
 const recentVisible = computed(() => recentOpen.value || selecting.value)
 const selectionToggle = ref<HTMLButtonElement | null>(null), selectionExit = ref<HTMLButtonElement | null>(null)
 const busy = ref(false), message = ref(''), error = ref('')
-const deletionMessage = ref('')
+const actionToast = ref('')
 const scrolling = ref(false)
 const listScroller = ref<HTMLElement | null>(null), listContent = ref<HTMLElement | null>(null)
 const scrollMetrics = ref({ height: 0, content: 0, offset: 0 }), draggingScrollbar = ref(false)
@@ -108,10 +106,9 @@ function endScrollDrag(event: PointerEvent) {
 }
 const menuId = ref(''), menu = ref<HTMLElement | null>(null), menuPosition = ref({ left: '0px', top: '0px' })
 const projectMenuId = ref(''), projectMenu = ref<HTMLElement | null>(null), projectMenuPosition = ref({ left: '0px', top: '0px' })
-const dialog = ref<HTMLDialogElement | null>(null), action = ref<'' | 'rename' | 'delete' | 'export' | 'assign-project'>('')
+const dialog = ref<HTMLDialogElement | null>(null), action = ref<'' | 'rename' | 'delete' | 'export'>('')
 const createProjectDialog = ref<InstanceType<typeof CreateProjectDialog> | null>(null)
 const targets = ref<Conversation[]>([]), title = ref('')
-const assignProjectId = ref('')
 let menuTrigger: HTMLButtonElement | null = null
 let projectMenuTrigger: HTMLButtonElement | null = null
 const conversations = computed(() => orderedConversations(store.conversations, pins.value))
@@ -196,19 +193,14 @@ function togglePin() {
   persistPins(pins.value.includes(id) ? pins.value.filter(value => value !== id) : [id, ...pins.value])
   closeMenu()
 }
-async function openDialog(kind: 'rename' | 'delete' | 'export' | 'assign-project', values?: Conversation[]) {
+async function openDialog(kind: 'rename' | 'delete' | 'export', values?: Conversation[]) {
   if (locked.value) return
   const choices = values || (menuTarget.value ? [menuTarget.value] : [])
   if (!choices.length) return
   targets.value = choices.map(value => ({ ...value }))
   title.value = choices[0]?.title || ''
-  if (kind === 'assign-project') {
-    await projectsStore.load(true).catch(() => undefined)
-    const currentProject = projectsStore.memberships[choices[0]!.id] || ''
-    assignProjectId.value = currentProject === projectsStore.defaultProjectId ? '' : currentProject
-  }
   action.value = kind; error.value = ''; message.value = ''
-  if (kind === 'delete') deletionMessage.value = ''
+  if (kind === 'delete') actionToast.value = ''
   closeMenu()
   await nextTick()
   dialog.value?.showModal()
@@ -285,13 +277,13 @@ async function archiveOne(id = menuId.value) {
   if (locked.value || !id) return
   const item = store.conversations.find(value => value.id === id)
   if (!item) return
-  busy.value = true; error.value = ''; message.value = ''
+  busy.value = true; error.value = ''; message.value = ''; actionToast.value = ''
   closeMenu(false)
   try {
     const wasOpen = route.params.id === id
     await store.archiveConversation(id)
     persistPins(pins.value.filter(value => value !== id))
-    message.value = bi('会话已归档，可在「设置 → 数据管理」中恢复。', 'Conversation archived. Restore in Settings → Data.')
+    actionToast.value = bi('会话已归档，可在「设置 → 数据管理」中恢复。', 'Conversation archived. Restore in Settings → Data.')
     if (wasOpen) await router.push('/workbench')
   } catch (e) { error.value = e instanceof Error ? e.message : bi('归档会话失败，请稍后重试。', 'Failed to archive conversation.') }
   finally { busy.value = false }
@@ -299,7 +291,7 @@ async function archiveOne(id = menuId.value) {
 async function archiveSelected() {
   if (!selected.value.length || locked.value || store.running) return
   const ids = [...selected.value]
-  busy.value = true; error.value = ''; message.value = ''
+  busy.value = true; error.value = ''; message.value = ''; actionToast.value = ''
   const archivedIds: string[] = [], failures: string[] = []
   try {
     for (const id of ids) {
@@ -312,7 +304,7 @@ async function archiveSelected() {
     persistPins(pins.value.filter(id => !archivedIds.includes(id)))
     selected.value = ids.filter(id => !archivedIds.includes(id))
     if (!selected.value.length) selecting.value = false
-    if (archivedIds.length) message.value = bi(`已归档 ${archivedIds.length} 个会话，可在「设置 → 数据管理」中恢复。`, `Archived ${archivedIds.length} conversation(s). Restore in Settings → Data.`)
+    if (archivedIds.length) actionToast.value = bi(`已归档 ${archivedIds.length} 个会话，可在「设置 → 数据管理」中恢复。`, `Archived ${archivedIds.length} conversation(s). Restore in Settings → Data.`)
     error.value = failures.join('\n')
     if (typeof route.params.id === 'string' && archivedIds.includes(route.params.id)) await router.push('/workbench')
   } finally { busy.value = false }
@@ -358,37 +350,6 @@ async function execute() {
       store.conversations = store.conversations.map(item => item.id === value.id ? value : item)
       if (store.current?.id === value.id) { store.current.title = value.title; store.current.metadata_revision = value.metadata_revision }
       message.value = bi('会话已重命名。', 'Conversation renamed.')
-    } else if (action.value === 'assign-project') {
-      const sourceId = projectsStore.memberships[target.id] || null
-      const destinationId = assignProjectId.value || null
-      if (sourceId !== destinationId) {
-        const latestConversation = await api.detail(target.id)
-        if (!destinationId && sourceId) {
-          const sourceProject = await projectsApi.detail(sourceId)
-          await projectsApi.move(sourceId, target.id, {
-            expected_revision: sourceProject.revision,
-            expected_conversation_revision: latestConversation.revision,
-            expected_metadata_revision: latestConversation.metadata_revision,
-            expected_source_project_id: sourceId,
-            expected_source_revision: sourceProject.revision,
-          }, true)
-          message.value = bi('已将会话移出科研项目。', 'Removed conversation from project.')
-        } else if (destinationId) {
-          const [destProject, sourceProject] = await Promise.all([
-            projectsApi.detail(destinationId),
-            sourceId && sourceId !== destinationId ? projectsApi.detail(sourceId) : Promise.resolve(null),
-          ])
-          await projectsApi.move(destinationId, target.id, {
-            expected_revision: destProject.revision,
-            expected_conversation_revision: latestConversation.revision,
-            expected_metadata_revision: latestConversation.metadata_revision,
-            expected_source_project_id: sourceId,
-            expected_source_revision: sourceProject?.revision ?? null,
-          }, false)
-          message.value = bi(`已移入项目「${destProject.name}」。`, `Moved to project "${destProject.name}".`)
-        }
-        await projectsStore.load(true)
-      }
     } else if (action.value === 'export') {
       const value = await conversationExport(target.id)
       saveConversationExport(target.id, value)
@@ -408,7 +369,7 @@ async function execute() {
       persistPins(pins.value.filter(id => !removed.includes(id)))
       selected.value = targets.value.filter(value => !removed.includes(value.id)).map(value => value.id)
       if (!selected.value.length) selecting.value = false
-      if (removed.length) deletionMessage.value = bi(`已删除 ${removed.length} 个会话。`, `Deleted ${removed.length} conversation(s).`)
+      if (removed.length) actionToast.value = bi(`已删除 ${removed.length} 个会话。`, `Deleted ${removed.length} conversation(s).`)
       error.value = failures.join('\n')
       emit('removed', removed)
     }
@@ -621,7 +582,6 @@ onBeforeUnmount(() => {
       <div v-if="menuTarget" ref="menu" class="conversation-menu" role="menu" :aria-label="bi('会话操作', 'Chat actions')" :style="menuPosition" @keydown="menuKey" @focusout="menuBlur">
         <button role="menuitem" @click="openDialog('rename')"><span aria-hidden="true">✎</span>{{ bi('重命名', 'Rename') }}</button>
         <button role="menuitem" :title="bi('置顶顺序保存在当前浏览器', 'Pin order is stored locally in this browser')" @click="togglePin"><span aria-hidden="true">↟</span>{{ pins.includes(menuId) ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin') }}</button>
-        <button role="menuitem" :disabled="store.running && store.current?.id===menuId" @click="openDialog('assign-project')"><span aria-hidden="true">▤</span>{{ bi('移入科研项目', 'Move to Project') }}</button>
         <button role="menuitem" :disabled="store.running && store.current?.id===menuId" @click="archiveOne()"><span aria-hidden="true">⌸</span>{{ bi('归档会话', 'Archive') }}</button>
         <button role="menuitem" @click="openDialog('export')"><span aria-hidden="true">↓</span>{{ bi('导出会话 JSON', 'Export JSON') }}</button>
         <button role="menuitem" @click="startSelection"><span aria-hidden="true">☷</span>{{ bi('多选整理', 'Select Multiple') }}</button>
@@ -639,10 +599,10 @@ onBeforeUnmount(() => {
       </div>
     </Teleport>
     <CreateProjectDialog ref="createProjectDialog" :default-start-chat="false" @created="onProjectCreated" />
-    <dialog ref="dialog" class="project-dialog conversation-dialog" :aria-label="action==='rename' ? bi('重命名会话', 'Rename chat') : action==='assign-project' ? bi('移入科研项目', 'Move to project') : action==='export' ? bi('导出会话', 'Export chat') : bi('删除会话', 'Delete chat')" @cancel="busy && $event.preventDefault()" @close="action=''">
+    <dialog ref="dialog" class="project-dialog conversation-dialog" :aria-label="action==='rename' ? bi('重命名会话', 'Rename chat') : action==='export' ? bi('导出会话', 'Export chat') : bi('删除会话', 'Delete chat')" @cancel="busy && $event.preventDefault()" @close="action=''">
       <div class="dialog-header">
         <div class="dialog-header-copy">
-          <h2>{{ action==='rename' ? bi('重命名会话', 'Rename Chat') : action==='assign-project' ? bi('移入科研项目', 'Move to Project') : action==='export' ? bi('导出这份会话？', 'Export this conversation?') : bi(`删除 ${targets.length} 个会话？`, `Delete ${targets.length} conversation(s)?`) }}</h2>
+          <h2>{{ action==='rename' ? bi('重命名会话', 'Rename Chat') : action==='export' ? bi('导出这份会话？', 'Export this conversation?') : bi(`删除 ${targets.length} 个会话？`, `Delete ${targets.length} conversation(s)?`) }}</h2>
         </div>
         <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="closeDialog">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
@@ -653,21 +613,6 @@ onBeforeUnmount(() => {
           <label for="sidebar-conversation-title">{{ bi('会话名称', 'Title') }}</label>
           <input id="sidebar-conversation-title" v-model="title" maxlength="80" required autofocus :disabled="busy">
         </template>
-        <template v-else-if="action==='assign-project'">
-          <p class="small muted">{{ targets[0]?.title }}</p>
-          <label for="sidebar-assign-project">{{ bi('选择所属科研项目', 'Target Project') }}</label>
-          <UiSelect
-            id="sidebar-assign-project"
-            v-model="assignProjectId"
-            :aria-label="bi('选择所属科研项目', 'Target Project')"
-            :disabled="busy"
-            :options="[
-              { value: '', label: bi('不归属任何课题项目', 'No project (Personal Space)') },
-              ...projectsStore.customProjects.map(project => ({ value: project.id, label: project.name })),
-            ]"
-          />
-          <p v-if="!projectsStore.customProjects.length" class="small muted">{{ bi('尚未创建科研项目，可先点击左侧「项目」旁的 ＋ 创建。', 'No research projects yet. Click + beside Projects to create one.') }}</p>
-        </template>
         <template v-else-if="action==='export'">
           <p><strong>{{ targets[0]?.title }}</strong></p>
           <p>{{ bi('将下载包含问题、回答、来源和保存结果的 JSON，可能含私人内容。请核对后自行分享。', 'Downloads a JSON containing questions, answers, sources, and saved results. Review before sharing.') }}</p>
@@ -675,16 +620,16 @@ onBeforeUnmount(() => {
         </template>
         <template v-else>
           <ul><li v-for="target in targets" :key="target.id">{{ target.title }}</li></ul>
-          <p>{{ bi('将删除所选会话及其中的消息，无法在页面撤销。已经保存的项目快照和下载文件保留。', 'Selected conversations and their messages will be permanently deleted. Saved project snapshots and downloaded files remain.') }}</p>
+          <p>{{ bi('将永久删除所选会话、消息，以及在这些会话中导入或生成的数据表。独立导入项目的表、项目快照和已下载文件不受影响。', 'This permanently deletes the selected chats, their messages, and tables imported or generated in them. Standalone project tables, snapshots, and downloaded files remain.') }}</p>
         </template>
         <StatusNotice v-if="error" :title="bi('会话操作未完成', 'Conversation Action Incomplete')" :message="error" @dismiss="error = ''" />
         <div class="project-actions">
           <button type="button" :disabled="busy" @click="closeDialog">{{ bi('取消', 'Cancel') }}</button>
-          <button type="submit" :class="action==='delete' ? 'button-danger' : 'button-primary'" :disabled="busy || (action==='rename' && !title.trim())">{{ busy ? bi('正在处理…', 'Processing…') : action==='rename' ? bi('保存名称', 'Save') : action==='assign-project' ? bi('保存归属', 'Move') : action==='export' ? bi('确认下载 JSON', 'Download JSON') : bi('确认删除', 'Delete') }}</button>
+          <button type="submit" :class="action==='delete' ? 'button-danger' : 'button-primary'" :disabled="busy || (action==='rename' && !title.trim())">{{ busy ? bi('正在处理…', 'Processing…') : action==='rename' ? bi('保存名称', 'Save') : action==='export' ? bi('确认下载 JSON', 'Download JSON') : bi('确认删除', 'Delete') }}</button>
         </div>
       </form>
     </dialog>
-    <SuccessToast v-model:message="deletionMessage" />
+    <SuccessToast v-model:message="actionToast" />
   </aside>
 </template>
 

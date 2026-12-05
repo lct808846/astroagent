@@ -2449,7 +2449,7 @@
 .account-value-action svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .account-preferences .account-name-value { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex: 0 1 auto; max-width: 48%; text-align: right; }
 .account-name-value > span { min-width: 0; overflow-wrap: anywhere; }
-.account-preferences .account-edit-button { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; box-shadow: none; color: var(--muted); transform: none; }
+.account-preferences .account-edit-button { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-button, 999px); background: transparent; box-shadow: none; color: var(--muted); transform: none; }
 .account-edit-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .account-preferences .account-edit-button:hover:not(:disabled) { background: var(--soft); border-color: transparent; color: var(--ink); box-shadow: none; }
 .account-preferences .account-value-action:hover { background: var(--soft); border-color: var(--line); }

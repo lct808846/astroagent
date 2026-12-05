@@ -80,6 +80,27 @@ def used(db) -> int:
     return ds_bytes + run_bytes
 
 
+def delete_conversation_tables(db, conversation_id: str, *, owner_project_id: str | None) -> None:
+    """Delete only explicitly chat-owned tables and runs in this tenant's transaction."""
+    if not ready(db):
+        return
+    datasets = db.execute(
+        "DELETE FROM analysis_datasets "
+        "WHERE record::jsonb #>> '{lineage,origin,conversation_id}'=? RETURNING project_id",
+        (conversation_id,),
+    ).fetchall()
+    runs = db.execute(
+        "DELETE FROM analysis_runs WHERE record::jsonb->>'conversation_id'=? RETURNING project_id",
+        (conversation_id,),
+    ).fetchall()
+    for project_id in {row[0] for row in (*datasets, *runs)} - {owner_project_id}:
+        # The conversation repository already touches the owning project on detach.
+        value = ProjectRepository._get(db, "projects", project_id)
+        value["revision"] += 1
+        value["updated_at"] = utc_now()
+        ProjectRepository._put(db, "projects", value)
+
+
 class TableStore:
     def __init__(self, repo):
         self.repo = repo
@@ -151,6 +172,18 @@ class TableStore:
         parsed = decode_canonical_ecsv_gz(gz_bytes)
         return dataset, parsed, gz_bytes
 
+    def _require_conversation(self, db, conversation_id: str, project_id: str | None = None):
+        self.repo._conversation(db, conversation_id)
+        if project_id is None:
+            return
+        membership = db.execute(
+            "SELECT project_id FROM project_conversations WHERE conversation_id=?",
+            (conversation_id,),
+        ).fetchone()
+        current_project = membership[0] if membership else self.projects._default_id(db)
+        if current_project != project_id:
+            raise ServiceError(409, "conversation_project_mismatch", "所选对话不属于该项目。")
+
     def save_dataset(
         self,
         *,
@@ -162,6 +195,7 @@ class TableStore:
         parsed: ParsedTable,
         lineage,
         warnings: list[str] | None = None,
+        require_conversation_project: bool = False,
     ) -> AnalysisDataset:
         _, gz_bytes, data_sha256 = encode_canonical_ecsv_gz(parsed)
         now = utc_now()
@@ -189,6 +223,11 @@ class TableStore:
         with self.repo.connection() as db, self.repo.transaction(db):
             self._ensure_ready(db)
             self.projects._project(db, project_id)
+            conversation_id = dataset.lineage.origin.get("conversation_id")
+            if conversation_id:
+                self._require_conversation(
+                    db, conversation_id, project_id if require_conversation_project else None
+                )
             existing = db.execute(
                 "SELECT record FROM analysis_datasets WHERE id=?",
                 (dataset_id,),
@@ -274,6 +313,8 @@ class TableStore:
         with self.repo.connection() as db, self.repo.transaction(db):
             self._ensure_ready(db)
             self.projects._project(db, run.project_id)
+            if run.conversation_id:
+                self._require_conversation(db, run.conversation_id, run.project_id)
             count = db.execute(
                 "SELECT count(*) FROM analysis_runs WHERE project_id=?",
                 (run.project_id,),

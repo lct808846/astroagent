@@ -4,6 +4,7 @@
 由各领域共享，领域专用功能（如天文的坐标检索、ADQL）由各领域模块自行提供。
 新增领域的步骤见 docs/DOMAIN_EXTENSION.md。
 """
+
 import re
 from dataclasses import asdict, dataclass
 
@@ -68,35 +69,47 @@ def enabled_domains() -> list[DataDomain]:
     return [d for d in _REGISTRY.values() if d.enabled]
 
 
-ASTRONOMY = register(DataDomain(
-    key="astronomy",
-    label="天文",
-    nav_label="天文数据库",
-    literature_label="天文文献",
-    db_schema="astronomy_catalog",
-    api_prefix="/api/v1/catalogs",
-    route="/catalogs",
-    default_collection_name=DEFAULT_COLLECTION_NAME,
-    permission_prefix="",  # 天文沿用现有动作名，保持兼容
-    asset_types=("catalog", "spectrum", "image"),
-    plot_kinds=("sky", "space", "cmd", "kinematics", "variable") + COMMON_PLOT_KINDS,
-    special_actions=("region_query", "resolve_target", "spectrum_preview", "image_preview",
-                     "crossmatch_left", "catalog_position_match", "catalog_position_export"),
-    features=COMMON_FEATURES + ("coordinates", "cone_search", "adql", "crossmatch", "gaia", "vizier"),
-))
+ASTRONOMY = register(
+    DataDomain(
+        key="astronomy",
+        label="天文",
+        nav_label="天文数据库",
+        literature_label="天文文献",
+        db_schema="astronomy_catalog",
+        api_prefix="/api/v1/catalogs",
+        route="/catalogs",
+        default_collection_name=DEFAULT_COLLECTION_NAME,
+        permission_prefix="",  # 天文沿用现有动作名，保持兼容
+        asset_types=("catalog", "spectrum", "image"),
+        plot_kinds=("sky", "space", "cmd", "kinematics", "variable") + COMMON_PLOT_KINDS,
+        special_actions=(
+            "region_query",
+            "resolve_target",
+            "spectrum_preview",
+            "image_preview",
+            "crossmatch_left",
+            "catalog_position_match",
+            "catalog_position_export",
+        ),
+        features=COMMON_FEATURES
+        + ("coordinates", "cone_search", "adql", "crossmatch", "gaia", "vizier"),
+    )
+)
 
 
 # v77 农业演示领域：验证多领域扩展。停用时把 enabled 改为 False 并重启后端。
-AGRICULTURE = register(DataDomain(
-    key="agriculture",
-    label="农业",
-    nav_label="农业数据库",
-    db_schema="agriculture_catalog",
-    api_prefix="/api/v1/agriculture",
-    route="/agriculture",
-    default_collection_name="公共农业数据库",
-    permission_prefix="agri_",
-    asset_types=("catalog",),
-    features=COMMON_FEATURES + ("geo_wgs84",),
-    enabled=True,
-))
+AGRICULTURE = register(
+    DataDomain(
+        key="agriculture",
+        label="农业",
+        nav_label="农业数据库",
+        db_schema="agriculture_catalog",
+        api_prefix="/api/v1/agriculture",
+        route="/agriculture",
+        default_collection_name="公共农业数据库",
+        permission_prefix="agri_",
+        asset_types=("catalog",),
+        features=COMMON_FEATURES + ("geo_wgs84",),
+        enabled=True,
+    )
+)

@@ -3,6 +3,7 @@
 只依赖 astropy / numpy / Pillow，不引用 catalog_media 的内部函数，
 避免与现有星表逻辑相互影响。
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -11,7 +12,7 @@ import math
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from astropy.visualization import AsinhStretch, ZScaleInterval
 from astropy.wcs import WCS
 from PIL import Image
 
-from astroagent.image_blobstore import BlobError, BlobRef, LocalBlobStore, build_store
+from astroagent.image_blobstore import BlobRef, build_store
 from astroagent.image_db import SCHEMA, sky_tile
 
 THUMB_PX, PREVIEW_PX = 256, 1024
@@ -96,7 +97,7 @@ def infer_band(filter_name: str, header: fits.Header) -> str:
             return band
     for key in ("WAVELENG", "WAVELEN", "LAMBDA"):
         wl = _num(header.get(key))
-        if wl:                      # 单位按埃或微米猜测
+        if wl:  # 单位按埃或微米猜测
             um = wl / 10000.0 if wl > 100 else wl
             if um < 0.4:
                 return "UV"
@@ -114,15 +115,14 @@ def parse_obs_time(header: fits.Header) -> tuple[datetime | None, float | None, 
     dt = None
     raw = _clean(_first(header, ("DATE-OBS", "DATE_OBS", "DATEOBS")))
     if raw:
-        for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S",
-                    "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
             try:
-                dt = datetime.strptime(raw[:26], fmt).replace(tzinfo=timezone.utc)
+                dt = datetime.strptime(raw[:26], fmt).replace(tzinfo=UTC)
                 break
             except ValueError:
                 continue
     if mjd is None and dt is not None:
-        mjd = (dt - datetime(1858, 11, 17, tzinfo=timezone.utc)).total_seconds() / 86400.0
+        mjd = (dt - datetime(1858, 11, 17, tzinfo=UTC)).total_seconds() / 86400.0
     if mjd is None:
         return dt, None, None
     exp = _num(_first(header, KEYMAP["t_exptime"])) or 0.0
@@ -153,21 +153,30 @@ def plane_of(data: np.ndarray) -> np.ndarray:
 
 def wcs_footprint(header: fits.Header, h: int, w: int) -> dict[str, Any]:
     """计算中心坐标、视场、像素尺度与四角足迹。无 WCS 时返回空结果。"""
-    out: dict[str, Any] = {"has_wcs": False, "s_ra": None, "s_dec": None, "s_fov": None,
-                           "s_radius": None, "s_pixel_scale": None, "corners": []}
+    out: dict[str, Any] = {
+        "has_wcs": False,
+        "s_ra": None,
+        "s_dec": None,
+        "s_fov": None,
+        "s_radius": None,
+        "s_pixel_scale": None,
+        "corners": [],
+    }
     try:
         with __import__("warnings").catch_warnings():
             __import__("warnings").simplefilter("ignore")
             wcs = WCS(header).celestial
         if wcs.naxis != 2 or not wcs.has_celestial:
             return out
-        corners = wcs.all_pix2world(
-            [[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], 0)
+        corners = wcs.all_pix2world([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], 0)
         cen = wcs.all_pix2world([[(w - 1) / 2, (h - 1) / 2]], 0)[0]
     except Exception:
         return out
-    pts = [(float(a) % 360.0, float(b)) for a, b in corners
-           if math.isfinite(float(a)) and math.isfinite(float(b))]
+    pts = [
+        (float(a) % 360.0, float(b))
+        for a, b in corners
+        if math.isfinite(float(a)) and math.isfinite(float(b))
+    ]
     if len(pts) != 4 or not all(math.isfinite(x) for x in cen):
         return out
     ra0, dec0 = float(cen[0]) % 360.0, float(cen[1])
@@ -177,19 +186,28 @@ def wcs_footprint(header: fits.Header, h: int, w: int) -> dict[str, Any]:
     radius = max(sep)
     try:
         from astropy.wcs.utils import proj_plane_pixel_scales
+
         scale = float(np.mean(np.abs(proj_plane_pixel_scales(wcs)))) * 3600.0
     except Exception:
         scale = radius * 2 * 3600.0 / max(h, w) if max(h, w) else None
-    out.update(has_wcs=True, s_ra=round(ra0, 6), s_dec=round(dec0, 6),
-               s_radius=round(radius, 6), s_fov=round(radius * 2, 6),
-               s_pixel_scale=round(scale, 4) if scale else None, corners=pts)
+    out.update(
+        has_wcs=True,
+        s_ra=round(ra0, 6),
+        s_dec=round(dec0, 6),
+        s_radius=round(radius, 6),
+        s_fov=round(radius * 2, 6),
+        s_pixel_scale=round(scale, 4) if scale else None,
+        corners=pts,
+    )
     return out
 
 
 def _sep(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
     p1, p2 = math.radians(dec1), math.radians(dec2)
-    a = (math.sin((p2 - p1) / 2) ** 2
-         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(ra2 - ra1) / 2) ** 2)
+    a = (
+        math.sin((p2 - p1) / 2) ** 2
+        + math.cos(p1) * math.cos(p2) * math.sin(math.radians(ra2 - ra1) / 2) ** 2
+    )
     return math.degrees(2 * math.asin(min(1.0, math.sqrt(max(0.0, a)))))
 
 
@@ -226,7 +244,7 @@ def inspect_fits(raw: bytes, hdu_index: int | None = None) -> dict[str, Any]:
         plane = plane_of(hdu.data)
         h, w = plane.shape
         cards: dict[str, Any] = {}
-        for card in header.cards[:HEADER_LIMIT * 2]:
+        for card in header.cards[: HEADER_LIMIT * 2]:
             k = str(card.keyword).strip().upper()
             if k in SKIP_KEYS or k in cards:
                 continue
@@ -234,17 +252,29 @@ def inspect_fits(raw: bytes, hdu_index: int | None = None) -> dict[str, Any]:
             cards[k] = _card_value(v)
             if len(cards) >= HEADER_LIMIT:
                 break
-        meta: dict[str, Any] = {k: "" for k in
-                                ("obs_collection", "obs_id", "facility_name",
-                                 "instrument_name", "target_name", "em_filter")}
+        meta: dict[str, Any] = {
+            k: ""
+            for k in (
+                "obs_collection",
+                "obs_id",
+                "facility_name",
+                "instrument_name",
+                "target_name",
+                "em_filter",
+            )
+        }
         for field, keys in KEYMAP.items():
             val = _first(header, keys)
-            meta[field] = _num(val) if field in (
-                "t_exptime", "airmass", "seeing", "sky_background") else _clean(val)
+            meta[field] = (
+                _num(val)
+                if field in ("t_exptime", "airmass", "seeing", "sky_background")
+                else _clean(val)
+            )
         meta["em_band"] = infer_band(str(meta.get("em_filter") or ""), header)
         dt, t_min, t_max = parse_obs_time(header)
-        meta.update(obs_date=dt, t_min=t_min, t_max=t_max,
-                    s_xel1=int(w), s_xel2=int(h), hdu_index=int(idx))
+        meta.update(
+            obs_date=dt, t_min=t_min, t_max=t_max, s_xel1=int(w), s_xel2=int(h), hdu_index=int(idx)
+        )
         meta.update(wcs_footprint(header, h, w))
         meta["fits_header"] = cards
         meta["thumb_png"] = render_png(plane, THUMB_PX)
@@ -301,66 +331,114 @@ RETURNING id
 """
 
 
-def build_row(meta: dict[str, Any], ref: BlobRef, filename: str,
-              previews: tuple[str, str], *, created_by: str = "",
-              collection: str = "", calib_level: int = 2,
-              data_rights: str = "public") -> dict[str, Any]:
+def build_row(
+    meta: dict[str, Any],
+    ref: BlobRef,
+    filename: str,
+    previews: tuple[str, str],
+    *,
+    created_by: str = "",
+    collection: str = "",
+    calib_level: int = 2,
+    data_rights: str = "public",
+) -> dict[str, Any]:
     ra, dec, radius = meta.get("s_ra"), meta.get("s_dec"), meta.get("s_radius")
     bbox: dict[str, Any] = {"ra_min": None, "ra_max": None, "dec_min": None, "dec_max": None}
     tile = None
     if ra is not None and dec is not None:
         r = radius or 0.0
         cosd = max(0.01, math.cos(math.radians(min(89.9, abs(dec)))))
-        bbox = {"ra_min": (ra - r / cosd) % 360.0, "ra_max": (ra + r / cosd) % 360.0,
-                "dec_min": max(-90.0, dec - r), "dec_max": min(90.0, dec + r)}
+        bbox = {
+            "ra_min": (ra - r / cosd) % 360.0,
+            "ra_max": (ra + r / cosd) % 360.0,
+            "dec_min": max(-90.0, dec - r),
+            "dec_max": min(90.0, dec + r),
+        }
         tile = sky_tile(ra, dec)
     from psycopg.types.json import Jsonb
+
     return {
-        "id": str(uuid.uuid4()), "store_mode": ref.mode, "locator": ref.locator,
-        "sha256": ref.sha256 or "", "file_size": ref.size, "filename": filename,
+        "id": str(uuid.uuid4()),
+        "store_mode": ref.mode,
+        "locator": ref.locator,
+        "sha256": ref.sha256 or "",
+        "file_size": ref.size,
+        "filename": filename,
         "access_format": "application/fits",
         "obs_collection": collection or meta.get("obs_collection") or "",
-        "obs_id": meta.get("obs_id") or "", "facility_name": meta.get("facility_name") or "",
+        "obs_id": meta.get("obs_id") or "",
+        "facility_name": meta.get("facility_name") or "",
         "instrument_name": meta.get("instrument_name") or "",
         "target_name": meta.get("target_name") or "",
-        "dataproduct_type": "image", "calib_level": calib_level,
-        "s_ra": ra, "s_dec": dec, "s_fov": meta.get("s_fov"), "s_radius": radius,
+        "dataproduct_type": "image",
+        "calib_level": calib_level,
+        "s_ra": ra,
+        "s_dec": dec,
+        "s_fov": meta.get("s_fov"),
+        "s_radius": radius,
         "s_pixel_scale": meta.get("s_pixel_scale"),
-        "s_xel1": meta.get("s_xel1"), "s_xel2": meta.get("s_xel2"),
+        "s_xel1": meta.get("s_xel1"),
+        "s_xel2": meta.get("s_xel2"),
         "s_region": Jsonb({"corners": meta.get("corners") or []}),
-        "sky_tile": tile, **bbox,
-        "t_min": meta.get("t_min"), "t_max": meta.get("t_max"),
-        "t_exptime": meta.get("t_exptime"), "obs_date": meta.get("obs_date"),
-        "em_band": meta.get("em_band") or "", "em_filter": meta.get("em_filter") or "",
-        "airmass": meta.get("airmass"), "seeing": meta.get("seeing"),
+        "sky_tile": tile,
+        **bbox,
+        "t_min": meta.get("t_min"),
+        "t_max": meta.get("t_max"),
+        "t_exptime": meta.get("t_exptime"),
+        "obs_date": meta.get("obs_date"),
+        "em_band": meta.get("em_band") or "",
+        "em_filter": meta.get("em_filter") or "",
+        "airmass": meta.get("airmass"),
+        "seeing": meta.get("seeing"),
         "sky_background": meta.get("sky_background"),
-        "data_rights": data_rights, "downloadable": True,
-        "thumb_digest": previews[0], "preview_digest": previews[1],
+        "data_rights": data_rights,
+        "downloadable": True,
+        "thumb_digest": previews[0],
+        "preview_digest": previews[1],
         "hdu_index": meta.get("hdu_index") or 0,
         "fits_header": Jsonb(meta.get("fits_header") or {}),
         "created_by": created_by,
     }
 
 
-def ingest_bytes(db, raw: bytes, filename: str, *, store=None, previews=None,
-                 register_path: str | None = None, **kw) -> dict[str, Any]:
+def ingest_bytes(
+    db,
+    raw: bytes,
+    filename: str,
+    *,
+    store=None,
+    previews=None,
+    register_path: str | None = None,
+    **kw,
+) -> dict[str, Any]:
     """完整入库流程，返回新建记录的摘要信息。"""
     store = store or build_store()
     previews = previews or PreviewStore()
     meta = inspect_fits(raw, kw.pop("hdu_index", None))
     digest = hashlib.sha256(raw).hexdigest()
     if register_path:
-        ref = store.register(register_path, digest)          # 登记模式：不复制文件
+        ref = store.register(register_path, digest)  # 登记模式：不复制文件
     else:
-        ref = store.put(io.BytesIO(raw), digest, len(raw))   # 本机或对象存储
-    pv = (previews.put(meta.pop("thumb_png"), "thumb"),
-          previews.put(meta.pop("preview_png"), "preview"))
+        ref = store.put(io.BytesIO(raw), digest, len(raw))  # 本机或对象存储
+    pv = (
+        previews.put(meta.pop("thumb_png"), "thumb"),
+        previews.put(meta.pop("preview_png"), "preview"),
+    )
     row = build_row(meta, ref, filename, pv, **kw)
     cur = db.execute(INSERT_SQL, row)
     got = cur.fetchone()
-    return {"id": row["id"] if got else None, "inserted": bool(got),
-            "sha256": digest, "size": ref.size, "mode": ref.mode,
-            "s_ra": row["s_ra"], "s_dec": row["s_dec"], "s_radius": row["s_radius"],
-            "target": row["target_name"], "band": row["em_band"],
-            "filter": row["em_filter"], "size_px": (row["s_xel1"], row["s_xel2"]),
-            "header_cards": len(meta.get("fits_header") or {})}
+    return {
+        "id": row["id"] if got else None,
+        "inserted": bool(got),
+        "sha256": digest,
+        "size": ref.size,
+        "mode": ref.mode,
+        "s_ra": row["s_ra"],
+        "s_dec": row["s_dec"],
+        "s_radius": row["s_radius"],
+        "target": row["target_name"],
+        "band": row["em_band"],
+        "filter": row["em_filter"],
+        "size_px": (row["s_xel1"], row["s_xel2"]),
+        "header_cards": len(meta.get("fits_header") or {}),
+    }

@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/account/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Account Data */
+        get: operations["export_account_data_api_v1_account_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/applications": {
         parameters: {
             query?: never;
@@ -903,6 +920,23 @@ export interface paths {
         };
         /** List Catalogs */
         get: operations["list_catalogs_api_v1_catalogs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogs/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog Facets */
+        get: operations["catalog_facets_api_v1_catalogs_facets_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4536,6 +4570,8 @@ export interface components {
         };
         /** AnalysisRunRecord */
         AnalysisRunRecord: {
+            /** Conversation Id */
+            conversation_id?: string | null;
             /** Created At */
             created_at: string;
             /** Id */
@@ -4962,6 +4998,13 @@ export interface components {
              */
             format: "csv" | "ecsv" | "tsv" | "fits" | "votable" | "json" | "parquet" | "hdf5";
             query: components["schemas"]["CatalogQueryInput"];
+        };
+        /** CatalogFacets */
+        CatalogFacets: {
+            /** Facilities */
+            facilities?: string[];
+            /** Tags */
+            tags?: string[];
         };
         /** CatalogFromProjectTable */
         CatalogFromProjectTable: {
@@ -6443,6 +6486,8 @@ export interface components {
         };
         /** ConversationCreate */
         ConversationCreate: {
+            /** Project Id */
+            project_id?: string | null;
             /**
              * Title
              * @default 新会话
@@ -14399,6 +14444,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    export_account_data_api_v1_account_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ZIP with account metadata and user-visible conversation text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     list_applications_api_v1_admin_applications_get: {
         parameters: {
             query?: {
@@ -16585,6 +16686,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_facets_api_v1_catalogs_facets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogFacets"];
                 };
             };
         };
@@ -19817,7 +19938,7 @@ export interface operations {
                 ra?: number | null;
                 dec?: number | null;
                 fov_deg?: number | null;
-                format?: "fits" | "png";
+                format?: "fits" | "png" | "bounds";
             };
             header?: never;
             path: {
@@ -31127,7 +31248,9 @@ export interface operations {
     };
     run_operator_api_v1_projects__project_id__tables_runs__operator__post: {
         parameters: {
-            query?: never;
+            query?: {
+                conversation_id?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -31315,6 +31438,8 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    /** Format: uuid */
+                    conversation_id?: string;
                     /** Format: binary */
                     file: string;
                     hdu_index?: number;

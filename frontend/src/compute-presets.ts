@@ -1,5 +1,9 @@
 import type { ComputeParameters } from './api/compute'
 
+import type { NBodyProposalResult } from './types'
+
+export const N_BODY_DEMO = 'hierarchical-triple'
+
 export type ParticleRow = ComputeParameters['particles'][number]
 
 export const GRAVITATIONAL_CONSTANT = 4 * Math.PI * Math.PI
@@ -117,6 +121,19 @@ export function hierarchicalTriple(): { particles: ParticleRow[]; durationYr: nu
     },
   ]
   return { particles: centerOfMassReset(particles), durationYr: 12 }
+}
+
+export function hierarchicalTripleDemo(name: string, explanation: string): NBodyProposalResult {
+  const { particles, durationYr } = hierarchicalTriple()
+  return {
+    status: 'proposed',
+    name,
+    explanation,
+    engine: 'petar',
+    duration: durationYr,
+    samples: 129,
+    particles,
+  }
 }
 
 function mulberry32(seed: number) {

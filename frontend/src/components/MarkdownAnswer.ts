@@ -207,13 +207,31 @@ function renderMathHtml(source: string, displayMode: boolean): string {
   }
 }
 
+const databasePages = new Set(['/catalogs', '/agriculture', '/images'])
+const databaseId = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+const databaseVersion = '\\?version=[1-9]\\d*'
+const databaseDetailPath = new RegExp(`^/(catalogs|agriculture|images)/${databaseId}(?:${databaseVersion})?$`, 'i')
+const databaseFilePaths = [
+  new RegExp(`^/api/v1/(catalogs|agriculture)/${databaseId}/original${databaseVersion}$`, 'i'),
+  new RegExp(`^/api/v1/(catalogs|agriculture)/resources/${databaseId}/download$`, 'i'),
+  new RegExp(`^/api/v1/catalogs/tasks/${databaseId}/download$`, 'i'),
+  new RegExp(`^/api/v1/images/${databaseId}/(?:download|preview|thumb|cutout\\?[a-z0-9_=&+%.\\-]+)$`, 'i'),
+]
+
+function answerLink(value: string): string | null {
+  if (databasePages.has(value) || databaseDetailPath.test(value) || databaseFilePaths.some(path => path.test(value))) {
+    return value
+  }
+  return safeLink(value)
+}
+
 const markdown = new MarkdownIt({ html: false, linkify: true, typographer: false })
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false })
 markdown.block.ruler.before('fence', 'math_block', mathBlockRule, {
   alt: ['paragraph', 'reference', 'blockquote', 'list'],
 })
 markdown.inline.ruler.before('escape', 'math_inline', mathInlineRule)
-markdown.validateLink = value => safeLink(value) !== null
+markdown.validateLink = value => answerLink(value) !== null
 const tags = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'strong', 'em', 's', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a'])
 type Frame = { tag: string; attributes: Record<string, unknown>; children: VNodeChild[] }
 
@@ -274,7 +292,7 @@ function renderTokens(tokens: Token[]): VNodeChild[] {
       let tag = tags.has(token.tag) ? token.tag : 'span'
       const attributes: Record<string, unknown> = {}
       if (tag === 'a') {
-        const href = safeLink(String(token.attrGet('href') || ''))
+        const href = answerLink(String(token.attrGet('href') || ''))
         if (href) { attributes.href = href; attributes.target = '_blank'; attributes.rel = 'noopener noreferrer'; attributes.referrerpolicy = 'no-referrer' }
         else tag = 'span'
       }

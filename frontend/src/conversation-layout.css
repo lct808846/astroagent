@@ -121,7 +121,7 @@
 .settings-reading .settings-card { margin: 16px 0; padding: 20px; border-radius: 12px; }
 .settings-reading .settings-status { margin-top: 12px; }
 .settings-refresh { border-color: var(--line-strong); }
-.chat-toolbar-button { display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto; padding: 6px 9px; min-height: 34px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; }
+.chat-toolbar-button { display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto; padding: 6px 11px; min-height: 34px; border: 1px solid transparent; border-radius: var(--radius-button, 999px); background: transparent; color: var(--muted); font-size: 12px; }
 .chat-toolbar-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .chat-toolbar-button[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 32%, var(--line)); }
 .chat-toolbar-button:is(.history-toggle, .results-toggle) {

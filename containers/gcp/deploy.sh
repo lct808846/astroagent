@@ -153,7 +153,7 @@ if [[ "$init_compute" == 1 && "$compute" != 1 ]]; then
 fi
 
 export COMPOSE_PARALLEL_LIMIT=1
-build=(postgres backend frontend ingress)
+build=(postgres backend frontend ingress latex-compiler)
 if [[ "$compute" == 1 ]]; then
     build+=(compute-worker)
 fi

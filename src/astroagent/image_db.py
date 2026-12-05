@@ -5,6 +5,7 @@
   - 检索、排序、分页全部只查数据库，不读取文件
   - 坐标检索：天区分块编号 + 边界框粗筛，再做球面距离精筛（不依赖 q3c / pgSphere）
 """
+
 from __future__ import annotations
 
 import math
@@ -128,10 +129,13 @@ DDL = (
     f"CREATE INDEX IF NOT EXISTS images_bbox ON {SCHEMA}.images(dec_min, dec_max, ra_min, ra_max)",
     f"CREATE INDEX IF NOT EXISTS images_time ON {SCHEMA}.images(t_min, t_max)",
     f"CREATE INDEX IF NOT EXISTS images_band ON {SCHEMA}.images(em_band, em_filter)",
-    f"CREATE INDEX IF NOT EXISTS images_source ON {SCHEMA}.images(obs_collection, facility_name, instrument_name)",
+    f"CREATE INDEX IF NOT EXISTS images_source "
+    f"ON {SCHEMA}.images(obs_collection, facility_name, instrument_name)",
     f"CREATE INDEX IF NOT EXISTS images_product ON {SCHEMA}.images(dataproduct_type, calib_level)",
-    f"CREATE INDEX IF NOT EXISTS images_target ON {SCHEMA}.images USING gin (target_name gin_trgm_ops)",
-    f"CREATE INDEX IF NOT EXISTS images_header ON {SCHEMA}.images USING gin (fits_header jsonb_path_ops)",
+    f"CREATE INDEX IF NOT EXISTS images_target "
+    f"ON {SCHEMA}.images USING gin (target_name public.gin_trgm_ops)",
+    f"CREATE INDEX IF NOT EXISTS images_header "
+    f"ON {SCHEMA}.images USING gin (fits_header jsonb_path_ops)",
     f"CREATE INDEX IF NOT EXISTS images_live ON {SCHEMA}.images(created DESC) WHERE NOT archived",
     f"CREATE UNIQUE INDEX IF NOT EXISTS images_locator ON {SCHEMA}.images(store_mode, locator)",
 )

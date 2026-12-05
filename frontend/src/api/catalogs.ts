@@ -18,6 +18,16 @@ export type CatalogMatchRequest = Schema['CatalogMatchRequest']
 export type CatalogMatchResult = Schema['CatalogMatchResult']
 export type CatalogRegionItem = Schema['CatalogRegionItem']
 export type CatalogRegionSearch = Schema['CatalogRegionSearch']
+export type CatalogSearch = Schema['CatalogSearch']
+export type CatalogPosition = Schema['CatalogPosition']
+export type CatalogMultiMatchSide = Omit<Schema['CatalogMultiMatchSide'], 'selection'> & {
+  selection?: Partial<CatalogQuery>
+}
+export type CatalogMultiMatchRequest = Omit<Schema['CatalogMultiMatchRequest'], 'primary' | 'secondaries'> & {
+  primary: CatalogMultiMatchSide
+  secondaries: CatalogMultiMatchSide[]
+}
+export type CatalogMultiMatchResult = Schema['CatalogMultiMatchResult']
 export type CatalogPolicy = Schema['CatalogPolicy']
 export type CatalogPublish = Schema['CatalogPublish']
 type ProjectTableInput = Schema['CatalogFromProjectTable']
@@ -35,6 +45,39 @@ export type CatalogFormat = NonNullable<Schema['CatalogExport']['format']>
 export type CatalogRows = Schema['CatalogRows']
 export type CatalogPlotRequest = Schema['CatalogPlotRequest']
 export type CatalogPlotResult = Schema['CatalogPlotResult']
+type PlotSeries = (number | null)[]
+type PlotGrid = { x_edges: number[]; y_edges: number[]; counts: number[][] }
+type PlotHistogram = { edges: number[]; counts: PlotSeries }
+export type CatalogPlotData = {
+  kind: Schema['CatalogPlotDataRequest']['kind']
+  dim: '2d' | '3d'
+  total_rows: number
+  read_rows: number
+  plotted: number
+  axes: Record<'x' | 'y' | 'z', string | null>
+  labels: Record<string, string>
+  invert_x: boolean
+  invert_y: boolean
+  outline: number[][] | null
+  x: number[] | null
+  y: number[] | null
+  z: number[] | null
+  c: PlotSeries | null
+  s: PlotSeries | null
+  ex: PlotSeries | null
+  ey: PlotSeries | null
+  cat: string[] | null
+  hist: PlotHistogram | null
+  grid: PlotGrid | null
+  categories: { column: string; values: [string, number][] } | null
+  stats: {
+    columns: string[]
+    summary: Record<string, Record<string, number | null>>
+    corr: PlotSeries[]
+    groups: { value: string; count: number; median: number | null; mean: number | null }[]
+  } | null
+  warnings: string[]
+}
 export type CatalogPositionRequest = Schema['CatalogPositionRequest']
 export type CatalogRemoteImport = Schema['CatalogRemoteImport']
 export type CatalogTask = Schema['CatalogTask']
@@ -147,7 +190,7 @@ export const catalogsApi = {
   statistics: (id: string, version: number, payload: CatalogPlotRequest) =>
     request<CatalogPlotResult>(versioned(id, version, 'statistics'), 'POST', payload),
   plotData: (id: string, version: number, payload: unknown) =>
-    request<any>(versioned(id, version, 'plot-data'), 'POST', payload),
+    request<CatalogPlotData>(versioned(id, version, 'plot-data'), 'POST', payload),
   positionMatch: (payload: CatalogPositionRequest) => request<CatalogRows>(`${root()}/position-match`, 'POST', payload),
   exportPositions: (payload: CatalogPositionRequest) =>
     downloadBinary(`${root()}/position-match/export`, 'position-match.zip', payload),
@@ -202,17 +245,21 @@ export const catalogsApi = {
     return `${item(id)}/image-preview?${qs.toString()}`
   },
   region: (payload: CatalogRegionSearch) => request<CatalogRegionItem[]>(`${root()}/region`, 'POST', payload),
-  regionColumns: (payload: any) => request<any[]>(`${root()}/region/columns`, 'POST', payload),
-  searchCompile: (payload: any) => request<any[]>(`${root()}/search/compile`, 'POST', payload),
+  regionColumns: (payload: Schema['CatalogLocator']) =>
+    request<Schema['CatalogLocator'] & { columns: CatalogColumn[]; longitude: string | null; latitude: string | null }>(
+      `${root()}/region/columns`, 'POST', payload,
+    ),
+  searchCompile: (payload: Omit<Schema['CatalogSearchCompile'], 'query'> & { query: Partial<CatalogQuery> }) =>
+    request<{ sql: string; notes: string[] }>(`${root()}/search/compile`, 'POST', payload),
   regionExport: (payload: {
     catalogs: { catalog_id: string; version: number; columns: string[] | null }[]
     cone: CatalogRegionSearch['cone']
     format: CatalogFormat
   }) => downloadBinary(`${root()}/region/export`, 'region-search.zip', payload),
   match: (payload: CatalogMatchRequest) => request<CatalogMatchResult>(`${root()}/match`, 'POST', payload),
-  matchMulti: (payload: any) => request<any>(`${root()}/match/multi`, 'POST', payload),
+  matchMulti: (payload: CatalogMultiMatchRequest) => request<CatalogMultiMatchResult>(`${root()}/match/multi`, 'POST', payload),
   downloadMatch: (match: CatalogMatchRequest, format: CatalogFormat) => downloadBinary(`${root()}/match/export`, 'crossmatch.zip', { match, format }),
-  matchMultiExport: (match: any, format: CatalogFormat) => downloadBinary(`${root()}/match/multi/export`, 'crossmatch.zip', { match, format }),
+  matchMultiExport: (match: CatalogMultiMatchRequest, format: CatalogFormat) => downloadBinary(`${root()}/match/multi/export`, 'crossmatch.zip', { match, format }),
   copyMatch: (match: CatalogMatchRequest, project_id: string, conversation_id?: string) =>
     request<Schema['AnalysisDataset']>(
       `${root()}/match/copy`,

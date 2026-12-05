@@ -2,11 +2,17 @@ import { beforeEach, afterEach, it, expect, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { api, ApiError } from '../../src/api'
+import { useProjects } from '../../src/stores/projects'
 import { useWorkbench } from '../../src/stores/workbench'
 import ResultPanel from '../../src/components/ResultPanel.vue'
 import type { Turn } from '../../src/types'
 
-beforeEach(() => setActivePinia(createPinia()))
+beforeEach(() => {
+  setActivePinia(createPinia())
+  const projects = useProjects()
+  projects.defaultProjectId = 'personal'
+  vi.spyOn(projects, 'load').mockResolvedValue(undefined)
+})
 afterEach(() => vi.restoreAllMocks())
 it('restores saved turns without invoking the model', async () => {
   const turn: Turn = { conversation_id: 'c', turn_id: 't', revision: 1, client_request_id: 'key', message: '旧问题', execution_status: 'completed', received_at: '', trace_status: 'not_recorded' }
@@ -88,7 +94,7 @@ it('blocks repeated creation while the first request is pending and reuses its e
   expect(await first).toBe('new')
   expect(store.creating).toBe(false)
   expect(await store.create()).toBe('new')
-  expect(create).toHaveBeenCalledTimes(1)
+  expect(create).toHaveBeenCalledExactlyOnceWith(undefined, 'personal')
 })
 
 it('keeps a confirmed empty conversation when the subsequent list refresh fails', async () => {
@@ -121,4 +127,18 @@ it('does not send a question to a different conversation after navigation', asyn
   const submit = vi.spyOn(api, 'submitStream')
   await store.send('问题', 'expected')
   expect(submit).not.toHaveBeenCalled()
+})
+
+it('creates directly in the selected project, skipping unassigned and other-project drafts', async () => {
+  const store = useWorkbench()
+  const projects = useProjects()
+  const draft = { id: 'unassigned', title: '新会话', created_at: '', updated_at: '', revision: 0, metadata_revision: 0 }
+  projects.memberships = { elsewhere: 'personal' }
+  vi.spyOn(api, 'list').mockResolvedValue([draft, { ...draft, id: 'elsewhere' }])
+  const detail = vi.spyOn(api, 'detail')
+  const create = vi.spyOn(api, 'create').mockResolvedValue({ ...draft, id: 'new-custom' })
+  expect(await store.create(true, 'custom')).toBe('new-custom')
+  expect(create).toHaveBeenCalledWith(undefined, 'custom')
+  expect(detail).not.toHaveBeenCalled()
+  expect(projects.memberships).toEqual({ elsewhere: 'personal', 'new-custom': 'custom' })
 })

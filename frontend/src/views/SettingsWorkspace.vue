@@ -9,22 +9,20 @@ import ModelProvidersSettings from '../components/ModelProvidersSettings.vue'
 import SkillsSettings from '../components/SkillsSettings.vue'
 import MemorySettings from '../components/MemorySettings.vue'
 import AccountWorkspace from './AccountWorkspace.vue'
+import AccountDataExport from '../components/AccountDataExport.vue'
+import ArchivedTranscript from '../components/ArchivedTranscript.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
-import CreateProjectDialog from '../components/CreateProjectDialog.vue'
-import ProjectManageDrawer, { type DrawerTab } from '../components/ProjectManageDrawer.vue'
 import { api, ApiError } from '../api'
-import { importProject } from '../api/projects'
 import { BRAND } from '../i18n/brand'
 import { useModels } from '../stores/models'
-import { useProjects } from '../stores/projects'
 import { useWorkbench } from '../stores/workbench'
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
 import { setupApi } from '../api/rag'
-import type { ArchivedConversation, Project, SetupStatus } from '../types'
+import type { ArchivedConversation, SetupStatus } from '../types'
 
-const route = useRoute(), router = useRouter(), models = useModels(), store = useWorkbench(), projectsStore = useProjects()
+const route = useRoute(), router = useRouter(), models = useModels(), store = useWorkbench()
 const { locale, isEn, intlLocale, bi, setLocale } = useI18n()
 
 const displayName = computed(() => identityUser.value?.username?.trim() || identityUser.value?.email?.split('@')[0] || bi('科研用户', 'Researcher'))
@@ -78,7 +76,7 @@ const sections = computed(() => [
   { id: 'models', group: 'app', label: bi('模型', 'Models & Providers'), description: bi('管理模型服务商，为工作台选择可用模型。', 'Manage LLM providers and select workbench models.'), keywords: '远程 服务商 提供方 千问 deepseek qwen OpenAI API 密钥 默认 models providers', icon: 'm12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8' },
   { id: 'assistant', group: 'app', label: bi('会话命名', 'Auto-Naming'), description: bi('设置本地模型自动生成会话标题。', 'Configure local model auto-naming for conversation titles.'), keywords: '本地 模型 自动 标题 命名 Ollama title', icon: 'M9 3h6M12 3v3M5 6h14v14H5zM8 11h1M15 11h1M9 16h6M2 10v6M22 10v6' },
   { id: 'storage', group: 'app', label: bi('检索与存储', 'Storage & RAG'), description: bi('查看数据库与语义检索模型的准备情况。', 'Inspect PostgreSQL storage and semantic embedding readiness.'), keywords: '数据库 PostgreSQL 嵌入 向量 语义 检索 索引 storage vector', icon: 'M20 6c0 2-3.6 3-8 3S4 8 4 6s3.6-3 8-3 8 1 8 3ZM4 6v6c0 2 3.6 3 8 3s8-1 8-3V6M4 12v6c0 2 3.6 3 8 3s8-1 8-3v-6' },
-  { id: 'data', group: 'app', label: bi('数据管理', 'Data & Projects'), description: bi('管理已归档会话、科研项目空间与备份迁移包。', 'Manage archived conversations, research projects, and ZIP backups.'), keywords: '备份 导入 导出 归档 会话 收纳 恢复 PDF 文献 迁移 项目 archive backup export', icon: 'M3 7V4h7l2 3h9v13H3zM8 12h8M8 16h5' },
+  { id: 'data', group: 'app', label: bi('数据管理', 'Data Management'), description: bi('管理会话归档，或下载自己的账户数据。', 'Manage archived conversations or download your account data.'), keywords: '数据 会话 归档 恢复 删除 导出 下载 archive restore delete export download', icon: 'M3 7V4h7l2 3h9v13H3zM8 12h8M8 16h5' },
 ])
 type SectionId = 'security' | 'account' | 'language' | 'appearance' | 'skills' | 'memory' | 'general' | 'models' | 'assistant' | 'storage' | 'data'
 const canManage = computed(() => !!identityUser.value?.admin)
@@ -187,20 +185,46 @@ watch(canManage, allowed => { if (allowed) { void load(); void models.load() } }
 
 const archivedLoading = ref(false), archivedBusy = ref(false), archivedError = ref(''), archivedMessage = ref('')
 const archiveDialog = ref<HTMLDialogElement | null>(null)
+const archiveIsOpen = ref(false), archiveListFailed = ref(false)
+const previewArchived = ref<ArchivedConversation | null>(null)
+const archiveBack = ref<HTMLButtonElement | null>(null)
+const archiveList = ref<HTMLElement | null>(null)
+const archiveClose = ref<HTMLButtonElement | null>(null)
+let lastPreviewId = ''
+async function showArchivedPreview(item: ArchivedConversation) {
+  previewArchived.value = item
+  lastPreviewId = item.id
+  await nextTick()
+  archiveDialog.value?.scrollTo(0, 0)
+  archiveBack.value?.focus()
+}
+async function backToArchive() {
+  previewArchived.value = null
+  const id = lastPreviewId
+  await nextTick()
+  const button = Array.from(archiveList.value?.querySelectorAll<HTMLButtonElement>('[data-preview-id]') ?? [])
+    .find(value => value.dataset.previewId === id)
+  const target = button ?? archiveClose.value
+  target?.focus()
+}
+function cancelArchiveDialog(event: Event) {
+  if (archivedBusy.value || previewArchived.value) event.preventDefault()
+  if (!archivedBusy.value && previewArchived.value) void backToArchive()
+}
+function resetArchivePreview() {
+  previewArchived.value = null
+  lastPreviewId = ''
+  archiveIsOpen.value = false
+}
 const deletingArchived = ref<ArchivedConversation | null>(null)
 const deleteArchiveDialog = ref<HTMLDialogElement | null>(null)
-const createProjectDialog = ref<InstanceType<typeof CreateProjectDialog> | null>(null)
-const projectManageDrawer = ref<InstanceType<typeof ProjectManageDrawer> | null>(null)
 async function loadArchived() {
   if (archivedLoading.value) return
-  archivedLoading.value = true; archivedError.value = ''
+  archivedLoading.value = true; archivedError.value = ''; archiveListFailed.value = false
   try {
-    await Promise.all([
-      store.refreshArchived(),
-      projectsStore.load(true),
-    ])
+    await store.refreshArchived()
   }
-  catch (e) { archivedError.value = e instanceof Error ? e.message : bi('暂时无法读取数据管理记录。', 'Unable to load data management records.') }
+  catch (e) { archiveListFailed.value = true; archivedError.value = e instanceof Error ? e.message : bi('暂时无法读取数据管理记录。', 'Unable to load data management records.') }
   finally { archivedLoading.value = false }
 }
 async function openArchiveDialog() {
@@ -208,42 +232,14 @@ async function openArchiveDialog() {
   await nextTick()
   if (archiveDialog.value && !archiveDialog.value.open) {
     archiveDialog.value.showModal()
+    archiveIsOpen.value = true
   }
-  if (archivedLoading.value) return
-  archivedLoading.value = true
-  try {
-    await store.refreshArchived()
-  }
-  catch (e) { archivedError.value = e instanceof Error ? e.message : bi('暂时无法读取已归档会话。', 'Unable to load archived conversations.') }
-  finally { archivedLoading.value = false }
+  await loadArchived()
 }
 function onArchiveDialogBackdropClick(event: MouseEvent) {
   if (event.target === archiveDialog.value && !archivedBusy.value) {
     archiveDialog.value?.close()
   }
-}
-function openSettingsProjectManager(projectId: string, tab: DrawerTab = 'context') {
-  void projectManageDrawer.value?.open(projectId, tab)
-}
-async function onSettingsProjectCreated(payload: { project: Project; uploadedCount: number; startChat: boolean }) {
-  await projectsStore.load(true).catch(() => undefined)
-  const note = payload.uploadedCount ? bi(`，已解析 ${payload.uploadedCount} 份参考知识`, `, parsed ${payload.uploadedCount} knowledge source(s)`) : ''
-  archivedMessage.value = bi(`已创建科研项目「${payload.project.name}」${note}。`, `Created project "${payload.project.name}"${note}.`)
-  if (payload.startChat) {
-    try {
-      const created = await projectsStore.startConversationDetail(payload.project.id)
-      store.preparedConversation = { ...created, turns: [] }
-      void store.refreshList().catch(() => undefined)
-      await router.push(`/conversations/${created.id}`)
-      return
-    } catch (e) {
-      archivedError.value = e instanceof Error ? e.message : bi('项目已创建，但开启对话失败。', 'Project created, but starting chat failed.')
-    }
-  }
-}
-function onSettingsProjectDeleted() {
-  archivedMessage.value = bi('已删除该科研项目；关联会话已保留并恢复为未归属项目。', 'Project deleted; linked conversations were kept.')
-  void projectsStore.load(true).catch(() => undefined)
 }
 async function restoreArchived(item: ArchivedConversation) {
   if (archivedBusy.value) return
@@ -256,6 +252,7 @@ async function restoreArchived(item: ArchivedConversation) {
 }
 async function openDeleteArchived(item: ArchivedConversation) {
   if (archivedBusy.value) return
+  archivedError.value = ''
   deletingArchived.value = item
   await nextTick()
   deleteArchiveDialog.value?.showModal()
@@ -271,20 +268,6 @@ async function confirmDeleteArchived() {
     deletingArchived.value = null
     archivedMessage.value = bi(`已永久删除已归档会话「${item.title}」。`, `Permanently deleted "${item.title}".`)
   } catch (e) { archivedError.value = e instanceof Error ? e.message : bi('删除已归档会话失败。', 'Failed to delete archived conversation.') }
-  finally { archivedBusy.value = false }
-}
-async function handleImportZip(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || archivedBusy.value) return
-  archivedBusy.value = true; archivedError.value = ''; archivedMessage.value = ''
-  try {
-    const result = await importProject(file)
-    await projectsStore.load(true)
-    archivedMessage.value = bi(`已恢复为独立科研项目「${result.project.name}」；归档哈希只证明包内一致性，来源未经认证。`, `Imported project "${result.project.name}". Archive hash verifies package integrity only.`)
-    void projectManageDrawer.value?.open(result.project.id, 'context')
-  } catch (e) { archivedError.value = e instanceof Error ? e.message : bi('导入项目备份包失败。', 'Failed to import project ZIP.') }
   finally { archivedBusy.value = false }
 }
 const sectionRevealPhase = ref(false)
@@ -556,7 +539,7 @@ const hasStaticPaneError = computed(() =>
 
           <div v-show="active.id === 'data'">
             <SuccessToast v-model:message="archivedMessage" />
-            <StatusNotice v-if="archivedError" class="settings-load-error" :title="bi('数据管理操作未完成', 'Data Action Failed')" :message="archivedError" @dismiss="archivedError = ''" />
+            <StatusNotice v-if="archivedError && !archiveIsOpen" class="settings-load-error" :title="bi('数据管理操作未完成', 'Data Action Failed')" :message="archivedError" @dismiss="archivedError = ''" />
             <section class="settings-group" aria-labelledby="settings-archived-chats">
               <div class="settings-group-head settings-group-head-compact">
                 <div>
@@ -569,56 +552,7 @@ const hasStaticPaneError = computed(() =>
                 </div>
               </div>
             </section>
-            <section class="settings-group" aria-labelledby="settings-projects-backup">
-              <div class="settings-group-head">
-                <div>
-                  <h3 id="settings-projects-backup">{{ bi('科研项目与备份迁移', 'Research Projects & Backups') }}</h3>
-                  <p class="small muted">{{ bi('按课题集中管理项目指令、参考知识、命名快照、离线 ZIP 导出与恢复。', 'Manage project instructions, knowledge, snapshots, and ZIP exports.') }}</p>
-                </div>
-                <div class="settings-archive-actions">
-                  <button type="button" class="button-primary" :disabled="archivedBusy || projectsStore.customProjects.length >= 20" @click="createProjectDialog?.open()">{{ bi('＋ 新建项目', '+ New Project') }}</button>
-                  <label class="settings-upload-btn" :class="{ disabled: archivedBusy }">
-                    <span>{{ archivedBusy ? bi('正在导入…', 'Importing…') : bi('导入 ZIP 备份', 'Import ZIP') }}</span>
-                    <input type="file" class="sr-only" accept=".zip,application/zip" :disabled="archivedBusy" @change="handleImportZip" />
-                  </label>
-                </div>
-              </div>
-              <div class="settings-archive-list">
-                <div v-if="projectsStore.defaultProject" class="settings-row">
-                  <div>
-                    <h4>{{ bi('个人空间（默认）', 'Personal Space (Default)') }}</h4>
-                    <div class="ui-pill-list" style="margin-top: 6px;">
-                      <span class="ui-pill ui-pill-neutral">{{ bi('默认工作区', 'Default Space') }}</span>
-                      <span class="ui-pill ui-pill-accent">{{ bi(`${projectsStore.conversationCountFor(projectsStore.defaultProject.id)} 个对话`, `${projectsStore.conversationCountFor(projectsStore.defaultProject.id)} chats`) }}</span>
-                      <span class="ui-pill ui-pill-neutral">r{{ projectsStore.defaultProject.revision }}</span>
-                    </div>
-                  </div>
-                  <div class="settings-archive-actions">
-                    <RouterLink :to="{ path: '/workbench', query: { result: 'tables' } }" class="settings-action-link">{{ bi('数据表', 'Tables') }}</RouterLink>
-                    <button type="button" :disabled="archivedBusy" @click="openSettingsProjectManager(projectsStore.defaultProject.id, 'snapshots')">{{ bi('快照', 'Snapshots') }}</button>
-                    <button type="button" :disabled="archivedBusy" @click="openSettingsProjectManager(projectsStore.defaultProject.id, 'context')">{{ bi('管理与备份', 'Manage & Backup') }}</button>
-                  </div>
-                </div>
-                <div v-for="project in projectsStore.customProjects" :key="project.id" class="settings-row">
-                  <div>
-                    <h4>{{ project.name }}</h4>
-                    <div class="ui-pill-list" style="margin-top: 6px;">
-                      <span v-if="project.provenance === 'imported_unverified'" class="ui-pill ui-pill-warning">{{ bi('导入 · 未认证', 'Imported · Unverified') }}</span>
-                      <span v-else-if="(project.description || '').trim()" class="ui-pill ui-pill-success">{{ bi('已设指令', 'Instructions Set') }}</span>
-                      <span class="ui-pill ui-pill-accent">{{ bi(`${projectsStore.conversationCountFor(project.id)} 个对话`, `${projectsStore.conversationCountFor(project.id)} chats`) }}</span>
-                      <span class="ui-pill ui-pill-neutral">r{{ project.revision }}</span>
-                    </div>
-                  </div>
-                  <div class="settings-archive-actions">
-                    <RouterLink :to="`/workbench?project=${encodeURIComponent(project.id)}`" class="settings-action-link">{{ bi('进入对话', 'Open Chat') }}</RouterLink>
-                    <RouterLink :to="{ path: '/workbench', query: { project: project.id, result: 'tables' } }" class="settings-action-link">{{ bi('数据表', 'Tables') }}</RouterLink>
-                    <button type="button" :disabled="archivedBusy" @click="openSettingsProjectManager(project.id, 'context')">{{ bi('管理与备份', 'Manage & Backup') }}</button>
-                  </div>
-                </div>
-                <p v-if="!projectsStore.customProjects.length && !projectsStore.defaultProject && !archivedLoading" class="small muted">{{ bi('尚未建立课题项目，点击右上角「新建项目」或导入本地 ZIP 备份包（上限 32 MiB，不覆盖现有数据）。', 'No projects yet. Create a project or import a ZIP backup (up to 32 MiB).') }}</p>
-              </div>
-              <p class="settings-footnote">{{ bi('导入 ZIP 备份包上限 32 MiB，恢复为独立科研项目且不覆盖现有数据；归档哈希仅证明包内完整性，来源未经认证。', 'Imported ZIP archives (max 32 MiB) never overwrite existing projects; archive hashes verify package integrity only.') }}</p>
-            </section>
+            <AccountDataExport />
             <section v-if="canManage" class="settings-group">
               <h3>{{ bi('服务器备份与保留', 'Server Backup & Retention') }}</h3>
               <p>{{ bi('整库备份通过 PostgreSQL 维护工具完成；恢复时使用全新数据库。卸载程序默认保留数据库、模型和备份。', 'Full backups use PostgreSQL maintenance tools and restore into a clean database.') }}</p>
@@ -628,53 +562,126 @@ const hasStaticPaneError = computed(() =>
         </div>
       </div>
     </main>
-    <dialog ref="archiveDialog" class="project-dialog account-preferences-dialog account-dialog-wide" aria-labelledby="archived-chats-dialog-title" @click="onArchiveDialogBackdropClick" @cancel="archivedBusy && $event.preventDefault()">
-      <header class="account-dialog-heading">
-        <div class="settings-archive-dialog-title">
-          <h2 id="archived-chats-dialog-title">{{ bi('已归档会话', 'Archived Conversations') }}</h2>
-          <span class="ui-pill ui-pill-neutral">{{ bi(`${store.archived.length} 个`, `${store.archived.length}`) }}</span>
+    <dialog ref="archiveDialog" class="project-dialog account-preferences-dialog account-dialog-wide settings-archive-modal" aria-labelledby="archived-chats-dialog-title" @click="onArchiveDialogBackdropClick" @cancel="cancelArchiveDialog" @close="resetArchivePreview">
+      <header class="account-dialog-heading archive-modal-head">
+        <div class="archive-modal-heading">
+          <button v-if="previewArchived" ref="archiveBack" type="button" class="archive-back-button" @click="backToArchive">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
+            {{ bi('返回归档列表', 'Back to Archive') }}
+          </button>
+          <div class="settings-archive-dialog-title">
+            <h2 id="archived-chats-dialog-title">{{ previewArchived?.title ?? bi('已归档会话', 'Archived Conversations') }}</h2>
+            <span v-if="previewArchived" class="ui-pill ui-pill-neutral">{{ bi('只读预览', 'Read-Only Preview') }}</span>
+            <span v-else-if="!archivedLoading && !archivedError" class="ui-pill ui-pill-neutral">{{ bi(`${store.archived.length} 条`, `${store.archived.length}`) }}</span>
+          </div>
+          <p class="small muted">
+            {{ previewArchived ? bi('在此查看历史消息，不会取消归档。', 'Review saved messages without unarchiving.') : bi('查看历史消息，或将会话恢复至侧栏。', 'Read saved messages or restore conversations to the sidebar.') }}
+          </p>
         </div>
-        <button type="button" class="account-dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="archivedBusy" @click="archiveDialog?.close()">×</button>
+        <button ref="archiveClose" type="button" class="account-dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="archivedBusy" @click="archiveDialog?.close()">×</button>
       </header>
-      <p v-if="archivedLoading && !store.archived.length" class="settings-loading" role="status">{{ bi('正在读取已归档会话…', 'Loading archived conversations…') }}</p>
-      <div v-else-if="store.archived.length" class="settings-archive-list settings-archive-dialog-list">
-        <div v-for="item in store.archived" :key="item.id" class="settings-row">
-          <div>
-            <h4>{{ item.title }}</h4>
-            <div class="ui-pill-list" style="margin-top: 6px;">
-              <span class="ui-pill ui-pill-neutral">{{ bi('归档于', 'Archived') }} {{ new Date(item.archived_at).toLocaleString(intlLocale, { timeZone: 'Asia/Shanghai' }) }}</span>
+      <ArchivedTranscript v-if="previewArchived" :conversation-id="previewArchived.id" />
+      <template v-else>
+        <StatusNotice v-if="archivedError && !deletingArchived" :title="bi('归档操作未完成', 'Archive Action Failed')" :message="archivedError" @dismiss="archivedError = ''" />
+        <p v-if="archivedLoading && !store.archived.length" class="settings-loading" role="status">{{ bi('正在读取已归档会话…', 'Loading archived conversations…') }}</p>
+        <ul v-else-if="store.archived.length" ref="archiveList" class="archive-entry-list" :aria-label="bi('已归档会话', 'Archived Conversations')">
+          <li v-for="item in store.archived" :key="item.id" class="archive-entry">
+            <div class="archive-entry-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v4H4zM6 9v10h12V9m-8 4h4" /></svg></div>
+            <div class="archive-entry-info">
+              <h3>{{ item.title }}</h3>
+              <p class="small muted">{{ bi('归档于', 'Archived') }} <time :datetime="item.archived_at">{{ new Date(item.archived_at).toLocaleString(intlLocale, { timeZone: 'Asia/Shanghai' }) }}</time></p>
             </div>
-          </div>
-          <div class="settings-archive-actions">
-            <RouterLink :to="`/conversations/${item.id}`" class="settings-action-link" @click="archiveDialog?.close()">{{ bi('查看', 'View') }}</RouterLink>
-            <button type="button" :disabled="archivedBusy" @click="restoreArchived(item)">{{ bi('取消归档', 'Unarchive') }}</button>
-            <button type="button" class="button-danger" :disabled="archivedBusy" @click="openDeleteArchived(item)">{{ bi('删除', 'Delete') }}</button>
-          </div>
+            <div class="settings-archive-actions archive-entry-actions">
+              <button type="button" class="archive-entry-view" :data-preview-id="item.id" :disabled="archivedBusy" @click="showArchivedPreview(item)">{{ bi('查看', 'View') }}</button>
+              <button type="button" :disabled="archivedBusy" @click="restoreArchived(item)">{{ bi('取消归档', 'Unarchive') }}</button>
+              <button type="button" class="archive-entry-delete" :disabled="archivedBusy" @click="openDeleteArchived(item)">{{ bi('删除', 'Delete') }}</button>
+            </div>
+          </li>
+        </ul>
+        <div v-else-if="archiveListFailed" class="ui-empty-inline">
+          <h3>{{ bi('未能读取归档列表', 'Archive List Unavailable') }}</h3>
+          <button type="button" @click="openArchiveDialog">{{ bi('重新加载归档', 'Retry Loading') }}</button>
         </div>
-      </div>
-      <div v-else class="ui-empty-inline">
-        <div class="ui-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7V4h7l2 3h9v13H3zM8 12h8M8 16h5" /></svg></div>
-        <h3>{{ bi('暂无已归档会话', 'No Archived Conversations') }}</h3>
-        <p>{{ bi('可在左侧会话列表的菜单中将不活跃的会话归档收纳，随时在此恢复。', 'Archive inactive conversations from the sidebar menu to access them here.') }}</p>
-      </div>
+        <div v-else class="ui-empty-inline">
+          <div class="ui-empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7V4h7l2 3h9v13H3zM8 12h8M8 16h5" /></svg></div>
+          <h3>{{ bi('暂无已归档会话', 'No Archived Conversations') }}</h3>
+          <p>{{ bi('可以从侧栏的会话菜单归档对话，之后随时在此查看或恢复。', 'Archive a conversation from the sidebar menu to read or restore it here.') }}</p>
+        </div>
+      </template>
     </dialog>
     <dialog ref="deleteArchiveDialog" class="project-dialog account-preferences-dialog" aria-labelledby="delete-archived-title" @close="deletingArchived = null" @cancel="archivedBusy && $event.preventDefault()">
       <header class="account-dialog-heading">
         <h2 id="delete-archived-title">{{ bi('永久删除已归档会话？', 'Delete Archived Conversation?') }}</h2>
         <button type="button" class="account-dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="archivedBusy" @click="deleteArchiveDialog?.close()">×</button>
       </header>
-      <p>{{ bi(`将删除「${deletingArchived?.title}」及其中的消息，无法恢复。已经保存的项目快照与下载文件不受影响。`, `Permanently delete "${deletingArchived?.title}" and its messages? Saved snapshots and exports remain intact.`) }}</p>
+      <p>{{ bi(`将删除「${deletingArchived?.title}」、其中的消息，以及在该对话中导入或生成的数据表？无法恢复。项目快照和下载文件不受影响。`, `Permanently delete "${deletingArchived?.title}" and its messages, including tables imported or generated in the chat? Saved snapshots and downloaded files remain.`) }}</p>
+      <StatusNotice v-if="archivedError && deletingArchived" :title="bi('删除未完成', 'Deletion Failed')" :message="archivedError" @dismiss="archivedError = ''" />
       <div class="project-actions">
         <button type="button" :disabled="archivedBusy" @click="deleteArchiveDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
         <button type="button" class="button-danger" :disabled="archivedBusy" @click="confirmDeleteArchived">{{ archivedBusy ? bi('正在删除…', 'Deleting…') : bi('确认永久删除', 'Delete Permanently') }}</button>
       </div>
     </dialog>
-    <CreateProjectDialog ref="createProjectDialog" :default-start-chat="false" @created="onSettingsProjectCreated" />
-    <ProjectManageDrawer ref="projectManageDrawer" @deleted="onSettingsProjectDeleted" />
   </div>
 </template>
 
 <style scoped>
+.archive-modal-head { align-items: flex-start; }
+.archive-modal-heading { min-width: 0; display: grid; gap: var(--space-1); }
+.archive-modal-heading .settings-archive-dialog-title { flex-wrap: wrap; }
+.archive-modal-heading h2, .archive-entry-info h3 { overflow-wrap: anywhere; }
+.archive-back-button {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--space-2);
+  min-height: 40px;
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle, var(--soft));
+  box-shadow: none;
+  color: var(--ink);
+  font: 600 13px/1.35 var(--font-ui);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.archive-back-button svg { flex: none; color: var(--accent); }
+.archive-back-button:hover:not(:disabled),
+.archive-back-button:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+  background: var(--accent-soft);
+  color: var(--ink);
+  box-shadow: none;
+  transform: none;
+}
+.archive-back-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.archive-back-button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-subtle, var(--soft)));
+  transform: none;
+}
+:global([data-motion='reduced']) .archive-back-button { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .archive-back-button { transition: none; }
+}
+.archive-back-button svg, .archive-entry-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.archive-entry-list { display: grid; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.archive-entry {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
+  padding: var(--space-3); border: 1px solid var(--line); background: var(--surface-subtle); border-radius: var(--radius-control);
+}
+.archive-entry-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-control); color: var(--accent); background: var(--accent-soft); }
+.archive-entry-info h3 { font-size: 14px; line-height: 1.45; margin: 0 0 2px; }
+.archive-entry-info p { margin: 0; }
+.archive-entry-actions .archive-entry-view { color: var(--accent); font-weight: 600; }
+.archive-entry-actions .archive-entry-delete { color: var(--danger); border-color: transparent; background: transparent; box-shadow: none; }
+@media (max-width: 620px) {
+  .archive-entry { grid-template-columns: auto minmax(0, 1fr); }
+  .archive-entry-actions { grid-column: 2; }
+}
+
 .settings-brand-row {
   display: flex;
   align-items: center;

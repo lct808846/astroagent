@@ -53,7 +53,9 @@ Service = Annotated[object, Depends(get_service)]
 @router.post("", status_code=201, response_model=Conversation)
 def create(request: ConversationCreate, service: Service):
     with service.gate:
-        return service.repository.create(request.title)
+        return service.repository.create(
+            request.title, project_id=str(request.project_id) if request.project_id else None
+        )
 
 
 @router.get("", response_model=list[Conversation])

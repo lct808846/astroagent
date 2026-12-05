@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isDefaultCollection } from '../domains'
+import { activeDomain, isDefaultCollection } from '../domains'
 import { computed, reactive, ref, watch } from 'vue'
 import { bandOptions, catalogsApi } from '../api/catalogs'
 import type {
@@ -12,6 +12,7 @@ import type {
 } from '../api/catalogs'
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
+import UiDatePicker from './UiDatePicker.vue'
 import UiSelect from './UiSelect.vue'
 
 const { bi, locale } = useI18n()
@@ -102,6 +103,9 @@ const policy = reactive<CatalogPolicy>({
 const busy = ref(false)
 
 const isAdmin = computed(() => Boolean(identityUser.value?.admin))
+const isAstro = computed(() => activeDomain.key === 'astronomy')
+const tableWord = computed(() => (isAstro.value ? '星表' : '数据表'))
+const domainLabel = computed(() => (isAstro.value ? '天文' : activeDomain.label || activeDomain.key))
 const showCollectionCreator = computed(
   () => isAdmin.value && !props.existing && props.onlySection === 'project',
 )
@@ -364,8 +368,8 @@ function createCollection() {
               </svg>
             </span>
             <span class="catalog-upload-copy">
-              <strong>{{ bi('点击选择或拖入星表文件', 'Click or drop a catalog file') }}</strong>
-              <span>{{ bi('选定后将自动预检字段、推断源编号与天区坐标', 'Columns, source ID, and sky coordinates will be inspected automatically') }}</span>
+              <strong>{{ bi(`点击选择或拖入${tableWord}文件`, `Click or drop a ${isAstro ? 'catalog' : 'table'} file`) }}</strong>
+              <span>{{ isAstro ? bi('选定后将自动预检字段、推断源编号与天区坐标', 'Columns, source ID, and sky coordinates will be inspected automatically') : bi('选定后将自动预检字段与推断主键编号列', 'Columns and primary ID column will be inspected automatically') }}</span>
             </span>
             <span class="ui-pill-list catalog-upload-formats">
               <span class="ui-pill ui-pill-neutral">CSV</span>
@@ -440,18 +444,18 @@ function createCollection() {
           </details>
 
           <div class="catalog-input-row">
-            <label>{{ bi('星表名称', 'Catalog Name') }}<input v-model.trim="form.name" maxlength="128" :placeholder="bi('例如：2MASS M67 近红外样本', 'e.g. 2MASS M67 NIR Sample')" required /></label>
-            <label>{{ bi('查询名称（SQL 表名）', 'Query Key (SQL Table)') }}<input v-model.trim="form.key" pattern="[a-z][a-z0-9_]{0,47}" :readonly="Boolean(existing)" :placeholder="bi('小写字母、数字和下划线', 'lowercase, digits, underscores')" required /></label>
-            <label>{{ bi('标签（逗号分隔）', 'Tags (comma-separated)') }}<input v-model.trim="form.tags" maxlength="480" :placeholder="bi('M67, 2MASS, 近红外', 'M67, 2MASS, NIR')" /></label>
+            <label>{{ bi(`${tableWord}名称`, isAstro ? 'Catalog Name' : 'Table Name') }}<input v-model.trim="form.name" maxlength="128" :placeholder="isAstro ? bi('例如：2MASS M67 近红外样本', 'e.g. 2MASS M67 NIR Sample') : bi('例如：华北冬小麦田间肥效试验', 'e.g. Field Trial Dataset')" required /></label>
+            <label>{{ bi('查询名称（数据表标识）', 'Query Key (Table ID)') }}<input v-model.trim="form.key" pattern="[a-z][a-z0-9_]{0,47}" :readonly="Boolean(existing)" :placeholder="bi('小写字母、数字和下划线', 'lowercase, digits, underscores')" required /></label>
+            <label>{{ bi('标签（逗号分隔）', 'Tags (comma-separated)') }}<input v-model.trim="form.tags" maxlength="480" :placeholder="isAstro ? bi('M67, 2MASS, 近红外', 'M67, 2MASS, NIR') : bi('小麦, 肥效, 田间试验', 'wheat, trial, field')" /></label>
           </div>
 
-          <div class="catalog-input-row">
+          <div v-if="isAstro" class="catalog-input-row">
             <label>{{ bi('波段', 'Band') }}<UiSelect v-model="form.band" :options="bandOptionItems" :aria-label="bi('波段分类', 'Band category')" /></label>
             <label>{{ bi('望远镜 / 巡天 / 仪器', 'Facility / Survey / Instrument') }}<input v-model.trim="form.facility" maxlength="128" :placeholder="bi('例如：Gaia DR3 / 2MASS', 'e.g. Gaia DR3 / 2MASS')" /></label>
             <label>{{ bi('天体目标名', 'Target Name') }}<input v-model.trim="form.target_name" maxlength="128" :placeholder="bi('例如：M67 / NGC 2682', 'e.g. M67 / NGC 2682')" /></label>
           </div>
 
-          <label>{{ bi('星表说明', 'Description') }}<textarea v-model.trim="form.description" maxlength="2000" rows="2" :placeholder="bi('说明样本目标、波段或适用场景', 'Describe targets, bandpasses, and intended use')" required /></label>
+          <label>{{ bi(`${tableWord}说明`, 'Description') }}<textarea v-model.trim="form.description" maxlength="2000" rows="2" :placeholder="isAstro ? bi('说明样本目标、波段或适用场景', 'Describe targets, bandpasses, and intended use') : bi('说明数据采集范围、试验设计或适用场景', 'Describe dataset scope, design, and intended use')" required /></label>
         </div>
 
         <div class="catalog-modal-section">
@@ -461,7 +465,7 @@ function createCollection() {
           <div class="catalog-input-row">
             <label>{{ bi('来源机构', 'Institution') }}<input v-model.trim="form.institution" maxlength="128" :placeholder="bi('例如：NASA/IPAC IRSA', 'e.g. NASA/IPAC IRSA')" required /></label>
             <label>{{ bi('原表标识', 'Source Table ID') }}<input v-model.trim="form.source_table" maxlength="128" :placeholder="bi('例如：fp_psc', 'e.g. fp_psc')" required /></label>
-            <label>{{ bi('取得日期', 'Collected On') }}<input v-model="form.collected_on" type="date" required /></label>
+            <label>{{ bi('取得日期', 'Collected On') }}<UiDatePicker v-model="form.collected_on" required :placeholder="bi('选择取得日期', 'Select date')" :aria-label="bi('取得日期', 'Collected On')" /></label>
           </div>
           <div class="catalog-input-row">
             <label>{{ bi('引用', 'Citation') }}<input v-model.trim="form.citation" maxlength="1000" :placeholder="bi('例如：Skrutskie et al. 2006, AJ, 131, 1163', 'e.g. Skrutskie et al. 2006, AJ, 131, 1163')" required /></label>
@@ -494,7 +498,7 @@ function createCollection() {
 
           <div class="catalog-actions catalog-modal-submit">
             <button type="submit" class="button-primary" :disabled="busy || !selectedTableHdu">
-              {{ busy ? bi('发布中…', 'Publishing…') : existing ? bi('发布新版本', 'Publish New Version') : bi('发布星表到数据库', 'Publish to Catalog Archive') }}
+              {{ busy ? bi('发布中…', 'Publishing…') : existing ? bi('发布新版本', 'Publish New Version') : bi(`发布${tableWord}到${domainLabel}数据库`, `Publish to ${isAstro ? 'Catalog' : 'Data'} Archive`) }}
             </button>
           </div>
         </div>

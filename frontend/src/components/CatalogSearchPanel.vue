@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { catalogsApi } from '../api/catalogs'
+import type { CatalogPosition, CatalogSearch } from '../api/catalogs'
 import UiSelect from './UiSelect.vue'
 
 type Col = { name: string; kind?: string; unit?: string | null; description?: string | null }
-type Frame = 'icrs' | 'fk5' | 'fk4' | 'galactic' | 'ecliptic' | 'supergalactic'
+type Frame = CatalogPosition['frame']
+type ComputedColumn = NonNullable<CatalogSearch['computed']>[number]
 type Preset = { key: string; label: string; column: string; value: string }
 
 const props = withDefaults(defineProps<{
@@ -12,11 +14,12 @@ const props = withDefaults(defineProps<{
   catalogId?: string | null
   version?: number | null
   showPosition?: boolean
+  showComputed?: boolean
   allowSql?: boolean
-}>(), { columns: null, catalogId: null, version: null, showPosition: true, allowSql: false })
-const emit = defineEmits<{ (e: 'change', value: any): void; (e: 'to-sql', value: any): void }>()
+  compact?: boolean
+}>(), { columns: null, catalogId: null, version: null, showPosition: true, showComputed: true, allowSql: false, compact: false })
+const emit = defineEmits<{ change: [CatalogSearch | null]; 'to-sql': [CatalogSearch | null] }>()
 
-const api = catalogsApi as any
 const FRAMES: Array<{ value: Frame; label: string; lon: string; lat: string }> = [
   { value: 'icrs', label: '赤道 ICRS', lon: '赤经 RA', lat: '赤纬 Dec' },
   { value: 'fk5', label: '赤道 FK5 (J2000)', lon: '赤经 RA', lat: '赤纬 Dec' },
@@ -29,7 +32,7 @@ const shapes = [{ value: 'cone', label: '圆锥' }, { value: 'box', label: '矩�
 const units = [
   { value: 'arcsec', label: '角秒 ″' }, { value: 'arcmin', label: '角分 ′' }, { value: 'deg', label: '度 °' },
 ] as const
-const COMPUTED = [
+const COMPUTED: { value: ComputedColumn; label: string }[] = [
   { value: '_r', label: '_r 到检索中心的角距（角分）' },
   { value: '_Glon', label: '_Glon 银经' },
   { value: '_Glat', label: '_Glat 银纬' },
@@ -52,7 +55,7 @@ const pos = reactive({
   unit: 'arcmin' as 'arcsec' | 'arcmin' | 'deg',
 })
 const constraints = reactive<Record<string, string>>({})
-const computedCols = ref<string[]>([])
+const computedCols = ref<ComputedColumn[]>([])
 const filterText = ref('')
 const onlyActive = ref(false)
 const loaded = ref<Col[]>([])
@@ -70,25 +73,17 @@ const shownCols = computed(() => {
     (!onlyActive.value || String(constraints[c.name] ?? '').trim())
     && (!k || c.name.toLowerCase().includes(k) || String(c.description ?? '').toLowerCase().includes(k)))
 })
-const resolverName = ['resolveName', 'resolveTarget', 'resolve', 'resolveObject', 'nameResolve', 'sesame']
-  .find(k => typeof api?.[k] === 'function')
-  ?? Object.keys(api ?? {}).find(k => /resolve/i.test(k) && typeof api[k] === 'function')
-  ?? ''
 
 function isNum(c: Col) {
   return c.kind === 'number' || c.kind === 'integer'
 }
 async function loadColumns() {
-  if ((props.columns && props.columns.length) || !props.catalogId) return
-  if (typeof api.regionColumns !== 'function') {
-    notice.value = '缺少列信息接口，无法列出该星表的列。'
-    return
-  }
+  if (props.columns?.length || !props.catalogId || !props.version) return
   try {
-    const res = await api.regionColumns({ catalog_id: props.catalogId, version: props.version })
-    loaded.value = (res?.columns ?? []).filter((c: any) => c && c.name)
-  } catch (e: any) {
-    notice.value = '列信息读取失败：' + String(e?.message ?? e)
+    const res = await catalogsApi.regionColumns({ catalog_id: props.catalogId, version: props.version })
+    loaded.value = res.columns
+  } catch (e) {
+    notice.value = '列信息读取失败：' + (e instanceof Error ? e.message : String(e))
   }
 }
 watch(() => [props.catalogId, props.version, props.columns?.length ?? 0], loadColumns, { immediate: true })
@@ -100,39 +95,20 @@ function togglePreset(p: Preset) {
   if (presetOn(p)) delete constraints[p.column]
   else constraints[p.column] = p.value
 }
-function findCoord(o: any, keys: string[], depth = 0): number | null {
-  if (!o || typeof o !== 'object' || depth > 3) return null
-  for (const k of keys) {
-    const v = o[k]
-    if (v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))) return Number(v)
-  }
-  for (const v of Object.values(o)) {
-    const r = findCoord(v, keys, depth + 1)
-    if (r !== null) return r
-  }
-  return null
-}
 async function resolveName() {
   const name = pos.name.trim()
   if (!name) return
-  if (!resolverName) {
-    notice.value = '当前没有可用的名称解析服务（服务器无法访问外网），请直接输入坐标。'
-    return
-  }
   resolving.value = true
   notice.value = ''
   try {
-    let res: any
-    try { res = await api[resolverName](name) } catch { res = await api[resolverName]({ name }) }
-    const ra = findCoord(res, ['ra', 'ra_deg', 'icrs_ra', 'raDeg'])
-    const dec = findCoord(res, ['dec', 'dec_deg', 'icrs_dec', 'decDeg'])
-    if (ra === null || dec === null) throw new Error('未返回坐标')
+    const { ra_deg: ra, dec_deg: dec } = await catalogsApi.resolveTarget(name)
+    if (!Number.isFinite(ra) || !Number.isFinite(dec)) throw new Error('未返回坐标')
     pos.frame = 'icrs'
     pos.lon = String(ra)
     pos.lat = String(dec)
     notice.value = `已解析 ${name}：RA ${ra.toFixed(5)}°，Dec ${dec.toFixed(5)}°`
-  } catch (e: any) {
-    notice.value = `「${name}」解析失败：${String(e?.message ?? e)}。请直接输入坐标。`
+  } catch (e) {
+    notice.value = `「${name}」解析失败：${e instanceof Error ? e.message : String(e)}。请直接输入坐标。`
   } finally {
     resolving.value = false
   }
@@ -146,10 +122,10 @@ function toArcmin(v: unknown) {
   if (v === '' || v === null || !Number.isFinite(n) || n <= 0) return null
   return pos.unit === 'arcsec' ? n / 60 : pos.unit === 'deg' ? n * 60 : n
 }
-function payload() {
-  const out: Record<string, unknown> = {}
+function payload(): CatalogSearch | null {
+  const out: CatalogSearch = {}
   if (props.showPosition && String(pos.lon).trim() && String(pos.lat).trim()) {
-    const p: Record<string, unknown> = { frame: pos.frame, lon: asValue(String(pos.lon)), lat: asValue(String(pos.lat)), shape: pos.shape }
+    const p: CatalogPosition = { frame: pos.frame, lon: asValue(String(pos.lon)), lat: asValue(String(pos.lat)), shape: pos.shape }
     if (pos.shape === 'cone') {
       p.radius_arcmin = toArcmin(pos.size)
     } else {
@@ -177,17 +153,17 @@ watch([pos, constraints, computedCols], () => emit('change', payload()), { deep:
 </script>
 
 <template>
-  <div class="cmp-sp">
+  <div class="cmp-sp" :class="{ 'is-compact': compact }">
     <section v-if="showPosition" class="cmp-sp-block">
       <h4>位置</h4>
       <div class="cmp-sp-row">
-        <label>坐标系
-          <UiSelect v-model="pos.frame" :options="FRAMES" aria-label="坐标系" variant="compact" />
+        <label class="cmp-sp-field-frame">坐标系
+          <UiSelect v-model="pos.frame" :options="FRAMES" aria-label="坐标系" />
         </label>
         <label class="cmp-sp-grow">天体名
           <input v-model.trim="pos.name" placeholder="如 M45、HD 209458" @keydown.enter.prevent="resolveName" />
         </label>
-        <button type="button" class="sql-wb-page-btn" :disabled="resolving || !pos.name" @click="resolveName">解析</button>
+        <button type="button" class="button-secondary cmp-sp-action-btn" :disabled="resolving || !pos.name" @click="resolveName">{{ resolving ? '解析中…' : '解析坐标' }}</button>
       </div>
       <div class="cmp-sp-row">
         <label class="cmp-sp-grow">{{ frameInfo.lon }}
@@ -198,16 +174,16 @@ watch([pos, constraints, computedCols], () => emit('change', payload()), { deep:
         </label>
       </div>
       <div class="cmp-sp-row">
-        <label>形状
-          <UiSelect v-model="pos.shape" :options="shapes" aria-label="形状" variant="compact" />
+        <label class="cmp-sp-field-shape">形状
+          <UiSelect v-model="pos.shape" :options="shapes" aria-label="形状" />
         </label>
-        <label v-if="pos.shape === 'cone'">半径<input v-model="pos.size" type="number" min="0" step="any" /></label>
+        <label v-if="pos.shape === 'cone'" class="cmp-sp-field-num">半径<input v-model="pos.size" type="number" min="0" step="any" /></label>
         <template v-else>
-          <label>宽<input v-model="pos.width" type="number" min="0" step="any" /></label>
-          <label>高<input v-model="pos.height" type="number" min="0" step="any" placeholder="同宽" /></label>
+          <label class="cmp-sp-field-num">宽<input v-model="pos.width" type="number" min="0" step="any" /></label>
+          <label class="cmp-sp-field-num">高<input v-model="pos.height" type="number" min="0" step="any" placeholder="同宽" /></label>
         </template>
-        <label>单位
-          <UiSelect v-model="pos.unit" :options="units" aria-label="单位" variant="compact" />
+        <label class="cmp-sp-field-unit">单位
+          <UiSelect v-model="pos.unit" :options="units" aria-label="单位" />
         </label>
       </div>
       <p v-if="pos.shape === 'box'" class="cmp-rf-hint">矩形目前只支持赤道 ICRS / FK5，且不能跨越 0° 经线。</p>
@@ -217,47 +193,67 @@ watch([pos, constraints, computedCols], () => emit('change', payload()), { deep:
 
     <section v-if="presets.length" class="cmp-sp-block">
       <h4>快捷条件</h4>
-      <label v-for="p in presets" :key="p.key" class="cmp-sp-check">
-        <input type="checkbox" :checked="presetOn(p)" @change="togglePreset(p)" />{{ p.label }}
-      </label>
+      <div class="catalog-checks">
+        <label v-for="p in presets" :key="p.key" class="catalog-check-chip">
+          <input type="checkbox" :checked="presetOn(p)" @change="togglePreset(p)" />
+          <span>{{ p.label }}</span>
+        </label>
+      </div>
     </section>
 
-    <section class="cmp-sp-block">
+    <section v-if="showComputed" class="cmp-sp-block">
       <h4>计算列</h4>
-      <label v-for="c in COMPUTED" :key="c.value" class="cmp-sp-check">
-        <input v-model="computedCols" type="checkbox" :value="c.value" />{{ c.label }}
-      </label>
+      <div class="catalog-checks">
+        <label v-for="c in COMPUTED" :key="c.value" class="catalog-check-chip">
+          <input v-model="computedCols" type="checkbox" :value="c.value" />
+          <span>{{ c.label }}</span>
+        </label>
+      </div>
     </section>
 
     <section class="cmp-sp-block">
-      <h4>逐列条件（已设 {{ activeCount }} 条）</h4>
+      <div class="cmp-sp-head">
+        <h4>逐列条件</h4>
+        <span class="ui-pill" :class="activeCount ? 'ui-pill-accent' : 'ui-pill-neutral'">已设 {{ activeCount }} 条</span>
+      </div>
       <p class="cmp-rf-hint">
         语法：<code>&lt;18</code> 小于 · <code>&gt;=5</code> 大于等于 · <code>12..15</code> 介于 · <code>!=0</code> 不等于 ·
         <code>=A</code> 等于 · <code>*HD*</code> 包含 · <code>NULL</code> / <code>!NULL</code> 为空 / 非空 ·
         用 <code>&amp;</code> 连接多个条件，如 <code>&gt;5 &amp; &lt;10</code>
       </p>
-      <div class="cmp-sp-row">
+      <div class="cmp-sp-row cmp-sp-toolbar">
         <input v-model.trim="filterText" class="cmp-sp-grow" placeholder="按列名或说明搜索" />
-        <label class="cmp-sp-check"><input v-model="onlyActive" type="checkbox" />只看已设条件</label>
-        <button type="button" class="sql-wb-page-btn" @click="clearAll">清空</button>
+        <label class="catalog-check-chip"><input v-model="onlyActive" type="checkbox" /><span>只看已设条件</span></label>
+        <button type="button" class="button-secondary cmp-sp-action-btn" @click="clearAll">清空条件</button>
       </div>
       <div class="cmp-sp-cols">
-        <table>
+        <div v-if="compact" class="cmp-sp-compact-list">
+          <div v-for="c in shownCols" :key="c.name" class="cmp-sp-compact-item" :title="c.description || ''">
+            <div class="cmp-sp-compact-head">
+              <code>{{ c.name }}</code>
+              <span v-if="c.unit" class="cmp-sp-compact-unit">{{ c.unit }}</span>
+            </div>
+            <p v-if="c.description" class="cmp-sp-compact-desc">{{ c.description }}</p>
+            <input v-model="constraints[c.name]" maxlength="256" :placeholder="isNum(c) ? '如 <18 或 12..15' : '如 =A 或 *文本*'" />
+          </div>
+          <p v-if="cols.length && !shownCols.length" class="ui-empty-inline">无匹配列。</p>
+        </div>
+        <table v-else>
           <thead><tr><th>列</th><th>单位</th><th>条件</th></tr></thead>
           <tbody>
             <tr v-for="c in shownCols" :key="c.name" :title="c.description || ''">
               <td><code>{{ c.name }}</code><div v-if="c.description" class="cmp-sp-desc">{{ c.description }}</div></td>
-              <td>{{ c.unit || '' }}</td>
+              <td>{{ c.unit || '—' }}</td>
               <td><input v-model="constraints[c.name]" maxlength="256" :placeholder="isNum(c) ? '如 <18 或 12..15' : '如 =A 或 *文本*'" /></td>
             </tr>
           </tbody>
         </table>
-        <p v-if="!cols.length" class="cmp-rf-hint">暂无列信息。</p>
+        <p v-if="!cols.length" class="ui-empty-inline">暂无列信息。</p>
       </div>
     </section>
 
     <div v-if="allowSql" class="cmp-sp-row">
-      <button type="button" class="sql-wb-page-btn" @click="emit('to-sql', payload())">按以上条件生成 SQL</button>
+      <button type="button" class="button-secondary cmp-sp-action-btn" @click="emit('to-sql', payload())">按以上条件生成 SQL</button>
     </div>
   </div>
 </template>

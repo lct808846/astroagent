@@ -10,6 +10,9 @@ metadata:
     - query_gaia
     - query_vizier
     - find_shared_catalogs
+    - get_database_overview
+    - query_database_catalogs
+    - query_image_library
     - prepare_shared_catalog_action
   intent_keywords:
     - simbad

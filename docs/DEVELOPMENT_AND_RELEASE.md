@@ -73,7 +73,7 @@ git push origin "refs/tags/$releaseVersion"
 
 `test.yml` 由分支推送触发，发布工作流也对正式版本标签的提交调用同一套 CI。必要检查包含 Ruff、离线 Python 测试、PostgreSQL 真实身份、RAG、N 体队列及隔离绘图、前端类型／Lint／Vitest／构建、OpenAPI 和现有 Playwright 用例，以及 Python 和 npm 依赖审计与容器镜像构建。PostgreSQL JUnit 门槛要求关键测试模块实际执行且无跳过项。仅适用于真实上游、Windows 或额外数据的用例按条件保留状态。科学 CI 使用两颗各 0.5 太阳质量、分离 1 AU 的孤立圆轨道双体，以 1 yr 为周期分别运行实际 REBOUND 和 PeTar，可执行误差阈值见脚本。全部必要门槛通过后才构建正式镜像。
 
-`release.yml` 发布前端、后端、Caddy、PostgreSQL 初始化镜像、计算 Worker 和三种绘图相关镜像到 GHCR。用 `vX.Y.Z` 与 `sha-<完整提交>` 标记，每个版本报告列出实际 `@sha256:…` 摘要。镜像按构建输入和服务使用独立缓存，未变化的镜像可复用。PeTar 编译层与后端安装层可共享。源文件依赖确有变化时才需新的对应构建输入。版本标签冲突直接失败。无 `latest` 生产依赖。部署报告中的版本表示发布提交，复用镜像的 `org.opencontainers.image.revision` 对应其首次构建提交。
+`release.yml` 将前端、后端、Caddy、PostgreSQL 初始化镜像、计算 Worker、LaTeX 编译器和三种绘图相关镜像发布到 GHCR。用 `vX.Y.Z` 与 `sha-<完整提交>` 标记，每个版本报告列出实际 `@sha256:…` 摘要。镜像按构建输入和服务使用独立缓存，未变化的镜像可复用。PeTar 编译层与后端安装层可共享。源文件依赖确有变化时才需新的对应构建输入。版本标签冲突直接失败。无 `latest` 生产依赖。部署报告中的版本表示发布提交，复用镜像的 `org.opencontainers.image.revision` 对应其首次构建提交。
 
 生产更新通过后，`publish-release` 作业通过 `scripts/release_assets.py notes` 自动生成 GitHub Release 更新日志，并附带 `release.json` 与 `deployment-report.log`。正文按以下优先级解析，且默认追加 `Full Changelog` 对比链接：
 

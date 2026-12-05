@@ -1,4 +1,5 @@
 """统计与绘图（三维）数据接口 v75。"""
+
 import numpy as np
 
 from astroagent.catalog_schemas import MAX_CATALOG_ROWS
@@ -7,7 +8,11 @@ from astroagent.catalog_service import _frame_key, _frame_obj, _invalid, read_se
 R0_PC = 8122.0
 Z0_PC = 20.8
 KV = 4.74047
-FRAME_AXES = {"icrs": ("赤经 RA", "赤纬 Dec"), "galactic": ("银经 l", "银纬 b"), "ecliptic": ("黄经 λ", "黄纬 β")}
+FRAME_AXES = {
+    "icrs": ("赤经 RA", "赤纬 Dec"),
+    "galactic": ("银经 l", "银纬 b"),
+    "ecliptic": ("黄经 λ", "黄纬 β"),
+}
 
 
 def _pick(names, *cands):
@@ -52,7 +57,13 @@ def _fetch(db, detail, query, need, limit):
         names_out = [c.name for c in (getattr(res, "columns", None) or [])] or names_out
         rows.extend(got)
         off += len(got)
-        if not got or not page or "offset" not in fields or len(rows) >= limit or len(got) < upd["page_size"]:
+        if (
+            not got
+            or not page
+            or "offset" not in fields
+            or len(rows) >= limit
+            or len(got) < upd["page_size"]
+        ):
             break
     return names_out, rows[:limit], total
 
@@ -91,6 +102,7 @@ def _out(a):
 def _sky(lon, lat, src, dst):
     import astropy.units as u
     from astropy.coordinates import SkyCoord
+
     L = np.full(lon.shape, np.nan)
     B = np.full(lon.shape, np.nan)
     good = np.isfinite(lon) & np.isfinite(lat)
@@ -98,7 +110,9 @@ def _sky(lon, lat, src, dst):
         if src == dst:
             L[good], B[good] = lon[good] % 360.0, lat[good]
         else:
-            c = SkyCoord(lon[good] * u.deg, lat[good] * u.deg, frame=_frame_obj(src)).transform_to(_frame_obj(dst))
+            c = SkyCoord(lon[good] * u.deg, lat[good] * u.deg, frame=_frame_obj(src)).transform_to(
+                _frame_obj(dst)
+            )
             s = c.spherical
             L[good], B[good] = s.lon.wrap_at(360 * u.deg).deg, s.lat.deg
     return L, B
@@ -125,7 +139,7 @@ def _outline(proj):
     b = np.linspace(-90.0, 90.0, 61)
     xl, yl = _project(np.full(b.size, 179.999), b, proj)
     xr, yr = _project(np.full(b.size, -179.999), b, proj)
-    pts = list(zip(xl, yl)) + list(zip(xr[::-1], yr[::-1]))
+    pts = list(zip(xl, yl, strict=True)) + list(zip(xr[::-1], yr[::-1], strict=True))
     return [[_f(a), _f(c)] for a, c in pts]
 
 
@@ -136,11 +150,18 @@ def _stats(A, names, mask, cat):
         f = v[np.isfinite(v)]
         q = np.percentile(f, [5, 25, 50, 75, 95]) if f.size else [None] * 5
         summary[c] = {
-            "count": int(f.size), "missing": int(v.size - f.size),
+            "count": int(f.size),
+            "missing": int(v.size - f.size),
             "missing_rate": _f((v.size - f.size) / v.size) if v.size else None,
-            "mean": _f(f.mean()) if f.size else None, "std": _f(f.std(ddof=1)) if f.size > 1 else None,
-            "min": _f(f.min()) if f.size else None, "p05": _f(q[0]), "p25": _f(q[1]), "median": _f(q[2]),
-            "p75": _f(q[3]), "p95": _f(q[4]), "max": _f(f.max()) if f.size else None,
+            "mean": _f(f.mean()) if f.size else None,
+            "std": _f(f.std(ddof=1)) if f.size > 1 else None,
+            "min": _f(f.min()) if f.size else None,
+            "p05": _f(q[0]),
+            "p25": _f(q[1]),
+            "median": _f(q[2]),
+            "p75": _f(q[3]),
+            "p95": _f(q[4]),
+            "max": _f(f.max()) if f.size else None,
         }
     corr = []
     for a in names:
@@ -156,8 +177,14 @@ def _stats(A, names, mask, cat):
         vals, cnts = np.unique(t[t != ""], return_counts=True)
         for i in np.argsort(-cnts)[:20]:
             g = v0[(t == vals[i]) & np.isfinite(v0)]
-            groups.append({"value": str(vals[i]), "count": int(cnts[i]),
-                           "median": _f(np.median(g)) if g.size else None, "mean": _f(g.mean()) if g.size else None})
+            groups.append(
+                {
+                    "value": str(vals[i]),
+                    "count": int(cnts[i]),
+                    "median": _f(np.median(g)) if g.size else None,
+                    "mean": _f(g.mean()) if g.size else None,
+                }
+            )
     return {"columns": names, "summary": summary, "corr": corr, "groups": groups}
 
 
@@ -172,7 +199,9 @@ def _build(db, detail, req):
     unit = {c.name: (getattr(c, "unit", None) or "") for c in cols}
     coords = getattr(detail.data, "coordinates", None)
     lon_c, lat_c = getattr(coords, "longitude", None), getattr(coords, "latitude", None)
-    src = _frame_key(getattr(coords, "frame", None) or getattr(detail.data, "coordinate_frame", None))
+    src = _frame_key(
+        getattr(coords, "frame", None) or getattr(detail.data, "coordinate_frame", None)
+    )
     plx_c = _pick(names, "parallax", "plx")
     plxe_c = _pick(names, "parallax_error", "e_plx", "plx_error")
     pmra_c, pmdec_c = _pick(names, "pmra"), _pick(names, "pmdec", "pmde")
@@ -200,8 +229,12 @@ def _build(db, detail, req):
     needs_sky = kind in ("sky", "space") or req.abs_b_min is not None
     if needs_sky and not (lon_c and lat_c):
         raise _invalid("该星表没有登记坐标列，无法绘制该图。")
-    use_plx = kind == "space" or (req.absolute and kind in ("cmd", "variable", "kinematics")) \
-        or req.plx_snr_min is not None or req.max_dist_pc is not None
+    use_plx = (
+        kind == "space"
+        or (req.absolute and kind in ("cmd", "variable", "kinematics"))
+        or req.plx_snr_min is not None
+        or req.max_dist_pc is not None
+    )
     if use_plx and not plx_c:
         raise _invalid("该星表没有视差列，无法计算距离、绝对星等或速度。")
     if kind == "kinematics" and not (pmra_c and pmdec_c):
@@ -266,14 +299,37 @@ def _build(db, detail, req):
                 known = np.isfinite(v) & np.isfinite(ev) & (v != 0)
                 mask &= ~known | (np.abs(ev / v) <= float(req.rel_err_max))
 
-    out = {"kind": kind, "dim": req.dim, "total_rows": total, "read_rows": n, "plotted": 0,
-           "axes": {"x": x, "y": y, "z": z}, "labels": {}, "invert_x": False, "invert_y": False,
-           "outline": None, "x": None, "y": None, "z": None, "c": None, "s": None, "ex": None, "ey": None,
-           "cat": None, "hist": None, "grid": None, "categories": None, "stats": None, "warnings": warn}
+    out = {
+        "kind": kind,
+        "dim": req.dim,
+        "total_rows": total,
+        "read_rows": n,
+        "plotted": 0,
+        "axes": {"x": x, "y": y, "z": z},
+        "labels": {},
+        "invert_x": False,
+        "invert_y": False,
+        "outline": None,
+        "x": None,
+        "y": None,
+        "z": None,
+        "c": None,
+        "s": None,
+        "ex": None,
+        "ey": None,
+        "cat": None,
+        "hist": None,
+        "grid": None,
+        "categories": None,
+        "stats": None,
+        "warnings": warn,
+    }
     if cat_txt is not None:
         vals, cnts = np.unique(cat_txt[cat_txt != ""], return_counts=True)
-        out["categories"] = {"column": category,
-                             "values": [[str(vals[i]), int(cnts[i])] for i in np.argsort(-cnts)[:50]]}
+        out["categories"] = {
+            "column": category,
+            "values": [[str(vals[i]), int(cnts[i])] for i in np.argsort(-cnts)[:50]],
+        }
     if kind == "stats":
         out["stats"] = _stats(A, stat_cols, mask, cat_txt)
         out["plotted"] = int(mask.sum())
@@ -309,7 +365,9 @@ def _build(db, detail, req):
             X, Z = X - R0_PC, Z + Z0_PC
             labels.update({"x": "X_GC (pc)", "y": "Y_GC (pc)", "z": "Z_GC (pc)"})
         else:
-            labels.update({"x": "X 指向银心 (pc)", "y": "Y 银河旋转方向 (pc)", "z": "Z 银北极方向 (pc)"})
+            labels.update(
+                {"x": "X 指向银心 (pc)", "y": "Y 银河旋转方向 (pc)", "z": "Z 银北极方向 (pc)"}
+            )
         ch = {"x": X, "y": Y, "z": Z}
     elif kind == "cmd":
         X = A(x) - A(req.color_minus) if req.color_minus else A(x)
@@ -320,9 +378,14 @@ def _build(db, detail, req):
             Y = Y - A(req.extinction)
         ch = {"x": X, "y": Y, "z": A(z) if z else None}
         out["invert_y"] = True
-        labels.update({"x": f"{x} − {req.color_minus}" if req.color_minus else lab(x),
-                       "y": ("M(" + y + ")" if req.absolute else lab(y)) + ("，已消光改正" if req.extinction else ""),
-                       "z": lab(z)})
+        labels.update(
+            {
+                "x": f"{x} − {req.color_minus}" if req.color_minus else lab(x),
+                "y": ("M(" + y + ")" if req.absolute else lab(y))
+                + ("，已消光改正" if req.extinction else ""),
+                "z": lab(z),
+            }
+        )
     elif kind == "kinematics":
         pa, pd = A(pmra_c), A(pmdec_c)
         if req.absolute:
@@ -343,7 +406,13 @@ def _build(db, detail, req):
         if Z is not None and req.absolute:
             Z = Z + 5.0 * np.log10(plx) - 10.0
         ch = {"x": np.log10(np.where(P > 0, P, np.nan)), "y": A(y), "z": Z}
-        labels.update({"x": f"log {x}", "y": lab(y), "z": ("M(" + z + ")" if req.absolute else lab(z)) if z else ""})
+        labels.update(
+            {
+                "x": f"log {x}",
+                "y": lab(y),
+                "z": ("M(" + z + ")" if req.absolute else lab(z)) if z else "",
+            }
+        )
     else:
         ch = {"x": A(x), "y": A(y) if y else None, "z": A(z) if (z and kind == "scatter") else None}
         labels.update({"x": lab(x), "y": lab(y), "z": lab(z)})

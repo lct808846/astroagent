@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+// Institute emblem from the IAI–FAI memorandum, page 1.
+// https://fai.kz/wp-content/uploads/0064_251208123404_001-1.pdf
+import instituteEmblem from '../assets/dali-iai-emblem.png'
 import BrandMark from '../components/BrandMark.vue'
 import HomeCaseShowcase from '../components/HomeCaseShowcase.vue'
+import HomeInstituteSky from '../components/HomeInstituteSky.vue'
 import HomeScientificPlate, { type ScientificPlateId } from '../components/HomeScientificPlate.vue'
 import { BRAND } from '../i18n/brand'
 import { identityUser } from '../identity-state'
@@ -31,8 +35,42 @@ let navLockUntil = 0
 const pendingReplayTimers = new Map<string, number>()
 
 const isDark = computed(() => appearance.resolvedPreset.mode === 'dark')
+const instituteName = computed(() => isEn.value ? BRAND.institute.enName : BRAND.institute.zhName)
+const instituteResults = [
+  { label: 'papers', count: 103 },
+  { label: 'nationalGrants', count: 10 },
+  { label: 'awards', count: 4 },
+  { label: 'jointProjects', count: 2 },
+] as const
+const instituteTopics: ReadonlyArray<{ id: string; sourceUrl?: string }> = [
+  { id: 'research', sourceUrl: 'https://www.dali.edu.cn/twy/kxyj/kytd/832dca65a1354de9b509fcd85b8cca1d.htm' },
+  { id: 'facilities' },
+  { id: 'education', sourceUrl: 'https://www.dali.edu.cn/twy/rcpy/yjs/index.htm' },
+  { id: 'collaboration', sourceUrl: 'https://www.dali.edu.cn/twy/xshd/f5ba70b849b8421d9513c330382cc995.htm' },
+  { id: 'culture' },
+  { id: 'location' },
+]
 const motionRestricted = computed(() => appearance.reducedMotion || systemReducedMotion.value)
 const effectiveStagePaused = computed(() => stagePaused.value || stageHover.value || motionRestricted.value)
+
+watch(locale, (_next, _previous, onCleanup) => {
+  if (motionRestricted.value || !homeRoot.value) return
+
+  // Animate copy in place: keep the nav, selected demo and scroll position intact.
+  const targets = homeRoot.value.querySelectorAll<HTMLElement>(
+    '.home-hero-inner > *, .home-section-head, .home-stage-head',
+  )
+  const animations: Animation[] = []
+  for (const target of targets) {
+    const rect = target.getBoundingClientRect()
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) continue
+    animations.push(target.animate(
+      [{ opacity: 0.35, translate: '0 5px' }, { opacity: 1, translate: '0 0' }],
+      { duration: 300, delay: Math.min(animations.length, 4) * 18, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' },
+    ))
+  }
+  onCleanup(() => animations.forEach(animation => animation.cancel()))
+}, { flush: 'post' })
 
 const workbenchEntry = computed(() =>
   identityUser.value ? '/workbench' : { path: '/login', query: { next: '/workbench' } },
@@ -166,13 +204,6 @@ const scenarioCards = computed(() => [
     desc: t('home.scenarios.card4.desc'),
     meta: t('home.scenarios.card4.meta'),
   },
-])
-
-const pillars = computed(() => [
-  { num: '01', title: t('home.about.pillar1Title'), desc: t('home.about.pillar1Desc') },
-  { num: '02', title: t('home.about.pillar2Title'), desc: t('home.about.pillar2Desc') },
-  { num: '03', title: t('home.about.pillar3Title'), desc: t('home.about.pillar3Desc') },
-  { num: '04', title: t('home.about.pillar4Title'), desc: t('home.about.pillar4Desc') },
 ])
 
 function toggleLightDark() {
@@ -589,10 +620,8 @@ onBeforeUnmount(() => {
         <div class="home-hero-inner">
           <!-- DeepSeek-Style Delicate Announcement Link -->
           <a href="#about" class="home-announcement home-enter-1" @click="navigateSection('#about', $event)">
-            <svg class="home-spark" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 1.2 9.5 6.5 14.8 8 9.5 9.5 8 14.8 6.5 9.5 1.2 8 6.5 6.5Z" fill="currentColor" />
-            </svg>
-            <span>{{ t('home.hero.badge') }}</span>
+            <img :src="instituteEmblem" alt="" width="163" height="163" class="home-institute-emblem" />
+            <span>{{ t('home.hero.badge', { institute: instituteName }) }}</span>
             <svg class="home-announcement-arrow" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M3.5 8h9M8.75 4.25 12.5 8l-3.75 3.75" />
             </svg>
@@ -806,59 +835,76 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <!-- Institutional Affiliation & Verifiable Research Pillars -->
-      <section id="about" class="home-band home-about-band" data-reveal>
+      <section id="about" class="home-band home-institute-band" aria-labelledby="home-institute-title" data-reveal>
         <div class="home-container">
-          <div class="home-section-head">
-            <span class="home-eyebrow">{{ t('home.about.eyebrow') }}</span>
-            <h2>{{ t('home.about.title') }}</h2>
-          </div>
+          <div class="home-institute-feature">
+            <div class="home-institute-story">
+              <img
+                :src="instituteEmblem"
+                :alt="t('home.about.emblemAlt')"
+                width="163"
+                height="163"
+                class="home-institute-emblem"
+              />
+              <div>
+                <h2 id="home-institute-title">{{ t('home.about.title') }}</h2>
+                <p class="home-institute-subtitle" :lang="isEn ? 'zh-CN' : 'en'">
+                  {{ isEn ? BRAND.institute.zhName : BRAND.institute.enName }}
+                </p>
+              </div>
+              <p class="home-institute-intro">{{ t('home.about.intro') }}</p>
 
-          <div class="home-about-layout">
-            <!-- Luminous Institute Attribution Surface -->
-            <div class="home-institute-panel">
-              <div class="home-institute-head">
-                <BrandMark variant="emblem" :size="58" />
-                <div class="home-institute-titles">
-                  <h3>{{ t('home.about.instituteHeading') }}</h3>
-                  <p class="home-institute-en">{{ t('home.about.instituteSub') }}</p>
+              <dl class="home-institute-milestones">
+                <div>
+                  <dt><time datetime="2010">2010</time></dt>
+                  <dd>{{ t('home.about.predecessor') }}</dd>
                 </div>
-              </div>
+                <div>
+                  <dt><time datetime="2023-04">{{ t('home.about.foundedDate') }}</time></dt>
+                  <dd>{{ t('home.about.founded') }}</dd>
+                </div>
+              </dl>
 
-              <div class="home-institute-actions">
-                <a
-                  :href="BRAND.institute.url"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="home-institute-btn"
-                >
-                  {{ t('home.about.visitWebsite') }}
-                </a>
-                <span class="home-motto-tag">
-                  {{ isEn ? BRAND.institute.mottoEn : BRAND.institute.mottoZh }}
-                </span>
-              </div>
-
-              <div class="home-scope-note">
-                <strong>{{ t('home.about.brandNoteTitle') }}</strong>
-                <p>{{ isEn ? BRAND.scopeEn : BRAND.scopeZh }}</p>
-              </div>
-            </div>
-
-            <!-- 4 Verifiable-Research Pillars (Clean Hairline Grid, No Nested Boxes) -->
-            <div class="home-pillars-grid">
-              <div
-                v-for="(pillar, idx) in pillars"
-                :key="pillar.num"
-                class="home-pillar-item"
-                :style="{ '--reveal-delay': `${idx * 75}ms` }"
+              <a
+                :href="BRAND.institute.profileUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="home-institute-link"
               >
-                <span class="home-pillar-num">{{ pillar.num }}</span>
-                <h4>{{ pillar.title }}</h4>
-                <p>{{ pillar.desc }}</p>
-              </div>
+                {{ t('home.about.readProfile') }} <span aria-hidden="true">↗</span>
+              </a>
             </div>
+
+            <HomeInstituteSky />
           </div>
+
+          <div class="home-institute-results">
+            <div>
+              <h3>{{ t('home.about.results.title') }}</h3>
+              <p>
+                <time datetime="2026-08">{{ t('home.about.results.asOf') }}</time>
+                <a :href="BRAND.institute.profileUrl" target="_blank" rel="noopener noreferrer">
+                  {{ t('home.about.results.source') }} <span aria-hidden="true">↗</span>
+                </a>
+              </p>
+            </div>
+            <dl class="home-institute-metrics">
+              <div v-for="result in instituteResults" :key="result.label">
+                <dt>{{ t(`home.about.results.${result.label}`) }}</dt>
+                <dd>{{ result.count }}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <ul class="home-institute-topics" role="list">
+            <li v-for="topic in instituteTopics" :key="topic.id" class="home-institute-topic">
+              <h3>{{ t(`home.about.${topic.id}.title`) }}</h3>
+              <p>{{ t(`home.about.${topic.id}.description`) }}</p>
+              <a v-if="topic.sourceUrl" :href="topic.sourceUrl" target="_blank" rel="noopener noreferrer">
+                {{ t(`home.about.${topic.id}.source`) }} <span aria-hidden="true">↗</span>
+              </a>
+            </li>
+          </ul>
         </div>
       </section>
     </main>
@@ -1497,6 +1543,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
   padding: 6px 14px 6px 12px;
   border-radius: 999px;
   border: 1px solid var(--home-hairline);
@@ -1506,6 +1553,7 @@ onBeforeUnmount(() => {
   color: var(--home-ink-secondary);
   font-size: 12.5px;
   font-weight: 520;
+  text-align: start;
   text-decoration: none;
   transition: border-color 220ms ease, color 220ms ease, background-color 220ms ease, transform 240ms var(--home-ease);
 }
@@ -1518,16 +1566,14 @@ onBeforeUnmount(() => {
   transform: translateY(-1px);
 }
 
-.home-spark {
-  width: 13px;
-  height: 13px;
-  color: var(--home-plum);
-  flex: none;
+.home-announcement .home-institute-emblem {
+  width: 26px;
 }
 
 .home-announcement-arrow {
   width: 13px;
   height: 13px;
+  flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -1746,14 +1792,6 @@ onBeforeUnmount(() => {
 
 [data-reveal].is-revealed .home-scenario-item {
   animation: home-item-rise 720ms var(--home-ease) calc(100ms + var(--reveal-delay, 0ms)) both;
-}
-
-[data-reveal].is-revealed .home-institute-panel {
-  animation: home-item-rise 720ms var(--home-ease) 90ms both;
-}
-
-[data-reveal].is-revealed .home-pillar-item {
-  animation: home-item-rise 680ms var(--home-ease) calc(140ms + var(--reveal-delay, 0ms)) both;
 }
 
 .home-section-head {
@@ -2184,152 +2222,226 @@ onBeforeUnmount(() => {
 }
 
 /* ==========================================================================
-   Section 5: Institutional Affiliation & Pillars
+   Section 5: Institute Profile
    ========================================================================== */
-.home-about-layout {
+.home-institute-band {
+  padding-block: clamp(56px, 7vw, 96px);
+}
+
+.home-institute-feature {
   display: grid;
-  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
-  gap: clamp(28px, 4vw, 52px);
-  align-items: start;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  border-radius: 24px;
+  background: #102b27;
+  color: #fff;
+  overflow: clip;
 }
 
-.home-institute-panel {
-  position: relative;
-  padding: clamp(24px, 3.2vw, 36px);
-  border-radius: 26px;
-  border: 1px solid var(--home-hairline);
-  background:
-    radial-gradient(circle at 12% 8%, rgb(56 168 133 / 11%), transparent 56%),
-    radial-gradient(circle at 92% 90%, rgb(134 52 146 / 10%), transparent 54%),
-    var(--home-surface);
+.home-institute-story {
   display: grid;
-  gap: 20px;
+  align-content: center;
+  justify-items: start;
+  gap: clamp(18px, 2.1vw, 24px);
+  padding: clamp(26px, 4.2vw, 52px);
 }
 
-.home-institute-head {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+.home-institute-emblem {
+  display: block;
+  flex: none;
+  width: clamp(54px, 5.5vw, 70px);
+  height: auto;
+  border-radius: 50%;
+  background: white;
 }
 
-.home-institute-titles {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.home-institute-titles h3 {
+.home-institute-story h2 {
   margin: 0;
   font-family: var(--font-editorial);
-  font-size: clamp(19px, 1.8vw, 23px);
+  font-size: clamp(30px, 3.85vw, 52px);
   font-weight: 600;
-  line-height: 1.28;
-  color: var(--home-ink);
+  line-height: 1.14;
+  white-space: pre-line;
+  text-wrap: balance;
 }
 
-.home-institute-en {
-  margin: 0;
-  font-size: 13px;
+.home-institute-subtitle {
+  margin: 12px 0 0;
+  color: #bdd5ce;
+  font-size: 14px;
   line-height: 1.5;
-  color: var(--home-muted);
 }
 
-.home-institute-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.home-institute-btn {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 0 16px;
-  border-radius: 999px;
-  background: var(--home-cta-bg);
-  color: var(--home-cta-ink);
-  font-size: 12.5px;
-  font-weight: 560;
-  text-decoration: none;
-  transition: background-color 200ms ease, transform 220ms var(--home-ease);
-}
-
-.home-institute-btn:hover {
-  text-decoration: none;
-  background: var(--home-cta-hover);
-  color: var(--home-cta-ink);
-  transform: translateY(-1px);
-}
-
-.home-motto-tag {
-  display: inline-flex;
-  align-items: center;
-  min-height: 34px;
-  padding: 0 13px;
-  border-radius: 999px;
-  border: 1px solid var(--home-hairline-strong);
-  background: var(--home-glass-btn-bg);
-  color: var(--home-ink-secondary);
-  font-size: 12px;
-  font-weight: 520;
-}
-
-.home-scope-note {
-  padding-top: 18px;
-  border-top: 1px solid var(--home-hairline);
-  display: grid;
-  gap: 6px;
-}
-
-.home-scope-note strong {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--home-ink);
-}
-
-.home-scope-note p {
+.home-institute-intro {
+  max-width: 42ch;
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.72;
-  color: var(--home-muted);
+  color: #e0ebe7;
+  font-size: clamp(15px, 1.35vw, 17px);
+  line-height: 1.75;
 }
 
-.home-pillars-grid {
+.home-institute-milestones {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 28px 32px;
-  padding-top: 4px;
+  gap: clamp(12px, 2vw, 24px);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
-.home-pillar-item {
-  padding-top: 18px;
-  border-top: 1px solid var(--home-hairline);
-  display: grid;
-  gap: 8px;
-  align-content: start;
+.home-institute-milestones > div {
+  border-top: 1px solid rgb(220 241 232 / 24%);
+  padding-top: 12px;
 }
 
-.home-pillar-num {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--home-accent);
+.home-institute-milestones dt {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #a9dcc9;
   font-variant-numeric: tabular-nums;
-}
-
-.home-pillar-item h4 {
-  margin: 0;
-  font-size: 15.5px;
+  font-size: clamp(16px, 1.8vw, 24px);
   font-weight: 600;
-  color: var(--home-ink);
+  line-height: 1.2;
 }
 
-.home-pillar-item p {
+.home-institute-milestones dd {
+  margin: 5px 0 0;
+  padding: 0;
+  border: 0;
+  color: #e0ebe7;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.home-institute-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 42%);
+  text-underline-offset: 5px;
+}
+
+.home-institute-link:hover {
+  color: #a9dcc9;
+  text-decoration-color: currentColor;
+}
+
+.home-institute-link:focus-visible {
+  outline: 2px solid #a9dcc9;
+  outline-offset: 3px;
+}
+
+.home-institute-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 20px 32px;
+  margin-top: clamp(24px, 3vw, 40px);
+  padding: clamp(18px, 2.5vw, 32px);
+  border: 1px solid var(--home-hairline);
+  border-radius: 16px;
+  background: var(--home-surface-subtle);
+}
+
+.home-institute-results h3,
+.home-institute-topic h3 {
+  margin: 0 0 8px;
+  color: var(--home-ink);
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.home-institute-results p,
+.home-institute-topic p {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.7;
-  color: var(--home-muted);
+  color: var(--home-ink-secondary);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.home-institute-results time {
+  display: block;
+}
+
+.home-institute-results a,
+.home-institute-topic a {
+  color: var(--home-accent);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-institute-results a:focus-visible,
+.home-institute-topic a:focus-visible {
+  outline: 2px solid var(--home-accent);
+  outline-offset: 3px;
+}
+
+.home-institute-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.home-institute-metrics > div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
+}
+
+.home-institute-metrics dt,
+.home-institute-metrics dd {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.home-institute-metrics dt {
+  color: var(--home-ink-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.home-institute-metrics dd {
+  color: var(--home-ink);
+  font-size: clamp(26px, 3vw, 38px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.home-institute-topics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px clamp(24px, 4vw, 60px);
+  margin: clamp(28px, 4.2vw, 52px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-institute-topic {
+  border-top: 1px solid var(--home-hairline-strong);
+  padding-top: 14px;
+}
+
+.home-institute-topic p {
+  max-width: 65ch;
+}
+
+.home-institute-topic a {
+  display: inline-block;
+  margin-top: 8px;
 }
 
 /* ==========================================================================
@@ -2537,10 +2649,6 @@ onBeforeUnmount(() => {
     padding-bottom: 24px;
   }
 
-  .home-about-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .home-scenario-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 28px;
@@ -2552,6 +2660,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 860px) {
+  .home-institute-results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .home-nav-links {
     display: none;
   }
@@ -2570,6 +2682,18 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 640px) {
+  .home-institute-feature {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-institute-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-institute-topics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .home-nav-bar {
     height: 60px;
     padding-inline: 16px;
@@ -2635,7 +2759,6 @@ onBeforeUnmount(() => {
     bottom: 12px;
   }
 
-  .home-pillars-grid,
   .home-footer-grid {
     grid-template-columns: minmax(0, 1fr);
   }

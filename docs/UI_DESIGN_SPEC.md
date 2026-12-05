@@ -32,7 +32,7 @@
 | 全站双语与学院品牌单一真相源 | `frontend/src/stores/locale.ts`、`frontend/src/i18n/brand.ts`、`frontend/src/i18n/messages.ts` | 维护 `简体中文 / English` 实时切换与大理大学天文与信息研究院官方中英文名称及链接 |
 | 品牌徽标与首页矢量科学图板 | `frontend/src/components/BrandMark.vue`、`frontend/src/components/HomeScientificPlate.vue` | 统一导航/登录/设置徽标及首页/课程案例矢量科学插图，替代真实截图 |
 | 全局与项目导航 | `frontend/src/components/WorkspaceHeader.vue` | 工作区复用导航，并自动保持当前活动科研项目上下文 |
-| 项目管理抽屉 | `frontend/src/components/ProjectManageDrawer.vue` | 「指令与知识」包含项目指令、可写笔记或导入 PDF / Markdown 的项目知识库，以及按类别分卡展示的项目对话结果。其余标签用于管理快照、会话与备份。 |
+| 项目管理抽屉 | `frontend/src/components/ProjectManageDrawer.vue` | 「指令与知识」包含项目指令和项目知识库，可写笔记或导入 PDF / Markdown。其余标签用于管理快照、会话与备份。 |
 | 标题、副标题与操作区 | `frontend/src/components/WorkspacePaneHeader.vue` | 常规面板优先复用，按语义选择 `level` |
 | 窄屏面板切换 | `frontend/src/components/PanelSwitcher.vue` | 统一为分段胶囊式面板切换栏 |
 | 会话布局与绘图布局 | `frontend/src/conversation-layout.css`、`frontend/src/workbench-plot.css` | 负责区域、滚动与任务布局，不重新定义全局主题 |
