@@ -1,7 +1,9 @@
+<a name="readme-zh"></a>
+
 <div align="center">
   <img src="frontend/public/siderfolio-logo.png" alt="Siderfolio Logo" width="88" height="88" />
   <h1>Siderfolio</h1>
-  <p><strong>简体中文</strong> · <a href="README.en.md" lang="en">English</a></p>
+  <p><strong>简体中文</strong> · <a href="#readme-en" lang="en">English</a></p>
   <p><strong>面向天文学研究者与高校课程实验的 AI 辅助科研工作台</strong></p>
   <p>
     依托单位：<strong>大理大学天文与信息研究院</strong>（<a href="https://www.dali.edu.cn/twy/">Institute of Astronomy and Information, Dali University</a>）
@@ -224,3 +226,163 @@ npm run test:browser
 - [UI 设计规范](docs/UI_DESIGN_SPEC.md) — 主题变量、毛玻璃组件、交互一致性与视觉审查清单
 - [域名邮件与用户反馈](docs/SIDERFOLIO_MAIL_AND_FEEDBACK.md) — SMTP 发信、配额监控与站内反馈机制
 - [测试文档](docs/TESTING.md) — 离线测试、PostgreSQL 集成与科学数值回归口径
+
+---
+
+<a name="readme-en"></a>
+
+## English
+
+[简体中文](#readme-zh) · **English**
+
+**Siderfolio** is an AI-assisted workbench for astronomy research and teaching at the Institute of Astronomy and Information, Dali University.
+
+[Website](https://www.siderfolio.com/) · [Sign in](https://www.siderfolio.com/login)
+
+
+## Overview
+
+Siderfolio brings catalog search, image inspection, literature review, scientific computing, and LaTeX collaboration into one research workspace. Use an AI assistant to frame queries and draft analyses, then verify coordinates, units, filters, and citations against the returned data. Projects keep conversations, datasets, snapshots, and research outputs together.
+
+[Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
+
+## Screenshots
+
+The public homepage and the demo workbench below show the Chinese interface. Project and query examples use synthetic data, not scientific observations.
+
+### Public homepage
+
+Find an overview of the platform, course examples, and the workbench sign-in.
+
+![Siderfolio public homepage in Chinese](docs/assets/screenshots/v2.5/home.jpg)
+
+### Query workbench
+
+Start with a sample catalog, target, or literature query and organize conversations in your personal workspace or a research project.
+
+![Siderfolio workbench with starter queries and project navigation](docs/assets/screenshots/v2.5/workbench.jpg)
+
+### Gaia DR3 results
+
+Inspect the query coordinates, search radius, sample statistics, and data table before exporting results.
+
+![Gaia DR3 demo results with query parameters, statistics, and a data table](docs/assets/screenshots/v2.5/gaia-results.jpg)
+
+### N-body experiments
+
+The hierarchical triple demo fills in masses, positions, velocities, and sampling parameters. Review the setup before submitting a run.
+
+![N-body setup for a hierarchical triple using PeTar](docs/assets/screenshots/v2.5/nbody.jpg)
+
+### LaTeX collaboration
+
+Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or import an existing project as a ZIP archive.
+
+![LaTeX collaboration workspace with templates and a ZIP import option](docs/assets/screenshots/v2.5/papers.jpg)
+
+## Features
+
+| Area | Capabilities |
+| --- | --- |
+| Astronomy databases | Query SIMBAD, NASA ADS, Gaia DR3, and VizieR. Review units, coordinate epochs, source links, and result limits. |
+| Research projects | Organize conversations and datasets, compare or rerun snapshots, use predefined Gaia and ADS workflows, and archive projects as ZIP files. |
+| Catalog analysis | Import FITS tables, VOTable, ECSV, CSV, and TSV; filter, transform coordinates, cross-match on the sky, fit, and plot data while retaining provenance. |
+| FITS image library | Search by sky region and observing conditions, inspect footprints and thumbnails, and download cutouts or original files. |
+| Literature and project knowledge | Organize ADS records and import references by DOI or ADS bibcode. Retrieve evidence from uploaded PDF or Markdown files with lexical and vector search. |
+| Scientific plotting and simulation | Review Python/Matplotlib or Gnuplot plans and REBOUND or PeTar initial conditions before running jobs in isolated containers. |
+| LaTeX collaboration | Manage source files, versions, review comments, and collaborators. Build PDFs in a dedicated XeLaTeX container. |
+| Attachments and tools | Analyze documents, tables, and images. Use built-in skills, optional controlled MCP integrations, and conversation memory. |
+| Accounts and administration | Email verification and review for invite-based registration, optional TOTP, session controls, usage limits, audit logs, and personal data export. |
+
+## Architecture
+
+The browser reaches FastAPI through a same-origin gateway. The backend coordinates authentication, research sessions, agent tools, and evidence retrieval. It talks to data stores, models, astronomy services, and isolated job runners as needed.
+
+![Siderfolio architecture: browser, same-origin gateway, FastAPI, data and search, services, and isolated compute](docs/assets/siderfolio-architecture.en.svg)
+
+- **Tenant isolation:** PostgreSQL separates account and service metadata from each user's research schema.
+- **Execution boundaries:** Retrieved documents and tool responses are treated as untrusted reference data. Plotting, N-body jobs, and outbound MCP queries require user confirmation.
+- **Shared API contract:** FastAPI OpenAPI definitions generate the frontend TypeScript types.
+
+## Tech stack
+
+| Layer | Technologies |
+| --- | --- |
+| Frontend | Vue 3, TypeScript, Vite, Pinia, Vue Router, KaTeX |
+| Backend and storage | Python 3.12+, FastAPI, Uvicorn, Pydantic, psycopg, PostgreSQL 16, pgvector, pg_trgm |
+| Astronomy and computing | Astropy, astroquery, NumPy, Matplotlib, Gnuplot, REBOUND, PeTar, XeLaTeX |
+| Deployment and testing | Docker Compose, Caddy, GitHub Actions, GHCR, Pytest, Ruff, Vitest, Playwright |
+
+## Repository layout
+
+```text
+src/astroagent/       FastAPI backend, research tools, and agent orchestration
+frontend/             Vue application and browser tests
+containers/           Application, isolated runners, and deployment configuration
+scripts/              Development, API generation, and release tooling
+tests/                Backend and PostgreSQL integration tests
+docs/                 Architecture, testing, and operations guides
+```
+
+## Quick start
+
+### Docker development on Windows
+
+Open Docker Desktop with its WSL2 Linux engine enabled, then run from the repository root:
+
+```powershell
+.\scripts\dev.ps1 -Action Start
+```
+
+Open [the local workbench](http://127.0.0.1:5173). The development stack uses its own PostgreSQL database and supports frontend and backend hot reload. For a fresh instance, follow the [development guide](docs/DEVELOPMENT_AND_RELEASE.md) to initialize identity and create a local account. Configure local models and compute services only if you need them.
+
+```powershell
+.\scripts\dev.ps1 -Action Update
+.\scripts\dev.ps1 -Action Status
+.\scripts\dev.ps1 -Action Logs -Service backend
+.\scripts\dev.ps1 -Action Stop
+```
+
+### Run from source
+
+Install Python 3.12+, Node.js 24.15+, and PostgreSQL 16 with pgvector and pg_trgm. Copy the relevant settings from [the example environment file](.env.example) and initialize the database and local account before starting the backend.
+
+```powershell
+python -m pip install -e ".[dev,mcp,rag]"
+python -m uvicorn astroagent.main:app --host 127.0.0.1 --port 8000 --workers 1
+
+# In another terminal
+cd frontend
+npm ci
+npm run dev
+```
+
+Keep model keys, ADS tokens, database credentials, SMTP settings, and MCP credentials on the server. Never add secrets to frontend `VITE_*` variables or commit them. For Ubuntu and Caddy/HTTPS deployment, see the [production deployment guide](containers/gcp/README.md).
+
+## Checks and tests
+
+```powershell
+python -m ruff check src tests scripts
+python -m ruff format --check src tests scripts
+python -m pytest -m "not live and not postgres" -q
+python scripts/generate_frontend_types.py --check
+
+cd frontend
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run test:browser
+```
+
+## Documentation
+
+The detailed guides are currently in Chinese.
+
+- [Development and release](docs/DEVELOPMENT_AND_RELEASE.md)
+- [Production deployment](containers/gcp/README.md)
+- [UI design](docs/UI_DESIGN_SPEC.md)
+- [Domain email and feedback](docs/SIDERFOLIO_MAIL_AND_FEEDBACK.md)
+- [Testing](docs/TESTING.md)
+
+[简体中文](#readme-zh) · [Back to English overview](#readme-en)
