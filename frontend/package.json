@@ -48,7 +48,7 @@
     "vue-tsc": "3.3.13"
   },
   "overrides": {
-    "minimatch": "11.0.8",
+    "minimatch": "11.0.10",
     "glob": "14.0.6",
     "editorconfig": "4.0.0"
   }
