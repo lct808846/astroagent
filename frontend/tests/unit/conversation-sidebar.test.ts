@@ -41,6 +41,13 @@ it('shows the archive confirmation in the top toast, not inline in the sidebar',
     expect(wrapper.find('[role="menu"]').exists()).toBe(true)
     wrapper.get('.history-scroll').element.dispatchEvent(new Event('scroll'))
     await flushPromises()
+    expect(wrapper.find('[role="menu"]').exists()).toBe(true)
+    const scroller = wrapper.get('.history-scroll').element
+    const bounds = new DOMRect(0, 50, 200, 500)
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(bounds)
+    vi.spyOn(wrapper.get('.conversation-more').element, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 24, 24))
+    scroller.dispatchEvent(new Event('scroll'))
+    await flushPromises()
     expect(wrapper.find('[role="menu"]').exists()).toBe(false)
     await wrapper.get('.conversation-more').trigger('click')
     const menu = wrapper.get('[role="menu"]')

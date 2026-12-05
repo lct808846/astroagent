@@ -177,7 +177,21 @@ function dismissMenu(event: Event) {
     if (menu.value?.contains(event.target) || projectMenu.value?.contains(event.target)) return
     const trigger = menuId.value ? menuTrigger : projectMenuTrigger
     // A result or chat pane can finish scrolling without moving this fixed menu’s anchor.
-    if (event.type === 'scroll' && trigger && !event.target.contains(trigger)) return
+    if (event.type === 'scroll' && trigger) {
+      if (!event.target.contains(trigger)) return
+      if (event.target instanceof Element) {
+        const anchor = trigger.getBoundingClientRect(), viewport = event.target.getBoundingClientRect()
+        if (viewport.height > 0 && (anchor.bottom <= viewport.top || anchor.top >= viewport.bottom)) {
+          closeMenu(false)
+          closeProjectMenu(false)
+          return
+        }
+      }
+      const rect = trigger.getBoundingClientRect()
+      if (menuId.value) menuPosition.value = { left: `${Math.max(8, Math.min(rect.right - 210, window.innerWidth - 218))}px`, top: `${Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 300))}px` }
+      else projectMenuPosition.value = { left: `${Math.max(8, Math.min(rect.right - 216, window.innerWidth - 224))}px`, top: `${Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 400))}px` }
+      return
+    }
   }
   closeMenu(false)
   closeProjectMenu(false)

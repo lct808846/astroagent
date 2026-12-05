@@ -74,6 +74,7 @@ test('model selection and attachment preview do not send a message', async ({ pa
   await expect(page.getByRole('dialog').getByText('合成附件内容')).toBeVisible()
   await page.getByRole('button', { name: '关闭附件预览' }).click()
   await page.getByRole('button', { name: '回答模型：DeepSeek' }).click()
+  await page.locator('.chat-scroll').dispatchEvent('scroll')
   await page.getByRole('menuitem', { name: /模型/ }).click()
   await page.getByRole('option', { name: 'Qwen', exact: true }).click()
   await expect(page.getByRole('button', { name: '回答模型：Qwen' })).toBeVisible()

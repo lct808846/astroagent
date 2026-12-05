@@ -138,7 +138,16 @@ function searchKey(event: KeyboardEvent) {
 function outside(event: PointerEvent) {
   if (event.target instanceof Node && !trigger.value?.contains(event.target) && !popup.value?.contains(event.target)) void close(false)
 }
-function scroll(event: Event) { if (!(event.target instanceof Node) || !popup.value?.contains(event.target)) void close(false) }
+function scroll(event: Event) {
+  const anchor = trigger.value
+  if (!open.value || !anchor) return
+  const target = event.target
+  if (target instanceof Node && !target.contains(anchor)) return
+  const bounds = target instanceof Element ? target.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
+  const rect = anchor.getBoundingClientRect()
+  if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) void close(false)
+  else void position()
+}
 function blur(event: FocusEvent) { if (!movingFocus && (!(event.relatedTarget instanceof Node) || (!popup.value?.contains(event.relatedTarget) && !trigger.value?.contains(event.relatedTarget)))) void close(false) }
 function resize() { if (open.value) void position() }
 watch(locked, value => { if (value) void close(false) })
