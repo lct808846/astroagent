@@ -10,7 +10,7 @@
     在线登录：<a href="https://www.siderfolio.com/login">https://www.siderfolio.com/login</a>
   </p>
   <p>
-    天文数据库实时检索 · 星表交叉匹配与拟合 · 文献库与项目 RAG · 隔离科研绘图 · N 体模拟 · 中英文双语界面
+    天文星表与 FITS 图像 · 科研项目与文献 · LaTeX 论文协作 · 科研绘图与 N 体模拟
   </p>
 </div>
 
@@ -24,33 +24,56 @@
 
 ---
 
-## 科研工作台一览
+## 2.5 版本亮点
 
-下列桌面画面展示不同科研任务。图中包含用于演示的样本与实验数据。
+当前稳定版：[v2.5.1](https://github.com/lct808846/siderfolio/releases/tag/v2.5.1) · [更新说明](docs/releases/v2.5.1.md)
 
-### 查询与科研绘图
+- **天文数据库**：在星表工作台按天区或观测条件筛选数据，支持跨表筛选、位置交叉匹配、交互式二维／三维绘图与导出。独立 FITS 图像库支持足迹、缩略图、裁切和原始文件下载。
+- **科研项目与文献**：按项目整理会话、数据表与分析结果；文献可手动录入，也可按 DOI 或 ADS bibcode 导入。
+- **论文工作台**：从内置模板或 ZIP 创建 LaTeX 论文，管理源文件、版本、批注与协作成员，在独立编译容器中生成 PDF 并查看诊断。
+- **账号与数据**：公开首页和工作台支持中英文；邀请注册经邮箱验证和管理员审核，已有账号仍可按原方式登录。个人数据可在设置中下载。
+- **2.5.1 补丁**：修复滚动时模型选择、会话和项目菜单偶发失去交互的问题。
 
-从查询工作台发起天体、星表或文献检索。在结果栏预览图表，也可下载 PNG、PDF、绘图脚本与对应数据。
+---
 
-![Siderfolio 查询工作台与科研绘图产物](docs/assets/screenshots/workbench-plot.jpg)
+## 2.5 界面截图
 
-### 星表数据分析
+首页来自公开站点；工作台截图来自 2.5.1 本地演示环境。图中的账户、项目和查询结果均为演示内容，**不是实际观测数据**。
 
-预览观测列、源编号和单位。筛选、坐标变换、交叉匹配和拟合生成的派生数据可以留在项目中继续分析。
+### 公开首页
 
-![Siderfolio 项目星表及派生数据预览](docs/assets/screenshots/workbench-table.jpg)
+了解平台、查看课程案例，或进入科研工作台。
 
-### 文献管理
+![Siderfolio 2.5 公开首页：平台介绍与课程案例入口](docs/assets/screenshots/v2.5/home.jpg)
 
-按标题、作者或标签查找已保存的论文，查看 ADS 原始记录、DOI 与摘要，并添加阅读笔记。
+### 查询工作台
 
-![Siderfolio 文献管理页面与阅读记录](docs/assets/screenshots/literature-workspace.png)
+从示例卡片填入问题，切换科研项目、星表查询与论文协作入口。
+
+![Siderfolio 2.5 查询工作台：示例问题、项目栏和科研工具入口](docs/assets/screenshots/v2.5/workbench.jpg)
+
+<details>
+<summary>查看更多：Gaia 结果、N 体实验与 LaTeX 论文协作</summary>
+
+### Gaia DR3 查询结果
+
+结果面板集中显示坐标、检索半径、样本统计、数据表与导出入口。
+
+![Gaia DR3 演示结果面板：检索条件、样本统计与数据表](docs/assets/screenshots/v2.5/gaia-results.jpg)
 
 ### N 体数值实验
 
-检查初始条件后执行模拟，在同一界面查看轨道、位置快照和能量误差，并导出实验数据。
+首页的层级三体案例会预填质量、位置、速度和采样参数。核对后再提交任务；截图显示的是参数确认阶段。
 
-![Siderfolio N 体模拟参数、轨道和诊断图表](docs/assets/screenshots/nbody-simulation.png)
+![N 体参数确认界面：层级三体案例与 PeTar 模拟引擎](docs/assets/screenshots/v2.5/nbody.jpg)
+
+### LaTeX 论文协作
+
+从 A&A 或中文 XeLaTeX 模板开始，也可导入已有 LaTeX 项目 ZIP。
+
+![LaTeX 论文协作首页：A&A、中文 XeLaTeX 模板和 ZIP 导入](docs/assets/screenshots/v2.5/papers.jpg)
+
+</details>
 
 ---
 
@@ -62,6 +85,8 @@
 | **科研项目、快照与固定流程** | 按课题组织会话、命名快照、单工具可复现重跑与双快照交集对比；内置「Gaia 视场候选源」「ADS 摘要证据表」固定科研流程，支持项目 ZIP 完整归档与校验恢复。 |
 | **项目星表分析** | 支持导入 FITS 表、VOTable、ECSV、CSV 和 TSV，或将 Gaia DR3 与 VizieR 查询结果存入项目。提供坐标变换、球面交叉匹配、统计、筛选与拟合，派生结果保留数据来源并可用于隔离绘图。 |
 | **个人文献库与项目 RAG 知识库** | 支持对话内显式授权幂等入库与手动整理个人 ADS 文献；项目知识库支持导入 PDF / Markdown 原文，基于 PostgreSQL 词法检索与 `pgvector` 本地嵌入混合检索，先预览原文证据段并经用户确认后再生成带页/行引文的回答。 |
+| **FITS 图像库** | 按天区和观测条件检索 FITS 图像，查看足迹和缩略图，按需裁切或下载原始文件。 |
+| **LaTeX 论文协作** | 从内置模板或 ZIP 创建论文，管理源码、版本与批注，在独立 XeLaTeX 编译容器生成 PDF。 |
 | **隔离科研绘图与 N 体模拟** | 对话内生成可审阅的 **Python (Matplotlib)** / **Gnuplot** 绘图方案与 **REBOUND** / **PeTar** N 体初始条件草案；用户确认后在无网络、只读根文件系统、受限资源的独立容器中执行并归档高分辨率图表与轨道数据。 |
 | **多模态附件分析** | 支持上传 PDF、DOCX、TXT/Markdown、CSV/TSV、JSON 及 PNG/JPG/WebP/GIF 图片附件，后端离线解析文本并对图片执行校验、去元数据重编码与分辨率收敛后传入多模态模型。 |
 | **科研技能、MCP 与长期记忆** | 内置 `SKILL.md` 科研技能并按统一服务端工具目录渐进披露；支持本地 `stdio` Astronomy MCP 及默认关闭的受控外部 Streamable HTTP MCP（管理员逐项审批只读工具并锁定摘要，用户逐轮确认外发字段）；支持跨会话长期记忆、>24 轮长对话摘要压缩与脱敏运行追踪（RunTrace）。 |
@@ -163,7 +188,7 @@ siderfolio/
 │   ├── auth*.py / identity.py / usage.py # 多账号认证、租户隔离与配额审计
 │   └── main.py                  # 应用装配与中间件入口
 ├── frontend/                    # Vue 3 + TypeScript 前端工程
-│   ├── src/views/               # 工作台、文献管理、项目总览、知识库、流程、设置、管理后台等页面
+│   ├── src/views/               # 首页、工作台、天文数据库、文献、论文、设置和管理后台
 │   ├── src/components/          # 对话卡片、结果面板、UiSelect、StatusNotice、技能与记忆组件
 │   ├── src/stores/ & src/api/   # Pinia 状态管理与类型化请求封装
 │   └── tests/                   # Vitest 单元测试与 Playwright 端到端浏览器测试
@@ -190,14 +215,16 @@ siderfolio/
 
 ### 1. 本机容器开发环境（推荐）
 
-在仓库根目录启动完整本地开发栈（包含 PostgreSQL/pgvector、FastAPI 热重载、Vite HMR、本地小模型与隔离执行环境）：
+Windows 上打开 Docker Desktop，确认使用 WSL2 Linux 容器引擎，再在仓库根目录启动开发环境：
 
 ```powershell
 # 可选：按需复制 .env.dev.example 为 .env.dev 配置本地模型或计算服务
 .\scripts\dev.ps1 -Action Start
 ```
 
-启动完成后打开浏览器访问默认预览入口：`http://127.0.0.1:5173`。常用维护命令：
+启动后打开 [本地开发预览](http://127.0.0.1:5173)。开发环境使用独立的 PostgreSQL 数据库；Vite 和 FastAPI 支持热重载。首次使用全新实例时，按[开发手册](docs/DEVELOPMENT_AND_RELEASE.md#2-本机启动更新和预览)初始化账号；本地小模型与计算组件按需配置。
+
+常用维护命令：
 
 ```powershell
 .\scripts\dev.ps1 -Action Update                 # 增量更新并核对服务健康
@@ -207,6 +234,8 @@ siderfolio/
 ```
 
 ### 2. 本地源码手动启动
+
+源码模式不会替你启动数据库或初始化身份表。先按 `.env.example` 配好本地 PostgreSQL、身份认证密钥与允许来源，再按[部署说明](containers/gcp/README.md)中的身份初始化步骤准备数据库和本地账号。
 
 ```powershell
 # 后端
