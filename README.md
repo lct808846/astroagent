@@ -18,62 +18,45 @@
 
 ## 项目简介
 
-**Siderfolio** 是一套面向个人天文学研究者与小型科研课题组的全栈 AI 科研工作台，围绕「**真实数据源优先、物理单位明确、过程可核查、结果可复现、多账号严格隔离**」的原则构建。
+**Siderfolio** 是面向天文学研究和高校课程实验的 AI 辅助科研工作台。从星表与文献检索开始，可以在同一个项目中整理数据、生成可复核的图表、运行 N 体实验，并将结果用于 LaTeX 论文协作。
 
-研究者可以在同一工作台内以自然语言完成天体识别与视场检索、天文文献调研与归档、基于个人 PDF/Markdown 资料的带引文问答、可审阅脚本的隔离科研绘图，以及基于 **REBOUND** / **PeTar** 的小规模 N 体数值实验；所有外部查询与计算均保留完整条件、坐标系、单位、来源链接与运行追踪，并支持单轮数据打包与项目级归档备份。
+使用模型提出问题或生成分析方案，用数据结果核对来源、坐标、单位和筛选条件。项目可保存会话、分析结果与快照，也可导出数据和研究产物。
 
----
+[打开线上工作台](https://www.siderfolio.com/login) · [本地快速开始](#快速开始) · [系统架构](#系统架构)
 
-## 2.5 版本亮点
+## 界面一览
 
-当前稳定版：[v2.5.1](https://github.com/lct808846/siderfolio/releases/tag/v2.5.1) · [更新说明](docs/releases/v2.5.1.md)
-
-- **天文数据库**：在星表工作台按天区或观测条件筛选数据，支持跨表筛选、位置交叉匹配、交互式二维／三维绘图与导出。独立 FITS 图像库支持足迹、缩略图、裁切和原始文件下载。
-- **科研项目与文献**：按项目整理会话、数据表与分析结果；文献可手动录入，也可按 DOI 或 ADS bibcode 导入。
-- **论文工作台**：从内置模板或 ZIP 创建 LaTeX 论文，管理源文件、版本、批注与协作成员，在独立编译容器中生成 PDF 并查看诊断。
-- **账号与数据**：公开首页和工作台支持中英文；邀请注册经邮箱验证和管理员审核，已有账号仍可按原方式登录。个人数据可在设置中下载。
-- **2.5.1 补丁**：修复滚动时模型选择、会话和项目菜单偶发失去交互的问题。
-
----
-
-## 2.5 界面截图
-
-首页来自公开站点；工作台截图来自 2.5.1 本地演示环境。图中的账户、项目和查询结果均为演示内容，**不是实际观测数据**。
+首页截图来自公开站点；工作台截图使用演示项目和合成数据，不代表真实观测结果。
 
 ### 公开首页
 
-了解平台、查看课程案例，或进入科研工作台。
+从平台概览进入课程案例，或登录科研工作台。
 
-![Siderfolio 2.5 公开首页：平台介绍与课程案例入口](docs/assets/screenshots/v2.5/home.jpg)
+![Siderfolio 公开首页：平台介绍与课程案例入口](docs/assets/screenshots/v2.5/home.jpg)
 
 ### 查询工作台
 
-从示例卡片填入问题，切换科研项目、星表查询与论文协作入口。
+用示例问题开始星表、天体或文献检索，在个人空间或科研项目中组织会话。
 
-![Siderfolio 2.5 查询工作台：示例问题、项目栏和科研工具入口](docs/assets/screenshots/v2.5/workbench.jpg)
-
-<details>
-<summary>查看更多：Gaia 结果、N 体实验与 LaTeX 论文协作</summary>
+![Siderfolio 查询工作台：科研示例与项目导航](docs/assets/screenshots/v2.5/workbench.jpg)
 
 ### Gaia DR3 查询结果
 
-结果面板集中显示坐标、检索半径、样本统计、数据表与导出入口。
+结果面板列出检索坐标、半径、样本统计和数据表，便于核对并导出结果。
 
-![Gaia DR3 演示结果面板：检索条件、样本统计与数据表](docs/assets/screenshots/v2.5/gaia-results.jpg)
+![Gaia DR3 演示结果：检索条件、样本统计与数据表](docs/assets/screenshots/v2.5/gaia-results.jpg)
 
 ### N 体数值实验
 
-首页的层级三体案例会预填质量、位置、速度和采样参数。核对后再提交任务；截图显示的是参数确认阶段。
+层级三体案例会预填质量、位置、速度和采样参数。核对参数后再提交计算。
 
-![N 体参数确认界面：层级三体案例与 PeTar 模拟引擎](docs/assets/screenshots/v2.5/nbody.jpg)
+![N 体参数确认界面：层级三体案例与 PeTar 引擎](docs/assets/screenshots/v2.5/nbody.jpg)
 
 ### LaTeX 论文协作
 
-从 A&A 或中文 XeLaTeX 模板开始，也可导入已有 LaTeX 项目 ZIP。
+从 A&A 或中文 XeLaTeX 模板起稿，也可导入已有 LaTeX 项目 ZIP。
 
-![LaTeX 论文协作首页：A&A、中文 XeLaTeX 模板和 ZIP 导入](docs/assets/screenshots/v2.5/papers.jpg)
-
-</details>
+![LaTeX 论文协作首页：A&A、中文 XeLaTeX 模板与 ZIP 导入](docs/assets/screenshots/v2.5/papers.jpg)
 
 ---
 
@@ -96,56 +79,9 @@
 
 ## 系统架构
 
-Siderfolio 采用**前后端分离 + 单 Agent 服务端编排 + PostgreSQL 双层多租户隔离 + 无网隔离计算沙箱**架构：
+浏览器经同源入口访问 FastAPI。后端统一处理身份验证、科研会话、Agent 工具调用和证据检索，再按需访问数据存储、模型与外部天文服务，或提交任务到独立执行环境。
 
-```mermaid
-flowchart TB
-    User["浏览器（桌面端 / 移动端）"] --> Ingress["Caddy HTTPS / 前端静态与同源代理（Node.js）"]
-
-    subgraph App["FastAPI 后端应用（单 Agent 编排层）"]
-        Auth["身份认证 · 会话 · 配额 · 审计"]
-        Conv["会话服务 · 上下文预算管理 · RunTrace"]
-        Agent["单 Agent 引擎 · SKILL.md 技能路由 · 统一工具目录"]
-        MemRag["长期记忆服务 · 个人文献库 · 项目 RAG 混合检索"]
-        Attach["离线附件解析与图片安全净化"]
-    end
-
-    Ingress --> Auth
-    Auth --> Conv
-    Conv --> Agent
-    Conv --> MemRag
-    Conv --> Attach
-
-    subgraph Data["数据与向量存储（PostgreSQL 16 + pgvector + pg_trgm）"]
-        PublicSchema["控制面 public.*（账号 / 会话 / 配额 / 审计 / MCP 审批）"]
-        TenantSchema["租户私有 schema aa_<hex>（会话 / 项目 / 文献 / RAG / 记忆 / 快照）"]
-    end
-
-    Auth --> PublicSchema
-    Conv --> TenantSchema
-    MemRag --> TenantSchema
-
-    subgraph Ext["外部模型与科研服务"]
-        LLM["多模型适配（OpenAI / DeepSeek / Anthropic / Gemini）"]
-        Astro["SIMBAD · NASA ADS · ESA Gaia DR3 TAP · CDS VizieR TAP"]
-        MCP["本地 stdio Astronomy MCP / 受控外部 Streamable HTTP MCP"]
-    end
-
-    Agent --> LLM
-    Agent --> Astro
-    Agent --> MCP
-
-    subgraph Sandbox["隔离执行与本地推理环境"]
-        PlotExec["独立绘图执行器 → 无网只读 Python / Gnuplot 容器"]
-        Compute["后台计算 Worker → REBOUND / PeTar 隔离容器"]
-        LocalAI["本地轻量模型（Ollama 会话命名 / 本地多语言 MiniLM 嵌入）"]
-    end
-
-    Agent --> PlotExec
-    Agent --> Compute
-    MemRag --> LocalAI
-    Conv --> LocalAI
-```
+![Siderfolio 系统架构：浏览器、同源接入、FastAPI，以及数据检索、外部服务和隔离执行](docs/assets/siderfolio-architecture.svg)
 
 ### 核心架构边界
 
