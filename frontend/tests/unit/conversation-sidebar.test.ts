@@ -28,10 +28,20 @@ it('shows the archive confirmation in the top toast, not inline in the sidebar',
     ...store.conversations[0]!, archived_at: '2026-01-01T00:00:00Z',
   })
   const wrapper = shallowMount(ConversationSidebar, {
+    attachTo: document.body,
     global: { plugins: [router, pinia], stubs: { teleport: true } },
   })
   Object.defineProperty(wrapper.get('dialog').element, 'close', { value: vi.fn() })
+  const results = document.createElement('section')
+  document.body.append(results)
   try {
+    await wrapper.get('.conversation-more').trigger('click')
+    results.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(wrapper.find('[role="menu"]').exists()).toBe(true)
+    wrapper.get('.history-scroll').element.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
     await wrapper.get('.conversation-more').trigger('click')
     const menu = wrapper.get('[role="menu"]')
     expect(menu.text()).not.toMatch(/移入科研项目|Move to Project/)
@@ -46,6 +56,7 @@ it('shows the archive confirmation in the top toast, not inline in the sidebar',
     expect(wrapper.find('.sidebar-feedback').exists()).toBe(false)
   } finally {
     wrapper.unmount()
+    results.remove()
     vi.unstubAllGlobals()
   }
 })

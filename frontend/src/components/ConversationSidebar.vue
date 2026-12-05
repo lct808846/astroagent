@@ -119,12 +119,12 @@ const locked = computed(() => busy.value || store.creating)
 function closeMenu(focus = true) {
   const trigger = menuTrigger
   menuId.value = ''
-  if (focus && trigger?.isConnected) trigger.focus()
+  if (focus && trigger?.isConnected) trigger.focus({ preventScroll: true })
 }
 function closeProjectMenu(focus = true) {
   const trigger = projectMenuTrigger
   projectMenuId.value = ''
-  if (focus && trigger?.isConnected) trigger.focus()
+  if (focus && trigger?.isConnected) trigger.focus({ preventScroll: true })
 }
 async function openMenu(event: MouseEvent, id: string) {
   closeProjectMenu(false)
@@ -134,7 +134,7 @@ async function openMenu(event: MouseEvent, id: string) {
   const rect = menuTrigger.getBoundingClientRect()
   menuPosition.value = { left: `${Math.max(8, Math.min(rect.right - 210, window.innerWidth - 218))}px`, top: `${Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 300))}px` }
   await nextTick()
-  menu.value?.querySelector<HTMLElement>('button:not(:disabled), a')?.focus()
+  menu.value?.querySelector<HTMLElement>('button:not(:disabled), a')?.focus({ preventScroll: true })
 }
 async function openProjectMenu(event: MouseEvent, id: string) {
   closeMenu(false)
@@ -144,7 +144,7 @@ async function openProjectMenu(event: MouseEvent, id: string) {
   const rect = projectMenuTrigger.getBoundingClientRect()
   projectMenuPosition.value = { left: `${Math.max(8, Math.min(rect.right - 216, window.innerWidth - 224))}px`, top: `${Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 400))}px` }
   await nextTick()
-  projectMenu.value?.querySelector<HTMLElement>('button:not(:disabled), a')?.focus()
+  projectMenu.value?.querySelector<HTMLElement>('button:not(:disabled), a')?.focus({ preventScroll: true })
 }
 function menuKey(event: KeyboardEvent) {
   if (event.key === 'Escape') { event.preventDefault(); closeMenu(); return }
@@ -153,7 +153,7 @@ function menuKey(event: KeyboardEvent) {
   if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
     event.preventDefault()
     const position = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-    items[position]?.focus()
+    items[position]?.focus({ preventScroll: true })
   }
 }
 function projectMenuKey(event: KeyboardEvent) {
@@ -163,7 +163,7 @@ function projectMenuKey(event: KeyboardEvent) {
   if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
     event.preventDefault()
     const position = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-    items[position]?.focus()
+    items[position]?.focus({ preventScroll: true })
   }
 }
 function outside(event: PointerEvent) {
@@ -173,7 +173,12 @@ function outside(event: PointerEvent) {
 }
 function dismissMenu(event: Event) {
   if (!menuId.value && !projectMenuId.value) return
-  if (event.target instanceof Node && (menu.value?.contains(event.target) || projectMenu.value?.contains(event.target))) return
+  if (event.target instanceof Node) {
+    if (menu.value?.contains(event.target) || projectMenu.value?.contains(event.target)) return
+    const trigger = menuId.value ? menuTrigger : projectMenuTrigger
+    // A result or chat pane can finish scrolling without moving this fixed menu’s anchor.
+    if (event.type === 'scroll' && trigger && !event.target.contains(trigger)) return
+  }
   closeMenu(false)
   closeProjectMenu(false)
 }
