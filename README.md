@@ -1,6 +1,7 @@
 <div align="center">
   <img src="frontend/public/siderfolio-logo.png" alt="Siderfolio Logo" width="88" height="88" />
   <h1>Siderfolio</h1>
+  <p><strong>简体中文</strong> · <a href="README.en.md" lang="en">English</a></p>
   <p><strong>面向天文学研究者与高校课程实验的 AI 辅助科研工作台</strong></p>
   <p>
     依托单位：<strong>大理大学天文与信息研究院</strong>（<a href="https://www.dali.edu.cn/twy/">Institute of Astronomy and Information, Dali University</a>）
