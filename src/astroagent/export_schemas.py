@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, create_model, mode
 
 from astroagent.analysis import analyze_sources
 from astroagent.gaia import GAIA_UNITS, build_adql
-from astroagent.schemas import ChatResponse, GaiaQuery, LiteratureQuery, ObjectQuery
+from astroagent.schemas import ChatResponse, GaiaQuery, LiteratureQuery, ObjectQuery, PaperData
 from astroagent.skill_schemas import SkillResolution
 from astroagent.table_schemas import VizierQuery
 
@@ -26,22 +26,26 @@ def _strict_type(annotation):
                 field = deepcopy(original)
                 # Older snapshot manifests omit fields added in later versions.
                 is_compat_optional = (
-                    annotation is ChatResponse
-                    and name
-                    in (
-                        "nbody_proposals",
-                        "plot_proposals",
-                        "table_analysis_proposals",
-                        "catalog_actions",
-                        "paper_actions",
-                        "literature_receipts",
-                        "vizier_results",
-                        "skill_resolution",
-                        "external_mcp_proposals",
-                        "external_mcp_results",
-                        "memory_receipts",
+                    (
+                        annotation is ChatResponse
+                        and name
+                        in (
+                            "nbody_proposals",
+                            "plot_proposals",
+                            "table_analysis_proposals",
+                            "catalog_actions",
+                            "paper_actions",
+                            "literature_receipts",
+                            "vizier_results",
+                            "skill_resolution",
+                            "external_mcp_proposals",
+                            "external_mcp_results",
+                            "memory_receipts",
+                        )
                     )
-                ) or (annotation is SkillResolution and name in ("skill_ids", "skill_titles"))
+                    or (annotation is SkillResolution and name in ("skill_ids", "skill_titles"))
+                    or (annotation is PaperData and name == "arxiv_id")
+                )
                 if not is_compat_optional:
                     field.default = ...
                     field.default_factory = None

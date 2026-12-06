@@ -123,7 +123,7 @@ test('MCP switch shows the saved transport and rolls back a rejected change', as
   expect(writes).toBe(3)
 })
 
-test('ordinary user settings expose only account controls and no admin link', async ({ page }) => {
+test('ordinary users can configure personal models without shared or admin access', async ({ page }) => {
   let privilegedReads = 0
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url()).pathname
@@ -131,12 +131,14 @@ test('ordinary user settings expose only account controls and no admin link', as
     if (url.endsWith('/auth/session')) return json({ user: { id: 'synthetic-user', email: 'observer@example.org', admin: false, totp_enabled: false, mfa_verified: false }, csrf_token: 'synthetic-csrf' })
     if (url.endsWith('/auth/sessions')) return json([])
     if (url.endsWith('/setup/status') || url.includes('/admin/')) privilegedReads++
+    if (url === '/api/v1/models') return json({ configured: false, default_model: '', models: [] })
+    if (url === '/api/v1/model-providers') return json({ revision: 0, providers: [], default_model: '' })
     return route.continue()
   })
   await page.goto('/settings?section=models')
-  await expect(page.getByRole('heading', { name: '账户安全与登录', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '＋ 添加模型服务商', exact: true })).toBeEnabled()
+  await expect(page.getByRole('tablist', { name: '切换模型配置范围', exact: true })).toHaveCount(0)
   await expect(page.getByRole('link', { name: /管理员控制台/ })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '＋ 添加模型服务商', exact: true })).toHaveCount(0)
   expect(privilegedReads).toBe(0)
 })
 

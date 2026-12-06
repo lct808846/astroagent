@@ -10,6 +10,7 @@ from astroagent.agent import (
     create_model,
 )
 from astroagent.config import Settings
+from astroagent.tool_catalog import builtin_tool_entries
 
 
 def test_dotenv_loads_without_overriding_environment(tmp_path, monkeypatch):
@@ -42,9 +43,16 @@ def test_model_has_timeout_no_retries_and_registered_tool(monkeypatch):
     assert captured["timeout"] == 9
     assert captured["max_retries"] == 0
     assert captured["extra_body"] == {"thinking": {"type": "disabled"}}
+    literature_tools = {
+        entry.tool_id: entry.to_model_tool_definition()
+        for entry in builtin_tool_entries()
+        if entry.tool_id in {"explore_ads_citations", "search_personal_literature"}
+    }
     assert captured["tools"] == [
         SIMBAD_TOOL,
         ADS_TOOL,
+        literature_tools["explore_ads_citations"],
+        literature_tools["search_personal_literature"],
         GAIA_TOOL,
         VIZIER_TOOL,
         LIST_TABLES_TOOL,
