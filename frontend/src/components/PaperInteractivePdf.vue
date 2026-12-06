@@ -194,7 +194,7 @@ function setFitPage() {
   fitMode.value = 'Fit'
 }
 
-function scrollPreviewTo(scroller: HTMLElement, top: number, behavior: ScrollBehavior) {
+function scrollPreviewTo(scroller: HTMLElement, top: number, behavior: 'auto' | 'smooth') {
   if (pageUpdateFrame) cancelAnimationFrame(pageUpdateFrame)
   pageUpdateFrame = 0
   const target = Math.max(0, Math.min(top, scroller.scrollHeight - scroller.clientHeight))
