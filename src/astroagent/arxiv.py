@@ -96,6 +96,7 @@ def validate_trusted_scientific_host(
         )
     return resolved
 
+
 ARXIV_API_HOST = "export.arxiv.org"
 ARXIV_PDF_HOST = "arxiv.org"
 ARXIV_ALLOWED_HOSTS = frozenset({ARXIV_API_HOST, ARXIV_PDF_HOST})
@@ -142,7 +143,9 @@ def _wait_arxiv_throttle() -> None:
         _LAST_REQUEST_MONO = time.monotonic()
 
 
-def _read_bounded_stream(response: requests.Response, max_bytes: int, err_code: str, err_msg: str) -> bytes:
+def _read_bounded_stream(
+    response: requests.Response, max_bytes: int, err_code: str, err_msg: str
+) -> bytes:
     buf = bytearray()
     for chunk in response.iter_content(chunk_size=65536):
         if not chunk:
@@ -278,7 +281,10 @@ def search_arxiv_atom(
         try:
             if resp.status_code == 429:
                 raise ServiceError(
-                    429, "arxiv_rate_limited", "arXiv API 请求频率受限，请稍后重试。", retryable=True
+                    429,
+                    "arxiv_rate_limited",
+                    "arXiv API 请求频率受限，请稍后重试。",
+                    retryable=True,
                 )
             if 300 <= resp.status_code < 400:
                 raise ServiceError(
@@ -403,7 +409,8 @@ def fetch_arxiv_oa_pdf(
                     raise ServiceError(
                         415,
                         "arxiv_non_pdf_response",
-                        "arXiv 返回的内容不是有效 PDF（可能触发限流提示页或尚无 PDF 版本），请稍后重试或改为本地上传。",
+                        "arXiv 返回的内容不是有效 PDF（可能触发限流提示页或尚无 PDF 版本），"
+                        "请稍后重试或改为本地上传。",
                         retryable=True,
                     )
                 return content, safe_name

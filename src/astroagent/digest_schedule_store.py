@@ -31,9 +31,7 @@ DIGEST_SCHEDULE_DDL = (
 
 
 def digest_schedule_table_ready(db) -> bool:
-    row = db.execute(
-        "SELECT to_regclass('public.digest_schedule_index') AS relation"
-    ).fetchone()
+    row = db.execute("SELECT to_regclass('public.digest_schedule_index') AS relation").fetchone()
     return bool(row and row["relation"])
 
 
@@ -57,7 +55,9 @@ def compute_next_run_at(
     hour = max(0, min(23, int(schedule_hour_utc)))
     candidate = now.replace(hour=hour, minute=0, second=0, microsecond=0)
     if cadence == "weekly":
-        target_weekday = 0 if schedule_weekday_utc is None else max(0, min(6, int(schedule_weekday_utc)))
+        target_weekday = (
+            0 if schedule_weekday_utc is None else max(0, min(6, int(schedule_weekday_utc)))
+        )
         days_ahead = (target_weekday - candidate.weekday()) % 7
         candidate = candidate + timedelta(days=days_ahead)
         if candidate <= now:
@@ -196,7 +196,8 @@ def finish_schedule_failure(
         if not digest_schedule_table_ready(db):
             return 1, False, datetime.now(UTC) + timedelta(minutes=15)
         row = db.execute(
-            "SELECT consecutive_failures FROM public.digest_schedule_index WHERE subscription_id = %s FOR UPDATE",
+            "SELECT consecutive_failures FROM public.digest_schedule_index "
+            "WHERE subscription_id = %s FOR UPDATE",
             (subscription_id,),
         ).fetchone()
         failures = (int(row["consecutive_failures"]) if row else 0) + 1

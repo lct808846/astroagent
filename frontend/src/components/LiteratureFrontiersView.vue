@@ -313,7 +313,7 @@ async function saveEntry(entry: LiteratureDigestEntryItem) {
     if (savedId && activeRunDetail.value) {
       activeRunDetail.value = {
         ...activeRunDetail.value,
-        entries: activeRunDetail.value.entries.map(e =>
+        entries: (activeRunDetail.value.entries ?? []).map(e =>
           e.id === entry.id ? { ...e, saved_item_id: savedId, dismissed: false } : e,
         ),
       }
@@ -333,7 +333,7 @@ async function dismissEntry(entry: LiteratureDigestEntryItem) {
     if (activeRunDetail.value) {
       activeRunDetail.value = {
         ...activeRunDetail.value,
-        entries: activeRunDetail.value.entries.map(e => (e.id === entry.id ? updated : e)),
+        entries: (activeRunDetail.value.entries ?? []).map(e => (e.id === entry.id ? updated : e)),
       }
     }
   } catch (err) {
@@ -387,7 +387,7 @@ onMounted(() => {
           <strong class="frontiers-sub-name">{{ sub.name }}</strong>
           <p class="frontiers-sub-query">
             <template v-if="sub.source_type === 'arxiv'">
-              {{ sub.arxiv_categories.join(', ') }}<template v-if="sub.keywords"> · {{ sub.keywords }}</template>
+              {{ (sub.arxiv_categories ?? []).join(', ') }}<template v-if="sub.keywords"> · {{ sub.keywords }}</template>
             </template>
             <template v-else>{{ sub.ads_query }}</template>
           </p>
@@ -482,7 +482,7 @@ onMounted(() => {
               <p class="frontiers-ai-guide-text">{{ activeRunDetail.run.summary_markdown.replace(/^\*\*[^*]+\*\*\s*/, '') }}</p>
             </div>
 
-            <div v-if="!activeRunDetail.entries.length" class="ui-empty-inline">
+            <div v-if="!activeRunDetail.entries?.length" class="ui-empty-inline">
               <p>
                 {{
                   activeRunDetail.run.error_message ||
@@ -502,11 +502,11 @@ onMounted(() => {
                   <span v-if="e.year" class="ui-pill ui-pill-ads">{{ e.year }}</span>
                   <span v-if="e.arxiv_id" class="ui-pill ui-pill-mono">arXiv:{{ e.arxiv_id }}</span>
                   <span v-if="e.bibcode" class="ui-pill ui-pill-mono">{{ e.bibcode }}</span>
-                  <span v-for="cat in e.categories.slice(0, 3)" :key="cat" class="ui-pill ui-pill-neutral">{{ cat }}</span>
+                  <span v-for="cat in (e.categories ?? []).slice(0, 3)" :key="cat" class="ui-pill ui-pill-neutral">{{ cat }}</span>
                 </div>
                 <a
                   v-if="safeLink(e.url)"
-                  :href="safeLink(e.url)"
+                  :href="safeLink(e.url) ?? undefined"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="frontiers-entry-title"
@@ -515,7 +515,7 @@ onMounted(() => {
                 </a>
                 <strong v-else class="frontiers-entry-title">{{ e.title }}</strong>
                 <p class="frontiers-entry-authors">
-                  {{ e.authors.slice(0, 5).join(', ') }}{{ e.authors.length > 5 ? ' et al.' : '' }}
+                  {{ (e.authors ?? []).slice(0, 5).join(', ') }}{{ (e.authors?.length ?? 0) > 5 ? ' et al.' : '' }}
                 </p>
                 <p v-if="e.ai_guide_note" class="frontiers-entry-ai-note">
                   <strong>{{ bi('模型导读：', 'AI guide: ') }}</strong>{{ e.ai_guide_note }}

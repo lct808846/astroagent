@@ -651,7 +651,8 @@ def parse_bibtex(raw: str | bytes) -> tuple[list[ParsedBibRecord], list[str]]:
             raise ServiceError(
                 422,
                 "literature_batch_too_many",
-                f"单次批量导入最多支持 {MAX_LITERATURE_BATCH_IMPORT} 条记录，请拆分文件后分批导入。",
+                f"单次批量导入最多支持 {MAX_LITERATURE_BATCH_IMPORT} 条记录，"
+                "请拆分文件后分批导入。",
             )
 
         warnings: list[str] = []
@@ -699,7 +700,9 @@ def parse_bibtex(raw: str | bytes) -> tuple[list[ParsedBibRecord], list[str]]:
         raw_kw = fields.get("keywords", "")
         parsed_tags: list[str] = []
         if raw_kw:
-            raw_list = [k.strip() for k in re.split(r"[;,]", decode_latex_text(raw_kw)) if k.strip()]
+            raw_list = [
+                k.strip() for k in re.split(r"[;,]", decode_latex_text(raw_kw)) if k.strip()
+            ]
             try:
                 parsed_tags = normalize_tags(raw_list[:10])
             except ValueError:
@@ -707,7 +710,9 @@ def parse_bibtex(raw: str | bytes) -> tuple[list[ParsedBibRecord], list[str]]:
 
         if not title and not bibcode and not dois:
             warnings.append("该条目缺少标题、Bibcode 与 DOI，已跳过。")
-            global_warnings.append(f"跳过第 {len(records) + 1} 条不完整 BibTeX 条目（缺少标题与标识）。")
+            global_warnings.append(
+                f"跳过第 {len(records) + 1} 条不完整 BibTeX 条目（缺少标题与标识）。"
+            )
             continue
         if not title:
             warnings.append("条目缺少标题，建议启用 ADS 核验补全。")
@@ -800,7 +805,12 @@ def parse_ris(raw: str | bytes) -> tuple[list[ParsedBibRecord], list[str]]:
                 if cleaned and cleaned not in authors:
                     authors.append(cleaned[:120])
         year = next(
-            (_extract_year(v) for tag in ("PY", "Y1", "DA") for v in block.get(tag, []) if _extract_year(v)),
+            (
+                _extract_year(v)
+                for tag in ("PY", "Y1", "DA")
+                for v in block.get(tag, [])
+                if _extract_year(v)
+            ),
             None,
         )
         publication = next(
@@ -872,9 +882,7 @@ def parse_batch_literature(
     raw: str | bytes, fmt: Literal["auto", "bibtex", "ris"] = "auto"
 ) -> tuple[Literal["bibtex", "ris"], list[ParsedBibRecord], list[str]]:
     text = _validate_raw_text(raw)
-    detected: Literal["bibtex", "ris"] = (
-        detect_import_format(text) if fmt == "auto" else fmt
-    )
+    detected: Literal["bibtex", "ris"] = detect_import_format(text) if fmt == "auto" else fmt
     if detected == "ris":
         records, warnings = parse_ris(text)
     else:
@@ -975,9 +983,7 @@ def export_bibtex(
         key = citekeys[item.id]
         lines = [f"@ARTICLE{{{key},"]
         if item.authors:
-            safe_authors = " and ".join(
-                f"{{{_sanitize_bibtex_value(a)}}}" for a in item.authors
-            )
+            safe_authors = " and ".join(f"{{{_sanitize_bibtex_value(a)}}}" for a in item.authors)
             lines.append(f"  author = {{{safe_authors}}},")
         if item.title:
             lines.append(f"  title = {{{{{_sanitize_bibtex_value(item.title)}}}}},")
@@ -1006,9 +1012,7 @@ def export_bibtex(
                 f"  adsurl = {{https://ui.adsabs.harvard.edu/abs/{_sanitize_bibtex_value(item.bibcode)}}},"
             )
         if item.tags:
-            lines.append(
-                f"  keywords = {{{_sanitize_bibtex_value(', '.join(item.tags))}}},"
-            )
+            lines.append(f"  keywords = {{{_sanitize_bibtex_value(', '.join(item.tags))}}},")
         if include_abstract and item.abstract:
             lines.append(f"  abstract = {{{_sanitize_bibtex_value(item.abstract)}}},")
         # Remove trailing comma on final field line
@@ -1062,7 +1066,9 @@ _PDF_ARXIV_RE = re.compile(
     r"arXiv\s*:\s*(\d{4}\.\d{4,5}(?:v\d+)?|[a-z\-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)",
     re.IGNORECASE,
 )
-_PDF_FILENAME_ARXIV_RE = re.compile(r"(?:^|[_\-\s/])(\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?$", re.IGNORECASE)
+_PDF_FILENAME_ARXIV_RE = re.compile(
+    r"(?:^|[_\-\s/])(\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?$", re.IGNORECASE
+)
 _PDF_ADS_BIB_RE = re.compile(
     r"(?:ui\.adsabs\.harvard\.edu/abs/|bibcode\s*[:=]\s*)((?:18|19|20)\d{2}[A-Za-z&.\+]{5}[0-9A-Za-z.]{9}[A-Za-z])",
     re.IGNORECASE,
@@ -1081,15 +1087,47 @@ _PDF_GENERIC_TITLES = {
     "tex",
 }
 _PDF_JOURNAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"Astronomy\s*(?:&|and)\s*Astrophysics", re.IGNORECASE), "Astronomy & Astrophysics"),
-    (re.compile(r"The\s+Astrophysical\s+Journal\s+Letters|ApJL", re.IGNORECASE), "The Astrophysical Journal Letters"),
-    (re.compile(r"The\s+Astrophysical\s+Journal\s+Supplement|ApJS", re.IGNORECASE), "The Astrophysical Journal Supplement Series"),
-    (re.compile(r"The\s+Astrophysical\s+Journal|\bApJ\b", re.IGNORECASE), "The Astrophysical Journal"),
+    (
+        re.compile(r"Astronomy\s*(?:&|and)\s*Astrophysics", re.IGNORECASE),
+        "Astronomy & Astrophysics",
+    ),
+    (
+        re.compile(r"The\s+Astrophysical\s+Journal\s+Letters|ApJL", re.IGNORECASE),
+        "The Astrophysical Journal Letters",
+    ),
+    (
+        re.compile(r"The\s+Astrophysical\s+Journal\s+Supplement|ApJS", re.IGNORECASE),
+        "The Astrophysical Journal Supplement Series",
+    ),
+    (
+        re.compile(r"The\s+Astrophysical\s+Journal|\bApJ\b", re.IGNORECASE),
+        "The Astrophysical Journal",
+    ),
     (re.compile(r"The\s+Astronomical\s+Journal", re.IGNORECASE), "The Astronomical Journal"),
-    (re.compile(r"Monthly\s+Notices\s+of\s+the\s+Royal\s+Astronomical\s+Society|\bMNRAS\b", re.IGNORECASE), "Monthly Notices of the Royal Astronomical Society"),
-    (re.compile(r"Research\s+in\s+Astronomy\s+and\s+Astrophysics|\bRAA\b", re.IGNORECASE), "Research in Astronomy and Astrophysics"),
-    (re.compile(r"Publications\s+of\s+the\s+Astronomical\s+Society\s+of\s+the\s+Pacific|\bPASP\b", re.IGNORECASE), "Publications of the Astronomical Society of the Pacific"),
-    (re.compile(r"Publications\s+of\s+the\s+Astronomical\s+Society\s+of\s+Japan|\bPASJ\b", re.IGNORECASE), "Publications of the Astronomical Society of Japan"),
+    (
+        re.compile(
+            r"Monthly\s+Notices\s+of\s+the\s+Royal\s+Astronomical\s+Society|\bMNRAS\b",
+            re.IGNORECASE,
+        ),
+        "Monthly Notices of the Royal Astronomical Society",
+    ),
+    (
+        re.compile(r"Research\s+in\s+Astronomy\s+and\s+Astrophysics|\bRAA\b", re.IGNORECASE),
+        "Research in Astronomy and Astrophysics",
+    ),
+    (
+        re.compile(
+            r"Publications\s+of\s+the\s+Astronomical\s+Society\s+of\s+the\s+Pacific|\bPASP\b",
+            re.IGNORECASE,
+        ),
+        "Publications of the Astronomical Society of the Pacific",
+    ),
+    (
+        re.compile(
+            r"Publications\s+of\s+the\s+Astronomical\s+Society\s+of\s+Japan|\bPASJ\b", re.IGNORECASE
+        ),
+        "Publications of the Astronomical Society of Japan",
+    ),
     (re.compile(r"\bNature\s+Astronomy\b", re.IGNORECASE), "Nature Astronomy"),
     (re.compile(r"\bScience\b", re.IGNORECASE), "Science"),
     (re.compile(r"\bNature\b", re.IGNORECASE), "Nature"),
@@ -1156,7 +1194,9 @@ def _split_pdf_authors(raw: str | None) -> list[str]:
     out: list[str] = []
     for p in parts:
         item = _clean_pdf_line(re.sub(r"[\*\d†‡§]+$", "", p).strip(" ,;"))
-        if 2 <= len(item) <= 100 and not re.search(r"@|university|institute|observatory|department", item, re.I):
+        if 2 <= len(item) <= 100 and not re.search(
+            r"@|university|institute|observatory|department", item, re.I
+        ):
             if item not in out:
                 out.append(item)
     return out[:40]
@@ -1211,7 +1251,7 @@ def _extract_first_page_title_and_authors(page1_text: str) -> tuple[str | None, 
             continue
         if re.match(r"^(?:abstract|key\s*words|1[\.\s]+introduction)\b", low):
             break
-        # Stop title accumulation once we hit an affiliation or likely author list after >= 1 title line
+        # Stop at an affiliation or likely author list after at least one title line.
         if title_lines and (
             re.search(r"@|university|institute|observatory|department", low)
             or ("," in ln and len(ln) < 120 and sum(1 for c in ln if c == ",") >= 2)
@@ -1250,6 +1290,7 @@ def extract_pdf_paper_hints(raw_bytes: bytes, filename: str = "") -> ExtractedPd
         raise ServiceError(422, "pdf_invalid_format", "仅支持标准 PDF 文献文件。")
 
     import io
+
     from pypdf import PdfReader
 
     try:

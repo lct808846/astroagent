@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from astroagent import __version__
 from astroagent.ads import AdsService
 from astroagent.gaia import GaiaService
+from astroagent.literature_schemas import ExploreAdsCitationsQuery
 from astroagent.mcp_contract import (
     DEFAULT_MCP_CALL_TIMEOUT_SECONDS,
     DEFAULT_MCP_MAX_MESSAGE_BYTES,
@@ -41,7 +42,6 @@ from astroagent.mcp_contract import (
     emit_mcp_log,
     sanitize_correlation_id,
 )
-from astroagent.literature_schemas import ExploreAdsCitationsQuery
 from astroagent.mcp_stdio import bounded_stdio_server
 from astroagent.schemas import ErrorInfo, GaiaQuery, LiteratureQuery, ObjectQuery
 from astroagent.simbad import SimbadService

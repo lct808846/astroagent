@@ -92,7 +92,7 @@ async function open(itemIds: string[], label = '') {
   }
   loadingPapers.value = true
   try {
-    const res = await papersApi.list('all')
+    const res = await papersApi.list({ scope: 'all' })
     papers.value = res.papers || []
     const first = editablePapers.value[0]
     selectedPaperId.value = first ? first.id : ''

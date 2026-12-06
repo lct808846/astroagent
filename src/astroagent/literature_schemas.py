@@ -12,9 +12,7 @@ from astroagent.source_schemas import Source
 
 DOI_PATTERN = re.compile(r"^10\.\d{4,9}/[^\s\"<>\\]+$")
 BIBCODE_PATTERN = re.compile(r"^[A-Za-z0-9.&+_-]{4,40}$")
-ARXIV_ID_PATTERN = re.compile(
-    r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?$"
-)
+ARXIV_ID_PATTERN = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?$")
 _ADS_ABS_URL_RE = re.compile(
     r"^https?://(?:ui\.)?adsabs\.harvard\.edu/abs/([^/?#]+)", re.IGNORECASE
 )

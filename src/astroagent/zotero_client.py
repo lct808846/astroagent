@@ -33,10 +33,10 @@ ZOTERO_MAX_ITEMS_PER_SYNC = 200
 _ZOTERO_USER_ID_RE = re.compile(r"^\d{1,32}$")
 _ZOTERO_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{4,32}$")
 _YEAR_RE = re.compile(r"\b(1[5-9]\d{2}|20\d{2}|21\d{2})\b")
-_ADS_ABS_RE = re.compile(
-    r"https?://(?:ui\.)?adsabs\.harvard\.edu/abs/([^/?#\s]+)", re.IGNORECASE
+_ADS_ABS_RE = re.compile(r"https?://(?:ui\.)?adsabs\.harvard\.edu/abs/([^/?#\s]+)", re.IGNORECASE)
+_BIBCODE_LINE_RE = re.compile(
+    r"(?im)^\s*(?:bibcode|ads\s*bibcode)\s*:\s*([A-Za-z0-9.&+_-]{10,40})\s*$"
 )
-_BIBCODE_LINE_RE = re.compile(r"(?im)^\s*(?:bibcode|ads\s*bibcode)\s*:\s*([A-Za-z0-9.&+_-]{10,40})\s*$")
 _ARXIV_LINE_RE = re.compile(
     r"(?:arxiv[:\s/]+)(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)",
     re.IGNORECASE,
@@ -162,7 +162,10 @@ class ZoteroReadOnlyClient:
             ) from exc
         except requests.RequestException as exc:
             raise ServiceError(
-                502, "zotero_unreachable", "无法连接 Zotero 服务，请检查网络后重试。", retryable=True
+                502,
+                "zotero_unreachable",
+                "无法连接 Zotero 服务，请检查网络后重试。",
+                retryable=True,
             ) from exc
         except ValueError as exc:
             raise ServiceError(502, "zotero_invalid_json", "Zotero 返回了无效的数据格式。") from exc
@@ -171,10 +174,12 @@ class ZoteroReadOnlyClient:
                 session.close()
 
     def verify_key(self, expected_user_id: str, api_key: str) -> tuple[bool, str | None]:
-        """Verify Zotero API key via GET /keys/{key}. Returns (read_only_verified, write_warning)."""
+        """Verify the key via GET /keys/{key} and return its read-only status and warning."""
         if not _ZOTERO_USER_ID_RE.fullmatch(expected_user_id):
             raise ServiceError(422, "zotero_user_id_invalid", "Zotero User ID 必须为纯数字。")
-        payload, _ = self._get(f"/keys/{api_key.strip()}", api_key=api_key.strip(), count_quota=False)
+        payload, _ = self._get(
+            f"/keys/{api_key.strip()}", api_key=api_key.strip(), count_quota=False
+        )
         if not isinstance(payload, dict):
             raise ServiceError(502, "zotero_invalid_json", "Zotero 密钥校验返回格式无效。")
         key_uid = str(payload.get("userID") or "")
@@ -199,7 +204,8 @@ class ZoteroReadOnlyClient:
                     has_write = True
                     break
         write_warning = (
-            "检测到该 Zotero API Key 拥有写入权限，建议在 Zotero 官网收窄为仅只读密钥（本平台始终只读，绝不回写）。"
+            "检测到该 Zotero API Key 拥有写入权限，建议在 Zotero 官网收窄为仅只读密钥"
+            "（本平台始终只读，绝不回写）。"
             if has_write
             else None
         )

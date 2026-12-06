@@ -233,9 +233,7 @@ class ProviderRegistry:
         shared = value if value is not None else self.read()
         shared_options = self._options(shared["providers"], personal=False)
         personal_state = (
-            user_value
-            if user_value is not None
-            else (self.read_user(user_id) if user_id else None)
+            user_value if user_value is not None else (self.read_user(user_id) if user_id else None)
         )
         personal_options = (
             self._options(personal_state["providers"], personal=True)
@@ -446,9 +444,7 @@ class ProviderRegistry:
             shared["providers"], personal=False, pricing=pricing, aliases=aliases
         )
         personal_state = (
-            user_value
-            if user_value is not None
-            else (self.read_user(user_id) if user_id else None)
+            user_value if user_value is not None else (self.read_user(user_id) if user_id else None)
         )
         if personal_state is not None:
             self._index_provider_pricing(

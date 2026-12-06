@@ -591,10 +591,15 @@ async function confirmSave() {
     if (mode.value === 'identifier' || mode.value === 'manual') {
       if (!previewData.value?.candidate) return
       const cand = previewData.value.candidate
+      const source = cand.import_source
+      if (source !== 'manual_bibcode' && source !== 'manual_doi' && source !== 'manual_form') {
+        error.value = bi('请重新预览该文献。', 'Preview this paper again before importing.')
+        return
+      }
       const receipt = await literatureApi.confirmImport({
         client_request_id: crypto.randomUUID(),
         mode: previewData.value.mode,
-        import_source: cand.import_source,
+        import_source: source,
         import_identifier: previewData.value.normalized_identifier || cand.import_identifier || null,
         candidate: cand,
         tags: parsedTags.value,
@@ -791,7 +796,6 @@ defineExpose({ open, close })
 
       <div class="lit-import-body">
         <template v-if="step === 'input'">
-
           <!-- TAB 1: ADS / DOI -->
           <form v-if="mode === 'identifier'" class="lit-import-form" @submit.prevent="runPreview">
             <label class="lit-import-field">
@@ -1322,10 +1326,10 @@ defineExpose({ open, close })
             <label class="lit-checkbox-row">
               <input
                 type="checkbox"
-                :checked="batchPreview.entries.length > 0 && batchSelectedIndices.length === batchPreview.entries.length"
+                :checked="(batchPreview.entries?.length ?? 0) > 0 && batchSelectedIndices.length === (batchPreview.entries?.length ?? 0)"
                 @change="toggleAllBatchRows"
               />
-              <span>{{ bi(`已选 ${batchSelectedIndices.length} / ${batchPreview.entries.length}`, `${batchSelectedIndices.length} / ${batchPreview.entries.length} selected`) }}</span>
+              <span>{{ bi(`已选 ${batchSelectedIndices.length} / ${(batchPreview.entries?.length ?? 0)}`, `${batchSelectedIndices.length} / ${(batchPreview.entries?.length ?? 0)} selected`) }}</span>
             </label>
           </div>
 
@@ -1419,10 +1423,10 @@ defineExpose({ open, close })
               <label class="lit-checkbox-row">
                 <input
                   type="checkbox"
-                  :checked="zoteroSelectedKeys.length === zoteroPreview.entries.length"
+                  :checked="zoteroSelectedKeys.length === (zoteroPreview.entries?.length ?? 0)"
                   @change="toggleAllZoteroRows"
                 />
-                <span>{{ bi(`已选 ${zoteroSelectedKeys.length} / ${zoteroPreview.entries.length}`, `${zoteroSelectedKeys.length} / ${zoteroPreview.entries.length} selected`) }}</span>
+                <span>{{ bi(`已选 ${zoteroSelectedKeys.length} / ${(zoteroPreview.entries?.length ?? 0)}`, `${zoteroSelectedKeys.length} / ${(zoteroPreview.entries?.length ?? 0)} selected`) }}</span>
               </label>
             </div>
             <ul class="lit-batch-list">

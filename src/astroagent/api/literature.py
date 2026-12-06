@@ -111,7 +111,9 @@ async def _push_items_to_paper(
     )
     detail = await run_in_threadpool(paper_store.get_paper_detail, payload.paper_id, user)
     if detail.paper.role == "reviewer":
-        raise ServiceError(403, "paper_read_only", "您在该论文中为审阅者权限，无法直接修改 .bib 文件。")
+        raise ServiceError(
+            403, "paper_read_only", "您在该论文中为审阅者权限，无法直接修改 .bib 文件。"
+        )
 
     target_path = payload.target_file.strip() or "references.bib"
     if not target_path.lower().endswith(".bib"):
@@ -210,7 +212,7 @@ def preview_import(request: LiteratureImportPreviewRequest, literature: Literatu
 )
 async def extract_file_import(
     literature: Literature,
-    file: UploadFile = File(...),
+    file: Annotated[UploadFile, File()],
 ):
     raw = await file.read(20 * 1024 * 1024 + 1)
     if len(raw) > 20 * 1024 * 1024:
@@ -272,7 +274,7 @@ def export_literature(request: LiteratureExportRequest, literature: Literature):
         media_type=media_type,
         headers={
             "Content-Disposition": (
-                f'attachment; filename="{filename}"; filename*=UTF-8\'\'{quote(filename, safe="")}'
+                f"attachment; filename=\"{filename}\"; filename*=UTF-8''{quote(filename, safe='')}"
             ),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-store",
@@ -384,9 +386,7 @@ def save_item_relations(
     payload: LiteratureRelationSaveRequest,
     literature: Literature,
 ):
-    return literature.save_relation_papers(
-        str(item_id), payload, ads_service=_ads_verifier()
-    )
+    return literature.save_relation_papers(str(item_id), payload, ads_service=_ads_verifier())
 
 
 @router.get("/items/{item_id}/knowledge-links", response_model=LiteratureKnowledgeLinksResponse)
@@ -492,9 +492,7 @@ def delete_subscription(
     literature: Literature,
 ):
     identity = runtime(request)
-    DigestService(literature).delete_subscription(
-        str(subscription_id), auth_store=identity.store
-    )
+    DigestService(literature).delete_subscription(str(subscription_id), auth_store=identity.store)
     return Response(status_code=204)
 
 
@@ -519,7 +517,7 @@ async def run_subscription_now(
 @router.get("/digests/runs", response_model=LiteratureDigestRunsResponse)
 def list_digest_runs(
     literature: Literature,
-    subscription_id: UUID | None = Query(default=None),
+    subscription_id: Annotated[UUID | None, Query()] = None,
     limit: int = Query(default=30, ge=1, le=100),
 ):
     return DigestService(literature).list_runs(

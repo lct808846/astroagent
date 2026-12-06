@@ -72,7 +72,7 @@ async function saveSingle(bibcode: string) {
     if (saved?.item_id && data.value) {
       data.value = {
         ...data.value,
-        papers: data.value.papers.map(p =>
+        papers: (data.value.papers ?? []).map(p =>
           p.bibcode === bibcode ? { ...p, already_saved_item_id: saved.item_id } : p,
         ),
       }
@@ -151,7 +151,7 @@ watch([kind, sort], () => {
 
         <a
           v-if="data?.ads_search_url && safeLink(data.ads_search_url)"
-          :href="safeLink(data.ads_search_url)"
+          :href="safeLink(data.ads_search_url) ?? undefined"
           target="_blank"
           rel="noopener noreferrer"
           class="lit-rel-ads-link"
@@ -165,7 +165,7 @@ watch([kind, sort], () => {
       <p class="thinking-shimmer-text">{{ bi('正在查询 NASA ADS 引文关系…', 'Querying NASA ADS relations…') }}</p>
     </div>
 
-    <div v-else-if="!data || !data.papers.length" class="ui-empty-inline">
+    <div v-else-if="!data?.papers?.length" class="ui-empty-inline">
       <p>{{ data?.error_message || bi('ADS 暂未返回该维度的关联文献。', 'No related papers returned by ADS.') }}</p>
     </div>
 
@@ -182,7 +182,7 @@ watch([kind, sort], () => {
           </div>
           <a
             v-if="safeLink(p.source.url)"
-            :href="safeLink(p.source.url)"
+            :href="safeLink(p.source.url) ?? undefined"
             target="_blank"
             rel="noopener noreferrer"
             class="lit-rel-title"

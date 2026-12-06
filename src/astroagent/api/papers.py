@@ -44,7 +44,6 @@ from astroagent.paper_archive import (
     normalize_paper_path,
 )
 from astroagent.paper_latex import latex_commands, mask_latex_comments
-from astroagent.paper_synctex import get_or_parse_synctex_index
 from astroagent.paper_schemas import (
     PaperAiChatRequest,
     PaperAiThreadResponse,
@@ -84,6 +83,7 @@ from astroagent.paper_schemas import (
     PaperVersionRestoreRequest,
     PaperVersionSummary,
 )
+from astroagent.paper_synctex import get_or_parse_synctex_index
 from astroagent.schemas import ErrorResponse
 
 LOGGER = logging.getLogger(__name__)

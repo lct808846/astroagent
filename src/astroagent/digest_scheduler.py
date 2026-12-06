@@ -147,7 +147,9 @@ class DigestScheduler:
                                     else "定时抓取失败，已按退避策略延后重试。"
                                 )
                                 if auto_paused:
-                                    err_msg = f"连续失败 {failures} 次，系统已自动暂停该订阅：{err_msg}"
+                                    err_msg = (
+                                        f"连续失败 {failures} 次，系统已自动暂停该订阅：{err_msg}"
+                                    )
                                 tenant.literature.store.update_subscription(
                                     sub_id,
                                     enabled=False if auto_paused else None,

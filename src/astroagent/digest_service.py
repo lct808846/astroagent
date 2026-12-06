@@ -6,7 +6,6 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
 
 from astroagent.arxiv import search_arxiv_atom
 from astroagent.auth_mail_quota import digest_mail_allowed, reserve_user_digest_mail_slot
@@ -85,13 +84,12 @@ def _generate_ai_digest_guide(
         "（JSON 数据边界结束）"
     )
     try:
-        from astroagent.model_client import create_chat_model
         from langchain_core.messages import HumanMessage, SystemMessage
 
+        from astroagent.model_client import create_chat_model
+
         llm = create_chat_model(settings, streaming=False)
-        resp = llm.invoke(
-            [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
-        )
+        resp = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
         raw_text = resp.content if isinstance(resp.content, str) else str(resp.content or "")
         text = raw_text.strip()
         if text.startswith("```"):
@@ -132,7 +130,9 @@ def _build_digest_mail_payload(
     for detail in runs:
         run = detail.run
         source_label = "arXiv" if run.source_type == "arxiv" else "NASA ADS"
-        plain_lines.append(f"【{run.subscription_name}】（{source_label} · 新增 {len(detail.entries)} 篇）")
+        plain_lines.append(
+            f"【{run.subscription_name}】（{source_label} · 新增 {len(detail.entries)} 篇）"
+        )
         if run.summary_markdown:
             plain_lines.append(run.summary_markdown)
         sec_items: list[dict[str, Any]] = []
@@ -314,7 +314,9 @@ class DigestService:
             else (
                 request.schedule_weekday_utc
                 if request.schedule_weekday_utc is not None
-                else (current.schedule_weekday_utc if current.schedule_weekday_utc is not None else 0)
+                else (
+                    current.schedule_weekday_utc if current.schedule_weekday_utc is not None else 0
+                )
             )
         )
         if current.source_type == "arxiv" and request.arxiv_categories is not None:
@@ -362,9 +364,7 @@ class DigestService:
     def _check_manual_rate_limit(self, subscription_id: str) -> None:
         cutoff = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
         recent = self.store.list_digest_runs(subscription_id=subscription_id, limit=20)
-        manual_recent = [
-            r for r in recent if r.trigger_mode == "manual" and r.created_at >= cutoff
-        ]
+        manual_recent = [r for r in recent if r.trigger_mode == "manual" and r.created_at >= cutoff]
         if len(manual_recent) >= MAX_MANUAL_RUNS_PER_HOUR:
             raise ServiceError(
                 429,
@@ -598,9 +598,7 @@ class DigestService:
         )
         saved_item_id = next((it.item_id for it in receipt.items if it.item_id), None)
         updated_entry = (
-            self.store.mark_digest_entry_saved(entry.id, saved_item_id)
-            if saved_item_id
-            else entry
+            self.store.mark_digest_entry_saved(entry.id, saved_item_id) if saved_item_id else entry
         )
         return receipt, updated_entry
 

@@ -573,7 +573,10 @@ class LiteratureService:
                         (
                             p
                             for p in res.papers
-                            if any((validate_doi(d) or "").casefold() == doi_fold for d in (p.doi or []))
+                            if any(
+                                (validate_doi(d) or "").casefold() == doi_fold
+                                for d in (p.doi or [])
+                            )
                         ),
                         res.papers[0],
                     )
@@ -640,13 +643,17 @@ class LiteratureService:
             citation_count=None,
             source=None,
             import_source="manual_form",
-            import_identifier=hints.doi or hints.arxiv_id or hints.bibcode or (filename[:120] or None),
+            import_identifier=hints.doi
+            or hints.arxiv_id
+            or hints.bibcode
+            or (filename[:120] or None),
         )
         duplicate = self.store.find_duplicate(candidate)
         note = (
             f"已从 PDF（{hints.page_count} 页）自动提取书目信息，请核对或返回微调字段后保存。"
             if hints.extracted_chars > 0
-            else f"已读取 PDF（{hints.page_count} 页，未检测到可复制文本层），已按文件名预填，请核对修改后保存。"
+            else f"已读取 PDF（{hints.page_count} 页，未检测到可复制文本层），"
+            "已按文件名预填，请核对修改后保存。"
         )
         return LiteratureImportPreviewResponse(
             status="ready",
@@ -962,7 +969,11 @@ class LiteratureService:
             raise ServiceError(404, "literature_export_empty", "当前筛选或勾选中没有可导出的文献。")
         if request.format == "ris":
             content = export_ris(items, include_abstract=request.include_abstract)
-            return content, "application/x-research-info-systems; charset=utf-8", "siderfolio-literature.ris"
+            return (
+                content,
+                "application/x-research-info-systems; charset=utf-8",
+                "siderfolio-literature.ris",
+            )
         content, _ = export_bibtex(
             items,
             journal_style=request.journal_style,
@@ -1157,7 +1168,11 @@ class LiteratureService:
                 }
             )
             item_tags: list[str] = []
-            if request.add_collection_tag and not request.collection_name and entry.collection_names:
+            if (
+                request.add_collection_tag
+                and not request.collection_name
+                and entry.collection_names
+            ):
                 raw_col_tags = [f"zotero:{name}"[:40] for name in entry.collection_names[:2]]
                 try:
                     item_tags = normalize_tags(raw_col_tags)
@@ -1216,10 +1231,8 @@ class LiteratureService:
         clamped_start = max(0, min(90, int(start)))
         if clamped_start + clamped_rows > 100:
             clamped_rows = max(1, 100 - clamped_start)
-        fallback_url = (
-            f"https://ui.adsabs.harvard.edu/abs/{item.bibcode}/"
-            f"{'citations' if kind == 'citations' else 'references' if kind == 'references' else 'similar'}"
-        )
+        ads_path = kind if kind in {"citations", "references"} else "similar"
+        fallback_url = f"https://ui.adsabs.harvard.edu/abs/{item.bibcode}/{ads_path}"
         if ads_service is None:
             return LiteratureRelationsResponse(
                 source_item_id=item.id,

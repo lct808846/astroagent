@@ -77,7 +77,8 @@ DDL_V2 = (
         "literature_item_id TEXT NOT NULL REFERENCES literature_items(id) ON DELETE CASCADE, "
         "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
         "document_id TEXT NOT NULL, "
-        "source_kind TEXT NOT NULL CHECK (source_kind IN ('local_upload', 'arxiv_oa', 'manual_link')), "
+        "source_kind TEXT NOT NULL "
+        "CHECK (source_kind IN ('local_upload', 'arxiv_oa', 'manual_link')), "
         "arxiv_id TEXT, "
         "created_at TEXT NOT NULL, "
         "UNIQUE (literature_item_id, project_id, document_id))"
@@ -1233,9 +1234,7 @@ class LiteratureStore:
                 return parsed.model_copy(update={"replayed": True})
 
             now = utc_now()
-            total_existing = int(
-                db.execute("SELECT COUNT(*) FROM literature_items").fetchone()[0]
-            )
+            total_existing = int(db.execute("SELECT COUNT(*) FROM literature_items").fetchone()[0])
             receipt_items: list[LiteratureSaveReceiptItem] = []
             added_count = 0
             already_saved_count = 0
@@ -1663,7 +1662,8 @@ class LiteratureStore:
             else:
                 db.execute(
                     "INSERT INTO literature_knowledge_links "
-                    "(id, literature_item_id, project_id, document_id, source_kind, arxiv_id, created_at) "
+                    "(id, literature_item_id, project_id, document_id, "
+                    "source_kind, arxiv_id, created_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
                         link_id,
@@ -1685,9 +1685,7 @@ class LiteratureStore:
                 if row is not None:
                     lit = LiteratureItem.model_validate_json(row[0])
                     if not lit.arxiv_id:
-                        updated = lit.model_copy(
-                            update={"arxiv_id": norm_arxiv, "updated_at": now}
-                        )
+                        updated = lit.model_copy(update={"arxiv_id": norm_arxiv, "updated_at": now})
                         db.execute(
                             "UPDATE literature_items SET updated_at=?, record=? WHERE id=?",
                             (now, _dump(updated), literature_item_id),
@@ -1698,7 +1696,9 @@ class LiteratureStore:
             raise ServiceError(404, "knowledge_link_not_found", "未找到已建立的文献知识库关联。")
         return found
 
-    def list_knowledge_links_for_item(self, literature_item_id: str) -> list[LiteratureKnowledgeLinkItem]:
+    def list_knowledge_links_for_item(
+        self, literature_item_id: str
+    ) -> list[LiteratureKnowledgeLinkItem]:
         with self.repo.connection() as db:
             if not ready_v2(db):
                 return []
@@ -2045,7 +2045,9 @@ class LiteratureStore:
                 (
                     name if name is not None else current.name,
                     new_cadence,
-                    schedule_hour_utc if schedule_hour_utc is not None else current.schedule_hour_utc,
+                    schedule_hour_utc
+                    if schedule_hour_utc is not None
+                    else current.schedule_hour_utc,
                     new_weekday,
                     current.email_enabled if email_enabled is None else bool(email_enabled),
                     (
@@ -2308,7 +2310,9 @@ class LiteratureStore:
                 row[0], row[1], row[2], row[3], json.loads(row[4]), row[5], bool(row[6]), row[7]
             )
 
-    def mark_digest_entry_saved(self, entry_id: str, saved_item_id: str) -> LiteratureDigestEntryItem:
+    def mark_digest_entry_saved(
+        self, entry_id: str, saved_item_id: str
+    ) -> LiteratureDigestEntryItem:
         with self.repo.connection() as db, self.repo.transaction(db):
             self._ensure_ready(db)
             updated = db.execute(

@@ -100,7 +100,7 @@ export const literatureApi = {
       body: form,
     })
     if (!res.ok) {
-      throw new ApiError(res.status, 'literature_extract_failed', await parseErrorMessage(res, '识别上传的文献文件失败。'))
+      throw new ApiError('literature_extract_failed', await parseErrorMessage(res, '识别上传的文献文件失败。'), res.status)
     }
     return (await res.json()) as LiteratureImportPreviewResponse
   },
@@ -125,7 +125,7 @@ export const literatureApi = {
       body: JSON.stringify(payload),
     })
     if (!res.ok) {
-      throw new ApiError(res.status, 'literature_export_failed', await parseErrorMessage(res, '导出文献失败。'))
+      throw new ApiError('literature_export_failed', await parseErrorMessage(res, '导出文献失败。'), res.status)
     }
     const cd = res.headers.get('Content-Disposition') || ''
     const match = cd.match(/filename\*=UTF-8''([^;]+)|filename="([^"]+)"/i)
@@ -235,7 +235,7 @@ export const literatureApi = {
       body: form,
     })
     if (!res.ok) {
-      throw new ApiError(res.status, 'attach_pdf_failed', await parseErrorMessage(res, '上传 PDF 到项目知识库失败。'))
+      throw new ApiError('attach_pdf_failed', await parseErrorMessage(res, '上传 PDF 到项目知识库失败。'), res.status)
     }
     return (await res.json()) as LiteratureAttachPdfResponse
   },

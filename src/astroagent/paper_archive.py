@@ -492,7 +492,8 @@ BUILTIN_TEMPLATES: tuple[dict[str, str], ...] = (
         "name": "Research in Astronomy and Astrophysics (RAA) 模板",
         "name_en": "Research in Astronomy and Astrophysics (RAA) Template",
         "description": (
-            "面向国内主流英文天文期刊的离线自包含双栏模板，预置 natbib、三线表与常用 ADS 期刊缩写宏。"
+            "面向国内主流英文天文期刊的离线自包含双栏模板，"
+            "预置 natbib、三线表与常用 ADS 期刊缩写宏。"
         ),
         "description_en": (
             "Self-contained two-column RAA-compatible template with natbib, booktabs tables, "

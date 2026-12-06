@@ -135,7 +135,8 @@ def _render_digest_html(payload: dict, origin: str = "") -> str:
             f'<tr><td style="border-radius:10px;background:#10201c;">'
             f'<a href="{esc_app}" target="_blank" rel="noopener noreferrer" '
             f'style="display:inline-block;padding:10px 20px;font-size:13.5px;font-weight:600;'
-            f'color:#ffffff;text-decoration:none;border-radius:10px;">在 Siderfolio 文献工作台查看与收藏</a>'
+            f'color:#ffffff;text-decoration:none;border-radius:10px;">'
+            "在 Siderfolio 文献工作台查看与收藏</a>"
             f"</td></tr></table>"
         )
     return "".join(blocks)
