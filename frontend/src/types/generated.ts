@@ -8437,7 +8437,10 @@ export interface components {
         ExportPaperData: {
             /** Abstract */
             abstract: string | null;
-            /** Arxiv Id */
+            /**
+             * Arxiv Id
+             * @default null
+             */
             arxiv_id: string | null;
             /** Authors */
             authors: string[];

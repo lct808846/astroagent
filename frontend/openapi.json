@@ -10521,6 +10521,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Arxiv Id"
           },
           "authors": {
@@ -10600,7 +10601,6 @@
           "year",
           "publication",
           "doi",
-          "arxiv_id",
           "abstract",
           "citation_count",
           "source"
