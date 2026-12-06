@@ -12,7 +12,19 @@ import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import { useWorkbench } from '../stores/workbench'
 import BrandMark from './BrandMark.vue'
-import type { Comparison, Conversation, ConversationDetail, KnowledgeDocument, ProjectDetail, RerunRequest, Snapshot, Turn } from '../types'
+import LiteraturePushPaperDialog from './LiteraturePushPaperDialog.vue'
+import type {
+  Comparison,
+  Conversation,
+  ConversationDetail,
+  KnowledgeDocument,
+  LinkedLiteratureSummary,
+  LiteraturePushToPaperResponse,
+  ProjectDetail,
+  RerunRequest,
+  Snapshot,
+  Turn,
+} from '../types'
 
 export type DrawerTab = 'context' | 'snapshots' | 'manage'
 
@@ -97,6 +109,9 @@ const confirmDialog = ref<HTMLDialogElement | null>(null)
 const confirmAction = ref<'project-delete' | 'snapshot-delete' | 'rerun' | 'archive' | ''>('')
 const sourceFileInput = ref<HTMLInputElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
+const pushPaperDialog = ref<InstanceType<typeof LiteraturePushPaperDialog> | null>(null)
+const copiedCiteKey = ref('')
+let citeCopyTimer: ReturnType<typeof setTimeout> | undefined
 
 let loadToken = 0
 let snapshotToken = 0
@@ -280,6 +295,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown)
   clearTimeout(copyTimer)
+  clearTimeout(citeCopyTimer)
   confirmDialog.value?.close()
 })
 
@@ -646,6 +662,23 @@ function navigateAndClose(to: string) {
   void router.push(to)
 }
 
+async function copyCiteCommand(citekey: string) {
+  try {
+    await navigator.clipboard.writeText(`\\citep{${citekey}}`)
+    copiedCiteKey.value = citekey
+    clearTimeout(citeCopyTimer)
+    citeCopyTimer = setTimeout(() => { copiedCiteKey.value = '' }, 1800)
+  } catch { /* Ignore clipboard denial */ }
+}
+
+function openPushPaperForLit(lit: LinkedLiteratureSummary) {
+  void pushPaperDialog.value?.open([lit.literature_item_id], lit.title || lit.bibcode)
+}
+
+function onPushedToPaper(res: LiteraturePushToPaperResponse) {
+  message.value = res.message
+}
+
 defineExpose({ open, close })
 </script>
 
@@ -715,7 +748,8 @@ defineExpose({ open, close })
             </p>
 
             <template v-if="current">
-              <div v-if="isDefaultCurrent || activeTab === 'context'" class="drawer-stack" :role="isDefaultCurrent ? 'region' : 'tabpanel'" :aria-label="bi('指令与知识', 'Instructions & Knowledge')">
+              <Transition name="drawer-tab" mode="out-in">
+              <div v-if="isDefaultCurrent || activeTab === 'context'" key="context" class="drawer-stack" :role="isDefaultCurrent ? 'region' : 'tabpanel'" :aria-label="bi('指令与知识', 'Instructions & Knowledge')">
                 <section class="ui-card drawer-card">
                   <div class="drawer-card-head">
                     <div class="drawer-card-title">
@@ -814,6 +848,30 @@ defineExpose({ open, close })
                       <div class="drawer-source-meta">
                         <b :title="doc.metadata.title || doc.filename">{{ doc.metadata.title || doc.filename }}</b>
                         <small v-if="doc.metadata.title && doc.metadata.title !== doc.filename">{{ doc.filename }}</small>
+                        <div v-if="doc.linked_literature" class="drawer-lit-strip">
+                          <button
+                            type="button"
+                            class="ui-pill ui-pill-ads ui-pill-mono drawer-lit-pill-btn"
+                            :title="bi('在个人文献库中查看', 'Open in Literature Library')"
+                            @click="navigateAndClose(`/literature/${encodeURIComponent(doc.linked_literature.literature_item_id)}`)"
+                          >
+                            {{ doc.linked_literature.bibcode }} ↗
+                          </button>
+                          <button
+                            type="button"
+                            class="drawer-lit-chip"
+                            @click="copyCiteCommand(doc.linked_literature.citekey)"
+                          >
+                            {{ copiedCiteKey === doc.linked_literature.citekey ? bi('已复制 ✓', 'Copied ✓') : bi('复制 \\citep', 'Copy \\citep') }}
+                          </button>
+                          <button
+                            type="button"
+                            class="drawer-lit-chip is-accent"
+                            @click="openPushPaperForLit(doc.linked_literature)"
+                          >
+                            {{ bi('推送论文 .bib', 'Push to Paper') }}
+                          </button>
+                        </div>
                       </div>
                       <span class="tag" :class="{ error: doc.state === 'failed' || doc.state === 'unavailable', partial: doc.state === 'partial' }">{{ docStateLabels[doc.state] || doc.state }}</span>
                       <button type="button" class="drawer-link-btn" :disabled="busy || doc.state === 'unavailable'" :aria-label="bi(`下载 ${doc.filename}`, `Download ${doc.filename}`)" @click="downloadSource(doc)">{{ bi('下载', 'Download') }}</button>
@@ -823,7 +881,7 @@ defineExpose({ open, close })
               </div>
 
               <!-- TAB 2: Snapshots, Single-Tool Rerun & Comparison -->
-              <div v-else-if="activeTab === 'snapshots'" class="drawer-stack drawer-task-stack" role="tabpanel" :aria-label="bi('快照与复核', 'Snapshots & Rerun')">
+              <div v-else-if="activeTab === 'snapshots'" key="snapshots" class="drawer-stack drawer-task-stack" role="tabpanel" :aria-label="bi('快照与复核', 'Snapshots & Rerun')">
                 <section class="ui-card drawer-card">
                   <div class="drawer-card-head">
                     <div class="drawer-card-title">
@@ -972,7 +1030,7 @@ defineExpose({ open, close })
               </div>
 
               <!-- TAB 3: Conversations, Backup Export & Project Governance -->
-              <div v-else class="drawer-stack drawer-task-stack" role="tabpanel" :aria-label="bi('会话与备份', 'Chats & Backup')">
+              <div v-else key="manage" class="drawer-stack drawer-task-stack" role="tabpanel" :aria-label="bi('会话与备份', 'Chats & Backup')">
                 <section class="ui-card drawer-card">
                   <div class="drawer-card-head">
                     <div class="drawer-card-title">
@@ -1089,6 +1147,7 @@ defineExpose({ open, close })
                   </div>
                 </section>
               </div>
+              </Transition>
             </template>
           </div>
         </aside>
@@ -1122,6 +1181,8 @@ defineExpose({ open, close })
         </div>
       </form>
     </dialog>
+
+    <LiteraturePushPaperDialog ref="pushPaperDialog" @pushed="onPushedToPaper" />
   </Teleport>
 </template>
 
@@ -1462,6 +1523,38 @@ defineExpose({ open, close })
   text-overflow: ellipsis;
 }
 
+.drawer-lit-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.drawer-lit-pill-btn {
+  cursor: pointer;
+  border: 0;
+  font-size: 10.5px;
+  padding: 2px 7px;
+}
+
+.drawer-lit-chip {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-card);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.drawer-lit-chip.is-accent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .drawer-link-btn {
   padding: 4px 8px;
   min-height: 28px;
@@ -1751,14 +1844,20 @@ defineExpose({ open, close })
   margin-top: 4px;
 }
 
-.project-drawer-enter-active,
-.project-drawer-leave-active {
-  transition: opacity 200ms ease;
+.project-drawer-enter-active {
+  transition: opacity 240ms var(--ease-out, ease);
 }
 
-.project-drawer-enter-active .project-drawer-panel,
+.project-drawer-leave-active {
+  transition: opacity 190ms var(--ease-exit, ease);
+}
+
+.project-drawer-enter-active .project-drawer-panel {
+  transition: transform 320ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
+}
+
 .project-drawer-leave-active .project-drawer-panel {
-  transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+  transition: transform 200ms var(--ease-exit, cubic-bezier(0.4, 0, 0.2, 1));
 }
 
 .project-drawer-enter-from,
@@ -1768,7 +1867,25 @@ defineExpose({ open, close })
 
 .project-drawer-enter-from .project-drawer-panel,
 .project-drawer-leave-to .project-drawer-panel {
-  transform: translateX(32px);
+  transform: translate3d(36px, 0, 0);
+}
+
+.drawer-tab-enter-active {
+  transition: opacity 220ms var(--ease-out, ease), transform 260ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.drawer-tab-leave-active {
+  transition: opacity 130ms var(--ease-exit, ease), transform 140ms var(--ease-exit, ease);
+}
+
+.drawer-tab-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+}
+
+.drawer-tab-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
 }
 
 @media (max-width: 680px) {

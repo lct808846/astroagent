@@ -1,0 +1,67 @@
+\documentclass{raa}
+
+\begin{document}
+
+\titlerunning{Open Clusters Based on Gaia DR3}
+\authorrunning{Zhang et al.}
+
+\title{Systematic Analysis of Stellar Associations Based on Gaia DR3}
+
+\author{Zhang\inst{1}, Liu\inst{1}, Li\inst{1}}
+\institute{Institute of Astronomy and Information, Dali University, Dali 671003, People's Republic of China}
+\email{author@dali.edu.cn}
+
+\raaabstract{Establishing homogeneous membership catalogs for Galactic star clusters is essential for constraining their dynamical evolution. Combining five-parameter astrometry and photometry from Gaia releases, we characterize candidate members and provide a self-contained RAA-compatible two-column manuscript template for collaborative writing and offline XeLaTeX compilation.}
+
+\keywords{open clusters and associations: general --- astrometry --- parallaxes --- proper motions}
+
+\maketitle
+
+\section{Introduction}
+\label{sec:intro}
+
+High-precision space astrometry has revolutionized studies of Galactic star clusters and stellar populations \citep{2018A&A...616A...1G}. Uniform astrometric quality cuts and systematic kinematic validation provide a reliable basis for comparing structural parameters across stellar systems \citep{2021MNRAS.505.5978V}.
+
+\section{Data and Sample Selection}
+\label{sec:data}
+
+We compile astrometric measurements and multi-band photometry for stars within the target field. Figure~\ref{fig:diag} illustrates the diagnostic distribution of candidate cluster members.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\columnwidth]{Fig1.pdf}
+  \caption{Diagnostic distribution of candidate cluster members in the analyzed field.}
+  \label{fig:diag}
+\end{figure}
+
+\section{Method and Results}
+\label{sec:method}
+
+Representative candidate membership probabilities from multiple estimators are listed in Table~\ref{tab:members}.
+
+\begin{table*}
+  \centering
+  \caption{Summary of representative candidate cluster members.}
+  \label{tab:members}
+  \begin{tabular}{lcccccc}
+    \toprule
+    Name & Type & Gaia DR3 ID & $P_{\mathrm{this\ work}}$ & $P_R$ & $P_{C2}$ & Cluster \\
+    \midrule
+    669 & H & 415502379679 & 1.0 & 1.0 & 0.8 & NGC 2219 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+We present a self-contained RAA-compatible astronomy manuscript template preconfigured for Siderfolio collaborative writing, BibTeX management, and SyncTeX navigation.
+
+\begin{acknowledgements}
+This work is supported by the National Natural Science Foundation of China (NSFC).
+\end{acknowledgements}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

@@ -21,6 +21,12 @@ const activePreview = ref<PreviewTab>('plot')
 const stagePaused = ref(false)
 const stageHover = ref(false)
 const scrolled = ref(false)
+const scrollProgress = ref(0)
+const heroParallaxX = ref(0)
+const heroParallaxY = ref(0)
+let heroParallaxRaf = 0
+let heroParallaxTargetX = 0
+let heroParallaxTargetY = 0
 const mobileMenuOpen = ref(false)
 const systemReducedMotion = ref(false)
 const homeRoot = ref<HTMLElement | null>(null)
@@ -83,6 +89,12 @@ const navLinks = computed(() => [
   { href: '#about', label: t('home.nav.about') },
 ])
 
+const heroPillars = computed(() => [
+  t('home.hero.pillarDatabase'),
+  t('home.hero.pillarAgent'),
+  t('home.hero.pillarPapers'),
+])
+
 const previewSlides = computed(() => [
   {
     id: 'plot' as const,
@@ -122,16 +134,16 @@ const previewSlides = computed(() => [
     id: 'nbody' as const,
     plate: 'diagnose' as ScientificPlateId,
     label: t('home.preview.tabNbody'),
-    metric: '|ΔE/E₀| = 1.20e-13',
-    heading: bi('PeTar 层级三星轨道与能量守恒诊断', 'PeTar Hierarchical Triple Orbits & Energy Diagnostics'),
+    metric: bi('待接入', 'Planned'),
+    heading: bi('NbodyCP 轨道与能量守恒诊断', 'NbodyCP Orbit & Energy Diagnostics'),
     desc: bi(
-      '在质心系审阅初始质量、位置与速度后提交隔离计算队列，直观核验三维轨道轨迹、时间快照与 10⁻¹³ 量级能量守恒精度。',
-      'Review center-of-mass masses, coordinates, and velocities before queuing isolated PeTar runs, inspecting trajectories, snapshots, and 10⁻¹³ energy drift.',
+      '迁移至学院服务器后计划接入 NbodyCP，用于审阅初始条件、查看轨道与检查能量守恒。当前图形仅作示意。',
+      'NbodyCP integration is planned after the move to the institute server, for reviewing initial conditions, inspecting orbits, and checking energy conservation. The graphic is illustrative.',
     ),
     specs: [
-      { label: bi('积分引擎', 'Engine'), value: 'PeTar · SDAR' },
-      { label: bi('积分时长', 'Duration'), value: '5.2 yr · 129 frames' },
-      { label: bi('能量偏差', 'Max |ΔE/E₀|'), value: '1.2000e-13' },
+      { label: bi('计划接入', 'Planned engine'), value: 'NbodyCP' },
+      { label: bi('目标环境', 'Target environment'), value: bi('学院服务器', 'Institute server') },
+      { label: bi('结果', 'Results'), value: bi('暂无实测', 'Not measured') },
     ],
     caption: t('home.preview.captionNbody'),
   },
@@ -206,8 +218,36 @@ const scenarioCards = computed(() => [
   },
 ])
 
-function toggleLightDark() {
-  appearance.setTheme(isDark.value ? appearance.lightTheme : appearance.darkTheme)
+function toggleLightDark(event?: MouseEvent) {
+  appearance.setTheme(isDark.value ? appearance.lightTheme : appearance.darkTheme, event)
+}
+
+function onHeroPointerMove(event: PointerEvent) {
+  if (motionRestricted.value || event.pointerType === 'touch') return
+  const target = event.currentTarget as HTMLElement | null
+  if (!target) return
+  const rect = target.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  const nx = (event.clientX - rect.left) / rect.width - 0.5
+  const ny = (event.clientY - rect.top) / rect.height - 0.5
+  heroParallaxTargetX = Math.round(nx * 14 * 10) / 10
+  heroParallaxTargetY = Math.round(ny * 10 * 10) / 10
+  if (!heroParallaxRaf) {
+    heroParallaxRaf = requestAnimationFrame(() => {
+      heroParallaxRaf = 0
+      heroParallaxX.value = heroParallaxTargetX
+      heroParallaxY.value = heroParallaxTargetY
+    })
+  }
+}
+
+function onHeroPointerLeave() {
+  if (heroParallaxRaf) {
+    cancelAnimationFrame(heroParallaxRaf)
+    heroParallaxRaf = 0
+  }
+  heroParallaxX.value = 0
+  heroParallaxY.value = 0
 }
 
 function selectPreview(id: PreviewTab) {
@@ -244,6 +284,8 @@ function updateActiveSection() {
 
 function onScroll() {
   scrolled.value = window.scrollY > 24
+  const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight)
+  scrollProgress.value = Math.min(1, Math.max(0, window.scrollY / maxScroll))
   if (mobileMenuOpen.value && window.scrollY > 80) {
     mobileMenuOpen.value = false
   }
@@ -432,6 +474,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', onScroll)
   motionQuery?.removeEventListener('change', updateReducedMotion)
   if (stageTimer) clearInterval(stageTimer)
+  if (heroParallaxRaf) cancelAnimationFrame(heroParallaxRaf)
   clearReplayTimers()
   revealObserver?.disconnect()
 })
@@ -446,6 +489,11 @@ onBeforeUnmount(() => {
     <!-- DeepSeek-Inspired Floating Transparent-to-Pill Navigation -->
     <div class="home-nav-wrap" :class="{ 'is-scrolled': scrolled }">
       <header class="home-nav-bar">
+        <span
+          class="home-scroll-progress"
+          :style="{ transform: `scaleX(${scrollProgress})` }"
+          aria-hidden="true"
+        />
         <RouterLink to="/" class="home-brand" @click="navigateSection('#overview', $event)">
           <span class="home-brand-icon" aria-hidden="true">
             <BrandMark variant="mono" :size="23" />
@@ -497,7 +545,7 @@ onBeforeUnmount(() => {
             class="home-icon-btn"
             :aria-label="isDark ? t('home.theme.toLight') : t('home.theme.toDark')"
             :title="isDark ? t('home.theme.toLight') : t('home.theme.toDark')"
-            @click="toggleLightDark"
+            @click="toggleLightDark($event)"
           >
             <svg v-if="isDark" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="4" />
@@ -558,7 +606,13 @@ onBeforeUnmount(() => {
 
     <main class="home-main">
       <!-- Monumental Atmospheric Hero (DeepSeek + Gemini Editorial Craft, Zero Dialog Box) -->
-      <section id="overview" class="home-hero">
+      <section
+        id="overview"
+        class="home-hero"
+        :style="{ '--hero-px': `${heroParallaxX}px`, '--hero-py': `${heroParallaxY}px` }"
+        @pointermove="onHeroPointerMove"
+        @pointerleave="onHeroPointerLeave"
+      >
         <div class="home-hero-backdrop" aria-hidden="true">
           <div class="home-hero-grid" />
           <div class="home-aurora home-aurora-a" />
@@ -630,8 +684,13 @@ onBeforeUnmount(() => {
 
           <!-- Monumental Centered Headline -->
           <h1 class="home-hero-title home-enter-2">
-            <span>{{ t('home.hero.titleLead') }}</span>
-            <span class="home-hero-accent">{{ t('home.hero.titleAccent') }}</span>
+            <span class="home-hero-title-main">{{ t('home.hero.titleLead') }}</span>
+            <span class="home-hero-pillars">
+              <template v-for="(pillar, idx) in heroPillars" :key="pillar">
+                <span v-if="idx > 0" class="home-hero-pillar-sep" aria-hidden="true">·</span>
+                <span class="home-hero-pillar"><span class="home-hero-pillar-text">{{ pillar }}</span></span>
+              </template>
+            </span>
           </h1>
 
           <p class="home-hero-subtitle home-enter-3">
@@ -713,11 +772,11 @@ onBeforeUnmount(() => {
             @mouseenter="stageHover = true"
             @mouseleave="stageHover = false"
           >
-            <div class="home-stage-viewport">
+            <div class="home-stage-viewport" data-spotlight>
               <div class="home-stage-media-mat">
                 <Transition name="stage-dissolve">
                   <div :key="currentPreview.id" class="home-stage-plate-wrap">
-                    <HomeScientificPlate :plate="currentPreview.plate" :paused="effectiveStagePaused" />
+                    <HomeScientificPlate :plate="currentPreview.plate" :paused="effectiveStagePaused" preview-placeholder />
                   </div>
                 </Transition>
               </div>
@@ -1079,6 +1138,8 @@ onBeforeUnmount(() => {
 }
 
 .home-nav-bar {
+  position: relative;
+  overflow: hidden;
   pointer-events: auto;
   width: 100%;
   max-width: 1380px;
@@ -1130,11 +1191,34 @@ onBeforeUnmount(() => {
   opacity: 0.86;
 }
 
+.home-scroll-progress {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: 0;
+  height: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--home-accent) 0%, var(--home-accent-bright) 58%, var(--home-plum) 100%);
+  transform-origin: left center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms var(--home-ease);
+}
+
+.home-nav-wrap.is-scrolled .home-scroll-progress {
+  opacity: 0.72;
+}
+
 .home-brand-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--home-accent);
+  transition: transform 360ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
+}
+
+.home-brand:hover .home-brand-icon {
+  transform: rotate(-14deg) scale(1.06);
 }
 
 .home-brand-name {
@@ -1146,13 +1230,38 @@ onBeforeUnmount(() => {
 }
 
 .home-nav-links {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
+.home-nav-links[data-pill-ready='true']::before {
+  content: '';
+  box-sizing: border-box;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--sf-pill-w, 0px);
+  height: var(--sf-pill-h, 0px);
+  transform: translate3d(var(--sf-pill-x, 0px), var(--sf-pill-y, 0px), 0);
+  border-radius: 999px;
+  background: var(--home-seg-bg);
+  border: 1px solid var(--home-hairline);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, width;
+}
+
+.home-nav-links[data-pill-animated='true']::before {
+  transition:
+    transform 320ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1)),
+    width 300ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
+}
+
 .home-nav-links a {
   position: relative;
+  z-index: 1;
   padding: 6px 13px;
   border-radius: 999px;
   font-size: 13.5px;
@@ -1173,6 +1282,11 @@ onBeforeUnmount(() => {
   color: var(--home-ink);
   background: var(--home-seg-bg);
   font-weight: 560;
+}
+
+.home-nav-links[data-pill-ready='true'] a.is-active,
+.home-nav-links[data-pill-ready='true'] a.is-active:hover {
+  background: transparent;
 }
 
 .home-nav-actions {
@@ -1270,6 +1384,11 @@ onBeforeUnmount(() => {
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
+  transition: transform 320ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
+}
+
+.home-icon-btn:hover:not(:disabled) svg {
+  transform: rotate(16deg) scale(1.06);
 }
 
 .home-nav-cta {
@@ -1443,7 +1562,8 @@ onBeforeUnmount(() => {
   top: 46%;
   left: 50%;
   width: min(820px, 108vw);
-  transform: translate(-50%, -50%);
+  transform: translate3d(calc(-50% + var(--hero-px, 0px)), calc(-50% + var(--hero-py, 0px)), 0);
+  transition: transform 420ms var(--home-ease);
   opacity: 0.9;
 }
 
@@ -1592,33 +1712,65 @@ onBeforeUnmount(() => {
 .home-hero-title {
   margin: 0;
   font-family: var(--font-editorial);
-  font-size: clamp(36px, 5.1vw, 64px);
   font-weight: 600;
-  line-height: 1.16;
-  letter-spacing: -0.032em;
   color: var(--home-ink);
-  text-wrap: balance;
   display: grid;
-  gap: 4px;
+  justify-items: center;
+  gap: 10px;
 }
 
-.home-hero-accent {
+.home-hero-title-main {
+  font-size: clamp(36px, 5vw, 64px);
+  line-height: 1.14;
+  letter-spacing: -0.032em;
+  text-wrap: balance;
+}
+
+.home-hero-pillars {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+  font-size: clamp(18px, 2.25vw, 31px);
+  font-weight: 580;
+  line-height: 1.32;
+  letter-spacing: -0.02em;
+}
+
+.home-hero-pillar {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.home-hero-pillar-text {
   background: linear-gradient(108deg, var(--home-accent) 8%, #285c88 58%, var(--home-plum) 98%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-.home-shell.is-dark .home-hero-accent {
+.home-shell.is-dark .home-hero-pillar-text {
   background: linear-gradient(108deg, #7be6bc 6%, #8ec2ff 56%, #dea4eb 98%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
+.home-hero-pillar-sep {
+  color: color-mix(in srgb, var(--home-accent) 48%, var(--home-muted));
+  font-weight: 500;
+  user-select: none;
+}
+
+.home-shell.is-dark .home-hero-pillar-sep {
+  color: color-mix(in srgb, #8ec2ff 52%, var(--home-muted));
+}
+
 .home-hero-subtitle {
   margin: 0;
-  max-width: 62ch;
+  max-width: 54ch;
   font-size: clamp(15px, 1.3vw, 17px);
   line-height: 1.78;
   color: var(--home-ink-secondary);
@@ -1931,6 +2083,7 @@ onBeforeUnmount(() => {
 }
 
 .home-stage-tabs {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1938,8 +2091,31 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--home-hairline);
 }
 
+.home-stage-tabs[data-pill-ready='true']::before {
+  content: '';
+  box-sizing: border-box;
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: calc(var(--sf-pill-w, 0px) - 24px);
+  height: 2px;
+  border-radius: 2px;
+  transform: translate3d(calc(var(--sf-pill-x, 0px) + 12px), 0, 0);
+  background: linear-gradient(90deg, var(--home-accent), var(--home-accent-bright));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--home-accent-bright) 48%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.home-stage-tabs[data-pill-animated='true']::before {
+  transition:
+    transform 340ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1)),
+    width 300ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
+}
+
 .home-stage-tab {
   position: relative;
+  z-index: 1;
   padding: 10px 18px 12px;
   border: 0;
   border-radius: 0;
@@ -1980,6 +2156,10 @@ onBeforeUnmount(() => {
   transform: scaleX(1);
 }
 
+.home-stage-tabs[data-pill-ready='true'] .home-stage-tab::after {
+  display: none;
+}
+
 .home-stage-canvas {
   max-width: 1040px;
   margin-inline: auto;
@@ -1996,10 +2176,11 @@ onBeforeUnmount(() => {
   grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
   gap: clamp(22px, 3.4vw, 44px);
   align-items: center;
-  background:
+  background-color: var(--home-surface);
+  background-image:
+    var(--sf-pointer-spotlight),
     radial-gradient(circle at 18% 12%, rgb(56 168 133 / 11%), transparent 56%),
-    radial-gradient(circle at 86% 88%, rgb(92 140 220 / 10%), transparent 54%),
-    var(--home-surface);
+    radial-gradient(circle at 86% 88%, rgb(92 140 220 / 10%), transparent 54%);
   border: 1px solid var(--home-hairline);
   box-shadow: var(--home-stage-shadow);
 }
@@ -2798,6 +2979,33 @@ onBeforeUnmount(() => {
   .home-announcement {
     font-size: 11.5px;
     padding: 5px 12px;
+  }
+
+  .home-hero-title {
+    gap: 12px;
+  }
+
+  .home-hero-title-main {
+    font-size: clamp(32px, 8.8vw, 42px);
+  }
+
+  .home-hero-pillars {
+    gap: 8px;
+    font-size: 14.5px;
+    line-height: 1.3;
+  }
+
+  .home-hero-pillar {
+    padding: 5px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--home-hairline);
+    background: var(--home-glass-btn-bg);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+
+  .home-hero-pillar-sep {
+    display: none;
   }
 
   .home-hero-actions {

@@ -20,14 +20,19 @@ const open = ref(false), active = ref(0), left = ref(12), top = ref(12), maxHeig
 const locked = computed(() => props.disabled || models.loading || !models.configured || !models.options.length)
 const currentLabel = computed(() => models.loading && !models.options.length ? bi('读取模型…', 'Loading models…') : props.modelValue ? models.labelFor(props.modelValue) : bi('选择模型', 'Select Model'))
 const groups = computed(() => {
-  const result = new Map<string, typeof models.options>()
+  const result = new Map<string, { name: string; personal: boolean; items: typeof models.options }>()
   const term = props.searchable ? query.value.trim().toLowerCase() : ''
   for (const model of models.options) {
-    if (term && !`${model.id} ${model.label} ${model.provider || ''}`.toLowerCase().includes(term)) continue
+    const personal = model.scope === 'personal'
+    const scopeHint = personal ? '个人 personal' : '共享 shared'
+    if (term && !`${model.id} ${model.label} ${model.provider || ''} ${scopeHint}`.toLowerCase().includes(term)) continue
     const name = model.provider || (model.id.toLowerCase().includes('qwen') ? 'Qwen' : model.id.toLowerCase().includes('deepseek') ? 'DeepSeek' : bi('其他模型', 'Other Models'))
-    result.set(name, [...(result.get(name) || []), model])
+    const key = `${personal ? 'personal' : 'shared'}::${name}`
+    const existing = result.get(key)
+    if (existing) existing.items.push(model)
+    else result.set(key, { name, personal, items: [model] })
   }
-  return [...result].map(([name, items]) => ({ name, items }))
+  return [...result.entries()].map(([key, group]) => ({ key, ...group }))
 })
 const filtered = computed(() => groups.value.flatMap(group => group.items))
 let revision = 0, search = '', searchedAt = 0, movingFocus = false
@@ -182,8 +187,11 @@ onBeforeUnmount(() => {
           <div v-if="choicesOpen" class="model-picker-catalog">
             <input v-if="searchable" ref="searchInput" v-model="query" class="model-picker-search" type="search" :placeholder="bi('搜索模型…', 'Search models…')" :aria-label="bi('搜索模型', 'Search models')" autocomplete="off" spellcheck="false" @keydown="searchKey">
             <div :id="`${listId}-choices`" ref="choices" class="model-picker-list" role="listbox" :aria-label="bi('可用模型', 'Available models')" @keydown="listKey">
-              <div v-for="(group, groupIndex) in groups" :key="group.name" class="model-picker-group" role="group" :aria-labelledby="`${listId}-group-${groupIndex}`">
-                <div :id="`${listId}-group-${groupIndex}`" class="model-picker-group-label">{{ group.name }}</div>
+              <div v-for="(group, groupIndex) in groups" :key="group.key" class="model-picker-group" role="group" :aria-labelledby="`${listId}-group-${groupIndex}`">
+                <div :id="`${listId}-group-${groupIndex}`" class="model-picker-group-label">
+                  <span>{{ group.name }}</span>
+                  <span v-if="group.personal" class="model-picker-scope-tag">{{ bi('个人', 'Personal') }}</span>
+                </div>
                 <button v-for="model in group.items" :key="model.id" class="model-picker-option" type="button" role="option" tabindex="-1" :aria-selected="model.id === modelValue" data-tooltip="" @focus="active = filtered.findIndex(item => item.id === model.id)" @click="choose(model.id)">
                   <span class="model-picker-label">{{ models.labelFor(model.id) }}</span>
                   <svg v-if="model.id === modelValue" class="model-picker-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>

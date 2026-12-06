@@ -14,8 +14,8 @@ const appearance = useAppearance()
 const { locale, t, bi, setLocale } = useI18n()
 const isDark = computed(() => appearance.resolvedPreset.mode === 'dark')
 
-function toggleLightDark() {
-  appearance.setTheme(isDark.value ? appearance.lightTheme : appearance.darkTheme)
+function toggleLightDark(event?: MouseEvent) {
+  appearance.setTheme(isDark.value ? appearance.lightTheme : appearance.darkTheme, event)
 }
 const email = ref(''), inviteCode = ref(''), applicantNote = ref(''), username = ref(''), password = ref(''), confirmPassword = ref(''), code = ref('')
 const showPassword = ref(false), showConfirmPassword = ref(false)
@@ -415,7 +415,7 @@ async function submit() {
           class="auth-theme-btn"
           :aria-label="isDark ? t('home.theme.toLight') : t('home.theme.toDark')"
           :title="isDark ? t('home.theme.toLight') : t('home.theme.toDark')"
-          @click="toggleLightDark"
+          @click="toggleLightDark($event)"
         >
           <svg v-if="isDark" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="4" />
@@ -434,7 +434,8 @@ async function submit() {
           <BrandMark variant="emblem" :size="50" />
         </span>
 
-      <div v-if="pendingReviewEmail" class="auth-status-view" role="status">
+      <Transition :name="appearance.reducedMotion ? '' : 'auth-step'" mode="out-in">
+      <div v-if="pendingReviewEmail" key="pending" class="auth-status-view" role="status">
         <h1>{{ title }}</h1>
         <p class="auth-status-desc">
           {{
@@ -454,7 +455,7 @@ async function submit() {
         </div>
       </div>
 
-      <div v-else-if="statusLookupMode && appStatus" class="auth-status-view" role="status">
+      <div v-else-if="statusLookupMode && appStatus" key="app-status" class="auth-status-view" role="status">
         <h1>{{ title }}</h1>
         <div class="auth-app-status-card">
           <div class="auth-app-status-head">
@@ -509,7 +510,7 @@ async function submit() {
         </div>
       </div>
 
-      <div v-else-if="message" class="auth-status-view" role="status">
+      <div v-else-if="message" key="message" class="auth-status-view" role="status">
         <h1>{{ title }}</h1>
         <p class="auth-status-desc">{{ statusText }}</p>
 
@@ -543,7 +544,7 @@ async function submit() {
         </div>
       </div>
 
-      <template v-else>
+      <div v-else :key="`form-${mode}-${loginStep}`" class="auth-step-pane">
         <h1>{{ title }}</h1>
         <p v-if="inviteMode" class="auth-step-hint">
           {{ bi('该邮箱尚未注册，请输入管理员提供的邀请码提交申请。完成邮箱验证后需等待管理员审核通过，方可开放业务访问。', 'This email is not registered yet. Enter an invite code to submit an application. After email verification, an administrator must approve access.') }}
@@ -756,7 +757,8 @@ async function submit() {
             <RouterLink to="/login" class="auth-ghost-link">{{ bi('返回登录', 'Back to sign in') }}</RouterLink>
           </div>
         </form>
-      </template>
+      </div>
+      </Transition>
       </section>
     </div>
 
@@ -765,6 +767,43 @@ async function submit() {
 </template>
 
 <style scoped>
+.auth-step-pane {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  min-width: 0;
+}
+
+.auth-step-enter-active {
+  transition:
+    opacity 240ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 280ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
+}
+
+.auth-step-leave-active {
+  transition:
+    opacity 150ms var(--ease-exit, cubic-bezier(0.4, 0, 0.2, 1)),
+    transform 160ms var(--ease-exit, cubic-bezier(0.4, 0, 0.2, 1));
+}
+
+.auth-step-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(0.985);
+}
+
+.auth-step-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -8px, 0) scale(0.99);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-step-enter-active,
+  .auth-step-leave-active {
+    transition: none;
+  }
+}
+
 .auth-link-btn {
   display: inline-flex;
   align-items: center;

@@ -16,7 +16,9 @@ const emit = defineEmits<{
 
 const { bi, intlLocale } = useI18n()
 const modelsStore = useModels()
-const canConfigurePricing = computed(() => Boolean(identityUser.value?.admin))
+const canConfigurePricing = computed(() =>
+  Boolean(identityUser.value?.admin || props.trace?.usage?.model?.startsWith('u:')),
+)
 const visible = computed(() => Boolean(props.trace) || props.traceStatus === 'unavailable')
 
 function displayModelName(raw: string | null | undefined): string {

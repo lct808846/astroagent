@@ -23,11 +23,18 @@ export interface ProviderDraft {
   enabled: boolean; thinking_parameter: ModelProvider['thinking_parameter']; models: ProviderModel[]
   api_key?: string
 }
-const root = '/api/v1/admin/model-providers'
-export const providersApi = {
-  list: () => request<ProviderCatalog>(root),
-  save: (body: ProviderDraft) => request<ProviderCatalog>(root, 'PUT', body),
-  remove: (id: string, revision: number) => request<ProviderCatalog>(root + '/' + encodeURIComponent(id), 'DELETE', { revision }),
-  defaultModel: (model: string, revision: number) => request<ProviderCatalog>(root + '/default', 'POST', { model, revision }),
-  discover: (body: ProviderDraft) => request<{ models: ProviderModel[]; truncated: boolean }>(root + '/discover', 'POST', body),
+export type ProviderScope = 'shared' | 'personal'
+
+function createProvidersApi(root: string) {
+  return {
+    list: () => request<ProviderCatalog>(root),
+    save: (body: ProviderDraft) => request<ProviderCatalog>(root, 'PUT', body),
+    remove: (id: string, revision: number) => request<ProviderCatalog>(root + '/' + encodeURIComponent(id), 'DELETE', { revision }),
+    defaultModel: (model: string, revision: number) => request<ProviderCatalog>(root + '/default', 'POST', { model, revision }),
+    discover: (body: ProviderDraft) => request<{ models: ProviderModel[]; truncated: boolean }>(root + '/discover', 'POST', body),
+  }
 }
+
+export const providersApi = createProvidersApi('/api/v1/admin/model-providers')
+export const userProvidersApi = createProvidersApi('/api/v1/model-providers')
+export const providersApiFor = (scope: ProviderScope) => (scope === 'shared' ? providersApi : userProvidersApi)

@@ -49,12 +49,15 @@ def administrator(user, recent=False):
 
 
 def model_settings_request(path, method):
-    root = "/api/v1/admin/model-providers"
-    return (
-        (method == "PUT" and path == root)
-        or (method == "POST" and path in {root + "/default", root + "/discover"})
-        or (method == "DELETE" and path.startswith(root + "/") and path.count("/") == 5)
-    )
+    for root in ("/api/v1/admin/model-providers", "/api/v1/model-providers"):
+        slashes = root.count("/") + 1
+        if (
+            (method == "PUT" and path == root)
+            or (method == "POST" and path in {root + "/default", root + "/discover"})
+            or (method == "DELETE" and path.startswith(root + "/") and path.count("/") == slashes)
+        ):
+            return True
+    return False
 
 
 PAPER_WS_PATH_RE = re.compile(r"^/api/v1/papers/[0-9a-fA-F-]{36}/ws$")
@@ -183,7 +186,12 @@ class IdentityAccess:
                 administrator(user)
             scope.setdefault("state", {})["principal"] = user
             # Bound all authentication inputs before pydantic or password hashing.
-            if path.startswith("/api/v1/auth/") or path.startswith("/api/v1/admin/"):
+            if (
+                path.startswith("/api/v1/auth/")
+                or path.startswith("/api/v1/admin/")
+                or path == "/api/v1/model-providers"
+                or path.startswith("/api/v1/model-providers/")
+            ):
                 if method not in {"GET", "HEAD"}:
                     if headers.get("content-type", "").split(";", 1)[0] != "application/json":
                         return await fail(415, "identity_json_required", "请使用JSON提交身份请求。")

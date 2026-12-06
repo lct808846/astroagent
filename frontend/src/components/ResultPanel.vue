@@ -1862,6 +1862,7 @@ async function save() {
               <p class="small muted paper-authors">{{ paper.authors?.join(', ') || bi('作者未提供', 'Authors N/A') }}</p>
               <div class="ui-pill-list">
                 <span class="ui-pill ui-pill-mono paper-ellipsis-pill" :title="paper.bibcode">{{ paper.bibcode }}</span>
+                <span v-if="paper.arxiv_id" class="ui-pill ui-pill-mono paper-ellipsis-pill" :title="`arXiv:${paper.arxiv_id}`">arXiv:{{ paper.arxiv_id }}</span>
                 <span v-if="paper.doi?.length" class="ui-pill ui-pill-mono paper-ellipsis-pill" :title="`DOI ${paper.doi[0]}`">DOI {{ paper.doi[0] }}</span>
               </div>
               <details><summary>{{ bi('摘要 · 总结仅根据摘要', 'Abstract · Summary strictly abstract-based') }}</summary><p class="abstract">{{ paper.abstract || bi('未提供摘要，不推测结论。', 'No abstract provided.') }}</p></details>
@@ -2079,12 +2080,32 @@ async function save() {
 }
 
 .live-dot {
+  position: relative;
   width: 7px;
   height: 7px;
   border-radius: 999px;
   background: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
   flex-shrink: 0;
+}
+
+.live-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  animation: result-live-ripple 1.8s var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) infinite;
+  pointer-events: none;
+}
+
+@keyframes result-live-ripple {
+  0% { opacity: 0.85; transform: scale(0.75); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot::after { animation: none; opacity: 0; }
 }
 
 .results-nav-strip {
@@ -2216,6 +2237,7 @@ async function save() {
   stroke-width: 1.9;
   stroke-linecap: round;
   stroke-linejoin: round;
+  transition: transform 200ms var(--ease-out, ease);
 }
 
 .results-back-btn:hover {
@@ -2224,9 +2246,14 @@ async function save() {
   background: color-mix(in srgb, var(--accent) 8%, var(--surface-card));
 }
 
+.results-back-btn:hover svg {
+  transform: translateX(-2px);
+}
+
 .overview-sections {
   display: grid;
   gap: 18px;
+  animation: surface-fade-in 240ms var(--ease-out, ease) backwards;
 }
 
 .overview-group {
@@ -2351,6 +2378,12 @@ async function save() {
   font-size: 16px;
   color: var(--text-muted);
   line-height: 1;
+  transition: transform 200ms var(--ease-out, ease), color 180ms ease;
+}
+
+.overview-row:hover .overview-row-arrow {
+  color: var(--accent);
+  transform: translateX(2.5px);
 }
 
 .tab-count {

@@ -7,6 +7,7 @@ import {
   type PaperCompileJobDetail,
   type PaperCompileJobSummary,
   type PaperRole,
+  type PaperSynctexBox,
 } from '../api/papers'
 import { useI18n } from '../stores/locale'
 import { usePaperSettings } from '../stores/paperSettings'
@@ -29,6 +30,8 @@ const emit = defineEmits<{
   'jump-diagnostic': [diag: PaperCompileDiagnostic]
   'download-source': []
   'ask-ai-diagnose': []
+  'synctex-forward-request': []
+  'synctex-inverse': [payload: { page: number; x: number; y: number }]
   error: [message: string]
   toast: [message: string]
 }>()
@@ -37,6 +40,8 @@ const { bi, intlLocale } = useI18n()
 const { settings: paperSettings } = usePaperSettings()
 
 const PaperMobilePdf = defineAsyncComponent(() => import('./PaperMobilePdf.vue'))
+const PaperInteractivePdf = defineAsyncComponent(() => import('./PaperInteractivePdf.vue'))
+const interactivePdfRef = ref<{ highlightBoxes?: (page: number, boxes: PaperSynctexBox[]) => Promise<void> } | null>(null)
 const compactPreviewQuery = typeof window !== 'undefined' ? window.matchMedia('(max-width: 980px)') : undefined
 const compactPreview = ref(compactPreviewQuery?.matches ?? false)
 const updateCompactPreview = (event: MediaQueryListEvent) => { compactPreview.value = event.matches }
@@ -200,13 +205,20 @@ watch(
   },
 )
 
+const hasSynctex = computed(() => Boolean(props.lastSuccessfulCompile?.has_synctex))
+
+async function highlightSynctex(page: number, boxes: PaperSynctexBox[]) {
+  logOpen.value = false
+  await interactivePdfRef.value?.highlightBoxes?.(page, boxes)
+}
+
 onBeforeUnmount(() => {
   pdfLoadToken++
   compactPreviewQuery?.removeEventListener('change', updateCompactPreview)
   revokePdfUrl()
 })
 
-defineExpose({ toggleLogDrawer, openLogs })
+defineExpose({ toggleLogDrawer, openLogs, highlightSynctex })
 </script>
 
 <template>
@@ -240,6 +252,16 @@ defineExpose({ toggleLogDrawer, openLogs })
       </div>
 
       <div class="ov-pdf-header-right">
+        <button
+          v-if="hasSynctex && pdfFile"
+          type="button"
+          class="ov-pdf-icon-btn"
+          :title="bi('从当前源码行定位到 PDF (Ctrl+Shift+J)', 'Sync source cursor to PDF (Ctrl+Shift+J)')"
+          @click="emit('synctex-forward-request')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.2" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
+        </button>
+
         <button
           type="button"
           class="ov-pdf-icon-btn"
@@ -404,12 +426,14 @@ defineExpose({ toggleLogDrawer, openLogs })
         :key="pdfJobId"
         :file="pdfFile"
       />
-      <iframe
-        v-else-if="!compactPreview && pdfViewerSrc"
-        :key="pdfViewerSrc"
-        :src="pdfViewerSrc"
-        :title="bi('论文 PDF 预览', 'Compiled Paper PDF Preview')"
-        class="paper-pdf-frame"
+      <PaperInteractivePdf
+        v-else-if="!compactPreview && pdfFile"
+        ref="interactivePdfRef"
+        :key="pdfJobId"
+        :file="pdfFile"
+        :has-synctex="hasSynctex"
+        :default-fit-mode="paperSettings.pdfFitMode"
+        @inverse-jump="payload => emit('synctex-inverse', payload)"
       />
       <div v-else-if="!pdfViewerSrc" class="ui-empty-inline paper-pdf-empty">
         <div class="paper-empty-glyph" aria-hidden="true">

@@ -40,6 +40,17 @@ const zipFile = ref<File | null>(null)
 const inspectResult = ref<PaperImportInspectResponse | null>(null)
 const selectedMainFile = ref('')
 
+const templateOptions = computed<UiSelectOption<string>[]>(() =>
+  props.templates.map(tpl => ({
+    value: tpl.key,
+    label: `${locale.value === 'zh-CN' ? tpl.name : tpl.name_en} (${tpl.badge})`,
+  })),
+)
+
+const activeTemplate = computed(
+  () => props.templates.find(tpl => tpl.key === selectedTemplate.value) || props.templates[0] || null,
+)
+
 const projectOptions = computed<UiSelectOption<string>[]>(() => [
   { value: '', label: bi('不关联科研项目（仅保存在论文空间）', 'No linked project (Paper workspace only)') },
   ...projectsStore.customProjects.map(p => ({ value: p.id, label: p.name })),
@@ -187,26 +198,24 @@ defineExpose({ open, close })
         </button>
       </div>
 
-      <div v-if="mode === 'template'" class="paper-template-grid">
-        <button
-          v-for="tpl in templates"
-          :key="tpl.key"
-          type="button"
-          class="ui-choice-card paper-template-card"
-          :data-selected="selectedTemplate === tpl.key"
-          :aria-pressed="selectedTemplate === tpl.key"
-          @click="selectedTemplate = tpl.key"
-        >
-          <div class="paper-template-head">
-            <span class="ui-pill ui-pill-accent">{{ tpl.badge }}</span>
-            <span class="ui-pill ui-pill-mono">{{ tpl.main_file }}</span>
+      <div v-if="mode === 'template'" class="paper-template-picker">
+        <div class="paper-field">
+          <span class="paper-field-label">{{ bi('期刊 / 论文模板', 'Journal / Paper Template') }}</span>
+          <UiSelect
+            v-model="selectedTemplate"
+            :options="templateOptions"
+            :aria-label="bi('选择论文模板', 'Select paper template')"
+          />
+        </div>
+
+        <div v-if="activeTemplate" class="paper-template-summary">
+          <div class="paper-template-summary-top">
+            <span class="ui-pill ui-pill-accent">{{ activeTemplate.badge }}</span>
+            <span class="ui-pill ui-pill-mono">{{ activeTemplate.main_file }}</span>
+            <span class="small muted">{{ bi(`含 ${activeTemplate.files.length} 个模板文件`, `${activeTemplate.files.length} starter files`) }}</span>
           </div>
-          <b>{{ locale === 'zh-CN' ? tpl.name : tpl.name_en }}</b>
-          <p>{{ locale === 'zh-CN' ? tpl.description : tpl.description_en }}</p>
-          <div class="ui-pill-list paper-template-files">
-            <span v-for="fname in tpl.files.slice(0, 6)" :key="fname" class="ui-pill ui-pill-neutral ui-pill-mono">{{ fname }}</span>
-          </div>
-        </button>
+          <p class="small muted">{{ locale === 'zh-CN' ? activeTemplate.description : activeTemplate.description_en }}</p>
+        </div>
       </div>
 
       <div v-else class="paper-zip-section">

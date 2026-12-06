@@ -458,6 +458,50 @@ BUILTIN_TEMPLATES: tuple[dict[str, str], ...] = (
         "badge": "A&A · BibTeX",
     },
     {
+        "key": "apj",
+        "name": "ApJ / AJ / ApJS (AASTeX 6.3.1) 期刊模板",
+        "name_en": "ApJ / AJ / ApJS (AASTeX 6.3.1) Journal Template",
+        "description": (
+            "采用官方 aastex631 双栏投稿版式与 aasjournal.bst，内置 deluxetable、"
+            "\\facilities 与 \\software 署名规范，支持离线 XeLaTeX + BibTeX 编译。"
+        ),
+        "description_en": (
+            "Official aastex631 two-column layout with aasjournal.bst, deluxetable, "
+            "\\facilities, and \\software macros ready for offline XeLaTeX compilation."
+        ),
+        "main_file": "main.tex",
+        "badge": "ApJ · AASTeX",
+    },
+    {
+        "key": "mnras",
+        "name": "Monthly Notices of the RAS (MNRAS) 期刊模板",
+        "name_en": "Monthly Notices of the RAS (MNRAS) Journal Template",
+        "description": (
+            "采用官方 mnras.cls 与 newtx 字体、mnras.bst 引文样式及标准 Data Availability "
+            "章节，离线双栏零错编译。"
+        ),
+        "description_en": (
+            "Official mnras.cls with newtx fonts, mnras.bst bibliography style, and Data "
+            "Availability section configured for offline compilation."
+        ),
+        "main_file": "main.tex",
+        "badge": "MNRAS · BibTeX",
+    },
+    {
+        "key": "raa",
+        "name": "Research in Astronomy and Astrophysics (RAA) 模板",
+        "name_en": "Research in Astronomy and Astrophysics (RAA) Template",
+        "description": (
+            "面向国内主流英文天文期刊的离线自包含双栏模板，预置 natbib、三线表与常用 ADS 期刊缩写宏。"
+        ),
+        "description_en": (
+            "Self-contained two-column RAA-compatible template with natbib, booktabs tables, "
+            "and standard ADS journal macros for offline XeLaTeX compilation."
+        ),
+        "main_file": "main.tex",
+        "badge": "RAA · 双栏",
+    },
+    {
         "key": "zh_astro",
         "name": "中文天文论文模板（XeLaTeX + xeCJK）",
         "name_en": "Chinese Astronomy Paper Template (XeLaTeX + xeCJK)",

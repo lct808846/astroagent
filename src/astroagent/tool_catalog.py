@@ -17,7 +17,11 @@ from astroagent.database_schemas import (
     DatabaseOverviewTool,
     ImageLibraryTool,
 )
-from astroagent.literature_schemas import SaveLiteratureQuery
+from astroagent.literature_schemas import (
+    ExploreAdsCitationsQuery,
+    SaveLiteratureQuery,
+    SearchPersonalLiteratureQuery,
+)
 from astroagent.paper_schemas import (
     PAPER_TOOL_NAMES,
     InspectCollaborativePaperQuery,
@@ -47,6 +51,8 @@ BUILTIN_TOOL_NAMES = frozenset(
     {
         "query_simbad",
         "search_ads",
+        "explore_ads_citations",
+        "search_personal_literature",
         "query_gaia",
         "query_vizier",
         "list_project_tables",
@@ -215,6 +221,49 @@ def builtin_tool_entries(
             ),
             "正在检索 NASA ADS 天文文献…",
             astro_proto,
+        ),
+        (
+            "explore_ads_citations",
+            "ADS 引文与参考文献追踪",
+            (
+                "按单篇真实 NASA ADS bibcode 只读查询施引文献（citations）、参考文献（references）"
+                "或主题相似文献（similar），返回真实书目、被引数、arXiv 编号与 ADS 链接。"
+            ),
+            astro_source,
+            "account_readonly",
+            "readonly",
+            ExploreAdsCitationsQuery,
+            False,
+            ("服务端已配置 ADS API Token", "提供真实 ADS bibcode"),
+            (
+                "validation",
+                "not_found",
+                "timeout",
+                "rate_limit",
+                "upstream",
+                "mcp_subprocess",
+                "mcp_protocol",
+            ),
+            "正在查询 NASA ADS 引文与参考文献脉络…",
+            astro_proto,
+        ),
+        (
+            "search_personal_literature",
+            "检索个人天文文献库",
+            (
+                "在当前账号已收藏的个人天文文献库中按关键词、标签或发表年份执行只读检索，"
+                "返回真实已存书目、bibcode/citekey、个人标签与是否已关联项目知识库，"
+                "避免重复搜索 ADS 或遗漏用户已收藏文献。"
+            ),
+            "builtin",
+            "account_readonly",
+            "readonly",
+            SearchPersonalLiteratureQuery,
+            False,
+            ("已登录有效账号",),
+            ("validation", "not_found"),
+            "正在检索个人天文文献库…",
+            None,
         ),
         (
             "query_gaia",

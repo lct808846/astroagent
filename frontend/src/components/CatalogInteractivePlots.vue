@@ -389,8 +389,10 @@ function render() {
   frameReq = 0
   const cv = canvas.value, r = res.value
   if (!cv || !r || r.stats) return
-  const W = Math.max(320, wrap.value?.clientWidth ?? 640), H = 520, dpr = window.devicePixelRatio || 1
-  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px'
+  const H = 520, dpr = window.devicePixelRatio || 1
+  cv.style.height = H + 'px'
+  const W = Math.max(320, wrap.value?.clientWidth ?? 640)
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'
   const g = cv.getContext('2d'); if (!g) return
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
   g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.font = '12px sans-serif'; g.lineWidth = 1
@@ -431,7 +433,8 @@ function onUp() {
   requestRender()
 }
 function onWheel(e: WheelEvent) {
-  if (!res.value || res.value.dim !== '3d') return
+  if (!res.value || !(is3d.value || (res.value.grid && res.value.dim === '3d'))) return
+  e.preventDefault()
   view.zoom = clamp(view.zoom * Math.exp(-e.deltaY * 0.001), 0.3, 6); requestRender()
 }
 function clearSel() { selMask.value = null; constraintText.value = ''; requestRender() }
@@ -646,7 +649,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-show="res && !res.stats" ref="wrap" class="p3-canvas">
-        <canvas ref="canvas" @mousedown="onDown" @wheel.prevent="onWheel" @dblclick="clearSel" />
+        <canvas ref="canvas" @mousedown="onDown" @wheel="onWheel" @dblclick="clearSel" />
       </div>
       <div v-if="res && !res.stats" class="p3-bar">
         <span class="p3-hint">{{ is3d || (res.grid && res.dim === '3d') ? '拖动旋转 · 滚轮缩放 · Shift + 拖动框选 · 双击清除选择' : '拖动框选 · 双击清除选择' }}</span>
@@ -783,7 +786,23 @@ onBeforeUnmount(() => {
 .p3-warn { margin: 0; padding: 7px 10px; border-radius: var(--radius-control, 8px); border: 1px solid var(--line); border-left: 3px solid var(--warning); background: var(--warning-soft); font-size: 12px; color: var(--warning); }
 .p3-seg { align-self: flex-start; }
 .p3-go { width: 100%; }
-.p3-canvas { width: 100%; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-control, 10px); background: #ffffff; }
+.p3-stage-head,
+.p3-warn,
+.p3-bar,
+.p3-legend,
+.p3-pre {
+  flex: none;
+}
+.p3-canvas {
+  flex: 1 1 auto;
+  min-height: 220px;
+  width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control, 10px);
+  background: #ffffff;
+}
 .p3-canvas canvas { display: block; cursor: crosshair; }
 .p3-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
 .p3-sel-bar { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--surface-subtle); }

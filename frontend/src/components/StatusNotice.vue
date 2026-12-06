@@ -262,8 +262,8 @@ onBeforeUnmount(() => {
     v-else-if="message && !dismissed"
     ref="toast"
     class="status-notice-toast"
-    :class="{ 'is-visible': visible }"
-    :style="{ top: `${20 + topOffset}px` }"
+    :class="{ 'is-visible': visible, 'is-paused': hovered }"
+    :style="{ top: `${20 + topOffset}px`, '--toast-duration': `${Math.max(800, duration - fadeDuration)}ms` }"
     :data-tone="tone"
     popover="manual"
     :role="announce ? 'alert' : 'note'"
@@ -304,5 +304,6 @@ onBeforeUnmount(() => {
     >
       ×
     </button>
+    <span v-if="!isPersistent && duration > 0" class="toast-progress-bar" aria-hidden="true" />
   </div>
 </template>

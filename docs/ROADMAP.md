@@ -1,8 +1,12 @@
 # Siderfolio 版本路线图
 
-**更新日期** 2026-11-29
+**更新日期** 2026-12-06
 
-`v2.3.0` 已发布，交付天文数据表分析、交叉匹配与 VizieR 星表集成。下一版 `v2.4.0` 规划在 Siderfolio 原生实现课题组天文数据库，覆盖入库、授权查询、交叉匹配、预览下载与项目分析。原 V2.4 文献研究规划顺延至 V2.5。[V2.3 发布](https://github.com/lct808846/siderfolio/releases/tag/v2.3.0) · [V2.4 开发文档](PROJECT_PLAN_V2.4.md)
+`v2.5.4` 已发布。`v2.4.0` 交付了原生课题组天文数据库与邀请注册；`v2.5.0`–`v2.5.4` 交付了统一跨库检索与三维绘图、多领域扩展框架、独立 FITS 图像库、LaTeX 论文协作与隔离编译、文献按 DOI/ADS bibcode 预览导入、公开首页与中英文切换以及移动端工作区重设计。下一版 `v2.6.0` 规划整合原顺延的文献生态与前沿追踪目标并补齐论文投稿闭环，聚焦「**智能文献与论文研究闭环**」（BibTeX / RIS、Zotero 只读同步、ADS 引文链、文献↔项目 RAG↔手稿联动、arXiv / ADS 定时简报、ApJ/MNRAS/RAA 期刊模板与 SyncTeX 双向定位）。[V2.5 开发文档](PROJECT_PLAN_V2.5.md) · [V2.5.1 说明](releases/v2.5.1.md) · [V2.6 开发文档](PROJECT_PLAN_V2.6.md)
+
+`v2.4.0` 交付课题组天文数据库，覆盖共享星表入库、权限管理、SQL／ADQL、天区查询、交叉匹配、下载与项目分析。[V2.4 说明](releases/v2.4.0.md) · [V2.4 开发文档](PROJECT_PLAN_V2.4.md) · [V2.4 发布验收](test-records/v2.4.0/release/20261130T081708Z/README.md)
+
+`v2.3.0` 交付天文数据表分析、交叉匹配与 VizieR 星表集成。[V2.3 说明](releases/v2.3.0.md) · [V2.3 开发文档](PROJECT_PLAN_V2.3.md)
 
 V2.0.0 将产品更名为 **Siderfolio**（原 AstroAgent），交付面向个人和小课题组的服务器部署配置、多账号配额与后台管理、开发与发布体系，并完成 V1.9.0 与 V2.0.0 联合验收及独立数据库备份恢复演练。 [发布说明](development/v2.0.0/RELEASE.md) · [V2.0 开发文档](PROJECT_PLAN_V2.0.md) · [联合验收](test-records/v2.0.0/joint-acceptance/20261123T091033Z/README.md)
 
@@ -53,7 +57,10 @@ V1.6.0 的身份、模型服务商和个人资料见[发布说明](development/v
 | **V2.0** | 可长期运行的科研工作台 | Linux／Compose 正式部署、多账号隔离与配额、后台任务恢复、备份和品牌更新 | [发布说明](development/v2.0.0/RELEASE.md) · [联合验收](test-records/v2.0.0/joint-acceptance/20261123T091033Z/README.md) |
 | **V2.1** | Agent 技能与工具扩展 | 三个内置科研技能、统一工具目录、外部 MCP 发现与审批 | 本机标签及实现已核对，验收状态见[实施说明](development/v2.1.0/IMPLEMENTATION.md)。[开发文档](PROJECT_PLAN_V2.1.md) |
 | **V2.2** | Agent 长期记忆与上下文管理 | 个人及项目范围记忆、跨会话检索、长对话摘要和记忆设置 | [实施说明](development/v2.2.0/IMPLEMENTATION.md) · [V2.2.0 本地验收](test-records/v2.2.0/acceptance/20261127T115000Z/README.md) · [V2.2.1 局部验收](test-records/v2.2.1/acceptance/20261128T024055Z/README.md) |
-| **V2.3** | 天文数据表分析与 VizieR 集成 | FITS / VOTable / ECSV / CSV 安全导入、VizieR 只读星表检索、天空坐标交叉匹配、确定性统计拟合、派生表直连隔离绘图与分析技能 | 多格式解析、数值与天球匹配基准、多租户隔离和端到端链路验收通过后发布。[开发文档](PROJECT_PLAN_V2.3.md) |
+| **V2.3** | 天文数据表分析与 VizieR 集成 | FITS / VOTable / ECSV / CSV 安全导入、VizieR 只读星表检索、天空坐标交叉匹配、确定性统计拟合、派生表直连隔离绘图与分析技能 | [V2.3 说明](releases/v2.3.0.md) · [开发文档](PROJECT_PLAN_V2.3.md) · [本机复验](test-records/v2.3.0/acceptance/20261128T085902Z/README.md) |
+| **V2.4** | 课题组天文数据库与邀请注册 | 共享星表/光谱/图像入库与版本管理、只读 SQL/ADQL 与天区查询、交叉匹配、导出与项目复制、按数据集权限策略与限次邀请码 | [V2.4 说明](releases/v2.4.0.md) · [开发文档](PROJECT_PLAN_V2.4.md) · [发布验收](test-records/v2.4.0/release/20261130T081708Z/README.md) |
+| **V2.5** | 跨库三维绘图、FITS 图像库与 LaTeX 论文协作 | 多表天区导出与交叉匹配、交互式 2D/3D 绘图、多领域注册表（含农业演示库）、独立 FITS 图像库与裁切、Yjs 实时协作 LaTeX 论文工作台与隔离编译容器、文献标识导入、公开首页/双语与移动端重设计（`v2.5.0`–`v2.5.4`） | [V2.5 说明](releases/v2.5.0.md) · [V2.5.1 说明](releases/v2.5.1.md) · [开发文档](PROJECT_PLAN_V2.5.md) · [发布前复验](test-records/v2.5.0/pre-release/20261205T085431Z/README.md) |
+| **V2.6** | 智能文献与论文研究闭环 | BibTeX / RIS 批量导入导出、Zotero 只读同步、ADS 引文与参考文献链、文献库↔项目 RAG↔论文手稿联动、arXiv / ADS 定时简报（含 SMTP 配额保护水位）、ApJ/MNRAS/RAA 期刊模板与 SyncTeX 双向定位 | 书目往返与 SSRF 防线、多账号隔离、5 套模板离线编译、SyncTeX 坐标精度与端到端链路验收通过后发布。[开发文档](PROJECT_PLAN_V2.6.md) |
 
 V0.9 是集成阶段编号，正式发布的候选标签可使用 `v1.0.0-rc.N`，并与包元数据采用一致的预发布版本映射；具体策略在该阶段开发文档固定。不能为了达到 V1.0 版本号而把未实现能力列为已交付。
 
@@ -144,16 +151,22 @@ V1.9 将 ADS 结果接入个人文献库，用户在会话中明确指定条目�
 
 ### V2.3：天文数据表分析、交叉匹配与 VizieR 星表集成
 
-在科研项目下新增「数据分析」工作区，复用现有 `Astropy` / `NumPy` / `SciPy` 底座支持 FITS 表格、VOTable、ECSV、CSV/TSV 与 Gaia DR3 快照导入，并接入 VizieR 只读星表检索（内置 2MASS、AllWISE、Pan-STARRS、LAMOST、疏散星团成员表等常用预设及自定义表 ID）。提供确定性描述统计、相关性与 KS 检验、白名单结构化筛选与派生列、ICRS↔银道坐标变换、天空坐标交叉匹配及 4 类科学拟合，结果可保存为带血缘的派生表并一键直连现有隔离绘图。[V2.3 开发文档](PROJECT_PLAN_V2.3.md)
+在科研项目下新增「数据分析」工作区，复用现有 `Astropy` / `NumPy` / `SciPy` 底座支持 FITS 表格、VOTable、ECSV、CSV/TSV 与 Gaia DR3 快照导入，并接入 VizieR 只读星表检索（内置 2MASS、AllWISE、Pan-STARRS、LAMOST、疏散星团成员表等常用预设及自定义表 ID）。提供确定性描述统计、相关性与 KS 检验、白名单结构化筛选与派生列、ICRS↔银道坐标变换、天空坐标交叉匹配及 4 类科学拟合，结果可保存为带血缘的派生表并一键直连现有隔离绘图。[V2.3 开发文档](PROJECT_PLAN_V2.3.md) · [V2.3 说明](releases/v2.3.0.md)
 
-后续编号为建议，进入各阶段前须确认范围和独立验收标准。
+### V2.4：课题组天文数据库与邀请注册
+
+在 Siderfolio 原生实现课题组共享天文数据库（独立 `astronomy_catalog` schema），覆盖星表、光谱与 FITS 预览的入库预检、版本发布、只读 SQL/ADQL、天区筛选、交叉匹配、后台大范围任务中心、多格式导出、按权限复制至项目分析与 Agent 只读检索，并新增管理员签发的限次限期邀请码注册机制。[V2.4 开发文档](PROJECT_PLAN_V2.4.md) · [V2.4 说明](releases/v2.4.0.md) · [发布验收](test-records/v2.4.0/release/20261130T081708Z/README.md)
+
+### V2.5：跨库三维绘图、FITS 图像库、LaTeX 论文协作与多领域扩展
+
+`v2.5.0`–`v2.5.4` 围绕观测数据、论文协作与全端体验完成多模块集成：星表工作台统一检索条件并支持多表天区导出（最多 10 张）、多表交叉匹配及交互式 2D/3D 绘图；引入领域注册表与独立 `agriculture_catalog` 农业演示库；新增 FITS 图像库（天区与条件检索、足迹、缩略图、裁切与原图下载）；交付 LaTeX 论文协作工作台（内置 A&A 与中文 XeLaTeX 模板、ZIP 导入、Yjs 实时协同、版本 Diff、批注与无网隔离 `latex-compiler` 编译）；扩展文献库 DOI/ADS bibcode 预览导入与重复合并；上线公开首页、中英文切换、注册审核、个人数据 ZIP 导出以及 `v2.5.1`–`v2.5.4` 的锚定菜单、FITS 裁切与移动端工作区/PDF 预览重设计。[V2.5 开发文档](PROJECT_PLAN_V2.5.md) · [V2.5.1 说明](releases/v2.5.1.md) · [多领域扩展说明](DOMAIN_EXTENSION.md)
+
+后续编号为规划建议，进入各阶段前须确认范围和独立验收标准。
 
 | 建议版本 | 方向 |
 | --- | --- |
-| V2.4 | 原生课题组天文数据库，支持星表入库、共享权限、查询与交叉匹配、预览下载及项目分析。[开发文档](PROJECT_PLAN_V2.4.md) |
-| V2.5 | 智能文献研究闭环，包含 BibTeX / RIS 导入导出、Zotero 集成、ADS 引文与参考文献链、文献库和项目 RAG 联动 |
-| V2.6 | 自动化科研追踪与定时简报（arXiv / ADS 主题订阅与站内邮件联动） |
-| V2.7 | 远程计算与实验室高配算力节点接入 |
+| **V2.6（当前规划）** | **智能文献与论文研究闭环**：BibTeX / RIS 批量导入导出、Zotero 只读同步、ADS 引文与参考文献链、文献库↔项目 RAG↔论文手稿联动、arXiv / ADS 自动化追踪与定时简报（含 SMTP 70% 配额保护水位）、新增 ApJ/AJ、MNRAS、RAA 期刊模板与 SyncTeX 源码↔PDF 双向定位。[开发文档](PROJECT_PLAN_V2.6.md) |
+| V2.7 | 远程计算与实验室高配算力节点接入（可按需求配套 FITS 图像库 S3 流式下载 / WCS 星表叠加、大表异步分片或课程实验包） |
 | V2.8 | 专业 N 体模拟实验室与 MESA 恒星演化（依托远程/高配计算节点开放大规模星团、外场扫描与标准结果验证） |
 | V2.9 | Multi-Agent，先用固定科研任务验证协作对正确性、延迟和成本的影响 |
 | V3.0 | 综合科研 Agent 平台 |
@@ -177,6 +190,9 @@ flowchart LR
     I --> N[V2.1 技能与外部 MCP]
     N --> O[V2.2 长期记忆与上下文]
     O --> P[V2.3 天文数据表分析与 VizieR]
+    P --> Q[V2.4 课题组天文数据库]
+    Q --> R[V2.5 FITS 图像库与 LaTeX 论文协作]
+    R --> S[V2.6 智能文献与论文研究闭环]
 ```
 
 - 接口兼容：旧客户端行为需回归；必须破坏兼容时先定义迁移/新接口，不静默改写原协议。

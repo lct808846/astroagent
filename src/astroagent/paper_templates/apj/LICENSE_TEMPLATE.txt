@@ -1,0 +1,6 @@
+AASTeX 6.3.1 Template Notice
+----------------------------
+This Siderfolio starter template uses the official `aastex631.cls` and `aasjournal.bst`
+macro package distributed in TeX Live (LaTeX Project Public License, LPPL).
+The example manuscript text, table structure, and placeholder figure are provided
+by Siderfolio for astronomy research drafting and offline XeLaTeX verification.

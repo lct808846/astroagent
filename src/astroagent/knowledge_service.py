@@ -247,6 +247,14 @@ class KnowledgeService:
             ),
             "corrupt": "原文、位置或摘要不一致，引用失效。",
         }[validity]
+        links_cache_key = ("lit_links", evidence.project_id)
+        if links_cache_key not in cache:
+            from astroagent.literature_store import LiteratureStore
+
+            cache[links_cache_key] = LiteratureStore.links_map_for_project_with_db(
+                db, evidence.project_id
+            )
+        linked_lit = cache[links_cache_key].get(evidence.document_id)
         return {
             "evidence": evidence,
             "text": text,
@@ -254,6 +262,7 @@ class KnowledgeService:
             "historical_version": historical,
             "content_url": url,
             "warning": warning,
+            "linked_literature": linked_lit,
         }
 
     def search(self, project_id, request):

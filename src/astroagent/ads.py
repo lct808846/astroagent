@@ -7,13 +7,15 @@ from urllib.parse import quote, urlencode
 import requests
 from pydantic import SecretStr
 
+from astroagent.literature_schemas import normalize_arxiv_id, normalize_bibcode
 from astroagent.schemas import ErrorInfo, LiteratureQuery, LiteratureSearchResult, PaperData, Source
 from astroagent.usage import reserve_request
 
 ADS_ENDPOINT = "https://api.adsabs.harvard.edu/v1/search/query"
-ADS_FIELDS = "bibcode,title,author,year,pub,doi,abstract,citation_count"
+ADS_FIELDS = "bibcode,title,author,year,pub,doi,abstract,citation_count,identifier"
 ADS_FILTER = "database:astronomy"
 ADS_SORTS = {"date_desc": "date desc", "citation_count_desc": "citation_count desc"}
+ADS_RELATION_OPERATORS = frozenset({"citations", "references", "similar"})
 
 
 def search_url(arguments: LiteratureQuery) -> str:
@@ -44,6 +46,16 @@ def _strings(value):
     return value
 
 
+def _extract_arxiv_from_identifiers(identifiers: list[str]) -> str | None:
+    for raw in identifiers:
+        text = raw.strip()
+        if text.lower().startswith("arxiv:"):
+            norm = normalize_arxiv_id(text)
+            if norm:
+                return norm
+    return None
+
+
 def _paper(doc: dict, retrieved_at: datetime) -> PaperData:
     if not isinstance(doc, dict):
         raise ValueError("Expected document")
@@ -60,6 +72,7 @@ def _paper(doc: dict, retrieved_at: datetime) -> PaperData:
     citations = doc.get("citation_count")
     if citations is not None and (type(citations) is not int or citations < 0):
         raise ValueError("Invalid citation count")
+    identifiers = _strings(doc.get("identifier"))
     return PaperData(
         bibcode=bibcode,
         title=next((title for title in titles if title.strip()), None),
@@ -67,6 +80,7 @@ def _paper(doc: dict, retrieved_at: datetime) -> PaperData:
         year=year,
         publication=_text(doc.get("pub")),
         doi=_strings(doc.get("doi")),
+        arxiv_id=_extract_arxiv_from_identifiers(identifiers),
         abstract=_text(doc.get("abstract")),
         citation_count=citations,
         source=Source(
@@ -195,3 +209,30 @@ class AdsService:
         if result.status == "not_found":
             return self._execute_search(query, use_astronomy_filter=False)
         return result
+
+    def explore_relations(
+        self,
+        bibcode: str,
+        relation: Literal["citations", "references", "similar"],
+        *,
+        rows: int = 10,
+        start: int = 0,
+        sort: Literal["relevance", "date_desc", "citation_count_desc"] = "citation_count_desc",
+    ) -> LiteratureSearchResult:
+        """Query ADS citations(), references(), or similar() for a single verified bibcode."""
+        norm = normalize_bibcode(bibcode)
+        if not norm or norm.startswith("MANUAL-"):
+            raise ValueError("Invalid ADS bibcode")
+        if relation not in ADS_RELATION_OPERATORS:
+            raise ValueError("Unsupported ADS relation operator")
+        clamped_rows = max(1, min(10, int(rows)))
+        clamped_start = max(0, min(90, int(start)))
+        if clamped_start + clamped_rows > 100:
+            clamped_rows = max(1, 100 - clamped_start)
+        query = LiteratureQuery(
+            query=f'{relation}(bibcode:"{norm}")',
+            rows=clamped_rows,
+            start=clamped_start,
+            sort=sort,
+        )
+        return self._execute_search(query, use_astronomy_filter=False)

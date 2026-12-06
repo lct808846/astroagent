@@ -278,6 +278,12 @@ SCHEMA_STATEMENTS = (
     """,
     "CREATE INDEX IF NOT EXISTS paper_collab_audit_paper ON paper_collab.audit(paper_id, "
     "created_at DESC)",
+    """
+    ALTER TABLE paper_collab.compile_jobs
+        ADD COLUMN IF NOT EXISTS synctex_storage_key TEXT,
+        ADD COLUMN IF NOT EXISTS synctex_size_bytes BIGINT,
+        ADD COLUMN IF NOT EXISTS synctex_sha256 TEXT
+    """,
 )
 
 
@@ -463,6 +469,20 @@ class PaperStore:
         target = self.root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         with NamedTemporaryFile(dir=target.parent, delete=False, prefix=".pdf-") as tmp:
+            tmp.write(raw)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            tmp_path = Path(tmp.name)
+        os.replace(tmp_path, target)
+        return rel, len(raw), sha256_bytes(raw)
+
+    def write_compile_synctex(
+        self, paper_id: UUID, version_id: UUID, compile_id: UUID, raw: bytes
+    ) -> tuple[str, int, str]:
+        rel = f"compiles/{paper_id}/{version_id}/{compile_id}.synctex.gz"
+        target = self.root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=target.parent, delete=False, prefix=".synctex-") as tmp:
             tmp.write(raw)
             tmp.flush()
             os.fsync(tmp.fileno())
@@ -691,6 +711,7 @@ class PaperStore:
             triggered_by=r["triggered_by"],
             triggered_by_name=_display_name(r.get("actor_username"), r.get("actor_email")),
             has_pdf=bool(r.get("pdf_storage_key")),
+            has_synctex=bool(r.get("synctex_storage_key")),
             pdf_size_bytes=r.get("pdf_size_bytes"),
             pdf_sha256=r.get("pdf_sha256"),
             error_summary=r.get("error_summary") or "",
@@ -2968,6 +2989,7 @@ class PaperStore:
         *,
         status: str,
         pdf_bytes: bytes | None,
+        synctex_bytes: bytes | None = None,
         log_text: str,
         diagnostics: list[dict[str, Any]],
         error_summary: str,
@@ -2977,16 +2999,24 @@ class PaperStore:
         pdf_key = None
         pdf_size = None
         pdf_sha = None
+        synctex_key = None
+        synctex_size = None
+        synctex_sha = None
         if status == "succeeded" and pdf_bytes:
             pdf_key, pdf_size, pdf_sha = self.write_compile_pdf(
                 paper_id, version_id, job_id, pdf_bytes
             )
+            if synctex_bytes:
+                synctex_key, synctex_size, synctex_sha = self.write_compile_synctex(
+                    paper_id, version_id, job_id, synctex_bytes
+                )
 
         with self.auth.connect() as db:
             db.execute(
                 (
                     "UPDATE paper_collab.compile_jobs "
                     "SET status = %s, pdf_storage_key = %s, pdf_size_bytes = %s, pdf_sha256 = %s, "
+                    "synctex_storage_key = %s, synctex_size_bytes = %s, synctex_sha256 = %s, "
                     "log_text = %s, diagnostics = %s, error_summary = %s, duration_ms = %s, "
                     "compiler_meta = %s, finished_at = clock_timestamp() WHERE id = %s"
                 ),
@@ -2995,6 +3025,9 @@ class PaperStore:
                     pdf_key,
                     pdf_size,
                     pdf_sha,
+                    synctex_key,
+                    synctex_size,
+                    synctex_sha,
                     log_text,
                     Jsonb(diagnostics),
                     error_summary[:1000],
@@ -3086,6 +3119,36 @@ class PaperStore:
                     {"job_id": str(job_id), "version_number": int(row["version_number"])},
                 )
             return pdf_bytes, filename, int(row["version_number"])
+
+    def read_compile_synctex_context(
+        self,
+        paper_id: UUID,
+        job_id: UUID,
+        user: dict[str, Any],
+    ) -> tuple[bytes, str, bytes | None, set[str]]:
+        """Read SyncTeX gz, sha256, PDF bytes (for page sizes), and frozen version file paths."""
+        with self.auth.connect() as db:
+            self.require_access(db, paper_id, user, download_allowed=False)
+            row = db.execute(
+                "SELECT version_id, pdf_storage_key, synctex_storage_key, synctex_sha256 "
+                "FROM paper_collab.compile_jobs WHERE id = %s AND paper_id = %s",
+                (job_id, paper_id),
+            ).fetchone()
+            if not row or not row["synctex_storage_key"]:
+                raise ServiceError(
+                    404,
+                    "compile_synctex_not_found",
+                    "该次编译未生成 SyncTeX 双向定位索引，请重新编译后使用。",
+                )
+            file_rows = db.execute(
+                "SELECT path FROM paper_collab.version_files WHERE version_id = %s",
+                (row["version_id"],),
+            ).fetchall()
+            known_files = {str(fr["path"]) for fr in file_rows if fr["path"]}
+            synctex_bytes = self.read_blob(row["synctex_storage_key"])
+            pdf_bytes = self.read_blob(row["pdf_storage_key"]) if row["pdf_storage_key"] else None
+            synctex_sha = str(row["synctex_sha256"] or sha256_bytes(synctex_bytes))
+            return synctex_bytes, synctex_sha, pdf_bytes, known_files
 
     def export_source_zip(
         self,

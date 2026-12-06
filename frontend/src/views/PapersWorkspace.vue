@@ -67,7 +67,6 @@ type LobbySection = 'all' | 'owned' | 'shared' | 'invites'
 const navSection = ref<LobbySection>('all')
 const projectFilter = ref(typeof route.query.project === 'string' ? route.query.project : '')
 const searchQuery = ref('')
-const newMenuOpen = ref(false)
 const inviteBusyId = ref('')
 const deletePaperDialog = ref<HTMLDialogElement | null>(null)
 const deletePaperTarget = ref<PaperSummary | null>(null)
@@ -992,6 +991,62 @@ async function jumpToFileLine(payload: { filePath: string; line: number }) {
   setTimeout(() => editorRef.value?.jumpToLine(payload.line), 140)
 }
 
+function isStaleCompiledPdf(): boolean {
+  const ok = detail.value?.last_successful_compile
+  const latest = detail.value?.latest_compile
+  if (!ok || !paper.value) return false
+  if (latest?.status === 'failed' || latest?.status === 'timeout') return true
+  return ok.version_number < paper.value.current_version_number
+}
+
+async function handleSynctexForward(payload?: { filePath: string; line: number; column: number }) {
+  const p = paper.value
+  const compiled = detail.value?.last_successful_compile
+  if (!p || !compiled || !compiled.has_synctex) {
+    error.value = bi('当前编译结果尚无 SyncTeX 索引，请先重新编译 PDF。', 'No SyncTeX index for this build. Recompile PDF first.')
+    return
+  }
+  const cursor = payload || editorRef.value?.getCursorPosition()
+  if (!cursor) return
+  if (layoutMode.value === 'editor') layoutMode.value = 'split'
+  try {
+    const res = await papersApi.synctexForward(p.id, compiled.id, {
+      file: cursor.filePath,
+      line: cursor.line,
+      column: cursor.column,
+    })
+    if (!res.found || !res.page || !res.boxes.length) {
+      toast.value = bi('该源码行在当前 PDF 中未对应可见排版位置。', 'No PDF box mapped to this source line.')
+      return
+    }
+    await pdfPanelRef.value?.highlightSynctex(res.page, res.boxes)
+    if (isStaleCompiledPdf()) {
+      error.value = bi('当前为旧版编译映射，重新编译后定位最准确。', 'Showing mapping from an earlier build; recompile for exact SyncTeX sync.')
+    }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : bi('SyncTeX 正向定位失败。', 'SyncTeX forward sync failed.')
+  }
+}
+
+async function handleSynctexInverse(payload: { page: number; x: number; y: number }) {
+  const p = paper.value
+  const compiled = detail.value?.last_successful_compile
+  if (!p || !compiled || !compiled.has_synctex) return
+  try {
+    const res = await papersApi.synctexInverse(p.id, compiled.id, payload)
+    if (!res.found || !res.file_path || !res.line) {
+      toast.value = bi('未能将该 PDF 位置映射到项目源码行。', 'No project source line mapped to this PDF location.')
+      return
+    }
+    await jumpToFileLine({ filePath: res.file_path, line: res.line })
+    if (isStaleCompiledPdf()) {
+      error.value = bi('当前为旧版编译映射，重新编译后定位最准确。', 'Showing mapping from an earlier build; recompile for exact SyncTeX sync.')
+    }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : bi('SyncTeX 反向定位失败。', 'SyncTeX inverse sync failed.')
+  }
+}
+
 async function handleAiApplyAction(payload: {
   action: PaperAiAction
   mode: 'direct' | 'review' | 'bibtex' | 'comment'
@@ -1134,7 +1189,6 @@ function startResize(side: 'left' | 'pdf', event: PointerEvent) {
 function onGlobalClick(event: MouseEvent) {
   const el = event.target as HTMLElement | null
   if (compactTools.value?.open && !compactTools.value.contains(el)) closeCompactTools()
-  if (newMenuOpen.value && !el?.closest('.ov-new-menu-wrap')) newMenuOpen.value = false
   if (layoutMenuOpen.value && !el?.closest('.ov-layout-menu-wrap')) layoutMenuOpen.value = false
   if (fileMenuOpen.value && !el?.closest('.ov-file-menu-wrap')) fileMenuOpen.value = false
 }
@@ -1301,27 +1355,6 @@ onBeforeUnmount(() => {
                 type="search"
                 :placeholder="bi('搜索标题、主 .tex 或所有者…', 'Search title, main .tex, or owner…')"
               />
-            </div>
-
-            <div class="ov-new-menu-wrap">
-              <button type="button" class="ov-btn-emerald" @click="newMenuOpen = !newMenuOpen">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                <span>{{ bi('新建论文', 'New paper') }}</span>
-                <svg class="ov-caret-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
-              </button>
-              <Transition name="paper-float-pill">
-                <div v-if="newMenuOpen" class="paper-popover-menu" role="menu">
-                  <button type="button" role="menuitem" @click="newMenuOpen = false; createDialog?.open('template', projectFilter, 'aa')">
-                    <span>{{ bi('Astronomy & Astrophysics (A&A) 模板', 'Astronomy & Astrophysics (A&A)') }}</span>
-                  </button>
-                  <button type="button" role="menuitem" @click="newMenuOpen = false; createDialog?.open('template', projectFilter, 'zh_astro')">
-                    <span>{{ bi('中文天文科研论文（XeLaTeX）', 'Chinese Astronomy (XeLaTeX)') }}</span>
-                  </button>
-                  <button type="button" role="menuitem" @click="newMenuOpen = false; createDialog?.open('zip', projectFilter)">
-                    <span>{{ bi('上传现有 LaTeX 项目 ZIP…', 'Upload LaTeX Project ZIP…') }}</span>
-                  </button>
-                </div>
-              </Transition>
             </div>
           </div>
         </header>
@@ -2003,11 +2036,13 @@ PDF
               :comments="comments"
               :diagnostics="latestDiagnostics"
               :sync-ready="activeFileSynced"
+              :has-synctex="Boolean(detail.last_successful_compile?.has_synctex)"
               @create-review="onCreateReviewDraft"
               @ask-ai="onAskAiFromEditor"
               @awareness="onEditorAwareness"
               @compile="triggerCompile"
               @snapshot="onManualSnapshotShortcut"
+              @synctex-forward="handleSynctexForward"
               @select-comment="onSelectCommentFromEditor"
               @select-tab="tab => selectFile(tab)"
               @close-tab="closeFileTab"
@@ -2101,6 +2136,8 @@ PDF
               @jump-diagnostic="jumpToDiagnostic"
               @download-source="downloadSourceZip"
               @ask-ai-diagnose="onAskAiDiagnoseBuild"
+              @synctex-forward-request="() => handleSynctexForward()"
+              @synctex-inverse="handleSynctexInverse"
               @error="msg => (error = msg)"
               @toast="msg => (toast = msg)"
             />

@@ -1610,6 +1610,7 @@ onBeforeUnmount(() => {
                     <svg class="turn-source-chevron" :class="{ 'is-open': expandedSourceTurns[turn.turn_id] }" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                   </button>
                 </div>
+                <Transition :name="appearance.reducedMotion ? '' : 'source-reveal'">
                 <ul v-if="turnSourceItems(turn).length > 1 && expandedSourceTurns[turn.turn_id]" class="turn-source-list">
                   <li v-for="item in turnSourceItems(turn)" :key="item.url" class="turn-source-row">
                     <span class="ui-pill ui-pill-mono">{{ item.badge }}</span>
@@ -1629,6 +1630,7 @@ onBeforeUnmount(() => {
                     <span v-else class="small muted">{{ item.url }}</span>
                   </li>
                 </ul>
+                </Transition>
               </div>
               <TurnTracePanel
                 :trace="turn.run_trace"
@@ -1784,8 +1786,24 @@ onBeforeUnmount(() => {
   transform: translate3d(0, -10px, 0) scale(0.994);
 }
 
+.source-reveal-enter-active {
+  transition: opacity 200ms var(--ease-out, ease), transform 240ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
+}
+
+.source-reveal-leave-active {
+  transition: opacity 140ms var(--ease-exit, ease), transform 150ms var(--ease-exit, ease);
+}
+
+.source-reveal-enter-from,
+.source-reveal-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.985);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ws-swap-leave-active {
+  .ws-swap-leave-active,
+  .source-reveal-enter-active,
+  .source-reveal-leave-active {
     transition-duration: 0.01ms;
   }
 }

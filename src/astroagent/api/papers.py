@@ -44,6 +44,7 @@ from astroagent.paper_archive import (
     normalize_paper_path,
 )
 from astroagent.paper_latex import latex_commands, mask_latex_comments
+from astroagent.paper_synctex import get_or_parse_synctex_index
 from astroagent.paper_schemas import (
     PaperAiChatRequest,
     PaperAiThreadResponse,
@@ -74,6 +75,8 @@ from astroagent.paper_schemas import (
     PaperMemberUpdateRequest,
     PaperSuggestionDecisionRequest,
     PaperSummary,
+    PaperSynctexForwardResponse,
+    PaperSynctexInverseResponse,
     PaperUpdateRequest,
     PaperUserStateUpdateRequest,
     PaperVersionCreateRequest,
@@ -740,6 +743,58 @@ def download_compile_pdf(request: Request, paper_id: UUID, job_id: UUID):
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get(
+    "/{paper_id}/compiles/{job_id}/synctex/forward",
+    response_model=PaperSynctexForwardResponse,
+)
+def synctex_forward(
+    request: Request,
+    paper_id: UUID,
+    job_id: UUID,
+    file: str = Query(min_length=1, max_length=240),
+    line: int = Query(ge=1, le=500_000),
+    column: int = Query(default=0, ge=0, le=50_000),
+):
+    store, _, _ = _papers(request)
+    synctex_bytes, synctex_sha, pdf_bytes, known_files = store.read_compile_synctex_context(
+        paper_id, job_id, actor(request)
+    )
+    index = get_or_parse_synctex_index(
+        str(job_id),
+        synctex_sha,
+        synctex_bytes,
+        known_files=known_files,
+        pdf_bytes=pdf_bytes,
+    )
+    return index.forward(file, line, column=column)
+
+
+@router.get(
+    "/{paper_id}/compiles/{job_id}/synctex/inverse",
+    response_model=PaperSynctexInverseResponse,
+)
+def synctex_inverse(
+    request: Request,
+    paper_id: UUID,
+    job_id: UUID,
+    page: int = Query(ge=1, le=2000),
+    x: float = Query(ge=0, le=10000),
+    y: float = Query(ge=0, le=10000),
+):
+    store, _, _ = _papers(request)
+    synctex_bytes, synctex_sha, pdf_bytes, known_files = store.read_compile_synctex_context(
+        paper_id, job_id, actor(request)
+    )
+    index = get_or_parse_synctex_index(
+        str(job_id),
+        synctex_sha,
+        synctex_bytes,
+        known_files=known_files,
+        pdf_bytes=pdf_bytes,
+    )
+    return index.inverse(page, x, y)
 
 
 @router.get("/{paper_id}/download/source")

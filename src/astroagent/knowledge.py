@@ -229,20 +229,33 @@ class KnowledgeRepository:
         return DocumentVersion.model_validate_json(row[0]), row[1]
 
     def list(self, project_id):
+        from astroagent.literature_store import LiteratureStore
+
         with self.repo.connection() as db:
             self.projects._project(db, project_id)
-            return [
-                KnowledgeDocument.model_validate_json(r[0])
-                for r in db.execute(
-                    "SELECT record FROM knowledge_documents WHERE project_id=? ORDER BY id",
-                    (project_id,),
-                )
-            ]
+            links_map = LiteratureStore.links_map_for_project_with_db(db, project_id)
+            docs = []
+            for r in db.execute(
+                "SELECT record FROM knowledge_documents WHERE project_id=? ORDER BY id",
+                (project_id,),
+            ):
+                doc = KnowledgeDocument.model_validate_json(r[0])
+                linked = links_map.get(doc.id)
+                if linked is not None:
+                    doc = doc.model_copy(update={"linked_literature": linked})
+                docs.append(doc)
+            return docs
 
     def detail(self, project_id, document_id):
+        from astroagent.literature_store import LiteratureStore
+
         with self.repo.connection() as db:
             db.execute("BEGIN")
             document = self._document(db, project_id, document_id)
+            links_map = LiteratureStore.links_map_for_project_with_db(db, project_id)
+            linked = links_map.get(document.id)
+            if linked is not None:
+                document = document.model_copy(update={"linked_literature": linked})
             value = document.model_dump(mode="json")
             value["versions"] = [
                 json.loads(r[0])
@@ -657,9 +670,11 @@ class KnowledgeRepository:
                     "knowledge_confirmation_required",
                     "请确认删除原文、所有版本和索引，并使历史引用失效。",
                 )
+            from astroagent.literature_store import LiteratureStore
             from astroagent.project_links import invalidate
 
             invalidate(db, project_id, document_id=document_id, reason="document_deleted")
+            LiteratureStore.cleanup_links_for_document_with_db(db, project_id, document_id)
             clear_index(db, document_id=document_id)
             for row in db.execute(
                 "SELECT record FROM knowledge_evidence WHERE project_id=? AND document_id=?",

@@ -13,6 +13,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from astroagent.errors import ServiceError
+from astroagent.literature_schemas import ExploreAdsCitationsQuery
 from astroagent.schemas import (
     ErrorInfo,
     GaiaQuery,
@@ -39,9 +40,10 @@ MCP_TARGET_PROTOCOL_VERSION = "2026-07-28"
 MCP_SCHEMA_VERSION: Literal[1] = 1
 MCP_CORRELATION_META_KEY = "astroagent/correlationId"
 
-MCP_TOOL_NAMES: tuple[str, str, str, str] = (
+MCP_TOOL_NAMES: tuple[str, ...] = (
     "query_simbad",
     "search_ads",
+    "explore_ads_citations",
     "query_gaia",
     "query_vizier",
 )
@@ -90,6 +92,21 @@ class AdsMcpOutput(BaseModel):
         return self
 
 
+class AdsCitationsMcpOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal[1] = 1
+    tool: Literal["explore_ads_citations"] = "explore_ads_citations"
+    result: LiteratureSearchResult | None = None
+    error: ErrorInfo | None = None
+
+    @model_validator(mode="after")
+    def check_payload(self):
+        if (self.result is None) == (self.error is None):
+            raise ValueError("Exactly one of result or error must be set")
+        return self
+
+
 class GaiaMcpOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -120,7 +137,9 @@ class VizierMcpOutput(BaseModel):
         return self
 
 
-McpOutputEnvelope = SimbadMcpOutput | AdsMcpOutput | GaiaMcpOutput | VizierMcpOutput
+McpOutputEnvelope = (
+    SimbadMcpOutput | AdsMcpOutput | AdsCitationsMcpOutput | GaiaMcpOutput | VizierMcpOutput
+)
 AstronomyResult = QueryResult | LiteratureSearchResult | GaiaQueryResult | VizierQueryResult
 
 
@@ -163,6 +182,16 @@ TOOL_CONTRACTS: dict[str, ToolContract] = {
         ),
         input_model=LiteratureQuery,
         output_model=AdsMcpOutput,
+    ),
+    "explore_ads_citations": ToolContract(
+        name="explore_ads_citations",
+        title="ADS Citation & Reference Traversal",
+        description=(
+            "按单篇真实 NASA ADS bibcode 只读查询施引文献（citations）、参考文献（references）"
+            "或主题相似/协同阅读文献（similar）；返回书目元数据、被引数、arXiv 编号与原始来源。"
+        ),
+        input_model=ExploreAdsCitationsQuery,
+        output_model=AdsCitationsMcpOutput,
     ),
     "query_gaia": ToolContract(
         name="query_gaia",

@@ -1,0 +1,79 @@
+\documentclass[twocolumn]{aastex631}
+
+\usepackage{amsmath}
+\usepackage{booktabs}
+
+\shorttitle{Systematic Study of Open Clusters Based on Gaia DR3}
+\shortauthors{Zhang et al.}
+
+\begin{document}
+
+\title{Systematic Analysis of Stellar Associations Based on Gaia DR3}
+
+\correspondingauthor{Zhang}
+\email{author@dali.edu.cn}
+
+\author{Zhang}
+\affiliation{Institute of Astronomy and Information, Dali University, Dali 671003, People's Republic of China}
+
+\author{Liu}
+\affiliation{Institute of Astronomy and Information, Dali University, Dali 671003, People's Republic of China}
+
+\author{Li}
+\affiliation{Institute of Astronomy and Information, Dali University, Dali 671003, People's Republic of China}
+
+\begin{abstract}
+Establishing homogeneous membership catalogs for Galactic star clusters is essential for constraining their dynamical evolution. Combining five-parameter astrometry and broadband photometry from Gaia releases, we characterize candidate cluster members, validate parallax and proper-motion distributions, and present a reproducible AASTeX baseline ready for collaborative writing and isolated XeLaTeX compilation in Siderfolio.
+\end{abstract}
+
+\keywords{Open star clusters (1160) --- Astrometry (80) --- Parallaxes (1197) --- Proper motions (1295)}
+
+\section{Introduction}
+\label{sec:intro}
+
+High-precision space astrometry has transformed studies of Galactic star clusters and stellar populations \citep{2018A&A...616A...1G}. Uniform astrometric quality cuts and systematic membership validation enable robust comparisons of cluster kinematics across the Milky Way \citep{2021MNRAS.505.5978V}.
+
+\section{Data and Sample Selection}
+\label{sec:data}
+
+We assemble five-parameter astrometric measurements and multi-band photometry for sources within the target field. Figure~\ref{fig:cmd} shows the diagnostic distribution of candidate cluster members.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\columnwidth]{Fig1.pdf}
+  \caption{Diagnostic distribution of candidate cluster members in the target field.}
+  \label{fig:cmd}
+\end{figure}
+
+\section{Method and Results}
+\label{sec:method}
+
+Representative candidate membership probabilities derived from multiple estimators are listed in Table~\ref{tab:members}.
+
+\begin{deluxetable}{lcccccc}
+\tablecaption{Representative Candidate Cluster Members \label{tab:members}}
+\tablehead{
+\colhead{Name} & \colhead{Type} & \colhead{Gaia DR3 ID} & \colhead{$P_{\mathrm{this}}$} & \colhead{$P_R$} & \colhead{$P_{C2}$} & \colhead{Cluster}
+}
+\startdata
+669 & H & 415502379679 & 1.0 & 1.0 & 0.8 & NGC 2219 \\
+\enddata
+\tablecomments{$P_{C2}$ denotes the secondary cross-check membership probability.}
+\end{deluxetable}
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+We provide a compilable ApJ/AJ (AASTeX 6.3.1) manuscript template preconfigured for Siderfolio collaborative editing, BibTeX synchronization, and SyncTeX bidirectional navigation.
+
+\begin{acknowledgments}
+This work is supported by the National Natural Science Foundation of China (NSFC).
+\end{acknowledgments}
+
+\facilities{Gaia}
+\software{Astropy, Siderfolio}
+
+\bibliography{references}
+\bibliographystyle{aasjournal}
+
+\end{document}

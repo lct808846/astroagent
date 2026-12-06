@@ -78,3 +78,33 @@ def mail_quota_usage(store):
                 )
             )
     return usage
+
+
+def digest_mail_allowed(store, *, threshold_percent: int = 70) -> bool:
+    """Return True only when all SMTP quota windows are strictly below threshold_percent (70%)."""
+    if store is None:
+        return False
+    for entry in mail_quota_usage(store):
+        if entry.limit <= 0 or entry.used * 100 >= entry.limit * threshold_percent:
+            return False
+    return True
+
+
+def reserve_user_digest_mail_slot(store, user_id: str, *, daily_limit: int = 2) -> bool:
+    """Atomically reserve one of a user's daily digest email slots (max 2/UTC day)."""
+    if store is None:
+        return False
+    now = datetime.now(UTC)
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    day_end = day_start + timedelta(days=1)
+    key = keyed(store.settings, "digest-mail-day", user_id)
+    with store.connect() as db:
+        row = db.execute(
+            """
+            INSERT INTO public.auth_rates(key,bucket,hits,expires_at) VALUES (%s,%s,1,%s)
+            ON CONFLICT (key,bucket) DO UPDATE SET hits=auth_rates.hits+1
+            WHERE auth_rates.hits < %s RETURNING hits
+            """,
+            (key, int(day_start.timestamp()), day_end, daily_limit),
+        ).fetchone()
+        return row is not None

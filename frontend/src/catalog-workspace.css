@@ -279,7 +279,7 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: transform 200ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: transform 240ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
 }
 
 .catalog-tree-toggle svg.is-collapsed {
@@ -2328,14 +2328,19 @@
   justify-content: space-between;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  background: var(--paper);
+  background-color: var(--paper);
   box-shadow: var(--specular-top);
   overflow: hidden;
-  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+  transition:
+    --sf-spot-alpha 260ms var(--ease-out),
+    transform 190ms var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out);
 }
 
 .catalog-project-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--line-strong));
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line-strong));
   box-shadow: var(--shadow-card-hover);
 }
 

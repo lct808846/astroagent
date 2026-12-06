@@ -328,6 +328,7 @@ class AstroAgent:
         on_event=None,
         *,
         literature_saver=None,
+        literature_searcher=None,
         trace_recorder=None,
         skill_definition: SkillDefinition
         | tuple[SkillDefinition, ...]
@@ -346,6 +347,7 @@ class AstroAgent:
             context,
             on_event=on_event,
             literature_saver=literature_saver,
+            literature_searcher=literature_searcher,
             trace_recorder=trace_recorder,
             skill_definition=skill_definition,
             skill_resolution=skill_resolution,
@@ -364,6 +366,7 @@ class AstroAgent:
         on_event=None,
         *,
         literature_saver=None,
+        literature_searcher=None,
         trace_recorder=None,
         skill_definition: SkillDefinition
         | tuple[SkillDefinition, ...]
@@ -722,6 +725,8 @@ class AstroAgent:
                             "prepare_scientific_plot",
                             "prepare_table_analysis",
                             "save_literature",
+                            "explore_ads_citations",
+                            "search_personal_literature",
                             *CATALOG_TOOL_NAMES,
                         }:
                             proposal_errors.append((call, str(exc)[:600]))
@@ -1336,8 +1341,85 @@ class AstroAgent:
                         )
                     continue
 
+                if name == "search_personal_literature":
+                    span = (
+                        trace_recorder.start_span(
+                            kind="tool_literature_library", name="个人文献库检索"
+                        )
+                        if trace_recorder is not None
+                        else None
+                    )
+                    if literature_searcher is None:
+                        messages.append(
+                            ToolMessage(
+                                content=json.dumps(
+                                    {
+                                        "status": "unavailable",
+                                        "message": "当前上下文未启用个人文献库检索。",
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                                tool_call_id=call["id"],
+                                name=name,
+                            )
+                        )
+                        continue
+                    try:
+                        payload = literature_searcher(arguments)
+                        if trace_recorder is not None and span is not None:
+                            trace_recorder.record_span(
+                                span_id=span[0],
+                                started_at=span[1],
+                                started_mono=span[2],
+                                kind="tool_literature_library",
+                                name="个人文献库检索",
+                                status="ok" if payload.get("items") else "not_found",
+                                transport="internal",
+                                provider="personal_literature",
+                                result_count=len(payload.get("items") or []),
+                            )
+                        messages.append(
+                            ToolMessage(
+                                content=json.dumps(payload, ensure_ascii=False),
+                                tool_call_id=call["id"],
+                                name=name,
+                            )
+                        )
+                    except ServiceError as exc:
+                        if trace_recorder is not None and span is not None:
+                            trace_recorder.record_span(
+                                span_id=span[0],
+                                started_at=span[1],
+                                started_mono=span[2],
+                                kind="tool_literature_library",
+                                name="个人文献库检索",
+                                status="error",
+                                transport="internal",
+                                provider="personal_literature",
+                                error_code=exc.error.code,
+                                error_category=classify_error_code(exc.error.code),
+                            )
+                        messages.append(
+                            ToolMessage(
+                                content=json.dumps(
+                                    {
+                                        "status": "error",
+                                        "code": exc.error.code,
+                                        "message": exc.error.message,
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                                tool_call_id=call["id"],
+                                name=name,
+                            )
+                        )
+                    continue
+
                 if name == "search_ads":
                     span_kind, span_name, provider = "tool_ads", "ADS 文献检索", "ADS"
+                    transport = "mcp" if isinstance(self.ads, McpAdsAdapter) else "direct"
+                elif name == "explore_ads_citations":
+                    span_kind, span_name, provider = "tool_ads", "ADS 引文链追踪", "ADS"
                     transport = "mcp" if isinstance(self.ads, McpAdsAdapter) else "direct"
                 elif name == "query_gaia":
                     span_kind, span_name, provider = "tool_gaia", "Gaia DR3 查询", "Gaia"
@@ -1363,6 +1445,15 @@ class AstroAgent:
                 try:
                     if name == "search_ads":
                         result = self.ads.search(arguments)
+                        view = literature_view(result)
+                    elif name == "explore_ads_citations":
+                        result = self.ads.explore_relations(
+                            arguments.bibcode,
+                            arguments.relation,
+                            rows=arguments.rows,
+                            start=arguments.start,
+                            sort=arguments.sort,
+                        )
                         view = literature_view(result)
                     elif name == "query_gaia":
                         result = self.gaia.query(arguments)

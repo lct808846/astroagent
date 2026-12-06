@@ -1,0 +1,6 @@
+MNRAS Template Notice
+---------------------
+This Siderfolio starter template uses the official `mnras.cls` and `mnras.bst`
+class files distributed in TeX Live (LaTeX Project Public License, LPPL).
+The starter manuscript text, Data Availability section, and example figure are
+provided by Siderfolio for offline XeLaTeX drafting and review.

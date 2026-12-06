@@ -174,20 +174,25 @@ def format_ads_bibtex(paper_dict: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def resolve_model_settings_and_label(model_id: str | None) -> tuple[Settings, str, str]:
+def resolve_model_settings_and_label(
+    model_id: str | None, *, user_id: str | None = None
+) -> tuple[Settings, str, str]:
     """Resolve effective Settings, canonical model id, and display label."""
+    from astroagent.usage import current_account_id
+
     base = Settings()
     registry = configured_registry(base)
     requested = (model_id or "").strip() or None
+    effective_user_id = user_id if user_id is not None else current_account_id()
     if registry is not None:
-        catalog = registry.catalog()
+        catalog = registry.catalog(user_id=effective_user_id)
         effective_id = requested or catalog.default_model
-        resolved = registry.resolve(effective_id)
+        resolved = registry.resolve(effective_id, user_id=effective_user_id)
         label = next(
             (m.label for m in catalog.models if m.id == effective_id), resolved.deepseek_model
         )
         return resolved, effective_id, label
-    resolved = base.for_model(requested)
+    resolved = base.for_model(requested, user_id=effective_user_id)
     effective_id = requested or resolved.deepseek_model
     label = next(
         (m.label for m in base.available_models if m.id == effective_id),

@@ -287,15 +287,17 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: transform 180ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+  transition:
+    --sf-spot-alpha 260ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    transform 200ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
     border-color 180ms ease,
-    box-shadow 180ms ease;
+    box-shadow 200ms ease;
 }
 
 .image-card:hover {
-  border-color: var(--line-strong);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line-strong));
   box-shadow: var(--shadow-card-hover, var(--shadow-card));
-  transform: translateY(-2px);
+  transform: translateY(-2.5px);
 }
 
 .image-card.is-selected {
@@ -335,11 +337,11 @@
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: transform 260ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  transition: transform 360ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 .image-card:hover .image-thumb img {
-  transform: scale(1.03);
+  transform: scale(1.04);
 }
 
 .image-thumb-badge {
@@ -446,13 +448,13 @@
 .image-drawer-enter-active {
   transition:
     opacity 240ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
-    transform 280ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+    transform 320ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
 }
 
 .image-drawer-leave-active {
   transition:
-    opacity 180ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1)),
-    transform 200ms var(--ease-standard, cubic-bezier(0.4, 0, 0.2, 1));
+    opacity 170ms var(--ease-exit, cubic-bezier(0.4, 0, 0.2, 1)),
+    transform 190ms var(--ease-exit, cubic-bezier(0.4, 0, 0.2, 1));
 }
 
 .image-drawer-enter-from,

@@ -61,6 +61,7 @@ const props = defineProps<{
   comments: PaperCommentItem[]
   diagnostics: PaperCompileDiagnostic[]
   syncReady: boolean
+  hasSynctex?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -69,6 +70,7 @@ const emit = defineEmits<{
   awareness: [payload: { file_id: string; cursor_line: number | null; cursor_col: number | null; selection_from: number | null; selection_to: number | null }]
   compile: []
   snapshot: []
+  'synctex-forward': [payload: { filePath: string; line: number; column: number }]
   'select-comment': [commentId: string]
   'select-tab': [file: PaperFileEntry]
   'close-tab': [fileId: string]
@@ -638,6 +640,13 @@ function mountEditor() {
             return true
           },
         },
+        {
+          key: 'Mod-Shift-j',
+          run: () => {
+            triggerSynctexForward()
+            return true
+          },
+        },
       ]),
       EditorView.domEventHandlers({
         click: event => {
@@ -838,7 +847,20 @@ onBeforeUnmount(() => {
   destroyEditor()
 })
 
-defineExpose({ jumpToLine, openSearch, triggerReview, getCurrentText })
+function getCursorPosition(): { filePath: string; line: number; column: number } | null {
+  if (!props.file || props.file.kind !== 'text') return null
+  if (!view) return { filePath: props.file.path, line: cursorMeta.value.line || 1, column: cursorMeta.value.col || 1 }
+  const head = view.state.selection.main.head
+  const ln = view.state.doc.lineAt(head)
+  return { filePath: props.file.path, line: ln.number, column: head - ln.from + 1 }
+}
+
+function triggerSynctexForward() {
+  const pos = getCursorPosition()
+  if (pos) emit('synctex-forward', pos)
+}
+
+defineExpose({ jumpToLine, openSearch, triggerReview, getCurrentText, getCursorPosition })
 </script>
 
 <template>
@@ -970,6 +992,16 @@ defineExpose({ jumpToLine, openSearch, triggerReview, getCurrentText })
         </div>
 
         <div class="ov-toolbar-right">
+          <button
+            v-if="hasSynctex"
+            type="button"
+            class="ov-tool-pill"
+            :title="bi('定位当前源码行到右侧 PDF (Ctrl+Shift+J)', 'Jump from cursor line to PDF (Ctrl+Shift+J)')"
+            @click="triggerSynctexForward"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2.2" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
+            <span>{{ bi('定位 PDF', 'To PDF') }}</span>
+          </button>
           <button
             type="button"
             class="ov-tool-pill"

@@ -44,13 +44,13 @@
   max-width: min(280px, calc(100vw - 16px));
   margin: 0;
   padding: 7px 11px;
-  border: 1px solid rgb(255 255 255 / 12%);
+  border: 1px solid rgb(255 255 255 / 14%);
   border-radius: var(--radius-control, 8px);
   color: var(--topbar-ink, #f4f9f4);
   background: color-mix(in srgb, var(--ink, #1b302b) 92%, transparent);
-  box-shadow: var(--shadow-float, 0 12px 32px -8px rgb(0 0 0 / 28%));
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: var(--shadow-float, 0 12px 32px -8px rgb(0 0 0 / 28%)), inset 0 1px 0 rgb(255 255 255 / 12%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+  backdrop-filter: blur(16px) saturate(155%);
   font-family: var(--font-ui);
   font-size: 12px;
   font-weight: 450;
@@ -59,12 +59,23 @@
   text-align: left;
   overflow-wrap: anywhere;
   pointer-events: auto;
+  transform-origin: top center;
 }
-.app-tooltip[data-visible="true"] { animation: hint-appear 140ms ease-out; }
+.app-tooltip[data-placement="above"] { transform-origin: bottom center; }
+.app-tooltip[data-visible="true"] { animation: hint-glide-below 180ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1)) backwards; }
+.app-tooltip[data-visible="true"][data-placement="above"] { animation-name: hint-glide-above; }
 .app-tooltip::backdrop { background: transparent; pointer-events: none; }
 @keyframes hint-appear {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+@keyframes hint-glide-below {
+  from { opacity: 0; transform: translate3d(0, -5px, 0) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hint-glide-above {
+  from { opacity: 0; transform: translate3d(0, 5px, 0) scale(0.96); }
+  to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .app-tooltip[data-visible="true"] { animation: none; }

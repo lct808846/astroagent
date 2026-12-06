@@ -962,6 +962,31 @@ class McpAdsAdapter:
             )
         return result
 
+    def explore_relations(
+        self,
+        bibcode: str,
+        relation: str,
+        *,
+        rows: int = 10,
+        start: int = 0,
+        sort: str = "citation_count_desc",
+    ) -> LiteratureSearchResult:
+        payload = {
+            "bibcode": bibcode,
+            "relation": relation,
+            "rows": rows,
+            "start": start,
+            "sort": sort,
+        }
+        result = self._pool.call_tool("explore_ads_citations", payload, settings=self._settings)
+        if not isinstance(result, LiteratureSearchResult):
+            raise ServiceError(
+                502,
+                "mcp_contract_invalid",
+                "MCP explore_ads_citations 返回结果类型不匹配。",
+            )
+        return result
+
 
 class McpGaiaAdapter:
     """将 GaiaService.query 接口桥接到固定 MCP Client，保留 mode 排他字段集。"""

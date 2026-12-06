@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from astroagent.auth_mail_quota import MailQuotaReached, reserve_mail_slot
+from astroagent.auth_mail_quota import MailQuotaReached, digest_mail_allowed, reserve_mail_slot
 from astroagent.auth_security import digest
 
 LOGO_PATH = Path(__file__).parent / "auth_data" / "siderfolio-logo.png"
@@ -24,6 +24,7 @@ NOTICE_SUBJECTS = {
     "registration_submitted": "Siderfolio 注册申请已提交",
     "registration_approved": "Siderfolio 注册申请已通过",
     "registration_rejected": "Siderfolio 注册申请未通过",
+    "literature_digest": "Siderfolio 前沿科研简报",
 }
 
 
@@ -42,7 +43,107 @@ def _format_sender(raw_from: str) -> str:
     return raw_from
 
 
-def _render_html_body(subject: str, purpose: str, payload: dict, *, has_logo: bool) -> str:
+def _safe_digest_link(url: str, origin: str = "") -> str | None:
+    cleaned = (url or "").strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith(("https://ui.adsabs.harvard.edu/", "https://arxiv.org/")):
+        return cleaned
+    if origin and cleaned.startswith(origin.rstrip("/") + "/"):
+        return cleaned
+    return None
+
+
+def _render_digest_html(payload: dict, origin: str = "") -> str:
+    sections = payload.get("digest_sections")
+    if not isinstance(sections, list) or not sections:
+        return ""
+    blocks: list[str] = []
+    for sec in sections:
+        if not isinstance(sec, dict):
+            continue
+        sec_title = html.escape(str(sec.get("title") or "前沿追踪"))
+        sec_meta = html.escape(str(sec.get("meta") or ""))
+        blocks.append(
+            f'<div style="margin:0 0 18px;padding:14px 16px;border:1px solid #d8e3dc;'
+            f'border-radius:12px;background:#f9fbfa;">'
+            f'<div style="font-size:15px;font-weight:600;color:#10201c;">{sec_title}</div>'
+            + (
+                f'<div style="margin-top:4px;font-size:12px;color:#5f736b;">{sec_meta}</div>'
+                if sec_meta
+                else ""
+            )
+        )
+        ai_summary = str(sec.get("summary_markdown") or "").strip()
+        ai_model = str(sec.get("summary_model_label") or "").strip()
+        if ai_summary:
+            label = html.escape(
+                f"模型导读（非原文摘要 · {ai_model}）" if ai_model else "模型导读（非原文摘要）"
+            )
+            esc_sum = html.escape(ai_summary).replace("\n", "<br />")
+            blocks.append(
+                f'<div style="margin:10px 0;padding:10px 12px;border-radius:8px;'
+                f'background:#eef6f2;border-left:3px solid #266450;">'
+                f'<div style="font-size:11px;font-weight:600;color:#266450;margin-bottom:4px;">'
+                f"{label}</div>"
+                f'<div style="font-size:13px;line-height:1.65;color:#1f3530;">{esc_sum}</div>'
+                f"</div>"
+            )
+        items = sec.get("items") if isinstance(sec.get("items"), list) else []
+        for item in items[:25]:
+            if not isinstance(item, dict):
+                continue
+            title = html.escape(str(item.get("title") or "Untitled"))
+            authors = html.escape(str(item.get("authors_line") or ""))
+            meta = html.escape(str(item.get("meta_line") or ""))
+            abstract = html.escape(str(item.get("abstract_excerpt") or ""))
+            link = _safe_digest_link(str(item.get("url") or ""), origin)
+            title_html = (
+                f'<a href="{html.escape(link, quote=True)}" target="_blank" '
+                f'rel="noopener noreferrer" style="color:#1b4d3e;text-decoration:none;'
+                f'font-weight:600;">{title}</a>'
+                if link
+                else f'<span style="font-weight:600;color:#10201c;">{title}</span>'
+            )
+            blocks.append(
+                f'<div style="margin:10px 0 0;padding-top:10px;border-top:1px solid #e4ece7;">'
+                f'<div style="font-size:13.5px;line-height:1.5;">{title_html}</div>'
+                + (
+                    f'<div style="margin-top:3px;font-size:12px;color:#4b5c58;">{authors}</div>'
+                    if authors
+                    else ""
+                )
+                + (
+                    f'<div style="margin-top:2px;font-size:11.5px;color:#6b7c77;">{meta}</div>'
+                    if meta
+                    else ""
+                )
+                + (
+                    f'<div style="margin-top:5px;font-size:12.5px;line-height:1.6;color:#2c3f3a;">'
+                    f"{abstract}</div>"
+                    if abstract
+                    else ""
+                )
+                + "</div>"
+            )
+        blocks.append("</div>")
+    app_link = _safe_digest_link(str(payload.get("app_url") or ""), origin)
+    if app_link:
+        esc_app = html.escape(app_link, quote=True)
+        blocks.append(
+            f'<table role="presentation" cellspacing="0" cellpadding="0" style="margin:8px 0 0;">'
+            f'<tr><td style="border-radius:10px;background:#10201c;">'
+            f'<a href="{esc_app}" target="_blank" rel="noopener noreferrer" '
+            f'style="display:inline-block;padding:10px 20px;font-size:13.5px;font-weight:600;'
+            f'color:#ffffff;text-decoration:none;border-radius:10px;">在 Siderfolio 文献工作台查看与收藏</a>'
+            f"</td></tr></table>"
+        )
+    return "".join(blocks)
+
+
+def _render_html_body(
+    subject: str, purpose: str, payload: dict, *, has_logo: bool, origin: str = ""
+) -> str:
     esc_subject = html.escape(subject)
     logo_cell = (
         f'<td style="width:44px;padding-right:12px;vertical-align:middle;">'
@@ -52,7 +153,9 @@ def _render_html_body(subject: str, purpose: str, payload: dict, *, has_logo: bo
         if has_logo
         else ""
     )
-    if purpose in NOTICE_SUBJECTS:
+    if purpose == "literature_digest" and payload.get("digest_sections"):
+        content_html = _render_digest_html(payload, origin=origin)
+    elif purpose in NOTICE_SUBJECTS:
         paragraphs = [
             f'<p style="margin:0 0 12px;font-size:14px;line-height:1.7;color:#1f3530;">'
             f"{html.escape(block).replace(chr(10), '<br />')}</p>"
@@ -163,6 +266,8 @@ class MailWorker:
             valid = user and not user["disabled"]
             if purpose.startswith("feedback_"):
                 valid = valid and user["active"] and self.settings.feedback_mail_ready
+            elif purpose == "literature_digest":
+                valid = valid and user["active"] and self.settings.mail_ready
             elif purpose not in NOTICE_SUBJECTS:
                 token = parse_qs(urlsplit(payload["url"]).fragment).get("token", [""])[0]
                 valid = (
@@ -184,6 +289,17 @@ class MailWorker:
                     (row["id"],),
                 )
                 return
+        if purpose == "literature_digest" and not digest_mail_allowed(self.store):
+            with self.store.connect() as db:
+                db.execute(
+                    (
+                        "UPDATE public.auth_outbox SET "
+                        "state='cancelled',payload='',error_class='digest_quota_protected',"
+                        "lease_until=NULL WHERE id=%s"
+                    ),
+                    (row["id"],),
+                )
+            return
         reserve_mail_slot(self.store)
         message = EmailMessage()
         message["From"], message["To"] = _format_sender(self.settings.smtp_from), payload["email"]
@@ -209,7 +325,9 @@ class MailWorker:
             )
         )
         logo_bytes = _load_brand_logo()
-        html_body = _render_html_body(subject, purpose, payload, has_logo=bool(logo_bytes))
+        html_body = _render_html_body(
+            subject, purpose, payload, has_logo=bool(logo_bytes), origin=self.settings.origin
+        )
         message.add_alternative(html_body, subtype="html")
         if logo_bytes:
             html_part = message.get_body(preferencelist=("html",))

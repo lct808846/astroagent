@@ -1,0 +1,87 @@
+\documentclass[fleqn,usenatbib]{mnras}
+
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+
+\title[Open Clusters in Gaia DR3]{Systematic Analysis of Stellar Associations Based on Gaia DR3}
+
+\author[Zhang et al.]{
+Zhang,$^{1}$\thanks{E-mail: author@dali.edu.cn}
+Liu$^{1}$
+and Li$^{1}$
+\\
+$^{1}$Institute of Astronomy and Information, Dali University, Dali 671003, People's Republic of China
+}
+
+\date{Accepted XXX. Received YYY; in original form ZZZ}
+\pubyear{2026}
+
+\begin{document}
+\label{firstpage}
+\pagerange{\pageref{firstpage}--\pageref{lastpage}}
+\maketitle
+
+\begin{abstract}
+Establishing homogeneous membership catalogs for Galactic star clusters is essential for constraining their dynamical evolution. Combining high-precision astrometry and multi-band photometry from Gaia releases, we identify candidate members and summarize their structural properties in an offline-compilable MNRAS template configured for Siderfolio.
+\end{abstract}
+
+\begin{keywords}
+open clusters and associations: general -- astrometry -- parallaxes -- proper motions
+\end{keywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+High-precision space astrometry has reshaped studies of Galactic star clusters and stellar populations \citep{2018A&A...616A...1G}. Systematic membership assessment and kinematic validation remain critical for comparing structural parameters across stellar systems \citep{2021MNRAS.505.5978V}.
+
+\section{Data and Sample Selection}
+\label{sec:data}
+
+We collect five-parameter astrometric measurements and photometry for stars in the target field. Figure~\ref{fig:diag} illustrates the diagnostic distribution of candidate cluster members.
+
+\begin{figure}
+  \centering
+  \includegraphics[width=\columnwidth]{Fig1.pdf}
+  \caption{Diagnostic distribution of candidate cluster members in the analyzed field.}
+  \label{fig:diag}
+\end{figure}
+
+\section{Method and Results}
+\label{sec:method}
+
+Representative candidate membership probabilities are summarized in Table~\ref{tab:members}.
+
+\begin{table*}
+  \centering
+  \caption{Summary of representative candidate cluster members.}
+  \label{tab:members}
+  \begin{tabular}{lcccccc}
+    \toprule
+    Name & Type & Gaia DR3 ID & $P_{\mathrm{this\ work}}$ & $P_R$ & $P_{C2}$ & Cluster \\
+    \midrule
+    669 & H & 415502379679 & 1.0 & 1.0 & 0.8 & NGC 2219 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+We present a reproducible MNRAS manuscript template ready for Siderfolio collaborative writing, citation synchronization, and SyncTeX navigation.
+
+\section*{Acknowledgements}
+
+This work is supported by the National Natural Science Foundation of China (NSFC).
+
+\section*{Data Availability}
+
+The Gaia survey data underlying this template are publicly available through the ESA Gaia Archive (\url{https://gea.esac.esa.int/archive/}).
+
+\bibliographystyle{mnras}
+\bibliography{references}
+
+\bsp
+\label{lastpage}
+\end{document}

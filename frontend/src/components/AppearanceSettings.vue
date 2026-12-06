@@ -223,7 +223,7 @@ onMounted(() => {
           role="radio"
           :aria-checked="appearance.resolvedTheme === preset.id"
           :class="{ 'is-active': appearance.resolvedTheme === preset.id }"
-          @click="appearance.setTheme(preset.id)"
+          @click="appearance.setTheme(preset.id, $event)"
         >
           <div
             class="theme-mockup"
@@ -279,7 +279,7 @@ onMounted(() => {
           type="checkbox"
           role="switch"
           :checked="appearance.followSystem"
-          @change="appearance.setFollowSystem(($event.target as HTMLInputElement).checked)"
+          @change="appearance.setFollowSystem(($event.target as HTMLInputElement).checked, $event)"
         />
       </label>
 
@@ -509,8 +509,6 @@ onMounted(() => {
           @change="appearance.update('reducedMotion', ($event.target as HTMLInputElement).checked)"
         />
       </label>
-
-      <p class="settings-footnote">{{ bi('外观与性能偏好仅保存在当前浏览器本机存储中，即刻生效，不会上传或影响任何科研数据。', 'Appearance preferences are stored locally in this browser only and take effect immediately.') }}</p>
     </section>
   </div>
 </template>
@@ -825,16 +823,21 @@ onMounted(() => {
   padding: 12px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card);
-  background: var(--specular-spot), var(--surface-glass-card);
+  background: var(--sf-pointer-spotlight), var(--specular-spot), var(--surface-glass-card);
   box-shadow: var(--shadow-card);
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out);
+  transition:
+    --sf-spot-alpha 260ms var(--ease-out),
+    transform var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
 }
 
 .theme-card:hover {
-  transform: translateY(-2px);
+  transform: translateY(-2.5px);
   border-color: color-mix(in srgb, var(--accent) 48%, var(--line-strong));
   box-shadow: var(--shadow-card-hover);
 }
@@ -856,6 +859,11 @@ onMounted(() => {
   border-radius: 9px;
   height: 82px;
   box-sizing: border-box;
+  transition: transform 240ms var(--ease-out);
+}
+
+.theme-card:hover .theme-mockup {
+  transform: translateY(-1.5px) scale(1.012);
 }
 
 .theme-mockup-topbar {
@@ -975,6 +983,12 @@ onMounted(() => {
   background: var(--accent);
   color: #fff;
   box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
+  animation: theme-badge-pop 280ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1)) backwards;
+}
+
+@keyframes theme-badge-pop {
+  from { opacity: 0; transform: scale(0.45); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .theme-check-badge svg {

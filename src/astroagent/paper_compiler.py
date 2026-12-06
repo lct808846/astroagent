@@ -148,10 +148,16 @@ class PaperCompileDispatcher:
             )
             pdf_path = out_dir / "output.pdf"
             pdf_bytes: bytes | None = None
+            synctex_bytes: bytes | None = None
             if status == "succeeded" and pdf_path.is_file():
                 raw_pdf = pdf_path.read_bytes()
                 if len(raw_pdf) <= MAX_PDF_BYTES and raw_pdf.startswith(b"%PDF-"):
                     pdf_bytes = raw_pdf
+                    synctex_path = out_dir / "output.synctex.gz"
+                    if synctex_path.is_file():
+                        raw_sync = synctex_path.read_bytes()
+                        if len(raw_sync) <= 15 * 1024 * 1024 and raw_sync.startswith(b"\x1f\x8b"):
+                            synctex_bytes = raw_sync
                 else:
                     status = "failed"
 
@@ -170,6 +176,7 @@ class PaperCompileDispatcher:
                 job.version_id,
                 status=status,
                 pdf_bytes=pdf_bytes,
+                synctex_bytes=synctex_bytes,
                 log_text=log_text,
                 diagnostics=diagnostics,
                 error_summary=error_summary,

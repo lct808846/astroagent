@@ -8,6 +8,7 @@ withDefaults(
     plate: ScientificPlateId
     paused?: boolean
     compact?: boolean
+    previewPlaceholder?: boolean
   }>(),
   {
     paused: false,
@@ -297,8 +298,8 @@ const residualBars = [
     <!-- 6. Hierarchical Triple Orbit & Energy Conservation Diagnostics Plate -->
     <div v-else-if="plate === 'diagnose'" class="plate-surface plate-dark-space">
       <div class="plate-head is-dark">
-        <span class="plate-kicker">HIERARCHICAL TRIPLE ORBITS · PeTar (t = 5.2 yr)</span>
-        <span class="plate-tag is-cosmos">|ΔE/E₀| = 1.20e-13</span>
+        <span class="plate-kicker">{{ previewPlaceholder ? bi('NbodyCP · 层级三星轨道示意', 'NbodyCP · Hierarchical Triple Orbit Demo') : 'HIERARCHICAL TRIPLE ORBITS · PeTar (t = 5.2 yr)' }}</span>
+        <span class="plate-tag is-cosmos">{{ previewPlaceholder ? bi('示意图', 'Illustration') : '|ΔE/E₀| = 1.20e-13' }}</span>
       </div>
 
       <div class="plate-svg-box is-tall">
@@ -348,8 +349,8 @@ const residualBars = [
             points="28,214 66,211 104,215 142,209 180,213 218,208 256,212 294,209 332,211 372,208"
             class="diag-energy-curve"
           />
-          <text x="28" y="231" class="space-mono">Energy drift |ΔE/E₀| ≤ 1.2000e-13</text>
-          <text x="372" y="231" text-anchor="end" class="space-mono">1.428 s · 129 snapshots</text>
+          <text x="28" y="231" class="space-mono">{{ previewPlaceholder ? bi('能量偏差示意', 'Illustrative energy drift') : 'Energy drift |ΔE/E₀| ≤ 1.2000e-13' }}</text>
+          <text x="372" y="231" text-anchor="end" class="space-mono">{{ previewPlaceholder ? bi('非实测', 'Not measured') : '1.428 s · 129 snapshots' }}</text>
         </svg>
       </div>
     </div>

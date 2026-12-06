@@ -128,6 +128,7 @@ class PaperCompileJobSummary(BaseModel):
     triggered_by: str
     triggered_by_name: str
     has_pdf: bool = False
+    has_synctex: bool = False
     pdf_size_bytes: int | None = None
     pdf_sha256: str | None = None
     error_summary: str = ""
@@ -141,6 +142,38 @@ class PaperCompileJobSummary(BaseModel):
 
 class PaperCompileJobDetail(PaperCompileJobSummary):
     log_text: str = ""
+
+
+class PaperSynctexBox(BaseModel):
+    page: int = Field(ge=1)
+    x_pt: float = Field(ge=0)
+    y_pt: float = Field(ge=0)
+    width_pt: float = Field(ge=0)
+    height_pt: float = Field(ge=0)
+    x_ratio: float = Field(ge=0, le=1)
+    y_ratio: float = Field(ge=0, le=1)
+    w_ratio: float = Field(ge=0, le=1)
+    h_ratio: float = Field(ge=0, le=1)
+
+
+class PaperSynctexForwardResponse(BaseModel):
+    found: bool = False
+    file_path: str
+    requested_line: int = Field(ge=1)
+    matched_line: int | None = None
+    page: int | None = None
+    boxes: list[PaperSynctexBox] = Field(default_factory=list)
+
+
+class PaperSynctexInverseResponse(BaseModel):
+    found: bool = False
+    page: int = Field(ge=1)
+    x_pt: float = Field(ge=0)
+    y_pt: float = Field(ge=0)
+    file_path: str | None = None
+    line: int | None = None
+    column: int | None = None
+    match_precision: Literal["exact", "nearest"] | None = None
 
 
 class PaperVersionSummary(BaseModel):

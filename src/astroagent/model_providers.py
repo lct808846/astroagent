@@ -15,10 +15,20 @@ from astroagent.errors import ServiceError
 from astroagent.model_schemas import ChatModelCatalog, ChatModelOption
 
 KEY = "model_providers_v1"
+USER_KEY_PREFIX = "user_model_providers_v1:"
 FAKE_IP_NETWORKS = (
     ipaddress.ip_network("198.18.0.0/15"),
     ipaddress.ip_network("2001:2::/48"),
 )
+
+
+def user_providers_key(user_id: str) -> str:
+    return f"{USER_KEY_PREFIX}{user_id}"
+
+
+def user_providers_lock(user_id: str) -> int:
+    digest = hashlib.sha256(f"user-model-providers-lock:{user_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big", signed=True)
 
 
 def directory_address_allowed(value, *, local_proxy=False):
@@ -121,7 +131,14 @@ class DefaultModelInput(ProviderRevision):
     model: str = Field(min_length=1, max_length=128)
 
 
-def model_key(provider, model):
+class UserDefaultModelInput(ProviderRevision):
+    model: str = Field(default="", max_length=128)
+
+
+def model_key(provider, model, *, personal: bool = False):
+    if personal:
+        suffix = hashlib.sha256(model["id"].encode()).hexdigest()[:24]
+        return f"u:{provider['id']}:{suffix}"
     # Environment model identifiers remain valid for existing conversations.
     if provider["id"] == "system":
         return model["id"]
@@ -152,6 +169,13 @@ class ProviderRegistry:
             ],
         }
 
+    def empty_user(self):
+        return {
+            "revision": 0,
+            "default_model": "",
+            "providers": [],
+        }
+
     def read(self, db=None):
         if db is None:
             with self.store.connect() as connection:
@@ -169,34 +193,82 @@ class ProviderRegistry:
                 503, "provider_configuration_invalid", "模型服务配置无法读取，请联系管理员。"
             ) from exc
 
-    def catalog(self, value=None):
-        value = value if value is not None else self.read()
-        options = [
+    def read_user(self, user_id: str, db=None):
+        if db is None:
+            with self.store.connect() as connection:
+                return self.read_user(user_id, connection)
+        row = db.execute(
+            "SELECT value FROM public.auth_meta WHERE key=%s", (user_providers_key(user_id),)
+        ).fetchone()
+        if not row:
+            return self.empty_user()
+        try:
+            value = json.loads(self.store.crypto.decrypt(row["value"].encode()))
+            if not isinstance(value.get("providers"), list) or not isinstance(
+                value.get("revision"), int
+            ):
+                raise ValueError()
+            value.setdefault("default_model", "")
+            return value
+        except Exception as exc:
+            raise ServiceError(
+                503, "provider_configuration_invalid", "个人模型服务配置无法读取，请联系管理员。"
+            ) from exc
+
+    def _options(self, providers, *, personal: bool = False):
+        scope: Literal["shared", "personal"] = "personal" if personal else "shared"
+        return [
             ChatModelOption(
-                id=model_key(provider, model), label=model["label"], provider=provider["name"]
+                id=model_key(provider, model, personal=personal),
+                label=model["label"],
+                provider=provider["name"],
+                scope=scope,
             )
-            for provider in value["providers"]
+            for provider in providers
             if provider["enabled"] and provider["api_key"]
             for model in provider["models"]
         ]
+
+    def catalog(self, value=None, *, user_id: str | None = None, user_value=None):
+        shared = value if value is not None else self.read()
+        shared_options = self._options(shared["providers"], personal=False)
+        personal_state = (
+            user_value
+            if user_value is not None
+            else (self.read_user(user_id) if user_id else None)
+        )
+        personal_options = (
+            self._options(personal_state["providers"], personal=True)
+            if personal_state is not None
+            else []
+        )
+        options = [*personal_options, *shared_options]
         enabled = {model.id for model in options}
-        default = value["default_model"]
-        if default not in enabled:
-            default = options[0].id if options else ""
+        personal_default = (personal_state or {}).get("default_model") or ""
+        shared_default = shared.get("default_model") or ""
+        if personal_default and personal_default in enabled:
+            default = personal_default
+        elif shared_default and shared_default in enabled:
+            default = shared_default
+        elif shared_options:
+            default = shared_options[0].id
+        elif personal_options:
+            default = personal_options[0].id
+        else:
+            default = ""
         return ChatModelCatalog(configured=bool(options), default_model=default, models=options)
 
-    def public(self, value=None):
+    def _public_providers(self, providers_raw, *, personal: bool = False):
         from astroagent.trace_runtime import lookup_reference_pricing
 
-        value = value if value is not None else self.read()
         providers = []
-        for provider in value["providers"]:
+        for provider in providers_raw:
             models_out = []
             for model in provider["models"]:
                 ref = lookup_reference_pricing(
                     [str(model.get("id") or ""), str(model.get("label") or "")]
                 )
-                entry = {**model, "selection_id": model_key(provider, model)}
+                entry = {**model, "selection_id": model_key(provider, model, personal=personal)}
                 if ref is not None:
                     entry["reference_input_price_per_1m"] = ref["input_per_1m"]
                     entry["reference_output_price_per_1m"] = ref["output_per_1m"]
@@ -211,10 +283,26 @@ class ProviderRegistry:
                     "models": models_out,
                 }
             )
+        return providers
+
+    def public(self, value=None):
+        value = value if value is not None else self.read()
         return {
             "revision": value["revision"],
             "default_model": self.catalog(value).default_model,
-            "providers": providers,
+            "providers": self._public_providers(value["providers"], personal=False),
+        }
+
+    def public_user(self, user_id: str, value=None, db=None):
+        value = value if value is not None else self.read_user(user_id, db)
+        enabled_personal = {m.id for m in self._options(value["providers"], personal=True)}
+        default_model = value.get("default_model") or ""
+        if default_model not in enabled_personal:
+            default_model = ""
+        return {
+            "revision": value["revision"],
+            "default_model": default_model,
+            "providers": self._public_providers(value["providers"], personal=True),
         }
 
     def save(self, db, value, revision):
@@ -234,6 +322,25 @@ class ProviderRegistry:
         )
         return self.public(value)
 
+    def save_user(self, db, user_id: str, value, revision):
+        if value["revision"] != revision:
+            raise ServiceError(409, "provider_revision_changed", "配置已被更新，请刷新后重试。")
+        if sum(len(p["models"]) for p in value["providers"]) > 256:
+            raise ServiceError(422, "provider_model_limit", "最多启用 256 个模型。")
+        enabled_personal = {m.id for m in self._options(value["providers"], personal=True)}
+        if value.get("default_model") and value["default_model"] not in enabled_personal:
+            value["default_model"] = ""
+        value["revision"] += 1
+        encrypted = self.store.crypto.encrypt(
+            json.dumps(value, ensure_ascii=False).encode()
+        ).decode()
+        db.execute(
+            "INSERT INTO public.auth_meta(key,value) VALUES (%s,%s) "
+            "ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",
+            (user_providers_key(user_id), encrypted),
+        )
+        return self.public_user(user_id, value=value, db=db)
+
     def provider(self, body, value):
         existing = next((p for p in value["providers"] if p["id"] == body.id), None)
         key = body.api_key.get_secret_value() if body.api_key else ""
@@ -247,58 +354,72 @@ class ProviderRegistry:
             raise ServiceError(422, "provider_key_required", "请填写此服务商的 API 密钥。")
         return {**body.model_dump(exclude={"revision", "api_key"}), "api_key": key}
 
-    def resolve(self, model_id):
-        value = self.read()
-        catalog = self.catalog(value)
+    def _resolved_settings(self, provider, model, selected):
+        raw_in = model.get("input_price_per_1m")
+        raw_out = model.get("output_price_per_1m")
+        currency = model.get("price_currency")
+        return self.environment.model_copy(
+            update={
+                "deepseek_model": model["id"],
+                "selected_model_id": selected,
+                "selected_model_label": model.get("label") or model["id"],
+                "model_input_price_per_1m": (
+                    float(raw_in) if isinstance(raw_in, (int, float)) else None
+                ),
+                "model_output_price_per_1m": (
+                    float(raw_out) if isinstance(raw_out, (int, float)) else None
+                ),
+                "model_price_currency": currency if currency in ("USD", "CNY") else "USD",
+                "deepseek_api_key": SecretStr(provider["api_key"]),
+                "deepseek_base_url": provider["base_url"],
+                "model_protocol": provider["protocol"],
+                "llm_thinking_parameter": provider["thinking_parameter"]
+                if provider["protocol"] == "openai_chat"
+                else "none",
+            }
+        )
+
+    def resolve(self, model_id, *, user_id: str | None = None):
+        shared = self.read()
+        user_state = self.read_user(user_id) if user_id else None
+        catalog = self.catalog(shared, user_id=user_id, user_value=user_state)
         if not catalog.configured:
             raise ServiceError(
-                503, "model_not_configured", "尚未配置可用模型，请由管理员添加服务商并启用模型。"
+                503,
+                "model_not_configured",
+                "尚未配置可用模型，请在设置中添加个人模型服务商，或联系管理员配置共享模型。",
             )
         selected = model_id if model_id is not None else catalog.default_model
-        for provider in value["providers"]:
+        if selected.startswith("u:"):
+            if user_state is not None:
+                for provider in user_state["providers"]:
+                    if not provider["enabled"] or not provider["api_key"]:
+                        continue
+                    for model in provider["models"]:
+                        if model_key(provider, model, personal=True) == selected:
+                            return self._resolved_settings(provider, model, selected)
+            raise ServiceError(422, "model_not_enabled", "所选模型未启用，请刷新模型列表。")
+        for provider in shared["providers"]:
             if not provider["enabled"] or not provider["api_key"]:
                 continue
             for model in provider["models"]:
-                if model_key(provider, model) == selected:
-                    raw_in = model.get("input_price_per_1m")
-                    raw_out = model.get("output_price_per_1m")
-                    currency = model.get("price_currency")
-                    return self.environment.model_copy(
-                        update={
-                            "deepseek_model": model["id"],
-                            "selected_model_id": selected,
-                            "selected_model_label": model.get("label") or model["id"],
-                            "model_input_price_per_1m": (
-                                float(raw_in) if isinstance(raw_in, (int, float)) else None
-                            ),
-                            "model_output_price_per_1m": (
-                                float(raw_out) if isinstance(raw_out, (int, float)) else None
-                            ),
-                            "model_price_currency": (
-                                currency if currency in ("USD", "CNY") else "USD"
-                            ),
-                            "deepseek_api_key": SecretStr(provider["api_key"]),
-                            "deepseek_base_url": provider["base_url"],
-                            "model_protocol": provider["protocol"],
-                            "llm_thinking_parameter": provider["thinking_parameter"]
-                            if provider["protocol"] == "openai_chat"
-                            else "none",
-                        }
-                    )
+                if model_key(provider, model, personal=False) == selected:
+                    return self._resolved_settings(provider, model, selected)
         raise ServiceError(422, "model_not_enabled", "所选模型未启用，请刷新模型列表。")
 
-    def pricing_index(self, value=None) -> tuple[dict[str, dict], dict[str, list[str]]]:
-        value = value if value is not None else self.read()
-        pricing: dict[str, dict] = {}
-        aliases: dict[str, list[str]] = {}
-        for provider in value["providers"]:
+    def _index_provider_pricing(
+        self, providers, *, personal: bool, pricing: dict[str, dict], aliases: dict[str, list[str]]
+    ) -> None:
+        for provider in providers:
             for model in provider.get("models", []):
-                sel_id = model_key(provider, model)
+                sel_id = model_key(provider, model, personal=personal)
                 upstream_id = str(model.get("id") or "")
                 label = str(model.get("label") or "")
                 candidates = [c for c in (sel_id, upstream_id, label) if c]
-                for key in candidates:
-                    aliases[key] = candidates
+                aliases[sel_id] = candidates
+                for key in (upstream_id, label):
+                    if key and key not in aliases:
+                        aliases[key] = candidates
                 raw_in = model.get("input_price_per_1m")
                 raw_out = model.get("output_price_per_1m")
                 if isinstance(raw_in, (int, float)) and isinstance(raw_out, (int, float)):
@@ -310,14 +431,36 @@ class ProviderRegistry:
                             "currency": currency if currency in ("USD", "CNY") else "USD",
                             "version": "已配置单价",
                         }
-                        for key in candidates:
-                            pricing[key] = entry
+                        pricing[sel_id] = entry
+                        for key in (upstream_id, label):
+                            if key and key not in pricing:
+                                pricing[key] = entry
+
+    def pricing_index(
+        self, value=None, *, user_id: str | None = None, user_value=None
+    ) -> tuple[dict[str, dict], dict[str, list[str]]]:
+        shared = value if value is not None else self.read()
+        pricing: dict[str, dict] = {}
+        aliases: dict[str, list[str]] = {}
+        self._index_provider_pricing(
+            shared["providers"], personal=False, pricing=pricing, aliases=aliases
+        )
+        personal_state = (
+            user_value
+            if user_value is not None
+            else (self.read_user(user_id) if user_id else None)
+        )
+        if personal_state is not None:
+            self._index_provider_pricing(
+                personal_state["providers"], personal=True, pricing=pricing, aliases=aliases
+            )
         return pricing, aliases
 
-    def discover(self, body):
+    def discover(self, body, *, existing_value=None):
         from astroagent.model_client import provider_headers
 
-        provider = self.provider(body, self.read())
+        base_value = existing_value if existing_value is not None else self.read()
+        provider = self.provider(body, base_value)
         parsed = urlsplit(provider["base_url"])
         try:
             addresses = socket.getaddrinfo(
@@ -451,13 +594,17 @@ def configured_registry(environment):
     return ProviderRegistry(AuthStore(LocalSettings(), auth), environment)
 
 
-def configured_pricing_snapshot(environment=None) -> tuple[dict[str, dict], dict[str, list[str]]]:
+def configured_pricing_snapshot(
+    environment=None, *, user_id: str | None = None
+) -> tuple[dict[str, dict], dict[str, list[str]]]:
     from astroagent.config import Settings
+    from astroagent.usage import current_account_id
 
     try:
         reg = configured_registry(environment or Settings())
         if reg is None:
             return {}, {}
-        return reg.pricing_index()
+        effective_user_id = user_id if user_id is not None else current_account_id()
+        return reg.pricing_index(user_id=effective_user_id)
     except Exception:
         return {}, {}

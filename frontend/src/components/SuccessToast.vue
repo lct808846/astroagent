@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 const props = defineProps<{ message: string }>()
 const emit = defineEmits<{ 'update:message': [value: string] }>()
-const toast = ref<HTMLElement | null>(null), visible = ref(false)
+const toast = ref<HTMLElement | null>(null), visible = ref(false), toastCycle = ref(0)
 const duration = 2880, fadeDuration = 220
 let revision = 0
 let dismissTimer: ReturnType<typeof setTimeout> | undefined
@@ -17,6 +17,7 @@ watch(() => props.message, async message => {
   clearTimers()
   visible.value = false
   if (!message) { hidePopover(); return }
+  toastCycle.value++
   await nextTick()
   if (current !== revision || !toast.value) return
   if (!toast.value.matches(':popover-open')) toast.value.showPopover()
@@ -38,9 +39,19 @@ onBeforeUnmount(() => { revision++; clearTimers(); hidePopover() })
 
 <template>
   <Teleport to="body">
-    <div ref="toast" class="success-toast" :class="{ 'is-visible': visible }" popover="manual" role="status" aria-live="polite" aria-atomic="true">
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9" /><path stroke-linecap="round" stroke-linejoin="round" d="m8 12 3 3 5-6" /></svg>
+    <div
+      ref="toast"
+      class="success-toast"
+      :class="{ 'is-visible': visible }"
+      :style="{ '--toast-duration': `${duration - fadeDuration}ms` }"
+      popover="manual"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <svg :key="`icon-${toastCycle}`" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9" /><path stroke-linecap="round" stroke-linejoin="round" d="m8 12 3 3 5-6" /></svg>
       <p>{{ message }}</p>
+      <span :key="`bar-${toastCycle}`" class="toast-progress-bar" aria-hidden="true" />
     </div>
   </Teleport>
 </template>

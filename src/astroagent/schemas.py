@@ -101,6 +101,7 @@ class PaperData(BaseModel):
     year: int | None = Field(default=None, ge=1, le=9999)
     publication: str | None = None
     doi: list[str] = Field(default_factory=list)
+    arxiv_id: str | None = None
     abstract: str | None = None
     citation_count: int | None = Field(default=None, ge=0)
     source: Source

@@ -49,13 +49,15 @@ class Settings(BaseSettings):
             ChatModelOption(id=self.deepseek_model, label=self.deepseek_model)
         ]
 
-    def for_model(self, model_id=None):
+    def for_model(self, model_id=None, *, user_id=None):
         from astroagent.errors import ServiceError
         from astroagent.model_providers import configured_registry
+        from astroagent.usage import current_account_id
 
         registry = configured_registry(self)
         if registry is not None:
-            return registry.resolve(model_id)
+            effective_user_id = user_id if user_id is not None else current_account_id()
+            return registry.resolve(model_id, user_id=effective_user_id)
 
         selected = model_id if model_id is not None else self.deepseek_model
         if selected not in {model.id for model in self.available_models}:

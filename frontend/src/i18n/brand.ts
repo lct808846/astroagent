@@ -1,6 +1,6 @@
 export const BRAND = {
   productName: 'Siderfolio',
-  version: '2.5',
+  version: '2.6',
   supportEmail: 'support@siderfolio.com',
   institute: {
     zhName: '大理大学天文与信息研究院',

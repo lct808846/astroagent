@@ -13,6 +13,7 @@ from astroagent.auth_security import email_address
 from astroagent.auth_store import AUTH_LOCK, AuthStore
 from astroagent.catalog_store import CatalogStore, install_catalog_schema
 from astroagent.config import LocalSettings
+from astroagent.digest_schedule_store import install_digest_schedule_schema
 from astroagent.errors import ServiceError
 from astroagent.feedback import install_feedback_schema
 from astroagent.image_db import ensure_schema as ensure_image_schema
@@ -78,7 +79,7 @@ def main():
     sub.add_parser("generate-key")
     sub.add_parser("initialize")
     sub.add_parser("install-feedback")
-    for operation in ("install-catalogs", "catalog-manifest", "install-papers"):
+    for operation in ("install-catalogs", "catalog-manifest", "install-papers", "install-v26"):
         sub.add_parser(operation).add_argument("--expect-database", required=True)
     for name in ("bootstrap-admin", "recover-admin-totp", "claim-legacy"):
         entry = sub.add_parser(name)
@@ -99,7 +100,7 @@ def main():
         return
     local = LocalSettings()
     store = AuthStore(local, AuthSettings())
-    if args.action in {"install-catalogs", "catalog-manifest", "install-papers"}:
+    if args.action in {"install-catalogs", "catalog-manifest", "install-papers", "install-v26"}:
         store.check()
         with store.connect() as db:
             if (
@@ -120,6 +121,16 @@ def main():
                     "论文协作数据表结构已安装。"
                     if created
                     else "论文协作数据表结构已存在并已校验。"
+                )
+                return
+            if args.action == "install-v26":
+                db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+                digest_created = install_digest_schedule_schema(db)
+                paper_created = install_paper_schema(db)
+                print(
+                    f"V2.6 增量结构已就绪（digest_schedule_index: "
+                    f"{'新建' if digest_created else '已存在'}, "
+                    f"paper_collab: {'新建' if paper_created else '已增量校验'}）。"
                 )
                 return
             if not db.execute(

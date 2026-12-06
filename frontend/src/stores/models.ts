@@ -1,8 +1,10 @@
 import { defineStore } from 'pinia'
 import { api } from '../api'
+import { identityUser } from '../identity-state'
 import type { ChatModelOption } from '../types'
 
 const preferenceKey = 'astroagent.models.preferences.v1'
+let loadedOwner = ''
 function preferences(): Map<string, string> {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(preferenceKey) || '[]')
@@ -23,7 +25,20 @@ export const useModels = defineStore('models', {
     labelFor: state => (id: string): string => id === 'qwen3.8-max' ? id : state.options.find(model => model.id === id)?.label || id,
   },
   actions: {
+    ensureOwner() {
+      const owner = identityUser.value?.id || ''
+      if (owner !== loadedOwner) {
+        this.options = []
+        this.defaultModel = ''
+        this.configured = false
+        this.loaded = false
+        this.error = ''
+        this.preferences = preferences()
+        loadedOwner = owner
+      }
+    },
     async load(force = false) {
+      this.ensureOwner()
       if (this.loading || (this.loaded && !force)) return
       this.loading = true; this.error = ''
       try {

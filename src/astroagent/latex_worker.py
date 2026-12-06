@@ -7,6 +7,7 @@ dropped capabilities, disabled shell-escape, and per-job ephemeral /tmp scratch.
 from __future__ import annotations
 
 import fcntl
+import gzip
 import json
 import os
 import re
@@ -46,6 +47,31 @@ except ImportError:
 JOB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 MAX_JOB_SOURCE_BYTES = 100 * 1024 * 1024
 MAX_JOB_FILES = 260
+MAX_SYNCTEX_COMPRESSED_BYTES = 15 * 1024 * 1024
+MAX_SYNCTEX_UNCOMPRESSED_BYTES = 80 * 1024 * 1024
+
+
+def _validate_synctex_gz(path: Path) -> bool:
+    """Validate synctex.gz header, compressed size (<=15 MiB), and uncompressed size (<=80 MiB)."""
+    try:
+        size = path.stat().st_size
+        if size <= 2 or size > MAX_SYNCTEX_COMPRESSED_BYTES:
+            return False
+        with path.open("rb") as fh:
+            if fh.read(2) != b"\x1f\x8b":
+                return False
+        total = 0
+        with gzip.open(path, "rb") as gz:
+            while True:
+                chunk = gz.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_SYNCTEX_UNCOMPRESSED_BYTES:
+                    return False
+        return total > 0
+    except Exception:
+        return False
 
 
 def probe_compiler_meta() -> dict[str, str]:
@@ -294,6 +320,7 @@ def execute_job(root: Path, job_dir: Path, compiler_meta: dict[str, str]) -> Non
                 "-interaction=nonstopmode",
                 "-file-line-error",
                 "-halt-on-error",
+                "-synctex=1",
                 main_name,
             ]
 
@@ -383,6 +410,9 @@ def execute_job(root: Path, job_dir: Path, compiler_meta: dict[str, str]) -> Non
                         fallback_error = "编译产物不是有效的 PDF 文件。"
                     else:
                         shutil.copy2(pdf_path, out_dir / "output.pdf")
+                        synctex_path = run_cwd / f"{main_stem}.synctex.gz"
+                        if synctex_path.is_file() and _validate_synctex_gz(synctex_path):
+                            shutil.copy2(synctex_path, out_dir / "output.synctex.gz")
                         status = "succeeded"
             elif status != "timeout":
                 status = "failed"

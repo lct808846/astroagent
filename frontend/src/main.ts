@@ -5,6 +5,7 @@ import IdentityRoot from './views/IdentityRoot.vue'
 import { identityGuard } from './identity-state'
 import { initAppearance } from './stores/appearance'
 import { initLocale } from './stores/locale'
+import { initMotionEngine } from './utils/motionEngine'
 import './style.css'
 import './observation-log.css'
 import './glass-surfaces.css'
@@ -121,3 +122,4 @@ initAppearance()
 initLocale()
 router.beforeEach(identityGuard)
 createApp(IdentityRoot).use(createPinia()).use(router).mount('#app')
+initMotionEngine()

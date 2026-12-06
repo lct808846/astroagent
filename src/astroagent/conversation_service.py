@@ -598,6 +598,8 @@ class ConversationService:
                 converse_kwargs["on_event"] = on_event
             if "literature_saver" in converse_params:
                 converse_kwargs["literature_saver"] = literature_saver
+            if self.literature is not None and "literature_searcher" in converse_params:
+                converse_kwargs["literature_searcher"] = self.literature.search_personal_for_agent
             if "trace_recorder" in converse_params:
                 converse_kwargs["trace_recorder"] = recorder
             if "skill_definition" in converse_params:

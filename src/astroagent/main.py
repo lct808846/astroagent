@@ -34,6 +34,7 @@ from astroagent.api.literature import router as literature_router
 from astroagent.api.local_titles import router as local_titles_router
 from astroagent.api.memory import router as memory_router
 from astroagent.api.model_providers import router as model_providers_router
+from astroagent.api.model_providers import user_router as user_model_providers_router
 from astroagent.api.models import router as models_router
 from astroagent.api.papers import router as papers_router
 from astroagent.api.plotting import router as plotting_router
@@ -65,7 +66,9 @@ async def lifespan(app):
     app.state.conversation_service = None
     app.state.repository = None
     app.state.identity = None
+    app.state.digest_scheduler = None
     dispatcher = None
+    digest_scheduler = None
     local = None
     try:
         local = LocalSettings()
@@ -88,13 +91,21 @@ async def lifespan(app):
             pass
     try:
         from astroagent.compute_tasks import Dispatcher, enabled
+        from astroagent.digest_scheduler import DigestScheduler, digest_scheduler_enabled
 
         if app.state.identity is not None and enabled():
             dispatcher = Dispatcher(app.state.identity.store)
             dispatcher.start()
+        if app.state.identity is not None and digest_scheduler_enabled():
+            digest_scheduler = DigestScheduler(app.state.identity)
+            digest_scheduler.start()
+            app.state.digest_scheduler = digest_scheduler
         yield
     finally:
         close_mcp_runtime()
+        if digest_scheduler is not None:
+            digest_scheduler.close()
+        app.state.digest_scheduler = None
         if dispatcher is not None:
             dispatcher.close()
         identity = app.state.identity
@@ -110,6 +121,7 @@ app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(account_router)
 app.include_router(model_providers_router)
+app.include_router(user_model_providers_router)
 app.include_router(admin_router)
 app.include_router(external_mcp_admin_router)
 app.include_router(admin_feedback_router)

@@ -122,7 +122,7 @@ export interface PaperHandoffApplyResponse {
 export interface PaperHandoffCreateRequest {
   title?: string
   description?: string
-  template_key?: 'aa' | 'zh_astro'
+  template_key?: 'aa' | 'apj' | 'mnras' | 'raa' | 'zh_astro'
   project_id?: string | null
   latex_snippet?: string
   bibtex_entries?: string
@@ -252,6 +252,7 @@ export interface PaperCompileJobSummary {
   triggered_by: string
   triggered_by_name: string
   has_pdf: boolean
+  has_synctex?: boolean
   pdf_size_bytes: number | null
   pdf_sha256: string | null
   error_summary: string
@@ -261,6 +262,38 @@ export interface PaperCompileJobSummary {
   created_at: string
   started_at: string | null
   finished_at: string | null
+}
+
+export interface PaperSynctexBox {
+  page: number
+  x_pt: number
+  y_pt: number
+  width_pt: number
+  height_pt: number
+  x_ratio: number
+  y_ratio: number
+  w_ratio: number
+  h_ratio: number
+}
+
+export interface PaperSynctexForwardResponse {
+  found: boolean
+  file_path: string
+  requested_line: number
+  matched_line: number | null
+  page: number | null
+  boxes: PaperSynctexBox[]
+}
+
+export interface PaperSynctexInverseResponse {
+  found: boolean
+  page: number
+  x_pt: number
+  y_pt: number
+  file_path: string | null
+  line: number | null
+  column: number | null
+  match_precision: 'exact' | 'nearest' | null
 }
 
 export interface PaperCompileJobDetail extends PaperCompileJobSummary {
@@ -824,6 +857,28 @@ export const papersApi = {
 
   compileDetail(paperId: string, jobId: string) {
     return paperRequest<PaperCompileJobDetail>(`/api/v1/papers/${paperId}/compiles/${jobId}`)
+  },
+
+  synctexForward(paperId: string, jobId: string, params: { file: string; line: number; column?: number }) {
+    const q = new URLSearchParams({
+      file: params.file,
+      line: String(params.line),
+      column: String(params.column ?? 0),
+    })
+    return paperRequest<PaperSynctexForwardResponse>(
+      `/api/v1/papers/${paperId}/compiles/${jobId}/synctex/forward?${q}`,
+    )
+  },
+
+  synctexInverse(paperId: string, jobId: string, params: { page: number; x: number; y: number }) {
+    const q = new URLSearchParams({
+      page: String(params.page),
+      x: params.x.toFixed(2),
+      y: params.y.toFixed(2),
+    })
+    return paperRequest<PaperSynctexInverseResponse>(
+      `/api/v1/papers/${paperId}/compiles/${jobId}/synctex/inverse?${q}`,
+    )
   },
 
   previewPdfBlob(paperId: string, jobId: string) {

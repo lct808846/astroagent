@@ -466,9 +466,8 @@ onMounted(() => { void loadSessions() })
         <h3 id="account-mfa-title">{{ bi('多因素身份验证 (MFA)', 'Multi-Factor Authentication (MFA)') }}</h3>
         <div class="settings-row settings-switch-row">
           <div><h4><label for="account-mfa-switch">{{ bi('身份验证器应用', 'Authenticator App') }}</label></h4><p id="account-mfa-description">{{ bi('使用身份验证器应用生成的一次性验证码', 'Use time-based one-time codes from an authenticator app') }}</p></div>
-          <input id="account-mfa-switch" class="settings-switch" type="checkbox" role="switch" :checked="!!identityUser?.totp_enabled" :disabled="busy" aria-describedby="account-mfa-description account-mfa-policy" @change="toggleMfa" />
+          <input id="account-mfa-switch" class="settings-switch" type="checkbox" role="switch" :checked="!!identityUser?.totp_enabled" :disabled="busy" aria-describedby="account-mfa-description" @change="toggleMfa" />
         </div>
-        <p id="account-mfa-policy" class="settings-footnote">{{ bi('开启时需扫码并验证；关闭后所有旧会话会退出，请重新登录。', 'Enabling requires QR verification; disabling signs out all sessions.') }}</p>
         <button v-if="recovery.length" type="button" class="account-recovery-reminder" @click="openPanel('mfa-enable')">{{ bi('查看并保存本次恢复码 →', 'View & Save Recovery Codes →') }}</button>
       </section>
 
@@ -490,7 +489,6 @@ onMounted(() => { void loadSessions() })
           <div><h4>{{ bi('退出当前登录', 'Sign Out Current Device') }}</h4><p>{{ bi('仅结束当前设备上的 Siderfolio 登录会话，其他设备不受影响', 'Sign out only on this device; other devices stay signed in.') }}</p></div>
           <button type="button" :disabled="busy" @click="handleLogout">{{ bi('退出登录', 'Sign Out') }}</button>
         </div>
-        <p class="settings-footnote">{{ bi('异常登录（如异地登录、新网络或新设备登录）会向您的邮箱发送包含登录详情的安全提醒，不会自动强制下线任何设备。', 'Unusual sign-ins trigger email alerts without automatically revoking devices.') }}</p>
       </section>
     </template>
 
@@ -526,7 +524,6 @@ onMounted(() => { void loadSessions() })
             {{ bi('注销账号', 'Delete Account') }}
           </button>
         </div>
-        <p class="settings-footnote">{{ bi('若你是系统当前最后一位有效管理员，需先授予其他账号管理员权限后方可注销。', 'If you are the last active administrator, grant admin rights to another account before closing yours.') }}</p>
       </section>
     </template>
 
@@ -675,7 +672,6 @@ onMounted(() => { void loadSessions() })
           </article>
         </div>
         <p v-else-if="sessionsLoaded">{{ bi('没有读取到有效登录设备。', 'No active sessions found.') }}</p>
-        <p class="settings-footnote">{{ bi('支持多设备同时登录；当前设备不能在此强退，其他设备可单独或一键强制退出。检测到异地、新网络或新设备登录时会发邮件告知，不会自动强制下线。', 'Multiple devices are supported. Other devices can be revoked individually or all at once.') }}</p>
       </div>
       <form v-else-if="panel === 'revoke'" class="identity-form" @submit.prevent="revokeSelectedSession">
         <p>{{ bi('仅强制退出所选设备，当前设备及其他已登录设备保持在线。', 'Sign out only the selected device.') }}</p>

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { runThemeViewTransition, type ThemeTransitionOrigin } from '../utils/motionEngine'
 
 export type LightThemeId = 'emerald' | 'celestial' | 'parchment' | 'nebula'
 export type DarkThemeId = 'obsidian' | 'dome'
@@ -325,17 +326,32 @@ export const useAppearance = defineStore('appearance', {
       persistAppearance(prefs)
       applyAppearanceToDom(prefs, this.systemDark)
     },
-    setTheme(id: ThemeId) {
-      this.theme = id
-      this.followSystem = false
-      if (isLightTheme(id)) this.lightTheme = id
-      if (isDarkTheme(id)) this.darkTheme = id
-      this.apply()
+    setTheme(id: ThemeId, origin?: ThemeTransitionOrigin) {
+      if (this.resolvedTheme === id && !this.followSystem) return
+      const commit = () => {
+        this.theme = id
+        this.followSystem = false
+        if (isLightTheme(id)) this.lightTheme = id
+        if (isDarkTheme(id)) this.darkTheme = id
+        this.apply()
+      }
+      if (origin !== undefined) {
+        runThemeViewTransition(commit, origin)
+      } else {
+        commit()
+      }
     },
-    setFollowSystem(enabled: boolean) {
-      this.followSystem = enabled
-      this.systemDark = readSystemDark()
-      this.apply()
+    setFollowSystem(enabled: boolean, origin?: ThemeTransitionOrigin) {
+      const commit = () => {
+        this.followSystem = enabled
+        this.systemDark = readSystemDark()
+        this.apply()
+      }
+      if (origin !== undefined) {
+        runThemeViewTransition(commit, origin)
+      } else {
+        commit()
+      }
     },
     setLightTheme(id: LightThemeId) {
       this.lightTheme = id

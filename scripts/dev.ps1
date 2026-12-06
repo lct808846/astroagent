@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Update', 'Start', 'Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'BuildPlot', 'Config')]
+    [ValidateSet('Update', 'Start', 'Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26', 'BuildPlot', 'Config')]
     [string]$Action = 'Update',
     [ValidateSet('frontend', 'backend', 'postgres', 'compute-worker', 'latex-compiler', 'ollama', 'plot-executor')]
     [string]$Service,
@@ -247,7 +247,7 @@ try {
         foreach ($id in $networks) { Confirm-DevResource 'network' $id }
     }
 
-    if ($Action -in @('Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers') -and
+    if ($Action -in @('Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26') -and
         -not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
         throw 'No configured development stack. Run scripts/dev.ps1 -Action Start first.'
     }
@@ -382,6 +382,14 @@ try {
             }
             Invoke-DevCompose @('exec', '-T', 'backend', 'python', '-m', 'astroagent.identity_cli',
                 'install-papers', '--expect-database', 'astroagent_dev')
+            return
+        }
+        'InitV26' {
+            if ((Invoke-DevSql 'SELECT current_database()') -ne 'astroagent_dev') {
+                throw 'V2.6 incremental migration requires the verified astroagent_dev database.'
+            }
+            Invoke-DevCompose @('exec', '-T', 'backend', 'python', '-m', 'astroagent.identity_cli',
+                'install-v26', '--expect-database', 'astroagent_dev')
             return
         }
         'InitCompute' {

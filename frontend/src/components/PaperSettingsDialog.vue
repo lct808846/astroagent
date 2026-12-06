@@ -89,8 +89,9 @@ const aiModelOptions = computed<UiSelectOption<string>[]>(() => {
     { value: '', label: bi(`跟随系统默认（${defaultName}）`, `Follow default (${defaultName})`) },
   ]
   for (const m of modelsStore.options) {
+    const scopePrefix = m.scope === 'personal' ? bi('[个人] ', '[Personal] ') : ''
     const providerTag = m.provider ? `${m.provider} · ` : ''
-    items.push({ value: m.id, label: `${providerTag}${m.label}` })
+    items.push({ value: m.id, label: `${scopePrefix}${providerTag}${m.label}` })
   }
   return items
 })

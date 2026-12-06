@@ -41,6 +41,7 @@ from astroagent.mcp_contract import (
     emit_mcp_log,
     sanitize_correlation_id,
 )
+from astroagent.literature_schemas import ExploreAdsCitationsQuery
 from astroagent.mcp_stdio import bounded_stdio_server
 from astroagent.schemas import ErrorInfo, GaiaQuery, LiteratureQuery, ObjectQuery
 from astroagent.simbad import SimbadService
@@ -309,6 +310,15 @@ def build_astronomy_mcp_server(
             if tool_name == "search_ads":
                 assert isinstance(validated, LiteratureQuery)
                 return ads_service.search(validated)
+            if tool_name == "explore_ads_citations":
+                assert isinstance(validated, ExploreAdsCitationsQuery)
+                return ads_service.explore_relations(
+                    validated.bibcode,
+                    validated.relation,
+                    rows=validated.rows,
+                    start=validated.start,
+                    sort=validated.sort,
+                )
             if tool_name == "query_vizier":
                 assert isinstance(validated, VizierQuery)
                 return vizier_service.query(validated)

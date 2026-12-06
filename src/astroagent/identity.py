@@ -331,7 +331,12 @@ def purge_user_account(
             (user_id,),
         )
 
-    db.execute("DELETE FROM public.auth_meta WHERE key=%s", (limits_key(user_id),))
+    from astroagent.model_providers import user_providers_key
+
+    db.execute(
+        "DELETE FROM public.auth_meta WHERE key IN (%s, %s)",
+        (limits_key(user_id), user_providers_key(user_id)),
+    )
     db.execute(
         "DELETE FROM public.auth_rates WHERE key IN (%s, %s)",
         (

@@ -58,7 +58,6 @@ onMounted(() => { void act(localTitlesApi.status) })
         </div>
         <input class="settings-switch" type="checkbox" role="switch" :aria-label="bi('自动命名会话', 'Auto-name conversations')" :checked="state.preferences.enabled && state.preferences.auto_titles" :disabled="busy || !state.storage_ready || !state.configured" @change="toggle" />
       </label>
-      <p class="settings-footnote">{{ bi('人工名称优先。自动命名失败时保留简短规则标题，不转发到远程模型。', 'Manual titles take priority. Rule-based fallback is used on failure without sending data remotely.') }}</p>
       <details class="settings-maintenance"><summary>{{ bi('模型与运行详情', 'Model & Runtime Details') }}</summary><p>{{ bi('模型摘要', 'Model digest') }} {{ state.model_digest || bi('尚未配置', 'Not configured') }}</p><p>{{ state.resource_hint }}</p></details>
     </template>
     <div class="settings-local-actions"><button type="button" :disabled="busy" @click="act(localTitlesApi.probe)">{{ bi('检查本机模型', 'Check Local Model') }}</button></div>

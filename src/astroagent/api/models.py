@@ -22,7 +22,9 @@ def catalog(request: Request):
 
     identity = getattr(request.app.state, "identity", None)
     if identity is not None:
-        return ProviderRegistry(identity.store, settings).catalog()
+        principal = getattr(request.state, "principal", None)
+        user_id = principal["id"] if isinstance(principal, dict) and principal.get("id") else None
+        return ProviderRegistry(identity.store, settings).catalog(user_id=user_id)
     return ChatModelCatalog(
         configured=bool(settings.deepseek_api_key.get_secret_value().strip()),
         default_model=settings.deepseek_model,

@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import Field, StrictBool, StrictInt, field_validator
 
+from astroagent.literature_schemas import LinkedLiteratureSummary
 from astroagent.project_schemas import Contract, Digest, Identifier, Revision
 
 DocumentState = Literal["parsing", "ready", "partial", "failed", "interrupted", "unavailable"]
@@ -51,6 +52,7 @@ class KnowledgeDocument(Contract):
     updated_at: str
     provenance: Literal["local", "imported_unverified"] = "local"
     original_id: Identifier | None = None
+    linked_literature: LinkedLiteratureSummary | None = None
 
 
 class DocumentVersion(Contract):
@@ -135,6 +137,7 @@ class EvidenceView(Contract):
     historical_version: bool
     content_url: str | None
     warning: str
+    linked_literature: LinkedLiteratureSummary | None = None
 
 
 class KnowledgeQuery(Contract):

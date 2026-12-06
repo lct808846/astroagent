@@ -73,14 +73,14 @@ const sections = computed(() => [
   { id: 'skills', group: 'app', label: bi('技能与工具', 'Skills & Tools'), description: bi('管理内置科研技能的启停状态（系统默认自动匹配），查看当前获准使用的工具目录。', 'Manage built-in research skills and inspect the approved tool catalog.'), keywords: '技能 skill 自动匹配 科研 工具 目录 MCP 天体 文献 绘图 N体 skills tools', icon: 'M12 3l2.2 5.2L19.5 10l-5.3 1.8L12 17l-2.2-5.2L4.5 10l5.3-1.8L12 3z' },
   { id: 'memory', group: 'app', label: bi('记忆', 'Memory'), description: bi('开启或关闭记忆功能，查看记忆摘要并添加新的记忆内容。', 'Enable or disable memory, view synthesized summaries, and add notes.'), keywords: '记忆 memory 长期记忆 偏好 摘要 上下文', icon: 'M12 4a7 7 0 0 0-4 12.74V20h8v-3.26A7 7 0 0 0 12 4ZM9 22h6' },
   { id: 'general', group: 'app', label: bi('概览', 'System Overview'), description: bi('查看当前工作环境、服务状态与 Astronomy MCP 查询通道。', 'Inspect runtime environment, service readiness, and Astronomy MCP transport.'), keywords: '常规 状态 环境 版本 MCP mcp 天文 通道 直连 切换 overview status', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
-  { id: 'models', group: 'app', label: bi('模型', 'Models & Providers'), description: bi('管理模型服务商，为工作台选择可用模型。', 'Manage LLM providers and select workbench models.'), keywords: '远程 服务商 提供方 千问 deepseek qwen OpenAI API 密钥 默认 models providers', icon: 'm12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8' },
+  { id: 'models', group: 'app', label: bi('模型', 'Models & Providers'), description: bi('管理模型服务商，为工作台选择可用模型。', 'Manage LLM providers and select workbench models.'), keywords: '远程 服务商 提供方 千问 deepseek qwen OpenAI API 密钥 默认 个人 共享 models providers', icon: 'm12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8' },
   { id: 'assistant', group: 'app', label: bi('会话命名', 'Auto-Naming'), description: bi('设置本地模型自动生成会话标题。', 'Configure local model auto-naming for conversation titles.'), keywords: '本地 模型 自动 标题 命名 Ollama title', icon: 'M9 3h6M12 3v3M5 6h14v14H5zM8 11h1M15 11h1M9 16h6M2 10v6M22 10v6' },
   { id: 'storage', group: 'app', label: bi('检索与存储', 'Storage & RAG'), description: bi('查看数据库与语义检索模型的准备情况。', 'Inspect PostgreSQL storage and semantic embedding readiness.'), keywords: '数据库 PostgreSQL 嵌入 向量 语义 检索 索引 storage vector', icon: 'M20 6c0 2-3.6 3-8 3S4 8 4 6s3.6-3 8-3 8 1 8 3ZM4 6v6c0 2 3.6 3 8 3s8-1 8-3V6M4 12v6c0 2 3.6 3 8 3s8-1 8-3v-6' },
   { id: 'data', group: 'app', label: bi('数据管理', 'Data Management'), description: bi('管理会话归档，或下载自己的账户数据。', 'Manage archived conversations or download your account data.'), keywords: '数据 会话 归档 恢复 删除 导出 下载 archive restore delete export download', icon: 'M3 7V4h7l2 3h9v13H3zM8 12h8M8 16h5' },
 ])
 type SectionId = 'security' | 'account' | 'language' | 'appearance' | 'skills' | 'memory' | 'general' | 'models' | 'assistant' | 'storage' | 'data'
 const canManage = computed(() => !!identityUser.value?.admin)
-const availableSections = computed(() => sections.value.filter(section => canManage.value || section.group === 'account' || section.id === 'language' || section.id === 'appearance' || section.id === 'skills' || section.id === 'memory' || section.id === 'data'))
+const availableSections = computed(() => sections.value.filter(section => canManage.value || section.group === 'account' || section.id === 'language' || section.id === 'appearance' || section.id === 'skills' || section.id === 'memory' || section.id === 'models' || section.id === 'data'))
 const active = computed(() => availableSections.value.find(section => section.id === (route.path === '/account' ? 'account' : route.query.section))
   || availableSections.value[0] || sections.value[0]!)
 const isAccountGroup = (id: string) => id === 'security' || id === 'account'
@@ -181,7 +181,8 @@ async function toggleAstronomyTransport(event: Event) {
     mcpBusy.value = false
   }
 }
-watch(canManage, allowed => { if (allowed) { void load(); void models.load() } }, { immediate: true })
+watch(canManage, allowed => { if (allowed) void load() }, { immediate: true })
+watch(() => identityUser.value?.id, id => { if (id) void models.load() }, { immediate: true })
 
 const archivedLoading = ref(false), archivedBusy = ref(false), archivedError = ref(''), archivedMessage = ref('')
 const archiveDialog = ref<HTMLDialogElement | null>(null)
@@ -276,7 +277,7 @@ watch(() => active.value.id, id => {
   if (id === 'data') void loadArchived()
 }, { immediate: true })
 const hasStaticPaneError = computed(() =>
-  !['security', 'account', 'language', 'appearance', 'skills', 'memory', 'data'].includes(active.value.id as SectionId),
+  !['security', 'account', 'language', 'appearance', 'skills', 'memory', 'models', 'data'].includes(active.value.id as SectionId),
 )
 </script>
 
@@ -413,7 +414,6 @@ const hasStaticPaneError = computed(() =>
                   </div>
                 </div>
               </div>
-              <p class="settings-footnote">{{ isEn ? BRAND.scopeEn : BRAND.scopeZh }}</p>
             </section>
           </div>
 
@@ -425,6 +425,9 @@ const hasStaticPaneError = computed(() =>
           </div>
           <div v-if="active.id === 'memory'">
             <MemorySettings />
+          </div>
+          <div v-if="active.id === 'models'">
+            <ModelProvidersSettings @changed="canManage && load()" />
           </div>
           <template v-if="canManage">
           <StatusNotice v-if="error && hasStaticPaneError" class="settings-load-error" :title="bi('本机状态读取失败', 'Failed to Load Status')" :message="error" @dismiss="error = ''" />
@@ -464,7 +467,6 @@ const hasStaticPaneError = computed(() =>
               <div class="settings-row"><div><h4>{{ bi('回答服务', 'Answering Service') }}</h4><p>{{ bi('工作台对话与文献问答使用的远程或本地大模型', 'Remote or local models for workbench chat and RAG Q&A') }}</p></div><span class="ui-pill" :class="state?.answering_configured ? 'ui-pill-success' : 'ui-pill-warning'"><span class="ui-dot" aria-hidden="true" />{{ answeringStatus }}</span></div>
               <div class="settings-row"><div><h4>{{ bi('业务数据库', 'Database') }}</h4><p>{{ bi('会话、项目与科研记录持久化存储（PostgreSQL / pgvector）', 'Persistent storage for sessions, projects, and artifacts') }}</p></div><span class="ui-pill" :class="state?.ready ? 'ui-pill-success' : 'ui-pill-warning'"><span class="ui-dot" aria-hidden="true" />{{ databaseStatus }}</span></div>
               <div class="settings-row"><div><h4>{{ bi('语义检索', 'Semantic Retrieval') }}</h4><p>{{ bi('本地多语言嵌入模型配置状态', 'Local multilingual embedding model readiness') }}</p></div><span class="ui-pill" :class="state?.embedding_configured ? 'ui-pill-success' : 'ui-pill-warning'"><span class="ui-dot" aria-hidden="true" />{{ embeddingStatus }}</span></div>
-              <p class="settings-footnote">{{ bi('配置状态不代表已通过外部服务连通性或回答质量验收；详细参数可在左侧对应分类中查看。', 'Configuration status does not imply external API connectivity or quality sign-off.') }}</p>
             </section>
             <section class="settings-group" aria-labelledby="settings-mcp-transport">
               <div class="settings-group-head">
@@ -489,13 +491,7 @@ const hasStaticPaneError = computed(() =>
                 />
               </label>
               <p v-if="mcpBusy" class="settings-loading" role="status">{{ bi('正在切换并核验天文查询通道…', 'Switching and verifying transport…') }}</p>
-              <p class="settings-footnote">{{ bi('仅影响聊天中的 SIMBAD、ADS、Gaia DR3 与 VizieR 查询。开启时会在服务端启动并核验固定本机 MCP 子进程（协议 2026-07-28），关闭后立即切回直连并回收子进程；对话执行期间不允许切换。项目重跑与固定科研流程不受影响。', 'Affects chat SIMBAD/ADS/Gaia/VizieR queries only. Cannot switch while a turn is running.') }}</p>
             </section>
-          </div>
-
-          <div v-show="active.id === 'models'">
-            <ModelProvidersSettings @changed="load()" />
-            <section class="settings-group"><h3>{{ bi('文本与文献发送', 'Prompt & Literature Sending') }}</h3><p>{{ bi('每个会话可在输入区切换模型，保留已有上下文。文献问答会先展示本次问题、引用片段及所选历史，确认后再发送给所选服务商。', 'Switch models per conversation while keeping context. Literature Q&A previews passages for approval before sending.') }}</p><p class="settings-footnote">{{ bi('上传文档、构建索引和取消预览不会自动发送文献。打开模型设置不会调用回答模型。', 'Uploading documents or indexing never sends contents externally.') }}</p></section>
           </div>
 
           <div v-show="active.id === 'assistant'" class="settings-assistant-section"><LocalTitleSettings /></div>
@@ -531,7 +527,6 @@ const hasStaticPaneError = computed(() =>
                 <div class="ui-param-tile"><dt>{{ bi('向量维度', 'Vector Dimensions') }}</dt><dd>{{ state?.embedding_dimension ?? bi('未确认', 'Unverified') }}</dd></div>
                 <div class="ui-param-tile"><dt>{{ bi('向量存储预算', 'Vector Budget') }}</dt><dd>{{ bytes(state?.vector_budget_bytes) }}</dd></div>
               </dl>
-              <p class="settings-footnote">{{ bi('扫描 PDF 暂不支持 OCR；嵌入模型无法补回缺失的原文。', 'Scanned PDF OCR is not supported.') }}</p>
             </section>
             <details class="settings-maintenance"><summary>{{ bi('部署与维护说明', 'Deployment & Maintenance Notes') }}</summary><p v-if="state?.deployment_mode === 'container'">{{ bi('数据库与模型存储由容器部署配置管理，原生环境中的数据不会自动迁入。', 'Managed by container volumes; native data is not migrated automatically.') }}</p><p>{{ bi('连接由服务端的 ASTROAGENT_DATABASE_URL 管理，需提前安装 pgvector 和 pg_trgm。连接串与密钥不能放进浏览器配置或版本仓库。', 'Managed server-side via ASTROAGENT_DATABASE_URL with pgvector and pg_trgm.') }}</p><p>{{ bi('本地模型使用固定文件及哈希，通过 ASTROAGENT_RAG_MODEL_PATH 和 ASTROAGENT_RAG_MODEL_SHA256 配置。', 'Local embedding model uses pinned files and SHA-256 verification.') }}</p><a href="https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2" target="_blank" rel="noopener noreferrer">{{ bi('查看嵌入模型来源与许可 ↗', 'View embedding model license ↗') }}</a></details>
           </div>
@@ -556,7 +551,6 @@ const hasStaticPaneError = computed(() =>
             <section v-if="canManage" class="settings-group">
               <h3>{{ bi('服务器备份与保留', 'Server Backup & Retention') }}</h3>
               <p>{{ bi('整库备份通过 PostgreSQL 维护工具完成；恢复时使用全新数据库。卸载程序默认保留数据库、模型和备份。', 'Full backups use PostgreSQL maintenance tools and restore into a clean database.') }}</p>
-              <p class="settings-footnote">{{ bi('备份可能包含私人原文和问答，请保存在你控制的位置。此页面不会自动迁移或清理数据。', 'Backups may contain private documents; store them securely.') }}</p>
             </section>
           </div>
         </div>

@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
         :data-placement="placement"
         popover="manual"
         role="listbox"
-        :aria-label="ariaLabel || prefix || '选择选项'"
+        :aria-label="ariaLabel || prefix || bi('选择选项', 'Select option')"
         :style="{
           left: `${left}px`,
           top: `${top}px`,
@@ -268,7 +268,7 @@ onBeforeUnmount(() => {
           <span class="ui-select-option-label">{{ opt.label }}</span>
           <span v-if="opt.value === modelValue" class="ui-select-check" aria-hidden="true">✓</span>
         </button>
-        <p v-if="!options.length" class="ui-select-empty">暂无可选项</p>
+        <p v-if="!options.length" class="ui-select-empty">{{ bi('暂无可选项', 'No options available') }}</p>
       </div>
     </Teleport>
   </div>
@@ -384,7 +384,7 @@ onBeforeUnmount(() => {
   stroke-linecap: round;
   stroke-linejoin: round;
   color: var(--muted);
-  transition: transform 160ms ease;
+  transition: transform 240ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1)), color 160ms ease;
 }
 
 .ui-select.is-open .ui-select-caret {
@@ -403,13 +403,53 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 2px;
   border: 1px solid var(--line-strong);
-  border-radius: calc(var(--radius-control, 8px) + 4px);
+  border-radius: calc(var(--radius-control, 8px) + 5px);
   background: var(--specular-spot, none), var(--surface-glass-float, var(--surface-card, #fff));
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  backdrop-filter: blur(24px) saturate(175%);
   box-shadow: var(--shadow-float, 0 14px 36px rgb(15 23 42 / 16%));
   color: var(--ink);
   z-index: 9999;
+  transform-origin: top center;
+  animation: ui-select-pop-below 210ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1)) backwards;
+}
+
+.ui-select-popup::before {
+  content: '';
+  position: sticky;
+  top: -5px;
+  display: block;
+  height: 1.5px;
+  margin: -5px 8% 3.5px;
+  background: var(--specular-sheen, transparent);
+  pointer-events: none;
+}
+
+.ui-select-popup[data-placement="above"] {
+  transform-origin: bottom center;
+  animation-name: ui-select-pop-above;
+}
+
+@keyframes ui-select-pop-below {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ui-select-pop-above {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .ui-select-popup::backdrop {
@@ -433,7 +473,11 @@ onBeforeUnmount(() => {
   font: 400 13px/1.4 var(--font-ui);
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color 130ms var(--ease-out, ease), border-color 130ms var(--ease-out, ease), color 130ms var(--ease-out, ease), transform 120ms var(--ease-out, ease);
+}
+
+.ui-select-option:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .ui-select-option:hover:not(:disabled),
@@ -470,6 +514,12 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
   font-weight: 700;
   color: var(--accent);
+  animation: ui-select-check-pop 220ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1)) backwards;
+}
+
+@keyframes ui-select-check-pop {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .ui-select-empty {
@@ -478,5 +528,16 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
   color: var(--muted);
   text-align: center;
+}
+
+:root[data-shadows="off"] .ui-select-popup::before {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-select-popup,
+  .ui-select-check {
+    animation: none;
+  }
 }
 </style>

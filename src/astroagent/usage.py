@@ -40,6 +40,11 @@ def limits_for(db, account_id: str) -> AccountLimits:
     return AccountLimits.model_validate_json(saved["value"]) if saved else defaults()
 
 
+def current_account_id() -> str | None:
+    account = _account.get()
+    return account[1] if account is not None else None
+
+
 @contextmanager
 def account_usage(store, principal):
     token = _account.set((store, principal["id"], principal["namespace"]) if principal else None)

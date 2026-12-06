@@ -1,0 +1,7 @@
+RAA-Compatible Template Notice
+------------------------------
+This template provides a self-contained, MIT-compatible two-column layout (`raa.cls`)
+designed for Research in Astronomy and Astrophysics (RAA) drafting with offline XeLaTeX
+and BibTeX (`natbib` + `plainnat`) without external network package downloads.
+For final journal camera-ready submission, authors may swap in the publisher's latest
+official RAA class package if required by the editorial office.

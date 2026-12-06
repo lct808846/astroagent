@@ -97,10 +97,10 @@ def _iso_utc(value) -> str | None:
     return value.astimezone(UTC).isoformat()
 
 
-def _label_map(identity) -> dict[str, str]:
+def _label_map(identity, user_id: str | None = None) -> dict[str, str]:
     labels: dict[str, str] = {}
     try:
-        catalog = ProviderRegistry(identity.store, Settings()).catalog()
+        catalog = ProviderRegistry(identity.store, Settings()).catalog(user_id=user_id)
         for entry in catalog.models:
             if entry.id and entry.label:
                 labels[entry.id] = entry.label
@@ -242,7 +242,7 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
         active_sessions=int(sessions_count),
     )
 
-    labels = _label_map(identity)
+    labels = _label_map(identity, user_id=user["id"])
     model_buckets: dict[str, dict] = {}
     conversations_count = turns_count = completed_turns = failed_turns = 0
     projects_count = snapshots_count = workflows_count = knowledge_documents_count = 0

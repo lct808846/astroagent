@@ -166,10 +166,6 @@ onMounted(() => {
       <p v-else class="memory-summary-empty">
         {{ bi('暂无记忆摘要。开启记忆功能后，Siderfolio 会在对话中自动整理你的研究方向与常用工具，你也可以点击右上角「添加记忆」直接补充。', 'No memory summary yet. Once enabled, Siderfolio synthesizes your research interests automatically, or you can add a note manually.') }}
       </p>
-
-      <p class="settings-footnote">
-        {{ bi('记忆摘要由系统综合生成，不展示逐条原始记录；对话中的明确指令始终优先。', 'Summaries are synthesized automatically; explicit instructions in chat always take precedence.') }}
-      </p>
     </section>
 
     <dialog ref="addDialog" class="project-dialog" aria-labelledby="memory-add-title">

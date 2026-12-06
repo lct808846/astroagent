@@ -4,7 +4,6 @@ import { computed, inject, onMounted, onUnmounted, ref, useId, watch } from 'vue
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from './BrandMark.vue'
 import { BRAND } from '../i18n/brand'
-import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
 
 defineProps<{ title: string }>()
@@ -101,7 +100,6 @@ void loadDomains()
           :aria-current="entry.active ? 'page' : undefined"
           @click="selectDestination(entry.domain)"
         >{{ entry.label }}</RouterLink>
-        <a v-if="identityUser?.admin" class="workspace-openapi-link" href="/openapi.json" target="_blank" rel="noopener noreferrer">{{ t('nav.openapi') }}</a>
       </nav>
       <div class="workspace-mobile-actions">
         <button
@@ -241,16 +239,20 @@ void loadDomains()
     padding: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: 1px solid var(--line);
-    border-radius: 17px;
+    border: 1px solid var(--line-strong);
+    border-radius: 18px;
     color: var(--ink);
-    background: var(--surface-card);
-    box-shadow: 0 18px 48px rgb(8 20 24 / 24%);
-    animation: workspace-mobile-menu-in 190ms ease-out both;
+    background: var(--specular-spot, none), var(--surface-glass-float, var(--surface-card));
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: var(--shadow-float, 0 18px 48px rgb(8 20 24 / 24%));
+    animation: workspace-mobile-menu-in 220ms var(--ease-spring, ease-out) backwards;
   }
 
   .workspace-mobile-menu::backdrop {
     background: rgb(8 18 24 / 32%);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
   }
 
   .workspace-mobile-menu-content { padding: 10px; }
@@ -278,18 +280,24 @@ void loadDomains()
     gap: 4px;
     padding: 7px 9px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 11px;
     color: var(--ink);
     background: var(--surface-subtle);
     font-size: 13px;
     line-height: 1.35;
     text-decoration: none;
     overflow-wrap: anywhere;
+    transition: background-color 150ms var(--ease-out, ease), border-color 150ms var(--ease-out, ease), color 150ms var(--ease-out, ease), transform 140ms var(--ease-out, ease);
+  }
+
+  .workspace-mobile-menu-grid a:active {
+    transform: scale(0.97);
   }
 
   .workspace-mobile-menu-grid a[aria-current="page"] {
     color: var(--accent);
-    border-color: var(--accent);
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
     font-weight: 650;
   }
 
@@ -297,7 +305,8 @@ void loadDomains()
 }
 
 @keyframes workspace-mobile-menu-in {
-  from { opacity: 0; transform: translateY(-5px); }
+  from { opacity: 0; transform: translate3d(0, -10px, 0) scale(0.97); }
+  to { opacity: 1; transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

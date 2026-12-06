@@ -9,8 +9,8 @@
 :root {
   --sf-ease-emerge: cubic-bezier(0.16, 1, 0.3, 1);
   --sf-ease-exit: cubic-bezier(0.4, 0, 0.2, 1);
-  --sf-dur-chrome: 500ms;
-  --sf-dur-item: 580ms;
+  --sf-dur-chrome: 440ms;
+  --sf-dur-item: 500ms;
 }
 
 @keyframes sf-drop {

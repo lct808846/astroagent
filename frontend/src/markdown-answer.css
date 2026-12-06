@@ -29,7 +29,15 @@
 .markdown-answer li { padding-left: 3px; margin: 4px 0; }
 .markdown-answer li > p { margin-block: 4px; }
 .markdown-answer li > ul, .markdown-answer li > ol { margin-block: 5px; }
-.markdown-answer blockquote { margin: 14px 0; padding: 10px 16px; border-left: 3px solid var(--accent); border-radius: 0 9px 9px 0; background: var(--surface-subtle); color: var(--muted); }
+.markdown-answer blockquote {
+  margin: 14px 0;
+  padding: 11px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px 10px 10px 4px;
+  background: color-mix(in srgb, var(--surface-subtle) 86%, transparent);
+  color: var(--muted);
+}
 .markdown-answer blockquote > :last-child { margin-bottom: 0; }
 .markdown-answer hr { margin: 22px 0; border: 0; border-top: 1px solid var(--line); }
 .markdown-answer a {
@@ -64,10 +72,29 @@
   border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
   color: var(--accent-hover);
 }
-.markdown-answer :not(pre) > code { padding: 2px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface-tint); color: var(--accent); font-family: var(--font-mono); font-size: .9em; }
-.markdown-code { margin: 16px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface-subtle); }
-.markdown-code-label { padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface-tint); color: var(--muted); font-family: var(--font-mono); font-size: 11px; }
-.markdown-answer .markdown-code pre { margin: 0; padding: 14px; max-height: 420px; overflow: auto; border: 0; border-radius: 0; background: var(--surface-subtle); font-family: var(--font-mono); font-size: 12px; line-height: 1.8; white-space: pre; overflow-wrap: normal; }
+.markdown-answer :not(pre) > code { padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-tint); color: var(--accent); font-family: var(--font-mono); font-size: .89em; }
+.markdown-code {
+  margin: 16px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-subtle);
+  box-shadow: var(--shadow-card);
+}
+.markdown-code-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-tint) 82%, var(--paper));
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.03em;
+}
+.markdown-answer .markdown-code pre { margin: 0; padding: 14px 16px; max-height: 420px; overflow: auto; border: 0; border-radius: 0; background: var(--surface-subtle); font-family: var(--font-mono); font-size: 12px; line-height: 1.8; white-space: pre; overflow-wrap: normal; }
 .markdown-answer .markdown-code code { font: inherit; color: var(--ink); background: transparent; border: 0; padding: 0; }
 .markdown-answer .markdown-math-inline {
   display: inline;
@@ -88,11 +115,21 @@
 .markdown-answer .markdown-math-display .katex-display {
   margin: 0;
 }
-.markdown-table { width: 100%; max-width: 100%; margin: 16px 0; overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.markdown-table {
+  width: 100%;
+  max-width: 100%;
+  margin: 16px 0;
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+}
 .markdown-table table { border-collapse: collapse; width: 100%; margin: 0; font-size: 12px; line-height: 1.65; background: transparent; }
-.markdown-table th { padding: 10px 12px; background: var(--surface-tint); color: var(--ink); font-family: var(--font-ui); font-weight: 600; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line-strong); border-right: 0; }
-.markdown-table td { padding: 9px 12px; border-bottom: 1px solid var(--line); border-right: 0; color: var(--ink); font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.markdown-table tr:nth-child(even) td { background: var(--surface-subtle); }
+.markdown-table th { padding: 10px 13px; background: var(--surface-tint); color: var(--ink); font-family: var(--font-ui); font-weight: 600; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line-strong); border-right: 0; }
+.markdown-table td { padding: 9px 13px; border-bottom: 1px solid var(--line); border-right: 0; color: var(--ink); font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color 140ms var(--ease-out, ease); }
+.markdown-table tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-subtle) 65%, transparent); }
+.markdown-table tbody tr:hover td { background: color-mix(in srgb, var(--accent) 6%, var(--surface-subtle)); }
 .markdown-table tr:last-child td { border-bottom: 0; }
 .history-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .history-close { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: var(--surface-card); color: var(--muted); }

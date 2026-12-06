@@ -19,6 +19,7 @@ RUN apt-get update \
         texlive-latex-extra \
         texlive-science \
         texlive-publishers \
+        texlive-plain-generic \
         texlive-bibtex-extra \
         texlive-fonts-recommended \
         texlive-fonts-extra \
