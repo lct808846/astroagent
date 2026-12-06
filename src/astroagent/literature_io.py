@@ -5,10 +5,11 @@ All scanning uses bounded linear state machines (no backtracking regexes on untr
 
 from __future__ import annotations
 
+import io
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from astroagent.errors import ServiceError
 from astroagent.literature_schemas import (
@@ -1060,7 +1061,6 @@ def export_ris(items: list[LiteratureItem], *, include_abstract: bool = True) ->
 # V2.6: Deterministic PDF Paper Metadata & Identifier Auto-Extraction
 # ----------------------------------------------------------------------
 
-MAX_PDF_EXTRACT_BYTES = 20 * 1024 * 1024
 _PDF_DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s\]\)\},;\"'<>]+)", re.IGNORECASE)
 _PDF_ARXIV_RE = re.compile(
     r"arXiv\s*:\s*(\d{4}\.\d{4,5}(?:v\d+)?|[a-z\-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)",
@@ -1280,21 +1280,20 @@ def _extract_first_page_title_and_authors(page1_text: str) -> tuple[str | None, 
     return title, authors
 
 
-def extract_pdf_paper_hints(raw_bytes: bytes, filename: str = "") -> ExtractedPdfPaper:
+def extract_pdf_paper_hints(pdf: bytes | BinaryIO, filename: str = "") -> ExtractedPdfPaper:
     """Extract identifiers and bibliographic metadata deterministically from a PDF paper."""
-    if not raw_bytes:
+    stream = io.BytesIO(pdf) if isinstance(pdf, bytes) else pdf
+    stream.seek(0)
+    header = stream.read(1024)
+    if not header:
         raise ServiceError(422, "pdf_empty", "上传的 PDF 文件为空。")
-    if len(raw_bytes) > MAX_PDF_EXTRACT_BYTES:
-        raise ServiceError(422, "pdf_too_large", "PDF 文件不能超过 20 MiB。")
-    if not raw_bytes[:1024].lstrip().startswith(b"%PDF-"):
+    if not header.lstrip().startswith(b"%PDF-"):
         raise ServiceError(422, "pdf_invalid_format", "仅支持标准 PDF 文献文件。")
-
-    import io
-
     from pypdf import PdfReader
 
     try:
-        reader = PdfReader(io.BytesIO(raw_bytes))
+        stream.seek(0)
+        reader = PdfReader(stream)
     except Exception as exc:
         raise ServiceError(422, "pdf_parse_failed", f"无法解析该 PDF 文件：{exc}") from exc
 

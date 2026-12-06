@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { nextTick, ref, useId } from 'vue'
 import { uploadDocument } from '../api/knowledge'
 import { projectsApi } from '../api/projects'
@@ -82,7 +83,7 @@ async function open() {
 
 function close() {
   if (busy.value) return
-  dialog.value?.close()
+  void closeDialogWithMotion(dialog.value)
 }
 
 function addFiles(fileList: FileList | File[]) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import HomeScientificPlate, { type ScientificPlateId } from './HomeScientificPlate.vue'
@@ -245,8 +246,8 @@ async function openZoom(step: CaseStep) {
   }
 }
 
-function closeZoom() {
-  zoomDialog.value?.close()
+async function closeZoom() {
+  await closeDialogWithMotion(zoomDialog.value)
   zoomedItem.value = null
 }
 

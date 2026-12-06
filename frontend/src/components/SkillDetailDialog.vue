@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from '../stores/locale'
 import { useSkills } from '../stores/skills'
@@ -92,7 +93,7 @@ function goBack() {
 }
 
 function close() {
-  if (dialog.value?.open) dialog.value.close()
+  if (dialog.value?.open) void closeDialogWithMotion(dialog.value)
 }
 
 function onDialogClose() {

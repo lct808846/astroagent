@@ -14,6 +14,8 @@ from astroagent.paper_archive import MAX_SINGLE_BINARY_BYTES, MAX_ZIP_UPLOAD_BYT
 from astroagent.table_schemas import MAX_TABLE_UPLOAD_BYTES
 
 CONVERSATION_BODY_LIMIT = 32 * 1024
+LITERATURE_IMPORT_BODY_LIMIT = 32 * 1024**2
+LITERATURE_PDF_UPLOAD_LIMIT = 64 * 1024**2
 
 
 class LocalAccess:
@@ -178,6 +180,9 @@ class LocalAccess:
             r"/api/v1/papers/[0-9a-fA-F-]{36}/files/upload",
             scope["path"],
         )
+        literature_pdf_uploading = (
+            scope["method"] == "POST" and scope["path"] == "/api/v1/literature/import/extract-file"
+        )
         uploading = (
             uploading
             or chat_uploading
@@ -188,6 +193,7 @@ class LocalAccess:
             or table_uploading
             or paper_zip_uploading
             or paper_file_uploading
+            or literature_pdf_uploading
         )
         if uploading:
             if (
@@ -205,6 +211,8 @@ class LocalAccess:
                 if table_uploading
                 else MAX_ZIP_UPLOAD_BYTES
                 if paper_zip_uploading
+                else LITERATURE_PDF_UPLOAD_LIMIT
+                if literature_pdf_uploading
                 else MAX_SINGLE_BINARY_BYTES
                 if paper_file_uploading
                 else 5 * 1024**2
@@ -306,11 +314,21 @@ class LocalAccess:
             turn_upload = scope["method"] == "POST" and re.fullmatch(
                 r"/api/v1/conversations/[0-9a-fA-F-]{36}/turns(?:/stream)?", scope["path"]
             )
+            literature_import = scope["method"] == "POST" and scope["path"] in {
+                "/api/v1/literature/items",
+                "/api/v1/literature/import/preview",
+                "/api/v1/literature/import/confirm",
+                "/api/v1/literature/import/batch/preview",
+                "/api/v1/literature/import/batch/confirm",
+                "/api/v1/literature/zotero/sync/confirm",
+            }
             body_limit = (
                 32 * 1024**2
                 if importing
                 else 4 * 1024**2
                 if turn_upload
+                else LITERATURE_IMPORT_BODY_LIMIT
+                if literature_import
                 else 1024**2
                 if scope["path"]
                 in {
@@ -333,6 +351,8 @@ class LocalAccess:
                         if importing
                         else "请求超过接收上限，请减少附件内容。"
                         if turn_upload
+                        else f"请求超过{body_limit // 1024**2} MiB。"
+                        if body_limit >= 1024**2
                         else "请求超过32 KiB。",
                     )
                 body.extend(chunk)

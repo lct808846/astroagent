@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../components/BrandMark.vue'
@@ -239,7 +240,7 @@ async function openArchiveDialog() {
 }
 function onArchiveDialogBackdropClick(event: MouseEvent) {
   if (event.target === archiveDialog.value && !archivedBusy.value) {
-    archiveDialog.value?.close()
+    void closeDialogWithMotion(archiveDialog.value)
   }
 }
 async function restoreArchived(item: ArchivedConversation) {
@@ -572,7 +573,7 @@ const hasStaticPaneError = computed(() =>
             {{ previewArchived ? bi('在此查看历史消息，不会取消归档。', 'Review saved messages without unarchiving.') : bi('查看历史消息，或将会话恢复至侧栏。', 'Read saved messages or restore conversations to the sidebar.') }}
           </p>
         </div>
-        <button ref="archiveClose" type="button" class="account-dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="archivedBusy" @click="archiveDialog?.close()">×</button>
+        <button ref="archiveClose" type="button" class="account-dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="archivedBusy" @click="closeDialogWithMotion(archiveDialog)">×</button>
       </header>
       <ArchivedTranscript v-if="previewArchived" :conversation-id="previewArchived.id" />
       <template v-else>
@@ -606,12 +607,12 @@ const hasStaticPaneError = computed(() =>
     <dialog ref="deleteArchiveDialog" class="project-dialog account-preferences-dialog" aria-labelledby="delete-archived-title" @close="deletingArchived = null" @cancel="archivedBusy && $event.preventDefault()">
       <header class="account-dialog-heading">
         <h2 id="delete-archived-title">{{ bi('永久删除已归档会话？', 'Delete Archived Conversation?') }}</h2>
-        <button type="button" class="account-dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="archivedBusy" @click="deleteArchiveDialog?.close()">×</button>
+        <button type="button" class="account-dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="archivedBusy" @click="closeDialogWithMotion(deleteArchiveDialog)">×</button>
       </header>
       <p>{{ bi(`将删除「${deletingArchived?.title}」、其中的消息，以及在该对话中导入或生成的数据表？无法恢复。项目快照和下载文件不受影响。`, `Permanently delete "${deletingArchived?.title}" and its messages, including tables imported or generated in the chat? Saved snapshots and downloaded files remain.`) }}</p>
       <StatusNotice v-if="archivedError && deletingArchived" :title="bi('删除未完成', 'Deletion Failed')" :message="archivedError" @dismiss="archivedError = ''" />
       <div class="project-actions">
-        <button type="button" :disabled="archivedBusy" @click="deleteArchiveDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+        <button type="button" :disabled="archivedBusy" @click="closeDialogWithMotion(deleteArchiveDialog)">{{ bi('取消', 'Cancel') }}</button>
         <button type="button" class="button-danger" :disabled="archivedBusy" @click="confirmDeleteArchived">{{ archivedBusy ? bi('正在删除…', 'Deleting…') : bi('确认永久删除', 'Delete Permanently') }}</button>
       </div>
     </dialog>

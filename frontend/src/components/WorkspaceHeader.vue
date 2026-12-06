@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { activeDomain, extraDomains, loadDomains, switchDomain } from '../domains'
 import { computed, inject, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -55,7 +56,7 @@ const mobileNavId = useId()
 const mobileNavOpen = ref(false)
 let mobileLayout: MediaQueryList | undefined
 function closeMobileNav() {
-  mobileNavigation.value?.close()
+  void closeDialogWithMotion(mobileNavigation.value)
 }
 function openMobileNav() {
   if (!mobileNavigation.value || mobileNavigation.value.open) return

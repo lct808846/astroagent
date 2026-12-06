@@ -214,11 +214,9 @@ async def extract_file_import(
     literature: Literature,
     file: Annotated[UploadFile, File()],
 ):
-    raw = await file.read(20 * 1024 * 1024 + 1)
-    if len(raw) > 20 * 1024 * 1024:
-        raise ServiceError(413, "pdf_too_large", "上传的 PDF 文件不能超过 20 MiB。")
-    return literature.preview_file_import(
-        raw,
+    return await run_in_threadpool(
+        literature.preview_file_import,
+        file.file,
         file.filename or "paper.pdf",
         ads_service=_ads_verifier(),
     )

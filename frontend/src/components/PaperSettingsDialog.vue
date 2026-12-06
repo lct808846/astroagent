@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref } from 'vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 import type { PaperAiEditPref, PaperAiLanguagePref, PaperFileEntry, PaperRole } from '../api/papers'
@@ -140,7 +141,7 @@ async function open(tab: PaperSettingsTab = 'editor') {
 }
 
 function close() {
-  dialogRef.value?.close()
+  void closeDialogWithMotion(dialogRef.value)
 }
 
 defineExpose({ open, close })

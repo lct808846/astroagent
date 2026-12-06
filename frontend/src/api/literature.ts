@@ -91,13 +91,14 @@ export const literatureApi = {
     return request<LiteratureImportPreviewResponse>(`${prefix}/import/preview`, 'POST', payload)
   },
 
-  async extractFileImport(file: File): Promise<LiteratureImportPreviewResponse> {
+  async extractFileImport(file: File, signal?: AbortSignal): Promise<LiteratureImportPreviewResponse> {
     assertApiConfiguration()
     const form = new FormData()
     form.append('file', file)
     const res = await sessionFetch(apiUrl(`${prefix}/import/extract-file`), {
       method: 'POST',
       body: form,
+      signal,
     })
     if (!res.ok) {
       throw new ApiError('literature_extract_failed', await parseErrorMessage(res, '识别上传的文献文件失败。'), res.status)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { safeLink } from '../api'
 import { literatureApi } from '../api/literature'
@@ -206,7 +207,7 @@ async function openSubDialog(existing?: LiteratureSubscriptionItem) {
 
 function closeSubDialog() {
   if (savingSub.value) return
-  if (subDialogRef.value?.open) subDialogRef.value.close()
+  if (subDialogRef.value?.open) void closeDialogWithMotion(subDialogRef.value)
 }
 
 function toggleCategory(cat: string) {

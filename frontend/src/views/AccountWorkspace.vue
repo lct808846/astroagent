@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { clearPrivateBrowserData, identityRequest, identityUser, logout, refreshIdentity } from '../identity-state'
 import { useI18n } from '../stores/locale'
@@ -387,7 +388,7 @@ async function deleteOwnAccount() {
     busy.value = false
   }
 }
-function closeDialog() { dialog.value?.close() }
+function closeDialog() { void closeDialogWithMotion(dialog.value) }
 function dialogClosed() { dialogOpen.value = false; selectedSession.value = null; resetSensitiveInputs() }
 function toggleMfa(event: Event) {
   const enabled = !!identityUser.value?.totp_enabled

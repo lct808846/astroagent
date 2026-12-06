@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { activeDomain, isDefaultCollection } from '../domains'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -281,8 +282,8 @@ function openPhoneTools() {
   dialog.showModal()
   phoneToolsOpen.value = true
 }
-function closePhoneTools() {
-  phoneToolsDialog.value?.close()
+async function closePhoneTools() {
+  await closeDialogWithMotion(phoneToolsDialog.value)
   phoneToolsOpen.value = false
 }
 const phoneDirectoryTrigger = ref<HTMLButtonElement | null>(null)
@@ -791,9 +792,9 @@ async function openProjectAction(kind: 'rename' | 'delete', project: ProjectTree
   }
 }
 
-function closeProjectAction() {
+async function closeProjectAction() {
   if (projectActionBusy.value) return
-  if (projectActionDialog.value?.open) projectActionDialog.value.close()
+  if (projectActionDialog.value?.open) await closeDialogWithMotion(projectActionDialog.value)
   projectActionKind.value = null
   projectActionTarget.value = null
   renameDraft.value = ''
@@ -914,8 +915,8 @@ async function openModal(kind: ModalKind, groupIdValue?: string, existingDetail:
   }
 }
 
-function closeModal() {
-  if (modalDialog.value?.open) modalDialog.value.close()
+async function closeModal() {
+  if (modalDialog.value?.open) await closeDialogWithMotion(modalDialog.value)
   modalKind.value = null
   modalExisting.value = null
 }
@@ -1224,7 +1225,7 @@ function bandLabel(band: string): string {
                     :key="item.value"
                     type="button"
                     :aria-pressed="mode === item.value"
-                    @click="closePhoneTools(); selectToolMode(item.value)"
+                    @click="async () => { await closePhoneTools(); selectToolMode(item.value) }"
                   >
                     <span>{{ item.label }}</span>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="mode === item.value ? 'm5 12 4 4 10-10' : 'm9 6 6 6-6 6'" /></svg>

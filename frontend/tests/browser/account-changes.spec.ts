@@ -174,3 +174,46 @@ test('MFA switch waits for code verification and confirms disabling', async ({ p
   await dialog.getByRole('button', { name: '关闭 MFA 并退出', exact: true }).click()
   await expect(page).toHaveURL(/\/login/)
 })
+
+test('mobile dialogs keep their original panel through the closing frames', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.route('**/api/v1/**', route => {
+    if (new URL(route.request().url()).pathname.startsWith('/api/v1/auth/')) return route.fallback()
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/settings?section=account')
+  const menu = page.locator('.workspace-mobile-tools')
+  const username = page.locator('.settings-row').filter({ has: page.getByRole('heading', { name: '\u7528\u6237\u540d', exact: true }) }).getByRole('button')
+  for (const [trigger, panel, dismiss] of [
+    [menu, '.workspace-mobile-menu', '.workspace-mobile-menu-close'],
+    [username, 'dialog[aria-labelledby=account-panel-title]', '.account-dialog-close'],
+  ] as const) {
+    await trigger.click()
+    const dialog = page.locator(panel)
+    await expect(dialog).toHaveJSProperty('open', true)
+    await expect(dialog).toHaveCSS('opacity', '1')
+    const frames = await dialog.evaluate(async (element, closeSelector) => {
+      const modal = element as HTMLDialogElement
+      const heading = modal.querySelector('h2')?.textContent
+      const width = modal.getBoundingClientRect().width
+      const close = modal.querySelector<HTMLButtonElement>(closeSelector)!
+      close.click()
+      const firstFrameIsModal = modal.open && modal.matches(':modal')
+      let intermediateFrame = false
+      let changedWhileVisible = false
+      for (let i = 0; i < 50 && modal.open; i++) {
+        await new Promise(requestAnimationFrame)
+        const opacity = Number(getComputedStyle(modal).opacity)
+        if (modal.open && opacity > 0 && opacity < 1) intermediateFrame = true
+        if (modal.open && opacity > 0 && (
+          !modal.matches(':modal') || modal.querySelector('h2')?.textContent !== heading
+          || Math.abs(modal.getBoundingClientRect().width - width) > 1
+        )) changedWhileVisible = true
+      }
+      return { firstFrameIsModal, intermediateFrame, changedWhileVisible, display: getComputedStyle(modal).display }
+    }, dismiss)
+    expect(frames).toEqual({ firstFrameIsModal: true, intermediateFrame: true, changedWhileVisible: false, display: 'none' })
+    await expect(trigger).toBeFocused()
+  }
+})

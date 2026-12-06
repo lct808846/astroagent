@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref, watch } from 'vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 import {
@@ -269,7 +270,7 @@ watch([diffFromId, diffToId], () => {
             {{ bi('恢复旧稿不会覆盖历史记录，系统将生成一个新的版本号并实时同步给所有在线协作者。', 'Restoring creates a brand-new version without erasing history, and syncs live to all connected collaborators.') }}
           </p>
         </div>
-        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="restoring" @click="restoreDialog?.close()">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="restoring" @click="closeDialogWithMotion(restoreDialog)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
@@ -279,7 +280,7 @@ watch([diffFromId, diffToId], () => {
           <input v-model="restoreLabel" type="text" maxlength="120" required />
         </label>
         <div class="dialog-actions">
-          <button type="button" :disabled="restoring" @click="restoreDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" :disabled="restoring" @click="closeDialogWithMotion(restoreDialog)">{{ bi('取消', 'Cancel') }}</button>
           <button type="submit" class="button-primary" :disabled="restoring">
             {{ restoring ? bi('正在恢复…', 'Restoring…') : bi('确认恢复为新版本', 'Restore as New Version') }}
           </button>

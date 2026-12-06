@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, ref, watch } from 'vue'
 import { api, apiUrl, download, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
@@ -135,7 +136,7 @@ function openExportDialog() {
 
 function closeExportDialog() {
   const el = exportDialog.value
-  if (el?.open) el.close()
+  if (el?.open) void closeDialogWithMotion(el)
 }
 
 function onExportDialogClick(event: MouseEvent) {

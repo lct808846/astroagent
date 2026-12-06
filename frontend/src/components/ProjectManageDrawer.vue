@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ResultPanel from './ResultPanel.vue'
@@ -1159,7 +1160,7 @@ defineExpose({ open, close })
         <div class="dialog-header-copy">
           <h2>{{ confirmAction === 'archive' ? bi('导出含文献原文的完整备份？', 'Export archive with full source files?') : confirmAction === 'rerun' ? bi('确认执行这条工具查询？', 'Confirm tool rerun?') : confirmAction === 'project-delete' ? bi('删除这个科研项目？', 'Delete this research project?') : bi('删除这份命名快照？', 'Delete this snapshot?') }}</h2>
         </div>
-        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="confirmDialog?.close()">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="closeDialogWithMotion(confirmDialog)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
@@ -1174,7 +1175,7 @@ defineExpose({ open, close })
         <p v-else-if="confirmAction === 'project-delete'">{{ bi(`将删除此项目、${current?.rag_answer_count || 0} 条文献问答、命名快照、重跑记录、${current?.workflow_count || 0} 次科研流程、${current?.link_count || 0} 条关联以及知识库原文与索引；会话及其中的消息将移至个人空间。`, `Deletes this project, ${current?.rag_answer_count || 0} Q&A answer(s), snapshots, reruns, ${current?.workflow_count || 0} workflow(s), ${current?.link_count || 0} link(s), and knowledge files. Conversations return to Personal Space.`) }}</p>
         <p v-else>{{ bi('只删除这份快照，原会话记录仍可查看。', 'Deletes only this snapshot; the original conversation turns remain.') }}</p>
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="confirmDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" :disabled="busy" @click="closeDialogWithMotion(confirmDialog)">{{ bi('取消', 'Cancel') }}</button>
           <button :disabled="busy" :class="confirmAction === 'project-delete' || confirmAction === 'snapshot-delete' ? 'button-danger' : 'button-primary'" type="submit">
             {{ confirmAction === 'archive' ? bi('确认导出全部原文', 'Export All Sources') : confirmAction === 'rerun' ? bi('确认访问数据源并重跑', 'Confirm & Rerun') : bi('确认删除', 'Delete') }}
           </button>

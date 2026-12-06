@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref } from 'vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -60,7 +61,7 @@ async function open() {
 
 function close() {
   if (busy.value) return
-  dialogRef.value?.close()
+  void closeDialogWithMotion(dialogRef.value)
 }
 
 async function sendInvite() {

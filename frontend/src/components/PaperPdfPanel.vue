@@ -9,6 +9,7 @@ import {
   type PaperRole,
   type PaperSynctexBox,
 } from '../api/papers'
+import { useRouter } from 'vue-router'
 import { useI18n } from '../stores/locale'
 import { usePaperSettings } from '../stores/paperSettings'
 
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   toast: [message: string]
 }>()
 
+const router = useRouter()
 const { bi, intlLocale } = useI18n()
 const { settings: paperSettings } = usePaperSettings()
 
@@ -48,7 +50,6 @@ const updateCompactPreview = (event: MediaQueryListEvent) => { compactPreview.va
 onMounted(() => compactPreviewQuery?.addEventListener('change', updateCompactPreview))
 
 const pdfFile = shallowRef<Blob>()
-const pdfUrl = ref('')
 const pdfJobId = ref('')
 const pdfVersionNumber = ref<number | null>(null)
 const loadingPdf = ref(false)
@@ -59,12 +60,6 @@ const logDetail = ref<PaperCompileJobDetail | null>(null)
 const loadingLog = ref(false)
 let pdfLoadToken = 0
 
-const pdfViewerSrc = computed(() => {
-  if (!pdfUrl.value) return ''
-  if (paperSettings.pdfFitMode === '100') return `${pdfUrl.value}#zoom=100`
-  if (paperSettings.pdfFitMode === 'Fit') return `${pdfUrl.value}#view=Fit`
-  return `${pdfUrl.value}#view=FitH`
-})
 const canCompile = computed(() => props.myRole === 'owner' || props.myRole === 'editor')
 const activeCompile = computed(() => props.latestCompile || props.lastSuccessfulCompile)
 const isRunning = computed(
@@ -94,32 +89,27 @@ const filteredDiags = computed(() => {
   return all
 })
 
-function revokePdfUrl() {
+function clearPdf() {
   pdfFile.value = undefined
-  if (pdfUrl.value) {
-    URL.revokeObjectURL(pdfUrl.value)
-    pdfUrl.value = ''
-    pdfJobId.value = ''
-    pdfVersionNumber.value = null
-  }
+  pdfJobId.value = ''
+  pdfVersionNumber.value = null
 }
 
 async function loadPdfForJob(job: PaperCompileJobSummary | null) {
   if (!job || !job.has_pdf) {
     pdfLoadToken++
     loadingPdf.value = false
-    revokePdfUrl()
+    clearPdf()
     return
   }
-  if (pdfJobId.value === job.id && pdfUrl.value) return
+  if (pdfJobId.value === job.id && pdfFile.value) return
   const token = ++pdfLoadToken
   loadingPdf.value = true
   try {
     const { blob, versionNumber } = await papersApi.previewPdfBlob(props.paperId, job.id)
     if (token !== pdfLoadToken) return
-    revokePdfUrl()
+    clearPdf()
     pdfFile.value = blob
-    pdfUrl.value = URL.createObjectURL(blob)
     pdfJobId.value = job.id
     pdfVersionNumber.value = versionNumber ?? job.version_number
   } catch (err) {
@@ -172,8 +162,9 @@ async function downloadCurrentPdf() {
 }
 
 function openPdfInNewTab() {
-  if (!pdfUrl.value) return
-  window.open(pdfUrl.value, '_blank', 'noopener,noreferrer')
+  if (!pdfJobId.value) return
+  const href = router.resolve({ name: 'pdf-reader', query: { paper: props.paperId, job: pdfJobId.value } }).href
+  window.open(href, '_blank', 'noopener,noreferrer')
 }
 
 watch(
@@ -215,7 +206,7 @@ async function highlightSynctex(page: number, boxes: PaperSynctexBox[]) {
 onBeforeUnmount(() => {
   pdfLoadToken++
   compactPreviewQuery?.removeEventListener('change', updateCompactPreview)
-  revokePdfUrl()
+  clearPdf()
 })
 
 defineExpose({ toggleLogDrawer, openLogs, highlightSynctex })
@@ -296,10 +287,11 @@ defineExpose({ toggleLogDrawer, openLogs, highlightSynctex })
         </button>
 
         <button
-          v-if="pdfUrl"
+          v-if="pdfJobId"
           type="button"
           class="ov-pdf-icon-btn"
-          :title="bi('在新窗口打开 PDF', 'Open PDF in new tab')"
+          :title="bi('在 PDF 阅读器中打开', 'Open in PDF reader')"
+          :aria-label="bi('在 PDF 阅读器中打开', 'Open in PDF reader')"
           @click="openPdfInNewTab"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" /></svg>
@@ -435,7 +427,7 @@ defineExpose({ toggleLogDrawer, openLogs, highlightSynctex })
         :default-fit-mode="paperSettings.pdfFitMode"
         @inverse-jump="payload => emit('synctex-inverse', payload)"
       />
-      <div v-else-if="!pdfViewerSrc" class="ui-empty-inline paper-pdf-empty">
+      <div v-else-if="!pdfFile" class="ui-empty-inline paper-pdf-empty">
         <div class="paper-empty-glyph" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M9 13h6M9 17h4" /></svg>
         </div>

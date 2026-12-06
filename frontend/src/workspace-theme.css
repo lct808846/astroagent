@@ -6576,16 +6576,14 @@ textarea {
   background-image: var(--sf-pointer-spotlight);
 }
 
-/* Unified native <dialog> enter & exit spring physics (progressive @starting-style) */
+/* Keep native dialogs open during motion; never paint closed markup in the top layer. */
 @supports (transition-behavior: allow-discrete) {
   :root:not([data-motion="reduced"]) dialog:not([popover]) {
     opacity: 0;
     transform: translate3d(0, 12px, 0) scale(0.965);
     transition:
       opacity 200ms var(--ease-exit),
-      transform 240ms var(--ease-spring),
-      overlay 210ms allow-discrete,
-      display 210ms allow-discrete;
+      transform 240ms var(--ease-spring);
   }
 
   :root:not([data-motion="reduced"]) dialog:not([popover])[open] {
@@ -6603,10 +6601,7 @@ textarea {
 
   :root:not([data-motion="reduced"]) dialog:not([popover])::backdrop {
     opacity: 0;
-    transition:
-      opacity 220ms var(--ease-out),
-      overlay 220ms allow-discrete,
-      display 220ms allow-discrete;
+    transition: opacity 220ms var(--ease-out);
   }
 
   :root:not([data-motion="reduced"]) dialog:not([popover])[open]::backdrop {
@@ -6662,6 +6657,24 @@ textarea {
         opacity: 0;
         transform: translate3d(0, 28px, 0);
       }
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) dialog:not([popover])[open][data-dialog-closing] {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.965);
+    transition: opacity 200ms var(--ease-exit), transform 200ms var(--ease-exit);
+    pointer-events: none;
+  }
+  :root:not([data-motion="reduced"]) dialog:not([popover])[open][data-dialog-closing]::backdrop {
+    opacity: 0;
+    transition: opacity 200ms var(--ease-exit);
+  }
+  @media (max-width: 680px) {
+    :root:not([data-motion="reduced"]) dialog:not([popover])[open][data-dialog-closing] {
+      transform: translate3d(0, 28px, 0);
     }
   }
 }

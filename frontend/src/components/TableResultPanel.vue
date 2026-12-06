@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { isDefaultCollection } from '../domains'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -739,13 +740,13 @@ async function downloadBundle(runId: string) {
       <dialog ref="deleteDialog" class="project-dialog" :aria-label="bi('删除数据表', 'Delete table')">
         <div class="dialog-header">
           <div class="dialog-header-copy"><h2>{{ bi(`删除数据表「${deleteTarget?.name}」？`, `Delete table "${deleteTarget?.name}"?`) }}</h2></div>
-          <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="deleteDialog?.close()">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="closeDialogWithMotion(deleteDialog)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
           </button>
         </div>
         <p class="small">{{ bi('将从当前项目中移除该数据表，历史分析运行记录摘要与原对话快照不受影响。', 'Removes this table from the current project. Historical run summaries and original conversation snapshots remain intact.') }}</p>
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="deleteDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" :disabled="busy" @click="closeDialogWithMotion(deleteDialog)">{{ bi('取消', 'Cancel') }}</button>
           <button type="button" class="button-danger" :disabled="busy" @click="confirmDeleteDataset">
             {{ busy ? bi('删除中…', 'Deleting…') : bi('确认删除', 'Delete') }}
           </button>

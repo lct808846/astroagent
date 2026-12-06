@@ -115,6 +115,7 @@ router.addRoute({
     query: typeof to.params.projectId === 'string' ? { project: to.params.projectId } : {},
   }),
 })
+router.addRoute({ path: '/pdf-reader', name: 'pdf-reader', component: { render: () => null } })
 router.addRoute({ path: '/images/:imageId?', component: { render: () => null } })
 router.addRoute({ path: '/account', redirect: { path: '/settings', query: { section: 'account' } } })
 for (const path of ['/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/application-status', '/admin', '/feedback']) router.addRoute({ path, component: { render: () => null } })

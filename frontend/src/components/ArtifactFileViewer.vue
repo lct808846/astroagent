@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { closeDialogWithMotion } from '../utils/dialogMotion'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { stagePdfReaderPreview, takePdfReaderPreview } from '../utils/pdfReaderHandoff'
 import { sessionFetch } from '../session-http'
 import { useI18n } from '../stores/locale'
 import StatusNotice from './StatusNotice.vue'
+
+const PdfCanvas = defineAsyncComponent(() => import('./PaperMobilePdf.vue'))
 
 export interface ArtifactPreviewItem {
   id: string
@@ -24,10 +29,13 @@ const props = defineProps<{
 }>()
 
 const { bi } = useI18n()
+const route = useRoute()
+const router = useRouter()
 const activeId = ref('')
 const loading = ref(false)
 const loadError = ref('')
 const objectUrl = ref('')
+const pdfBlob = shallowRef<Blob>()
 const resolvedText = ref('')
 const copied = ref(false)
 const zoomDialog = ref<HTMLDialogElement | null>(null)
@@ -136,6 +144,7 @@ const formattedText = computed(() => {
 async function resolveActive(item: ArtifactPreviewItem | null) {
   const token = ++loadToken
   revokeUrl()
+  pdfBlob.value = undefined
   resolvedText.value = ''
   loadError.value = ''
   tablePage.value = 0
@@ -164,8 +173,9 @@ async function resolveActive(item: ArtifactPreviewItem | null) {
       }
       if (token !== loadToken || !blob) return
       if (cat === 'pdf') {
-        const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' })
-        objectUrl.value = URL.createObjectURL(pdfBlob)
+        const normalized = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' })
+        objectUrl.value = URL.createObjectURL(normalized)
+        pdfBlob.value = normalized
       } else if (cat === 'image') {
         objectUrl.value = URL.createObjectURL(blob)
       } else if (['table', 'code', 'json', 'text'].includes(cat)) {
@@ -199,6 +209,17 @@ async function copyText() {
     clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { copied.value = false }, 1800)
   } catch { /* Ignore clipboard errors. */ }
+}
+
+async function openReader() {
+  if (!pdfBlob.value || !activeItem.value) return
+  const key = stagePdfReaderPreview(pdfBlob.value, activeItem.value.name, route.fullPath)
+  try {
+    const failure = await router.push({ name: 'pdf-reader', query: { preview: key } })
+    if (failure || router.currentRoute.value.query.preview !== key) takePdfReaderPreview(key)
+  } catch {
+    takePdfReaderPreview(key)
+  }
 }
 
 async function triggerDownload() {
@@ -279,7 +300,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="afv-actions">
           <button v-if="effectiveImageSrc" type="button" class="afv-action-btn" @click="zoomDialog?.showModal()">{{ bi('放大', 'Zoom') }}</button>
-          <a v-if="activeCategory === 'pdf' && objectUrl" :href="objectUrl" target="_blank" rel="noopener noreferrer" class="afv-action-btn afv-link-btn">{{ bi('新窗口 ↗', 'New Tab ↗') }}</a>
+          <button v-if="activeCategory === 'pdf' && pdfBlob" type="button" class="afv-action-btn" @click="openReader">{{ bi('在 PDF 阅读器中打开', 'Open in PDF reader') }}</button>
           <button v-if="formattedText" type="button" class="afv-action-btn" @click="copyText">{{ copied ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}</button>
           <button type="button" class="afv-action-btn afv-download-btn" @click="triggerDownload">{{ bi('下载', 'Download') }}</button>
         </div>
@@ -299,8 +320,8 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <div v-else-if="activeCategory === 'pdf' && objectUrl" class="afv-pdf-wrap">
-        <iframe :src="objectUrl" :title="activeItem.name" class="afv-pdf-frame" />
+      <div v-else-if="activeCategory === 'pdf' && pdfBlob" class="afv-pdf-wrap">
+        <PdfCanvas :file="pdfBlob" />
       </div>
 
       <div v-else-if="activeCategory === 'pdf' && formattedText" class="afv-text-wrap">
@@ -346,7 +367,7 @@ onBeforeUnmount(() => {
     <dialog ref="zoomDialog" class="plot-zoom afv-lightbox">
       <div class="afv-lightbox-head">
         <b>{{ activeItem?.name }}</b>
-        <button type="button" class="dialog-close" :aria-label="bi('关闭大图预览', 'Close lightbox')" @click="zoomDialog?.close()">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭大图预览', 'Close lightbox')" @click="closeDialogWithMotion(zoomDialog)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
@@ -545,13 +566,7 @@ onBeforeUnmount(() => {
   background: var(--surface-subtle);
 }
 
-.afv-pdf-frame {
-  display: block;
-  width: 100%;
-  height: min(64dvh, 560px);
-  border: 0;
-  background: #fff;
-}
+.afv-pdf-wrap { display: flex; min-height: 230px; height: min(64dvh, 560px); }
 
 .afv-table-wrap {
   display: grid;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import BinaryIO
 
 from astroagent.arxiv import fetch_arxiv_oa_pdf
 from astroagent.errors import ServiceError
@@ -542,13 +543,13 @@ class LiteratureService:
 
     def preview_file_import(
         self,
-        raw_bytes: bytes,
+        pdf: bytes | BinaryIO,
         filename: str,
         *,
         ads_service=None,
     ) -> LiteratureImportPreviewResponse:
         """Extract bibliography from an uploaded PDF and auto-verify with NASA ADS when possible."""
-        hints = extract_pdf_paper_hints(raw_bytes, filename)
+        hints = extract_pdf_paper_hints(pdf, filename)
         matched: PaperData | None = None
         detected_kind: str | None = None
         norm_id: str | None = None

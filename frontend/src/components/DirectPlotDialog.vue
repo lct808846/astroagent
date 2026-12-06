@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { plottingApi } from '../api/plotting'
@@ -344,7 +345,7 @@ async function open(pid: string, ds: AnalysisDataset) {
 
 function close() {
   if (initializing.value) return
-  if (dialogEl.value?.open) dialogEl.value.close()
+  if (dialogEl.value?.open) void closeDialogWithMotion(dialogEl.value)
 }
 
 function onBackdropClick(event: MouseEvent) {

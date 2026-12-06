@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, reactive, ref, watch } from 'vue'
 import { bandOptions, catalogsApi } from '../api/catalogs'
 import type { CatalogBand, CatalogDetail, CatalogGroup } from '../api/catalogs'
@@ -132,7 +133,7 @@ async function saveMetadata() {
           <h2>{{ bi(`归档${domainLabel}数据`, `Archive ${isAstro ? 'Astronomical ' : ''}Asset`) }}</h2>
           <p>{{ bi('归档后所有用户将无法从数据库目录或旧版本链接打开此数据。系统会保留原始文件和版本记录以供审计。', 'Once archived, users cannot open this asset from the directory or old links. Raw files and version logs remain for audit.') }}</p>
           <div class="catalog-actions catalog-dialog-actions">
-            <button type="button" :disabled="busy" @click="dialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+            <button type="button" :disabled="busy" @click="closeDialogWithMotion(dialog)">{{ bi('取消', 'Cancel') }}</button>
             <button type="button" class="button-danger" :disabled="busy" @click="apply('archive')">{{ bi('确认归档', 'Confirm Archive') }}</button>
           </div>
         </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { closeDialogWithMotion } from '../utils/dialogMotion'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { literatureApi } from '../api/literature'
 import { useI18n } from '../stores/locale'
 import type {
@@ -32,7 +33,8 @@ const identifierInput = ref('')
 // Upload file auto-extract + optional manual adjustment inputs
 const uploadFileInput = ref<HTMLInputElement | null>(null)
 const uploadDragging = ref(false)
-const uploadedFileName = ref('')
+const uploadedPdf = shallowRef<File | null>(null)
+const pdfExtraction = shallowRef<AbortController | null>(null)
 const showManualFields = ref(false)
 const manualTitle = ref('')
 const manualAuthors = ref('')
@@ -170,11 +172,12 @@ function formatUtc(value?: string | null) {
 }
 
 function resetForm() {
+  stopPdfExtraction()
   step.value = 'input'
   mode.value = 'identifier'
   identifierInput.value = ''
   uploadDragging.value = false
-  uploadedFileName.value = ''
+  uploadedPdf.value = null
   showManualFields.value = false
   manualTitle.value = ''
   manualAuthors.value = ''
@@ -223,7 +226,7 @@ async function open(initialMode: ImportDialogMode = 'identifier') {
 
 function close() {
   if (isBusy.value) return
-  if (dialogEl.value?.open) dialogEl.value.close()
+  if (dialogEl.value?.open) void closeDialogWithMotion(dialogEl.value)
 }
 
 function switchMode(nextMode: ImportDialogMode) {
@@ -301,15 +304,30 @@ async function handleUploadedPaperFile(file: File | null) {
     error.value = bi('请上传 PDF 论文文件，或 .bib / .ris 书目文件。', 'Upload a PDF paper or a .bib / .ris bibliography file.')
     return
   }
-  if (file.size > 20 * 1024 * 1024) {
-    error.value = bi('PDF 文件不能超过 20 MiB。', 'PDF file must be <= 20 MiB.')
-    return
-  }
+  uploadedPdf.value = file
+  await recognizeSelectedPdf()
+}
 
-  uploadedFileName.value = file.name
+function stopPdfExtraction() {
+  if (!pdfExtraction.value) return
+  pdfExtraction.value.abort()
+  pdfExtraction.value = null
+  loadingPreview.value = false
+}
+
+onBeforeUnmount(stopPdfExtraction)
+
+async function recognizeSelectedPdf() {
+  const file = uploadedPdf.value
+  if (!file || isBusy.value) return
+  const controller = new AbortController()
+  pdfExtraction.value = controller
+  error.value = ''
+  notFoundHint.value = ''
   loadingPreview.value = true
   try {
-    const response = await literatureApi.extractFileImport(file)
+    const response = await literatureApi.extractFileImport(file, controller.signal)
+    if (controller.signal.aborted) return
     previewData.value = response
     if (response.status === 'ready' && response.candidate) {
       hydrateManualFromCandidate()
@@ -323,9 +341,14 @@ async function handleUploadedPaperFile(file: File | null) {
       error.value = response.message || bi('未能识别该 PDF 的书目信息。', 'Could not extract bibliography from PDF.')
     }
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : bi('自动识别 PDF 失败。', 'PDF extraction failed.')
+    if (!controller.signal.aborted) {
+      error.value = reason instanceof Error ? reason.message : bi('自动识别 PDF 失败。', 'PDF extraction failed.')
+    }
   } finally {
-    loadingPreview.value = false
+    if (pdfExtraction.value === controller) {
+      pdfExtraction.value = null
+      loadingPreview.value = false
+    }
   }
 }
 
@@ -847,11 +870,11 @@ defineExpose({ open, close })
                 <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
               </div>
               <div class="lit-file-drop-copy">
-                <b v-if="loadingPreview" class="thinking-shimmer-text">
-                  {{ bi(`正在自动识别「${uploadedFileName || '文献文件'}」并核验书目…`, `Analyzing "${uploadedFileName || 'file'}" and verifying metadata…`) }}
+                <b v-if="pdfExtraction && uploadedPdf" class="thinking-shimmer-text" role="status">
+                  {{ bi(`正在识别「${uploadedPdf.name}」并核验书目…`, `Analyzing "${uploadedPdf.name}" and verifying metadata…`) }}
                 </b>
-                <b v-else-if="uploadedFileName">
-                  {{ bi(`已选择：${uploadedFileName}（点击或拖拽替换文件）`, `Selected: ${uploadedFileName} (click or drop to replace)`) }}
+                <b v-else-if="uploadedPdf">
+                  {{ bi(`已选择：${uploadedPdf.name}（点击或拖拽替换文件）`, `Selected: ${uploadedPdf.name} (click or drop to replace)`) }}
                 </b>
                 <b v-else>
                   {{ bi('点击选择或拖拽 PDF 论文文件，自动识别书目信息', 'Click or drop a PDF paper to auto-recognize metadata') }}
@@ -1467,8 +1490,20 @@ defineExpose({ open, close })
         >
           {{ bi('← 返回修改', '← Back') }}
         </button>
-        <button type="button" class="button-secondary" :disabled="isBusy" @click="close">
+        <button v-if="pdfExtraction" type="button" class="button-secondary" @click="stopPdfExtraction">
+          {{ bi('中止识别', 'Stop recognition') }}
+        </button>
+        <button v-else type="button" class="button-secondary" :disabled="isBusy" @click="close">
           {{ bi('取消', 'Cancel') }}
+        </button>
+        <button
+          v-if="step === 'input' && mode === 'manual' && uploadedPdf && !pdfExtraction"
+          type="button"
+          :class="showManualFields ? 'button-secondary' : 'button-primary'"
+          :disabled="isBusy"
+          @click="recognizeSelectedPdf"
+        >
+          {{ bi('重新识别', 'Retry recognition') }}
         </button>
         <button
           v-if="step === 'input' && (mode !== 'zotero' || zoteroStatus?.connected) && (mode !== 'manual' || showManualFields)"

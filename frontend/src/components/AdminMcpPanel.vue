@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { adminMcpApi } from '../api/skills'
 import StatusNotice from './StatusNotice.vue'
@@ -58,7 +59,7 @@ async function openToolReview(server: ExternalMcpServerStatus, tool: DiscoveredE
 }
 
 function closeReview() {
-  if (reviewDialog.value?.open) reviewDialog.value.close()
+  if (reviewDialog.value?.open) void closeDialogWithMotion(reviewDialog.value)
 }
 
 function onReviewClose() {

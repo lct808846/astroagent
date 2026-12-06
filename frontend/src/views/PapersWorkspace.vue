@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type * as Y from 'yjs'
@@ -1348,6 +1349,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="ov-main-bar-right">
+            <RouterLink class="button-secondary" :to="{ name: 'pdf-reader' }">{{ bi('PDF 阅读器', 'PDF Reader') }}</RouterLink>
             <div v-if="navSection !== 'invites' && papers.length" class="ov-search-box">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input
@@ -1625,13 +1627,13 @@ onBeforeUnmount(() => {
             <h2>{{ bi(`删除论文「${deletePaperTarget?.title ?? ''}」？`, `Delete "${deletePaperTarget?.title ?? ''}"?`) }}</h2>
             <p class="small muted">{{ bi('删除后所有协作者将立即断开连接并无法继续读取该论文与产物。', 'All collaborators will be disconnected immediately and lose access to this paper.') }}</p>
           </div>
-          <button type="button" class="dialog-close" :disabled="deletingPaper" @click="deletePaperDialog?.close()">
+          <button type="button" class="dialog-close" :disabled="deletingPaper" @click="closeDialogWithMotion(deletePaperDialog)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
           </button>
         </div>
         <div class="paper-modal-body">
           <div class="dialog-actions">
-            <button type="button" :disabled="deletingPaper" @click="deletePaperDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+            <button type="button" :disabled="deletingPaper" @click="closeDialogWithMotion(deletePaperDialog)">{{ bi('取消', 'Cancel') }}</button>
             <button type="button" class="button-danger" :disabled="deletingPaper" @click="confirmDeletePaper">
               {{ deletingPaper ? bi('正在删除…', 'Deleting…') : bi('确认删除论文', 'Delete Paper') }}
             </button>
@@ -2181,7 +2183,7 @@ PDF
                 }}
               </h2>
             </div>
-            <button type="button" class="dialog-close" :disabled="fileActionBusy" @click="fileActionDialog?.close()">
+            <button type="button" class="dialog-close" :disabled="fileActionBusy" @click="closeDialogWithMotion(fileActionDialog)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
             </button>
           </div>
@@ -2194,7 +2196,7 @@ PDF
               {{ bi('删除后当前工作区将移除该文件；已保存的历史版本快照中仍保留副本。', 'The file will be removed from the workspace. Historical snapshots keep their copies.') }}
             </p>
             <div class="dialog-actions">
-              <button type="button" :disabled="fileActionBusy" @click="fileActionDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+              <button type="button" :disabled="fileActionBusy" @click="closeDialogWithMotion(fileActionDialog)">{{ bi('取消', 'Cancel') }}</button>
               <button
                 type="submit"
                 :class="fileActionKind === 'delete' ? 'button-danger' : 'ov-btn-emerald'"
@@ -2221,7 +2223,7 @@ PDF
                 {{ bi('服务端已按目录顺序拦截本次操作，并保留了您的待处理请求供对比核对。', 'Another collaborator updated the file tree. Your pending action is preserved below.') }}
               </p>
             </div>
-            <button type="button" class="dialog-close" @click="treeConflictDialog?.close()">
+            <button type="button" class="dialog-close" @click="closeDialogWithMotion(treeConflictDialog)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
             </button>
           </div>

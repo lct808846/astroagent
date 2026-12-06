@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref, watch } from 'vue'
 import {
   PaperApiError,
@@ -418,7 +419,7 @@ function statusLabel(c: PaperCommentItem): string {
             {{ bi('该建议基于旧版正文创建，目标段落已被修改。系统已保留待处理建议，请对照下方三栏内容人工处理。', 'This suggestion was created on an older version and the target text has changed. Your pending suggestion is preserved below for comparison.') }}
           </p>
         </div>
-        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" @click="conflictDialog?.close()">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" @click="closeDialogWithMotion(conflictDialog)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
@@ -439,7 +440,7 @@ function statusLabel(c: PaperCommentItem): string {
         </div>
         <div class="dialog-actions">
           <button type="button" @click="copySuggestedFromConflict">{{ bi('复制建议内容手动合并', 'Copy Suggestion to Merge') }}</button>
-          <button type="button" class="button-primary" @click="conflictDialog?.close()">{{ bi('我知道了（保留建议）', 'Keep Pending & Close') }}</button>
+          <button type="button" class="button-primary" @click="closeDialogWithMotion(conflictDialog)">{{ bi('我知道了（保留建议）', 'Keep Pending & Close') }}</button>
         </div>
       </div>
     </dialog>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, safeLink } from '../api'
@@ -473,7 +474,7 @@ function requestDelete() {
 }
 
 function closeDeleteDialog() {
-  deleteDialog.value?.close()
+  void closeDialogWithMotion(deleteDialog.value)
 }
 
 async function confirmDelete() {

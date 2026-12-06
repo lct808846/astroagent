@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { ref } from 'vue'
 import { ApiError, download } from '../api'
 import { useI18n } from '../stores/locale'
@@ -17,7 +18,7 @@ function open() {
 }
 
 function close() {
-  if (!busy.value) dialog.value?.close()
+  if (!busy.value) void closeDialogWithMotion(dialog.value)
 }
 
 async function confirmExport() {

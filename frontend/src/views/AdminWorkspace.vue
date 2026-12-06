@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AdminMcpPanel from '../components/AdminMcpPanel.vue'
@@ -483,7 +484,7 @@ function open(user: User, kind: string) {
 }
 
 function closeActionDialog() {
-  dialog.value?.close()
+  void closeDialogWithMotion(dialog.value)
 }
 
 function openDeleteUser(user: User) {
@@ -495,9 +496,9 @@ function openDeleteUser(user: User) {
   deleteUserDialog.value?.showModal()
 }
 
-function closeDeleteUser() {
+async function closeDeleteUser() {
   if (busy.value) return
-  deleteUserDialog.value?.close()
+  await closeDialogWithMotion(deleteUserDialog.value)
   deleteUserTarget.value = null
   deleteUserConfirm.value = false
   deleteUserError.value = ''
@@ -1224,7 +1225,7 @@ onBeforeUnmount(() => {
         </label>
         <StatusNotice v-if="quotaError" :title="bi('配额保存未完成', 'Failed to save quota')" :message="quotaError" @dismiss="quotaError = ''" />
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="quotaDialog?.close()">{{ bi('关闭', 'Close') }}</button>
+          <button type="button" :disabled="busy" @click="closeDialogWithMotion(quotaDialog)">{{ bi('关闭', 'Close') }}</button>
           <button type="submit" class="button-primary" :disabled="busy">{{ bi('保存配额', 'Save Quota') }}</button>
         </div>
       </form>
@@ -1237,7 +1238,7 @@ onBeforeUnmount(() => {
             <h2>{{ bi('重试投递邮件', 'Retry Mail Delivery') }}</h2>
             <p class="dialog-subtitle">{{ bi('重新提交给邮件服务商不代表用户已实际收到，请结合诊断类别核对。', 'Re-submitting to the mail provider does not guarantee inbox receipt; review diagnostic details as well.') }}</p>
           </div>
-          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="mailDialog?.close()">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="closeDialogWithMotion(mailDialog)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
@@ -1250,7 +1251,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="mailDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" :disabled="busy" @click="closeDialogWithMotion(mailDialog)">{{ bi('取消', 'Cancel') }}</button>
           <button type="submit" class="button-primary" :disabled="busy">{{ bi('确认重试', 'Confirm Retry') }}</button>
         </div>
       </form>
@@ -1263,7 +1264,7 @@ onBeforeUnmount(() => {
             <h2 id="create-invite-heading">{{ bi('新增邀请码', 'Create Invite Code') }}</h2>
             <p class="dialog-subtitle">{{ bi('未注册邮箱提交注册时必须提供可用邀请码，才可发送账号激活邮件。', 'Unregistered emails must provide a valid invite code to request an activation email.') }}</p>
           </div>
-          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="createInviteDialog?.close()">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="closeDialogWithMotion(createInviteDialog)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
@@ -1316,7 +1317,7 @@ onBeforeUnmount(() => {
         <StatusNotice v-if="inviteDialogError" :title="bi('创建邀请码失败', 'Failed to create invite')" :message="inviteDialogError" @dismiss="inviteDialogError = ''" />
 
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="createInviteDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" :disabled="busy" @click="closeDialogWithMotion(createInviteDialog)">{{ bi('取消', 'Cancel') }}</button>
           <button type="submit" class="button-primary" :disabled="busy">{{ bi('创建邀请码', 'Create Invite') }}</button>
         </div>
       </form>
@@ -1329,7 +1330,7 @@ onBeforeUnmount(() => {
             <h2 id="delete-invite-heading">{{ bi('删除邀请码', 'Delete Invite Code') }}</h2>
             <p class="dialog-subtitle">{{ bi('删除后该邀请码将立即失效，无法再用于发送新账号激活邮件（已发起激活或已注册账号不受影响）。', 'This code will immediately stop working for new registrations (existing or already-activated accounts are unaffected).') }}</p>
           </div>
-          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="deleteInviteDialog?.close()">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="closeDialogWithMotion(deleteInviteDialog)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
@@ -1346,7 +1347,7 @@ onBeforeUnmount(() => {
         <StatusNotice v-if="deleteInviteError" :title="bi('删除邀请码失败', 'Failed to delete invite')" :message="deleteInviteError" @dismiss="deleteInviteError = ''" />
 
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="deleteInviteDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" :disabled="busy" @click="closeDialogWithMotion(deleteInviteDialog)">{{ bi('取消', 'Cancel') }}</button>
           <button type="submit" class="button-primary" :disabled="busy">{{ bi('确认删除', 'Confirm Delete') }}</button>
         </div>
       </form>
@@ -1365,7 +1366,7 @@ onBeforeUnmount(() => {
               }}
             </p>
           </div>
-          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="reviewDialog?.close()">
+          <button type="button" class="dialog-close" :aria-label="bi('关闭弹窗', 'Close dialog')" :disabled="busy" @click="closeDialogWithMotion(reviewDialog)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
           </button>
         </div>
@@ -1395,7 +1396,7 @@ onBeforeUnmount(() => {
         <StatusNotice v-if="reviewDialogError" :title="bi('审核操作未完成', 'Review failed')" :message="reviewDialogError" @dismiss="reviewDialogError = ''" />
 
         <div class="project-actions">
-          <button type="button" :disabled="busy" @click="reviewDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" :disabled="busy" @click="closeDialogWithMotion(reviewDialog)">{{ bi('取消', 'Cancel') }}</button>
           <button
             type="submit"
             :class="reviewDecision === 'approve' ? 'button-primary' : 'button-danger'"

@@ -13,6 +13,7 @@ const IdentityWorkspace = defineAsyncComponent(() => import('./IdentityWorkspace
 const SettingsWorkspace = defineAsyncComponent(() => import('./SettingsWorkspace.vue'))
 const AdminWorkspace = defineAsyncComponent(() => import('./AdminWorkspace.vue'))
 const FeedbackWorkspace = defineAsyncComponent(() => import('./FeedbackWorkspace.vue'))
+const PdfReaderWorkspace = defineAsyncComponent(() => import('./PdfReaderWorkspace.vue'))
 const route = useRoute()
 const appearance = useAppearance()
 const { t } = useI18n()
@@ -24,7 +25,7 @@ const portalVeilSoft = ref(false)
 let portalVeilTimer: ReturnType<typeof setTimeout> | null = null
 
 const showAstroBackdrop = computed(
-  () => route.path !== '/' && !isIdentityPage(route.path) && appearance.astroBackdrop && identityReady.value && !!identityUser.value,
+  () => route.path !== '/' && route.path !== '/pdf-reader' && !isIdentityPage(route.path) && appearance.astroBackdrop && identityReady.value && !!identityUser.value,
 )
 
 function triggerPortalVeil(soft = false) {
@@ -46,6 +47,7 @@ function routePageKey(path: string): string {
   if (isIdentityPage(path)) return 'identity'
   if (path === '/settings' || path === '/account') return 'settings'
   if (path.startsWith('/admin')) return 'admin'
+  if (path === '/pdf-reader') return 'pdf-reader'
   if (path === '/feedback') return 'feedback'
   if (path === '/literature' || path.startsWith('/literature/')) return 'literature'
   if (path === '/catalogs' || path.startsWith('/catalogs/')) return 'catalogs'
@@ -122,6 +124,7 @@ onBeforeUnmount(() => {
     </div>
     <AdminWorkspace v-else-if="route.path.startsWith('/admin') && identityUser.admin" key="admin" />
     <FeedbackWorkspace v-else-if="route.path === '/feedback'" key="feedback" />
+    <PdfReaderWorkspace v-else-if="route.path === '/pdf-reader'" key="pdf-reader" />
     <App v-else :key="`workbench-${identityUser.id}`" />
   </Transition>
 </template>

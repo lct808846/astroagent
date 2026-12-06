@@ -4,14 +4,16 @@ import { AnnotationMode, GlobalWorkerOptions, getDocument, type PDFDocumentProxy
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { useI18n } from '../stores/locale'
 
-const props = defineProps<{ file: Blob }>()
+const props = defineProps<{ file: Blob; standalone?: boolean }>()
 const { bi } = useI18n()
 GlobalWorkerOptions.workerSrc = workerUrl
 
 const pdf = shallowRef<PDFDocumentProxy>()
 const pageNumber = ref(1)
 const pageCount = ref(0)
+const pageInput = ref(1)
 const zoomed = ref(false)
+const manualZoom = ref(1)
 const error = ref(false)
 const loading = ref(true)
 const width = ref(0)
@@ -30,6 +32,8 @@ watch(() => props.file, async (file, _, onCleanup) => {
   })
   pdf.value = undefined
   pageNumber.value = 1
+  pageInput.value = 1
+  manualZoom.value = 1
   pageCount.value = 0
   error.value = false
   loading.value = true
@@ -51,7 +55,7 @@ watch(() => props.file, async (file, _, onCleanup) => {
   }
 }, { immediate: true })
 
-watch([pdf, pageNumber, zoomed, width], async ([document, number, enlarged, available], _, onCleanup) => {
+watch([pdf, pageNumber, zoomed, width, manualZoom], async ([document, number, enlarged, available, zoom], _, onCleanup) => {
   if (!document || available < 1) return
   let alive = true
   let current: RenderTask | undefined
@@ -71,7 +75,7 @@ watch([pdf, pageNumber, zoomed, width], async ([document, number, enlarged, avai
     const element = canvas.value
     if (!alive || !element) return
     const intrinsic = page.getViewport({ scale: 1 })
-    const viewport = page.getViewport({ scale: Math.min(1, available / intrinsic.width) * (enlarged ? 1.6 : 1) })
+    const viewport = page.getViewport({ scale: Math.min(props.standalone ? 2 : 1, available / intrinsic.width) * (props.standalone ? zoom : enlarged ? 1.6 : 1) })
     const density = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(4_000_000 / (viewport.width * viewport.height)))
     element.width = Math.max(1, Math.floor(viewport.width * density))
     element.height = Math.max(1, Math.floor(viewport.height * density))
@@ -88,7 +92,16 @@ watch([pdf, pageNumber, zoomed, width], async ([document, number, enlarged, avai
   }
 }, { flush: 'post' })
 
-watch(pageNumber, () => scroller.value?.scrollTo({ top: 0, left: 0, behavior: 'instant' }))
+function jumpToPage() {
+  const value = Math.trunc(Number(pageInput.value))
+  if (value > 0 && pageCount.value > 0) pageNumber.value = Math.min(pageCount.value, value)
+  pageInput.value = pageNumber.value
+}
+function stepZoom(delta: number) { manualZoom.value = Math.min(3, Math.max(.5, Math.round((manualZoom.value + delta) * 100) / 100)) }
+watch(pageNumber, value => {
+  pageInput.value = value
+  scroller.value?.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+})
 onMounted(() => {
   if (!scroller.value) return
   resize = new ResizeObserver(([entry]) => {
@@ -108,17 +121,26 @@ onBeforeUnmount(() => {
       <button type="button" :disabled="pageNumber <= 1" :aria-label="bi('上一页', 'Previous page')" @click="pageNumber--">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
       </button>
-      <span aria-live="polite">{{ pageNumber }} / {{ pageCount }}</span>
+      <form v-if="standalone" class="pdf-page-jump" @submit.prevent="jumpToPage">
+        <input v-model.number="pageInput" type="number" inputmode="numeric" min="1" :max="pageCount" :aria-label="bi('页码', 'Page number')" @blur="jumpToPage" />
+        <span>/ {{ pageCount }}</span>
+      </form>
+      <span v-else aria-live="polite">{{ pageNumber }} / {{ pageCount }}</span>
       <button type="button" :disabled="pageNumber >= pageCount" :aria-label="bi('下一页', 'Next page')" @click="pageNumber++">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>
-      <button type="button" class="paper-mobile-pdf-zoom" :aria-pressed="zoomed" @click="zoomed = !zoomed">
+      <div v-if="standalone" class="pdf-zoom-actions">
+        <button type="button" :disabled="manualZoom <= .5" :aria-label="bi('缩小', 'Zoom out')" @click="stepZoom(-.25)">−</button>
+        <button type="button" :aria-label="bi('适合宽度', 'Fit width')" @click="manualZoom = 1">{{ Math.round(manualZoom * 100) }}%</button>
+        <button type="button" :disabled="manualZoom >= 3" :aria-label="bi('放大', 'Zoom in')" @click="stepZoom(.25)">+</button>
+      </div>
+      <button v-else type="button" class="paper-mobile-pdf-zoom" :aria-pressed="zoomed" @click="zoomed = !zoomed">
         {{ zoomed ? bi('适合宽度', 'Fit width') : bi('放大', 'Zoom in') }}
       </button>
     </div>
     <div ref="scroller" class="paper-mobile-pdf-scroll" :aria-busy="loading">
       <p v-if="error" class="paper-mobile-pdf-message" role="status">
-        {{ bi('暂时无法显示这一页。可使用上方的下载按钮查看原文件。', 'This page did not render. Use the download button above to view the original.') }}
+        {{ bi('无法显示这一页，请重新打开或换一份 PDF。', 'This page could not be rendered. Reopen the file or choose another PDF.') }}
       </p>
       <p v-else-if="loading" class="paper-mobile-pdf-message" role="status">
         {{ bi('正在绘制 PDF…', 'Rendering PDF…') }}
@@ -144,4 +166,11 @@ onBeforeUnmount(() => {
 .paper-mobile-pdf-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 8px; }
 .paper-mobile-pdf-scroll canvas { display: block; max-width: none; margin-inline: auto; background: #fff; }
 .paper-mobile-pdf-message { padding: 18px 12px; text-align: center; font-size: 13px; color: var(--muted); }
+.pdf-page-jump, .pdf-zoom-actions { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
+.pdf-page-jump input { width: 3.45em; height: 36px; padding-inline: 3px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--surface-subtle); text-align: center; appearance: textfield; }
+.pdf-page-jump input::-webkit-inner-spin-button { appearance: none; }
+.pdf-zoom-actions { margin-inline-start: auto; }
+.pdf-zoom-actions button { min-width: 36px; min-height: 44px; border: 0; border-radius: 8px; color: var(--ink); background: transparent; }
+.pdf-zoom-actions button:disabled { opacity: .5; }
+@media (max-width: 360px) { .paper-mobile-pdf-controls { padding-inline: 4px; } .paper-mobile-pdf-controls > button { min-width: 36px; } }
 </style>

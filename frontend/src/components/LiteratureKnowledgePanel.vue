@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { literatureApi } from '../api/literature'
@@ -100,7 +101,7 @@ async function openArxivConfirm() {
 
 function closeArxivConfirm() {
   if (fetchingArxiv.value) return
-  if (arxivDialogRef.value?.open) arxivDialogRef.value.close()
+  if (arxivDialogRef.value?.open) void closeDialogWithMotion(arxivDialogRef.value)
 }
 
 async function confirmFetchArxiv() {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import CatalogSearchPanel from './CatalogSearchPanel.vue'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ApiError } from '../api'
@@ -379,7 +380,7 @@ onMounted(() => {
       <dialog ref="utilityDialog" class="catalog-modal-dialog" :class="utility === 'plots' ? 'is-xl' : 'is-wide'" :aria-label="bi('星表分析', 'Catalog Analysis')" @close="utility = ''">
         <header class="catalog-modal-header">
           <h2>{{ utility === 'plots' ? bi('统计与绘图', 'Stats & Plots') : bi('坐标列表匹配', 'Coordinate Match') }}</h2>
-          <button type="button" class="catalog-modal-close" :aria-label="bi('关闭', 'Close')" @click="utilityDialog?.close()">×</button>
+          <button type="button" class="catalog-modal-close" :aria-label="bi('关闭', 'Close')" @click="closeDialogWithMotion(utilityDialog)">×</button>
         </header>
         <div class="catalog-modal-body">
           <CatalogPlots v-if="utility === 'plots'" :detail="detail" :selection="advanced ? null : result?.query" @error="emit('error', $event)" />

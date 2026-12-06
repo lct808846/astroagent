@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from '../stores/locale'
 import { useMemory } from '../stores/memory'
@@ -174,7 +175,7 @@ onMounted(() => {
           <h2 id="memory-add-title">{{ bi('添加记忆', 'Add Memory') }}</h2>
           <p class="dialog-subtitle">{{ bi('补充希望 Siderfolio 在后续对话中记住的研究背景、工具习惯或偏好。', 'Add research context, tool habits, or preferences for future conversations.') }}</p>
         </div>
-        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" @click="addDialog?.close()">
+        <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" @click="closeDialogWithMotion(addDialog)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
@@ -205,7 +206,7 @@ onMounted(() => {
         </p>
 
         <div class="project-actions">
-          <button type="button" @click="addDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" @click="closeDialogWithMotion(addDialog)">{{ bi('取消', 'Cancel') }}</button>
           <button type="submit" class="button-primary" :disabled="memoryStore.saving">
             {{ memoryStore.saving ? bi('正在保存…', 'Saving…') : bi('保存记忆', 'Save Memory') }}
           </button>

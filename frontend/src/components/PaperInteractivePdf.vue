@@ -59,6 +59,8 @@ const visiblePages = new Set<number>()
 let resizeObserver: ResizeObserver | undefined
 let intersectionObserver: IntersectionObserver | undefined
 let loadTask: PDFDocumentLoadingTask | undefined
+let pageUpdateFrame = 0
+let pendingPageScrollTop: number | undefined
 
 const pageCount = computed(() => pages.value.length)
 
@@ -192,12 +194,26 @@ function setFitPage() {
   fitMode.value = 'Fit'
 }
 
+function scrollPreviewTo(scroller: HTMLElement, top: number, behavior: ScrollBehavior) {
+  if (pageUpdateFrame) cancelAnimationFrame(pageUpdateFrame)
+  pageUpdateFrame = 0
+  const target = Math.max(0, Math.min(top, scroller.scrollHeight - scroller.clientHeight))
+  pendingPageScrollTop = 'onscrollend' in scroller && Math.abs(scroller.scrollTop - target) > 1
+    ? target
+    : undefined
+  scroller.scrollTo({ top: target, behavior })
+}
+
 function scrollToPage(pageNum: number, smooth = true) {
   const clamped = Math.max(1, Math.min(pageCount.value || 1, Math.floor(pageNum)))
   currentPage.value = clamped
   pageInput.value = String(clamped)
+  const scroller = scrollerRef.value
   const slot = pageSlotRefs.get(clamped)
-  slot?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' })
+  if (scroller && slot) {
+    const top = scroller.scrollTop + slot.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+    scrollPreviewTo(scroller, top, smooth ? 'smooth' : 'auto')
+  }
   void renderPage(clamped)
 }
 
@@ -257,11 +273,57 @@ async function highlightBoxes(pageNum: number, boxes: PaperSynctexBox[]) {
   const slot = pageSlotRefs.get(clamped)
   if (scroller && slot) {
     const primary = boxes[0]!
-    const slotTop = slot.offsetTop
-    const slotH = slot.offsetHeight
-    const targetY = slotTop + primary.y_ratio * slotH - scroller.clientHeight * 0.35
-    scroller.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' })
+    const rect = slot.getBoundingClientRect()
+    const slotTop = scroller.scrollTop + rect.top - scroller.getBoundingClientRect().top
+    const targetY = slotTop + primary.y_ratio * rect.height - scroller.clientHeight * 0.35
+    scrollPreviewTo(scroller, targetY, 'smooth')
   }
+}
+
+function schedulePageUpdate() {
+  if (pageUpdateFrame || pendingPageScrollTop !== undefined || loading.value) return
+  pageUpdateFrame = requestAnimationFrame(() => {
+    pageUpdateFrame = 0
+    const scroller = scrollerRef.value
+    if (!scroller?.clientHeight) return
+    const viewportTop = scroller.getBoundingClientRect().top + scroller.clientTop
+    const viewportBottom = viewportTop + scroller.clientHeight
+
+    // Skip pages above the actual viewport, then compare only the pages on screen.
+    let first = 1
+    let end = pageCount.value + 1
+    while (first < end) {
+      const middle = Math.floor((first + end) / 2)
+      const rect = pageSlotRefs.get(middle)?.getBoundingClientRect()
+      if (!rect) return
+      if (rect.bottom <= viewportTop) first = middle + 1
+      else end = middle
+    }
+
+    let bestPage = currentPage.value
+    let bestHeight = 0
+    for (let page = first; page <= pageCount.value; page++) {
+      const rect = pageSlotRefs.get(page)?.getBoundingClientRect()
+      if (!rect || rect.top >= viewportBottom) break
+      const visibleHeight = Math.min(rect.bottom, viewportBottom) - Math.max(rect.top, viewportTop)
+      if (visibleHeight > bestHeight) {
+        bestHeight = visibleHeight
+        bestPage = page
+      }
+    }
+    if (bestPage !== currentPage.value) {
+      currentPage.value = bestPage
+      pageInput.value = String(bestPage)
+    }
+  })
+}
+
+function finishPageScroll() {
+  if (pendingPageScrollTop === undefined) return
+  const target = pendingPageScrollTop
+  pendingPageScrollTop = undefined
+  const scroller = scrollerRef.value
+  if (scroller && Math.abs(scroller.scrollTop - target) > 1) schedulePageUpdate()
 }
 
 function setupIntersectionObserver() {
@@ -269,24 +331,14 @@ function setupIntersectionObserver() {
   if (!scrollerRef.value) return
   intersectionObserver = new IntersectionObserver(
     entries => {
-      let bestPage = currentPage.value
-      let bestRatio = -1
       for (const entry of entries) {
         const p = Number((entry.target as HTMLElement).dataset.page || 0)
         if (!p) continue
         if (entry.isIntersecting) {
           visiblePages.add(p)
-          if (entry.intersectionRatio > bestRatio) {
-            bestRatio = entry.intersectionRatio
-            bestPage = p
-          }
         } else {
           visiblePages.delete(p)
         }
-      }
-      if (bestRatio > 0) {
-        currentPage.value = bestPage
-        pageInput.value = String(bestPage)
       }
       renderVisibleWindow()
     },
@@ -317,6 +369,7 @@ watch(
     pdfDoc.value = undefined
     pages.value = []
     visiblePages.clear()
+    pendingPageScrollTop = undefined
     loadError.value = false
     loading.value = true
 
@@ -341,6 +394,7 @@ watch(
       await nextTick()
       setupIntersectionObserver()
       renderVisibleWindow()
+      schedulePageUpdate()
     } catch {
       if (alive) {
         loadError.value = true
@@ -354,7 +408,11 @@ watch(
 watch([fitMode, customScale, containerWidth, containerHeight], () => {
   if (!pages.value.length) return
   renderedScaleByPage.clear()
-  void nextTick(() => renderVisibleWindow())
+  pendingPageScrollTop = undefined
+  void nextTick(() => {
+    renderVisibleWindow()
+    schedulePageUpdate()
+  })
 })
 
 onMounted(() => {
@@ -369,6 +427,7 @@ onMounted(() => {
         containerWidth.value = w
         containerHeight.value = h
       }
+      schedulePageUpdate()
     })
     resizeObserver.observe(scrollerRef.value)
   }
@@ -376,6 +435,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (highlightTimer) clearTimeout(highlightTimer)
+  if (pageUpdateFrame) cancelAnimationFrame(pageUpdateFrame)
   resizeObserver?.disconnect()
   intersectionObserver?.disconnect()
   cancelAllRenders()
@@ -388,68 +448,83 @@ defineExpose({ highlightBoxes, scrollToPage })
 <template>
   <div class="paper-ipdf-root">
     <div v-if="pageCount > 0" class="paper-ipdf-toolbar" role="toolbar" :aria-label="bi('PDF 缩放与分页控制', 'PDF zoom and page controls')">
-      <div class="paper-ipdf-group">
+      <div class="paper-ipdf-group" role="group" :aria-label="bi('翻页', 'Page navigation')">
         <button
           type="button"
           class="paper-ipdf-btn"
           :disabled="currentPage <= 1"
           :title="bi('上一页', 'Previous page')"
+          :aria-label="bi('上一页', 'Previous page')"
           @click="scrollToPage(currentPage - 1)"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
         </button>
-        <label class="paper-ipdf-page-box">
-          <span class="sr-only">{{ bi('当前页码', 'Current page') }}</span>
+        <div class="paper-ipdf-page-box">
           <input
             v-model="pageInput"
             type="text"
             inputmode="numeric"
             class="paper-ipdf-page-input"
+            :aria-label="bi('当前页码', 'Current page')"
             @keydown.enter="onPageInputCommit"
             @blur="onPageInputCommit"
           />
           <span class="paper-ipdf-page-total">/ {{ pageCount }}</span>
-        </label>
+        </div>
         <button
           type="button"
           class="paper-ipdf-btn"
           :disabled="currentPage >= pageCount"
           :title="bi('下一页', 'Next page')"
+          :aria-label="bi('下一页', 'Next page')"
           @click="scrollToPage(currentPage + 1)"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
         </button>
       </div>
 
-      <div class="paper-ipdf-group">
-        <button type="button" class="paper-ipdf-btn" :title="bi('缩小', 'Zoom out')" @click="zoomOut">−</button>
+      <div class="paper-ipdf-group paper-ipdf-zoom" role="group" :aria-label="bi('缩放', 'Zoom')">
+        <button type="button" class="paper-ipdf-btn" :title="bi('缩小', 'Zoom out')" :aria-label="bi('缩小', 'Zoom out')" @click="zoomOut">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+        </button>
         <span class="paper-ipdf-zoom-val">{{ displayZoomPercent }}%</span>
-        <button type="button" class="paper-ipdf-btn" :title="bi('放大', 'Zoom in')" @click="zoomIn">+</button>
+        <button type="button" class="paper-ipdf-btn" :title="bi('放大', 'Zoom in')" :aria-label="bi('放大', 'Zoom in')" @click="zoomIn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7v14" /></svg>
+        </button>
+      </div>
+
+      <div class="ui-segmented paper-ipdf-fit" role="group" :aria-label="bi('页面适应', 'Page fit')">
         <button
           type="button"
-          class="paper-ipdf-mode-btn"
-          :class="{ active: fitMode === 'FitH' }"
+          :aria-pressed="fitMode === 'FitH'"
+          :title="bi('适合宽度', 'Fit width')"
           @click="setFitWidth"
         >
-          {{ bi('适宽', 'Fit W') }}
+          {{ bi('适宽', 'Width') }}
         </button>
         <button
           type="button"
-          class="paper-ipdf-mode-btn"
-          :class="{ active: fitMode === 'Fit' }"
+          :aria-pressed="fitMode === 'Fit'"
+          :title="bi('适合整页', 'Fit page')"
           @click="setFitPage"
         >
-          {{ bi('整页', 'Fit P') }}
+          {{ bi('整页', 'Page') }}
         </button>
       </div>
 
       <span v-if="hasSynctex" class="paper-ipdf-sync-hint" :title="bi('双击 PDF 段落或 Ctrl/Cmd+单击反向跳回源码', 'Double-click or Ctrl/Cmd+click PDF to jump back to LaTeX source')">
-        <span class="ui-dot" aria-hidden="true" />
-        {{ bi('双击跳回源码', 'Dbl-click → TeX') }}
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></svg>
+        <span class="paper-ipdf-sync-label">{{ bi('双击跳回源码', 'Double-click to source') }}</span>
       </span>
     </div>
 
-    <div ref="scrollerRef" class="paper-ipdf-scroller" :aria-busy="loading">
+    <div
+      ref="scrollerRef"
+      class="paper-ipdf-scroller"
+      :aria-busy="loading"
+      @scroll.passive="schedulePageUpdate"
+      @scrollend="finishPageScroll"
+    >
       <div v-if="loadError" class="ui-empty-inline">
         <p>{{ bi('内置 PDF 渲染未完成，可点击右上角在新窗口打开或下载原 PDF。', 'Built-in PDF rendering failed. Open in a new tab or download the PDF above.') }}</p>
       </div>
@@ -506,14 +581,15 @@ defineExpose({ highlightBoxes, scrollToPage })
   min-height: 0;
   min-width: 0;
   background: var(--surface-subtle);
+  container: paper-ipdf / inline-size;
 }
 
 .paper-ipdf-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 10px;
+  justify-content: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--line);
   background: var(--surface-card);
   flex-wrap: wrap;
@@ -522,108 +598,141 @@ defineExpose({ highlightBoxes, scrollToPage })
 .paper-ipdf-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex: none;
+}
+
+.paper-ipdf-zoom {
+  position: relative;
+  padding-inline-start: var(--space-2);
+}
+.paper-ipdf-zoom::before {
+  content: '';
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: 0;
+  border-inline-start: 1px solid var(--line);
 }
 
 .paper-ipdf-btn {
-  width: 26px;
-  height: 26px;
+  inline-size: 28px;
+  block-size: 28px;
+  min-height: 0;
+  padding: 0;
   display: inline-grid;
   place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface-card);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
   cursor: pointer;
-  transition: background 140ms var(--ease-out), border-color 140ms var(--ease-out);
 }
 .paper-ipdf-btn:hover:not(:disabled) {
   background: var(--surface-tint);
-  border-color: var(--line-strong);
+  box-shadow: none;
+  color: var(--ink);
+  transform: none;
 }
 .paper-ipdf-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
+  cursor: not-allowed;
 }
-.paper-ipdf-btn svg {
-  width: 14px;
-  height: 14px;
+.paper-ipdf-btn svg,
+.paper-ipdf-sync-hint svg {
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .paper-ipdf-page-box {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
+  padding-inline: 2px;
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.paper-ipdf-page-input {
-  width: 38px;
-  height: 26px;
-  min-height: 26px;
-  padding: 0 4px;
+input.paper-ipdf-page-input {
+  inline-size: 34px;
+  block-size: 26px;
+  min-height: 0;
+  padding: 0 2px;
   text-align: center;
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-variant-numeric: inherit;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--paper);
-  color: var(--ink);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  box-shadow: none;
 }
 
 .paper-ipdf-zoom-val {
-  min-width: 42px;
+  min-inline-size: 38px;
   text-align: center;
   font-size: 12px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 
-.paper-ipdf-mode-btn {
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 500;
+.paper-ipdf-fit {
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+}
+.paper-ipdf-fit > button {
+  min-height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
   cursor: pointer;
-  transition: background 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out);
 }
-.paper-ipdf-mode-btn:hover {
-  color: var(--ink);
-  background: var(--surface-tint);
+.paper-ipdf-btn:focus-visible,
+.paper-ipdf-fit > button:focus-visible {
+  outline-offset: -2px;
 }
-.paper-ipdf-mode-btn.active {
-  background: var(--accent-soft);
+
+input.paper-ipdf-page-input:focus {
   border-color: var(--accent);
-  color: var(--accent);
 }
 
 .paper-ipdf-sync-hint {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   font-size: 11px;
   color: var(--muted);
-  margin-inline-start: auto;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--surface-tint);
 }
-.paper-ipdf-sync-hint .ui-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
+
+@container paper-ipdf (max-width: 470px) {
+  .paper-ipdf-sync-label {
+    display: none;
+  }
+}
+
+@container paper-ipdf (max-width: 340px) {
+  .paper-ipdf-toolbar {
+    gap: var(--space-1);
+    padding-inline: var(--space-1);
+  }
+
+  .paper-ipdf-zoom {
+    padding-inline-start: var(--space-1);
+  }
+
+  .paper-ipdf-btn {
+    inline-size: 24px;
+  }
+
+  input.paper-ipdf-page-input {
+    inline-size: 30px;
+  }
 }
 
 .paper-ipdf-scroller {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { literatureApi } from '../api/literature'
@@ -106,7 +107,7 @@ async function open(itemIds: string[], label = '') {
 
 function close() {
   if (pushing.value) return
-  if (dialogRef.value?.open) dialogRef.value.close()
+  if (dialogRef.value?.open) void closeDialogWithMotion(dialogRef.value)
 }
 
 async function onPaperChange(nextId: string) {

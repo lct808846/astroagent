@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { defineAsyncComponent, shallowRef } from 'vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as Y from 'yjs'
 import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state'
@@ -82,7 +83,9 @@ const { settings: paperSettings } = usePaperSettings()
 
 const editorHost = ref<HTMLElement | null>(null)
 const wrapRef = ref<HTMLElement | null>(null)
+const PdfCanvas = defineAsyncComponent(() => import('./PaperMobilePdf.vue'))
 const binaryPreviewUrl = ref('')
+const binaryPdf = shallowRef<Blob>()
 const binaryLoading = ref(false)
 const binaryError = ref('')
 const cursorMeta = ref({ line: 1, col: 1, selectedChars: 0 })
@@ -279,6 +282,7 @@ function scheduleOutlineParse(source: string) {
 }
 
 function revokeBinaryUrl() {
+  binaryPdf.value = undefined
   if (binaryPreviewUrl.value) {
     URL.revokeObjectURL(binaryPreviewUrl.value)
     binaryPreviewUrl.value = ''
@@ -289,13 +293,14 @@ async function loadBinaryPreview() {
   revokeBinaryUrl()
   binaryError.value = ''
   emit('outline-change', [])
-  if (!props.file || props.file.kind !== 'binary') return
   const token = ++binaryLoadToken
+  if (!props.file || props.file.kind !== 'binary') { binaryLoading.value = false; return }
   binaryLoading.value = true
   try {
     const { blob } = await papersApi.getFileRawBlob(props.paperId, props.file.id)
     if (token !== binaryLoadToken) return
-    binaryPreviewUrl.value = URL.createObjectURL(blob)
+    if (isPdfBinary.value) binaryPdf.value = blob
+    else if (isImageBinary.value) binaryPreviewUrl.value = URL.createObjectURL(blob)
   } catch (err) {
     if (token !== binaryLoadToken) return
     binaryError.value = err instanceof Error ? err.message : bi('无法加载文件预览。', 'Unable to preview binary asset.')
@@ -916,8 +921,8 @@ defineExpose({ jumpToLine, openSearch, triggerReview, getCurrentText, getCursorP
       <div v-else-if="isImageBinary && binaryPreviewUrl" class="paper-binary-stage">
         <img :src="binaryPreviewUrl" :alt="file.path" class="paper-binary-image" />
       </div>
-      <div v-else-if="isPdfBinary && binaryPreviewUrl" class="paper-binary-pdf-stage">
-        <iframe :src="binaryPreviewUrl" :title="file.path" class="paper-pdf-frame" />
+      <div v-else-if="isPdfBinary && binaryPdf" class="paper-binary-pdf-stage">
+        <PdfCanvas :file="binaryPdf" />
       </div>
       <div v-else class="ui-empty-inline">
         <p>{{ bi('该二进制资源已随论文保管并参与 XeLaTeX 编译，暂不支持浏览器内直接渲染。', 'This binary asset is bundled for XeLaTeX compilation and cannot be rendered inline.') }}</p>

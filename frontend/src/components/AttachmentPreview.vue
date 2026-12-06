@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from '../stores/locale'
@@ -20,7 +21,7 @@ const detailSummary = computed(() => {
 })
 async function open() { await nextTick(); dialog.value?.showModal() }
 function onBackdropClick(event: MouseEvent) {
-  if (event.target === dialog.value) dialog.value?.close()
+  if (event.target === dialog.value) void closeDialogWithMotion(dialog.value)
 }
 watch(() => route.fullPath, () => dialog.value?.close())
 </script>
@@ -54,7 +55,7 @@ watch(() => route.fullPath, () => dialog.value?.close())
           <h2>{{ attachment.filename }}</h2>
           <p>{{ isImage ? bi('本次发送给模型的图片附件', 'Image attachment sent in this turn') : bi('本次发送给模型的附件文本', 'Extracted attachment text sent in this turn') }}</p>
         </div>
-        <button type="button" :aria-label="bi('关闭附件预览', 'Close preview')" @click="dialog?.close()">×</button>
+        <button type="button" :aria-label="bi('关闭附件预览', 'Close preview')" @click="closeDialogWithMotion(dialog)">×</button>
       </header>
       <div class="attachment-preview-content">
         <p v-for="warning in attachment.warnings" :key="warning" class="notice">{{ warning }}</p>
@@ -65,7 +66,7 @@ watch(() => route.fullPath, () => dialog.value?.close())
       </div>
       <footer>
         <span>{{ isImage ? bi('图片随本轮对话发送给所选模型，不会自动归档为知识库文档。', 'Sent with this turn; not automatically archived into project knowledge.') : bi('会话保留此文本快照，原文件不会作为知识库文档归档。', 'Text snapshot kept with this turn; source file is not archived into knowledge base.') }}</span>
-        <button type="button" @click="dialog?.close()">{{ bi('关闭', 'Close') }}</button>
+        <button type="button" @click="closeDialogWithMotion(dialog)">{{ bi('关闭', 'Close') }}</button>
       </footer>
     </dialog>
   </Teleport>

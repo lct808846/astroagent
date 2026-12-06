@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
@@ -386,7 +387,7 @@ function pinSelected() {
   persistPins(selectionPinned.value ? pins.value.filter(id => !selected.value.includes(id)) : [...selected.value, ...pins.value.filter(id => !selected.value.includes(id))])
 }
 function deleteSelected() { void openDialog('delete', conversations.value.filter(value => selected.value.includes(value.id))) }
-function closeDialog() { if (!busy.value) dialog.value?.close() }
+function closeDialog() { if (!busy.value) void closeDialogWithMotion(dialog.value) }
 
 async function execute() {
   if (locked.value || !targets.value.length) return
