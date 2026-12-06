@@ -7,6 +7,7 @@ export function closeDialogWithMotion(dialog?: HTMLDialogElement | null): Promis
   if (pending) return pending
 
   if (document.documentElement.dataset.motion === 'reduced'
+    || typeof window.matchMedia !== 'function'
     || window.matchMedia('(prefers-reduced-motion: reduce)').matches
     || typeof dialog.getAnimations !== 'function') {
     dialog.close()
