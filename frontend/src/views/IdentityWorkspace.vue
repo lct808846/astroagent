@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../components/BrandMark.vue'
 import StatusNotice from '../components/StatusNotice.vue'
@@ -61,6 +61,15 @@ const emailMode = computed(() => (mode.value === 'login' && loginStep.value === 
 const passwordMode = computed(() => (mode.value === 'login' && loginStep.value === 'password') || mode.value === 'reset-password' || !!setupToken.value || (statusLookupMode.value && !appStatus.value && !identityUser.value))
 const codeMode = computed(() => mode.value === 'login' && loginStep.value === 'code')
 
+// With the out-in transition, the next pane mounts only after the old one leaves.
+watch([inviteInput, passwordInput, codeInput], ([invite, password, code]) => {
+  if (mode.value !== 'login') return
+  const field = loginStep.value === 'invite' ? invite
+    : loginStep.value === 'password' ? password
+      : loginStep.value === 'code' ? code : null
+  field?.focus()
+}, { flush: 'post' })
+
 function clearCooldown() {
   if (cooldownTimer) { clearInterval(cooldownTimer); cooldownTimer = null }
   resendCooldown.value = 0
@@ -83,8 +92,6 @@ async function enterPasswordStep(targetEmail: string, totp = false) {
   if (targetEmail) email.value = targetEmail
   totpRequired.value = totp
   loginStep.value = 'password'
-  await nextTick()
-  passwordInput.value?.focus()
 }
 function onStorageSignal(event: StorageEvent) {
   if (event.key === 'astroagent.identity.logged_in' && event.newValue) {
@@ -252,13 +259,9 @@ async function submit() {
       if (value.action === 'login') {
         loginStep.value = 'password'
         totpRequired.value = Boolean(value.totp_enabled)
-        await nextTick()
-        passwordInput.value?.focus()
       } else if (value.action === 'invite_required') {
         error.value = ''; errorField.value = ''; inviteCode.value = ''
         loginStep.value = 'invite'
-        await nextTick()
-        inviteInput.value?.focus()
       } else {
         message.value = value.message || bi('验证邮件已发送。', 'Verification email sent.')
         startCooldown(value.cooldown ?? 60)
@@ -288,8 +291,6 @@ async function submit() {
         error.value = ''; errorField.value = ''; code.value = ''
         totpRequired.value = true
         loginStep.value = 'code'
-        await nextTick()
-        codeInput.value?.focus()
         return
       }
       if (value.action === 'application_status') {
