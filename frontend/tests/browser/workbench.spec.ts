@@ -35,6 +35,7 @@ test('production build: conversation, follow-up, complete table, preview, downlo
   const file = await downloadPromise; expect(file.suggestedFilename()).toBe('astroagent-results.zip')
   if (process.env.ASTROAGENT_RECORD_DIR) await file.saveAs(path.join(process.env.ASTROAGENT_RECORD_DIR, `${testInfo.project.name}-download.zip`))
   await exportDialog.getByText('关闭', { exact: true }).click()
+  await expect(exportDialog).toBeHidden()
   await question.fill('只保留 RUWE≤1.4，其他条件不变，重新查询。')
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
   const filteredTable = page.locator('summary').filter({ hasText: /查看完整交付表格\s*51 行/ })
