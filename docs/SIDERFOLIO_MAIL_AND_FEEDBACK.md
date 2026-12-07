@@ -1,4 +1,4 @@
-# Siderfolio 域名邮件与用户反馈
+# AstroAgent 域名邮件与用户反馈
 
 ## 邮件地址
 
@@ -47,7 +47,7 @@ MAIL_MONTH_LIMIT=2700
 
 ## 发件人品牌头像
 
-收件方决定是否在发件人旁展示品牌标识。邮件正文继续内嵌 Siderfolio 标识。站点预备了 SVG Tiny PS 版标识，随前端发布后可通过 `https://www.siderfolio.com/siderfolio-bimi.svg` 匿名访问。 [BIMI 编制指南](https://bimigroup.org/implementation-guide/)
+收件方决定是否在发件人旁展示品牌标识。邮件正文继续内嵌苍穹系统标识。站点预备了 SVG Tiny PS 版标识，随前端发布后可通过 `https://www.siderfolio.com/siderfolio-bimi.svg` 匿名访问。 [BIMI 编制指南](https://bimigroup.org/implementation-guide/)
 
 2026 年 11 月 27 日公开查询显示 `_dmarc.siderfolio.com` 为 `v=DMARC1; p=reject; sp=none`，尚无 `default._bimi.siderfolio.com`。公开查询无法穷举所有实际发信子域。变更前应核对全部合法发信方与子域，并在收件端确认实际邮件通过 DMARC 和对齐的 DKIM。获批后将子域策略设为 `sp=quarantine` 或 `sp=reject`，根域继续使用 `p=reject`，维持 100% 执行比例。
 

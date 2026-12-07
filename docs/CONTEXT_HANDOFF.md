@@ -1,4 +1,4 @@
-# Siderfolio 项目上下文交接文档（V2.3 起步基线）
+# AstroAgent 项目上下文交接文档（V2.3 起步基线）
 
 **更新时间**：2026-11-28　**当前基线**：`v2.2.1`（提交 `464e249`，基于 `v2.2.0` / `51355e7`）  
 **目标版本**：`v2.3.0`（天文数据表分析、交叉匹配与 VizieR 星表集成，见 [V2.3 开发文档](PROJECT_PLAN_V2.3.md)）  
@@ -8,7 +8,7 @@
 
 ## 1. 项目概览与版本演进
 
-**Siderfolio**（GitHub 仓库 `lct808846/siderfolio`，Python 包名仍为 `astroagent`）是一个面向个人天文学研究者与小课题组的单 Agent 科研辅助工作台，覆盖天文查询（SIMBAD / ADS / Gaia DR3 / VizieR）、个人文献库与项目证据知识库（RAG）、固定科研流程、隔离科研绘图（Python / Gnuplot）、后台 N 体数值模拟（REBOUND / PeTar）、内置科研技能、受控外部 MCP、Agent 长期记忆与多模态图片分析。
+**AstroAgent**（GitHub 仓库 `lct808846/astroagent`，Python 包名 `astroagent`；现行产品名为苍穹系统 / Firmament）是一个面向个人天文学研究者与小课题组的单 Agent 科研辅助工作台，覆盖天文查询（SIMBAD / ADS / Gaia DR3 / VizieR）、个人文献库与项目证据知识库（RAG）、固定科研流程、隔离科研绘图（Python / Gnuplot）、后台 N 体数值模拟（REBOUND / PeTar）、内置科研技能、受控外部 MCP、Agent 长期记忆与多模态图片分析。
 
 - **已提交最新基线**：
   - `v2.2.0`（`51355e7`）：Agent 长期记忆与上下文管理、多模态图片附件上传与四协议适配、取消管理员强制 MFA、精简设置/输入区交互、左右侧栏拖拽调宽、验证器与邮件品牌图标、重写 `README.md` 与自动 Release 日志生成。

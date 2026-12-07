@@ -1,4 +1,4 @@
-# Siderfolio 在 GCP 上的生产部署
+# AstroAgent 在 GCP 上的生产部署
 
 适用于新加坡区域的 Ubuntu 24.04 x86_64、`n2-standard-2`（2 vCPU、8 GiB）及 80 GB 磁盘。方案沿用仓库的 Vue 和 FastAPI 镜像构建，新增 Caddy 与 PostgreSQL 初始化镜像。Caddy 是对外入口，网页与 API 使用同一个站点地址。后端直接访问 Gemini 和天文服务，无需 HTTP 或 SOCKS 代理。 [Compute Engine N2 规格](https://docs.cloud.google.com/compute/docs/general-purpose-machines)
 
@@ -16,7 +16,7 @@
 | 有域名 | `SITE_MODE=domain`，`PUBLIC_HOST` 填已解析到虚拟机的域名 | Caddy 自动签发和续期域名 HTTPS 证书，80 端口跳转到 HTTPS |
 | 暂无域名 | `SITE_MODE=ip`，`PUBLIC_HOST` 填该虚拟机的真实公网 IPv4 | 可直接输入 `http://公网IP`，80 端口接入后跳转至同一 IP 的 HTTPS。Caddy 2.11 及以上通过 Let's Encrypt `shortlived` 配置签发和续期 IP 证书 |
 
-Siderfolio 的登录和邮件链接要求固定的 HTTPS 站点。公网 IP 模式同样使用 HTTPS 登录。保留现有的 80／443 TCP 防火墙放行，核对规则确实应用到目标实例。IP 模式建议先将当前外部 IP 保留成静态地址。域名模式把 A 记录指向服务器，只有在服务器配置对应公网 IPv6 时才保留 AAAA 记录。Caddy 的证书账户和续期数据保存在专用卷。 [GCP 保留静态外部 IP](https://docs.cloud.google.com/compute/docs/ip-addresses/configure-static-external-ip-address) · [Let's Encrypt IP 证书](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability) · [Caddy TLS 参数](https://caddyserver.com/docs/caddyfile/directives/tls)
+苍穹系统（Firmament）的登录和邮件链接要求固定的 HTTPS 站点。公网 IP 模式同样使用 HTTPS 登录。保留现有的 80／443 TCP 防火墙放行，核对规则确实应用到目标实例。IP 模式建议先将当前外部 IP 保留成静态地址。域名模式把 A 记录指向服务器，只有在服务器配置对应公网 IPv6 时才保留 AAAA 记录。Caddy 的证书账户和续期数据保存在专用卷。 [GCP 保留静态外部 IP](https://docs.cloud.google.com/compute/docs/ip-addresses/configure-static-external-ip-address) · [Let's Encrypt IP 证书](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability) · [Caddy TLS 参数](https://caddyserver.com/docs/caddyfile/directives/tls)
 
 ## 2. 从克隆到启动
 

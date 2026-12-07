@@ -1,4 +1,4 @@
-# Siderfolio 开发与发布手册
+# AstroAgent 开发与发布手册
 
 ## 1. 三套环境
 
@@ -60,12 +60,14 @@ Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开�
 
 ## 4. 一次授权的正式发布
 
+源码仓库为 `lct808846/astroagent`；GHCR 继续使用 `ghcr.io/lct808846/siderfolio-*`，以兼容现有镜像与发布清单。产品名和公网域名不随仓库名变动。
+
 日常开发可保留未提交修改。发布前由用户明确批准版本和改动范围。核对文件范围，更新 Python、前端、锁文件和 OpenAPI 快照中的版本，按保护规则将提交推送或合并到 main。核对 GitHub 上该提交的完整 SHA 和 CI 结果，再创建并推送正式版本标签。现有 GCP 直连 SSH 路径使用普通附注标签。
 
 ```powershell
 $releaseVersion = 'vX.Y.Z'
 $releaseCommit = '填写已批准的完整提交 SHA'
-git tag --annotate --no-sign $releaseVersion $releaseCommit -m "Release Siderfolio $releaseVersion"
+git tag --annotate --no-sign $releaseVersion $releaseCommit -m "Release AstroAgent $releaseVersion"
 git push origin "refs/tags/$releaseVersion"
 ```
 
@@ -78,7 +80,7 @@ git push origin "refs/tags/$releaseVersion"
 生产更新通过后，`publish-release` 作业通过 `scripts/release_assets.py notes` 自动生成 GitHub Release 更新日志，并附带 `release.json` 与 `deployment-report.log`。正文按以下优先级解析，且默认追加 `Full Changelog` 对比链接：
 
 1. 该发布提交内已提交的专用说明文件 `docs/releases/vX.Y.Z.md`（推荐用于撰写结构化中文版本说明）；
-2. 附注标签本身的正文（跳过首行 `Release Siderfolio vX.Y.Z` 模板标题和签名块）；
+2. 附注标签本身的正文（跳过首行 `Release AstroAgent vX.Y.Z` 或旧版 `Release Siderfolio vX.Y.Z` 模板标题和签名块）；
 3. 若以上均未提供，则自动列出上一个稳定版本标签至当前提交之间的所有非合并提交记录，避免直推 `main` 时因缺少 PR 导致 Release 更新日志为空。
 
 ## 5. GitHub 与 GCP 的一次性启用

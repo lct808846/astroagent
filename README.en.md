@@ -9,6 +9,8 @@
 
 ## Overview
 
+[AstroAgent](https://github.com/lct808846/astroagent) is the engineering project; Firmament is the product name.
+
 Firmament brings an astronomy catalog directory, catalog search, image inspection, literature review, scientific computing, and LaTeX collaboration into one research workspace. Use an AI assistant to frame queries and draft analyses, then verify coordinates, units, filters, and citations against the returned data. Projects keep conversations, datasets, snapshots, and research outputs together.
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
