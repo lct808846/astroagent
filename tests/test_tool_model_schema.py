@@ -41,13 +41,12 @@ def test_model_payload_is_smaller_without_changing_tool_names_or_raw_schema():
     assert len(json.dumps(compact, ensure_ascii=False)) < 0.77 * len(
         json.dumps(raw, ensure_ascii=False)
     )
-    assert raw["inspect_collaborative_paper"]["properties"]["focus"]["title"]
-    assert compact["inspect_collaborative_paper"]["properties"]["focus"]["enum"] == (
-        raw["inspect_collaborative_paper"]["properties"]["focus"]["enum"]
-    )
-    assert "crossmatch" in compact["prepare_table_analysis"]["properties"]["parameters"][
-        "description"
-    ]
+    raw_focus = raw["inspect_collaborative_paper"]["properties"]["focus"]
+    compact_focus = compact["inspect_collaborative_paper"]["properties"]["focus"]
+    assert raw_focus["title"]
+    assert compact_focus["enum"] == raw_focus["enum"]
+    table_parameters = compact["prepare_table_analysis"]["properties"]["parameters"]
+    assert "crossmatch" in table_parameters["description"]
 
 
 def test_external_tool_payload_and_metadata_are_not_compacted():

@@ -185,7 +185,10 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
     )
     assert "双星团动力学演化" in captured[-1]["memory_block"]
     assert "潮汐半径 15 pc" not in captured[-1]["memory_block"]
-    assert captured[-1]["skill"].skill_id == "astronomy-literature-curation"
+    selection = captured[-1]["skill"]
+    assert selection.selection_mode == "auto"
+    assert selection.skill_id is None
+    assert "search_ads" in selection.available_tool_ids
 
     # 5. Project B session sees global memory but NEVER Project A memory.
     conv_b = post(alice, "conversations", {"title": "项目 B 会话"}).json()
