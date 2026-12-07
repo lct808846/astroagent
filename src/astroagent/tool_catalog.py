@@ -40,6 +40,7 @@ from astroagent.table_schemas import (
     TableAnalysisProposalQuery,
     VizierQuery,
 )
+from astroagent.tool_model_schema import compact_builtin_schema
 from astroagent.tool_schemas import (
     ToolAccessScope,
     ToolCatalogItem,
@@ -132,7 +133,11 @@ class ToolCatalogEntry:
             "function": {
                 "name": self.tool_id,
                 "description": self.description,
-                "parameters": self.input_schema,
+                "parameters": (
+                    self.input_schema
+                    if self.source == "external_mcp"
+                    else compact_builtin_schema(self.tool_id, self.input_schema)
+                ),
             },
         }
 
