@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
+from weakref import WeakValueDictionary
 
 from fastapi import WebSocket
 from starlette.concurrency import run_in_threadpool
@@ -112,8 +113,10 @@ class PaperCollabHub:
     def __init__(self, store: PaperStore):
         self.store = store
         self._rooms: dict[UUID, set[ClientConnection]] = {}
-        self._docs: dict[UUID, FileDocState] = {}
-        self._doc_init_locks: dict[UUID, asyncio.Lock] = {}
+        self._docs: dict[tuple[UUID, UUID], FileDocState] = {}
+        self._doc_init_locks: WeakValueDictionary[tuple[UUID, UUID], asyncio.Lock] = (
+            WeakValueDictionary()
+        )
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def capture_loop(self) -> None:
@@ -122,19 +125,20 @@ class PaperCollabHub:
         except RuntimeError:
             pass
 
-    def _get_init_lock(self, file_id: UUID) -> asyncio.Lock:
-        lock = self._doc_init_locks.get(file_id)
+    def _get_init_lock(self, key: tuple[UUID, UUID]) -> asyncio.Lock:
+        lock = self._doc_init_locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
-            self._doc_init_locks[file_id] = lock
+            self._doc_init_locks[key] = lock
         return lock
 
     async def _ensure_file_doc(self, paper_id: UUID, file_id: UUID) -> FileDocState | None:
-        existing = self._docs.get(file_id)
+        key = (paper_id, file_id)
+        existing = self._docs.get(key)
         if existing is not None:
             return existing
-        async with self._get_init_lock(file_id):
-            existing = self._docs.get(file_id)
+        async with self._get_init_lock(key):
+            existing = self._docs.get(key)
             if existing is not None:
                 return existing
             loaded = await run_in_threadpool(self.store.load_file_yjs_state, paper_id, file_id)
@@ -174,7 +178,7 @@ class PaperCollabHub:
                 seq=seq,
                 updates_since_compact=len(updates),
             )
-            self._docs[file_id] = state
+            self._docs[key] = state
             return state
 
     async def join(
@@ -222,8 +226,7 @@ class PaperCollabHub:
             if not members:
                 self._rooms.pop(paper_id, None)
                 # Evict cached docs for idle paper to reclaim memory
-                for fid in [k for k, v in self._docs.items() if v.paper_id == paper_id]:
-                    self._docs.pop(fid, None)
+                self._evict_paper(paper_id)
             else:
                 await self.broadcast_presence(paper_id)
 
@@ -269,6 +272,10 @@ class PaperCollabHub:
         file_id: UUID,
         client_sv_b64: str | None = None,
     ) -> None:
+        live = await run_in_threadpool(self.store.check_member_role, paper_id, conn.user_id)
+        if live is None:
+            await self.revoke_user(paper_id, conn.user_id)
+            return
         state = await self._ensure_file_doc(paper_id, file_id)
         if state is None:
             await conn.send_json_safe(
@@ -360,35 +367,56 @@ class PaperCollabHub:
             )
             return
 
-        async with state.lock:
-            try:
-                state.doc.apply_update(update_bytes)
-            except Exception:
-                await conn.send_json_safe(
-                    {
-                        "type": "error",
-                        "code": "invalid_yjs_update",
-                        "message": "无法合并此协同更新。",
-                    }
+        try:
+            async with state.lock:
+                # Match server edits: publish the new CRDT state only after the DB commits.
+                pycrdt = _load_pycrdt()
+                doc = pycrdt.Doc()
+                doc.apply_update(state.doc.get_update())
+                try:
+                    doc.apply_update(update_bytes)
+                except Exception as exc:
+                    raise ServiceError(422, "invalid_yjs_update", "无法合并此协同更新。") from exc
+                ytext = doc.get("content", type=pycrdt.Text)
+                updates = state.updates_since_compact + 1
+                should_compact = updates >= COMPACT_THRESHOLD
+                next_seq, _ = await run_in_threadpool(
+                    self.store.persist_yjs_update,
+                    paper_id,
+                    file_id,
+                    conn.user_id,
+                    update_blob=update_bytes,
+                    full_state=doc.get_update(),
+                    text_content=str(ytext),
+                    compact=should_compact,
+                    expected_seq=state.seq,
+                    write_user={"id": conn.user_id},
                 )
-                return
-            current_text = str(state.ytext)
-            full_state = state.doc.get_update()
-            state.updates_since_compact += 1
-            should_compact = state.updates_since_compact >= COMPACT_THRESHOLD
-            next_seq, _ = await run_in_threadpool(
-                self.store.persist_yjs_update,
-                paper_id,
-                file_id,
-                conn.user_id,
-                update_blob=update_bytes,
-                full_state=full_state,
-                text_content=current_text,
-                compact=should_compact,
+                state.doc = doc
+                state.ytext = ytext
+                state.seq = next_seq
+                state.updates_since_compact = 0 if should_compact else updates
+        except ServiceError as exc:
+            await conn.send_json_safe(
+                {
+                    "type": "error",
+                    "code": exc.error.code,
+                    "message": exc.error.message,
+                    "client_ack_id": client_ack_id,
+                }
             )
-            state.seq = next_seq
-            if should_compact:
-                state.updates_since_compact = 0
+            return
+        except Exception:
+            LOGGER.exception("Could not save paper collaboration update")
+            await conn.send_json_safe(
+                {
+                    "type": "error",
+                    "code": "paper_save_failed",
+                    "message": "未能保存协同修改，请保留当前编辑内容并重试。",
+                    "client_ack_id": client_ack_id,
+                }
+            )
+            return
 
         saved_at = datetime.now(UTC).isoformat()
         await conn.send_json_safe(
@@ -548,8 +576,12 @@ class PaperCollabHub:
             async with state.lock:
                 pass
 
-    def evict_file(self, file_id: UUID) -> None:
-        self._docs.pop(file_id, None)
+    def evict_file(self, paper_id: UUID, file_id: UUID) -> None:
+        self._docs.pop((paper_id, file_id), None)
+
+    def _evict_paper(self, paper_id: UUID) -> None:
+        for key in [key for key in self._docs if key[0] == paper_id]:
+            self._docs.pop(key, None)
 
     async def revoke_user(self, paper_id: UUID, user_id: str) -> None:
         members = list(self._rooms.get(paper_id, ()))
@@ -583,8 +615,7 @@ class PaperCollabHub:
             except Exception:
                 pass
         self._rooms.pop(paper_id, None)
-        for fid in [k for k, v in self._docs.items() if v.paper_id == paper_id]:
-            self._docs.pop(fid, None)
+        self._evict_paper(paper_id)
 
     async def notify_role_changed(
         self, paper_id: UUID, user_id: str, new_role: str, can_download: bool

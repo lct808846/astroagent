@@ -1653,12 +1653,10 @@ class PaperStore:
                 raise ServiceError(422, "invalid_text_file", "文本包含非法空字符。")
         digest = sha256_bytes(encoded)
         with self.auth.connect() as db:
+            db.execute("SELECT id FROM paper_collab.papers WHERE id = %s FOR UPDATE", (paper_id,))
             if write_user is not None:
-                self.require_access(db, paper_id, write_user, write=True, lock_paper=True)
-            else:
-                db.execute(
-                    "SELECT id FROM paper_collab.papers WHERE id = %s FOR UPDATE", (paper_id,)
-                )
+                # Read the role after acquiring the paper lock shared with role mutations.
+                self.require_access(db, paper_id, write_user, write=True)
             row = db.execute(
                 "SELECT yjs_seq FROM paper_collab.files WHERE id = %s AND paper_id = %s FOR UPDATE",
                 (file_id, paper_id),

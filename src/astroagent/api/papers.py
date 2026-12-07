@@ -405,7 +405,7 @@ async def upload_paper_file(
             paper_id, affected.id, user["id"], new_text=content.text_content or ""
         )
     else:
-        hub.evict_file(affected.id)
+        hub.evict_file(paper_id, affected.id)
     await hub.notify_tree_changed(paper_id, paper, files)
     return PaperFileMutationResponse(paper=paper, files=files, affected_file=affected)
 
@@ -454,7 +454,7 @@ async def delete_paper_file(
         actor(request),
         expected_tree_version=payload.expected_tree_version,
     )
-    hub.evict_file(file_id)
+    hub.evict_file(paper_id, file_id)
     await hub.notify_tree_changed(paper_id, paper, files)
     return PaperFileMutationResponse(paper=paper, files=files, affected_file=None)
 
@@ -1321,7 +1321,7 @@ async def apply_paper_handoff(request: Request, paper_id: UUID, payload: PaperHa
             expected_tree_version=tree_version,
         )
         tree_version = paper_after.tree_version
-        hub.evict_file(affected.id)
+        hub.evict_file(paper_id, affected.id)
         await hub.notify_tree_changed(paper_id, paper_after, files_after)
 
         def insert_figure(text: str) -> str:
