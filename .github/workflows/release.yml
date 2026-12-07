@@ -5,6 +5,9 @@ on:
     tags: ['v*.*.*']
 
 permissions: {}
+env:
+  # Preserve published image paths and manifest identity when the source repo is renamed.
+  RELEASE_IMAGE_REPOSITORY: ${{ github.repository == 'lct808846/astroagent' && 'lct808846/siderfolio' || github.repository }}
 concurrency:
   group: astroagent-formal-release
   cancel-in-progress: false
@@ -85,7 +88,7 @@ jobs:
           VERSION: ${{ needs.authorization.outputs.version }}
           REVISION: ${{ needs.authorization.outputs.sha }}
         run: |
-          python scripts/release_assets.py publish "$COMPONENT" "$VERSION" "$REVISION" "${GITHUB_REPOSITORY,,}" "image-$COMPONENT.json"
+          python scripts/release_assets.py publish "$COMPONENT" "$VERSION" "$REVISION" "${RELEASE_IMAGE_REPOSITORY,,}" "image-$COMPONENT.json"
       - uses: actions/upload-artifact@v4
         with:
           name: image-${{ matrix.component }}
@@ -114,7 +117,7 @@ jobs:
           VERSION: ${{ needs.authorization.outputs.version }}
           REVISION: ${{ needs.authorization.outputs.sha }}
         run: |
-          python scripts/release_assets.py assemble "$VERSION" "$REVISION" "${GITHUB_REPOSITORY,,}" image-parts release.json
+          python scripts/release_assets.py assemble "$VERSION" "$REVISION" "${RELEASE_IMAGE_REPOSITORY,,}" image-parts release.json
           {
             printf '### Release %s (%s)\n\n```json\n' "$VERSION" "$REVISION"
             cat release.json
@@ -238,7 +241,8 @@ jobs:
           export GIT_TERMINAL_PROMPT=0 GIT_TRACE_REDACT=1
           cd -- "$1"
           origin_url="$(git remote get-url origin)"
-          if [[ "$origin_url" == "https://github.com/lct808846/astroagent.git" && "$4" == "lct808846/siderfolio" ]]; then
+          if [[ "$origin_url" == "https://github.com/lct808846/astroagent.git" && "$4" == "lct808846/siderfolio" ]] ||
+             [[ "$origin_url" == "https://github.com/lct808846/siderfolio.git" && "$4" == "lct808846/astroagent" ]]; then
             git remote set-url origin "https://github.com/$4.git"
             origin_url="$(git remote get-url origin)"
           fi
@@ -264,11 +268,11 @@ jobs:
           [[ "$(git rev-parse "refs/tags/$2^{commit}")" == "$3" ]]
           git checkout --detach "$3" </dev/null
           { printf '%s\n' "$github_token"; cat; } | \
-            python3 scripts/release_assets.py deploy-ssh "$2" "$3" "${4,,}" "$5"
+            python3 scripts/release_assets.py deploy-ssh "$2" "$3" "${6,,}" "$5"
           REMOTE
           )
           command="bash -c $(printf '%q' "$remote_script") bash $(printf '%q ' \
-            "$DEPLOY_PATH" "$RELEASE_TAG" "$RELEASE_SHA" "$GITHUB_REPOSITORY" "$GHCR_USER")"
+            "$DEPLOY_PATH" "$RELEASE_TAG" "$RELEASE_SHA" "$GITHUB_REPOSITORY" "$GHCR_USER" "$RELEASE_IMAGE_REPOSITORY")"
           { printf '%s\n' "$GHCR_TOKEN"; cat release.json; } | \
             ssh "${ssh_opts[@]}" -- "${DEPLOY_USER}@${DEPLOY_HOST}" "$command" \
             2>&1 | tee -a deployment-report.log
