@@ -37,8 +37,8 @@ def _load_brand_logo() -> bytes | None:
 
 
 def _format_sender(raw_from: str) -> str:
-    display, addr = parseaddr(raw_from)
-    if addr and not display:
+    _, addr = parseaddr(raw_from)
+    if addr:
         return formataddr(("Firmament", addr))
     return raw_from
 
