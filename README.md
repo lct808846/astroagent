@@ -1,8 +1,8 @@
 <div align="center">
-  <img src="frontend/public/siderfolio-logo.png" alt="Siderfolio Logo" width="88" height="88" />
-  <h1>Siderfolio</h1>
+  <img src="frontend/public/siderfolio-logo.png" alt="苍穹系统 Logo" width="88" height="88" />
+  <h1>苍穹系统 · Firmament</h1>
   <p><strong>简体中文</strong> · <a href="README.en.md" lang="en">English</a></p>
-  <p><strong>面向天文学研究者与高校课程实验的 AI 辅助科研工作台</strong></p>
+  <p><strong>天文数据库与 AI 辅助科研教学工作台</strong></p>
   <p>
     依托单位：<strong>大理大学天文与信息研究院</strong>（<a href="https://www.dali.edu.cn/twy/">Institute of Astronomy and Information, Dali University</a>）
   </p>
@@ -19,7 +19,7 @@
 
 ## 项目简介
 
-**Siderfolio** 是面向天文学研究和高校课程实验的 AI 辅助科研工作台。从星表与文献检索开始，可以在同一个项目中整理数据、生成可复核的图表、运行 N 体实验，并将结果用于 LaTeX 论文协作。
+**苍穹系统** 是面向天文学研究和科研训练的 AI 辅助科研工作台。从站内星表目录、外部天文数据库查询与文献检索开始，可以在同一个项目中整理数据、生成可复核的图表、运行 N 体实验，并将结果用于 LaTeX 论文协作。
 
 使用模型提出问题或生成分析方案，用数据结果核对来源、坐标、单位和筛选条件。项目可保存会话、分析结果与快照，也可导出数据和研究产物。
 
@@ -27,37 +27,21 @@
 
 ## 界面一览
 
-首页截图来自公开站点；工作台截图使用演示项目和合成数据，不代表真实观测结果。
+以下是中文版界面。工作台和天文数据库使用示例账号及合成数据，不代表真实观测结果。
 
-### 公开首页
+### 首页
 
-从平台概览进入课程案例，或登录科研工作台。
-
-![Siderfolio 公开首页：平台介绍与课程案例入口](docs/assets/screenshots/v2.5/home.jpg)
+![苍穹系统首页：天文数据库、科研智能体与论文协作](docs/assets/screenshots/v2.6.2/home-zh.jpg)
 
 ### 查询工作台
 
-用示例问题开始星表、天体或文献检索，在个人空间或科研项目中组织会话。
+![查询工作台：科研问题、项目导航与工具入口](docs/assets/screenshots/v2.6.2/workbench-zh.jpg)
 
-![Siderfolio 查询工作台：科研示例与项目导航](docs/assets/screenshots/v2.5/workbench.jpg)
+### 天文数据库
 
-### Gaia DR3 查询结果
+![天文数据库：星表目录、分类及检索条件](docs/assets/screenshots/v2.6.2/catalogs-zh.jpg)
 
-结果面板列出检索坐标、半径、样本统计和数据表，便于核对并导出结果。
-
-![Gaia DR3 演示结果：检索条件、样本统计与数据表](docs/assets/screenshots/v2.5/gaia-results.jpg)
-
-### N 体数值实验
-
-层级三体案例会预填质量、位置、速度和采样参数。核对参数后再提交计算。
-
-![N 体参数确认界面：层级三体案例与 PeTar 引擎](docs/assets/screenshots/v2.5/nbody.jpg)
-
-### LaTeX 论文协作
-
-从 A&A 或中文 XeLaTeX 模板起稿，也可导入已有 LaTeX 项目 ZIP。
-
-![LaTeX 论文协作首页：A&A、中文 XeLaTeX 模板与 ZIP 导入](docs/assets/screenshots/v2.5/papers.jpg)
+首页的 **NbodyCP** 卡片用层级三星示意数据展示轨道与能量诊断流程，不提供在线运行；可执行的模拟引擎以工作台实际选项为准。
 
 ---
 
@@ -70,6 +54,7 @@
 | **项目星表分析** | 支持导入 FITS 表、VOTable、ECSV、CSV 和 TSV，或将 Gaia DR3 与 VizieR 查询结果存入项目。提供坐标变换、球面交叉匹配、统计、筛选与拟合，派生结果保留数据来源并可用于隔离绘图。 |
 | **个人文献库与项目 RAG 知识库** | 支持对话内显式授权幂等入库与手动整理个人 ADS 文献；项目知识库支持导入 PDF / Markdown 原文，基于 PostgreSQL 词法检索与 `pgvector` 本地嵌入混合检索，先预览原文证据段并经用户确认后再生成带页/行引文的回答。 |
 | **FITS 图像库** | 按天区和观测条件检索 FITS 图像，查看足迹和缩略图，按需裁切或下载原始文件。 |
+| **PDF 阅读器** | 用 PDF.js 打开本地文件或有权查看的论文编译件，支持翻页、跳页和缩放。打开本地 PDF 不会上传文件。 |
 | **LaTeX 论文协作** | 从内置模板或 ZIP 创建论文，管理源码、版本与批注，在独立 XeLaTeX 编译容器生成 PDF。 |
 | **隔离科研绘图与 N 体模拟** | 对话内生成可审阅的 **Python (Matplotlib)** / **Gnuplot** 绘图方案与 **REBOUND** / **PeTar** N 体初始条件草案；用户确认后在无网络、只读根文件系统、受限资源的独立容器中执行并归档高分辨率图表与轨道数据。 |
 | **多模态附件分析** | 支持上传 PDF、DOCX、TXT/Markdown、CSV/TSV、JSON 及 PNG/JPG/WebP/GIF 图片附件，后端离线解析文本并对图片执行校验、去元数据重编码与分辨率收敛后传入多模态模型。 |
@@ -82,7 +67,7 @@
 
 浏览器经同源入口访问 FastAPI。后端统一处理身份验证、科研会话、Agent 工具调用和证据检索，再按需访问数据存储、模型与外部天文服务，或提交任务到独立执行环境。
 
-![Siderfolio 系统架构：浏览器、同源接入、FastAPI，以及数据检索、外部服务和隔离执行](docs/assets/siderfolio-architecture.svg)
+![苍穹系统 系统架构：浏览器、同源接入、FastAPI，以及数据检索、外部服务和隔离执行](docs/assets/siderfolio-architecture.svg)
 
 ### 核心架构边界
 

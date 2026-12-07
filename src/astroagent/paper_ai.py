@@ -572,7 +572,7 @@ def _build_system_prompt(
         if paper["role"] in ("owner", "editor")
         else "只读审阅者，仅可发批注与改写建议"
     )
-    return f"""你是 Siderfolio「论文协作空间」内置的天文科研 LaTeX AI 助手。
+    return f"""你是 Firmament「论文协作空间」内置的天文科研 LaTeX AI 助手。
 请协助用户审阅、撰写、润色与排查这篇协作论文。
 当前时间：{now_cst.strftime("%Y-%m-%d %H:%M:%S")} (UTC+8)
 

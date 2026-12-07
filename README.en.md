@@ -1,51 +1,35 @@
 <div align="center">
-  <img src="frontend/public/siderfolio-logo.png" alt="Siderfolio logo" width="88" height="88" />
-  <h1>Siderfolio</h1>
+  <img src="frontend/public/siderfolio-logo.png" alt="Firmament logo" width="88" height="88" />
+  <h1>Firmament</h1>
   <p><a href="README.md" lang="zh-CN">简体中文</a> · <strong>English</strong></p>
-  <p><strong>An AI-assisted workbench for astronomy research and teaching</strong></p>
+  <p><strong>An astronomy database and AI-assisted workbench for research and teaching</strong></p>
   <p>Institute of Astronomy and Information, <a href="https://www.dali.edu.cn/twy/">Dali University</a></p>
   <p><a href="https://www.siderfolio.com/">Website</a> · <a href="https://www.siderfolio.com/login">Sign in</a></p>
 </div>
 
 ## Overview
 
-Siderfolio brings catalog search, image inspection, literature review, scientific computing, and LaTeX collaboration into one research workspace. Use an AI assistant to frame queries and draft analyses, then verify coordinates, units, filters, and citations against the returned data. Projects keep conversations, datasets, snapshots, and research outputs together.
+Firmament brings an astronomy catalog directory, catalog search, image inspection, literature review, scientific computing, and LaTeX collaboration into one research workspace. Use an AI assistant to frame queries and draft analyses, then verify coordinates, units, filters, and citations against the returned data. Projects keep conversations, datasets, snapshots, and research outputs together.
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
 ## Screenshots
 
-The public homepage and the demo workbench below show the Chinese interface. Project and query examples use synthetic data, not scientific observations.
+These screenshots show the English interface. The workbench and catalogs use an example account and synthetic data, not scientific observations.
 
-### Public homepage
+### Homepage
 
-Find an overview of the platform, course examples, and the workbench sign-in.
-
-![Siderfolio public homepage in Chinese](docs/assets/screenshots/v2.5/home.jpg)
+![Firmament homepage highlighting the astronomy database, research agent, and paper collaboration](docs/assets/screenshots/v2.6.2/home-en.jpg)
 
 ### Query workbench
 
-Start with a sample catalog, target, or literature query and organize conversations in your personal workspace or a research project.
+![Firmament workbench with starter questions, project navigation, and research tools](docs/assets/screenshots/v2.6.2/workbench-en.jpg)
 
-![Siderfolio workbench with starter queries and project navigation](docs/assets/screenshots/v2.5/workbench.jpg)
+### Astronomy database
 
-### Gaia DR3 results
+![Astronomy database with a catalog directory, categories, and search filters](docs/assets/screenshots/v2.6.2/catalogs-en.jpg)
 
-Inspect the query coordinates, search radius, sample statistics, and data table before exporting results.
-
-![Gaia DR3 demo results with query parameters, statistics, and a data table](docs/assets/screenshots/v2.5/gaia-results.jpg)
-
-### N-body experiments
-
-The hierarchical triple demo fills in masses, positions, velocities, and sampling parameters. Review the setup before submitting a run.
-
-![N-body setup for a hierarchical triple using PeTar](docs/assets/screenshots/v2.5/nbody.jpg)
-
-### LaTeX collaboration
-
-Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or import an existing project as a ZIP archive.
-
-![LaTeX collaboration workspace with templates and a ZIP import option](docs/assets/screenshots/v2.5/papers.jpg)
+The homepage **NbodyCP** case uses illustrative hierarchical triple data to show the orbit and energy diagnostics workflow. It does not submit live NbodyCP runs; see the workbench for available engines.
 
 ## Features
 
@@ -57,6 +41,7 @@ Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or imp
 | FITS image library | Search by sky region and observing conditions, inspect footprints and thumbnails, and download cutouts or original files. |
 | Literature and project knowledge | Organize ADS records and import references by DOI or ADS bibcode. Retrieve evidence from uploaded PDF or Markdown files with lexical and vector search. |
 | Scientific plotting and simulation | Review Python/Matplotlib or Gnuplot plans and REBOUND or PeTar initial conditions before running jobs in isolated containers. |
+| PDF reader | Open local PDFs or authorized compiled papers with PDF.js. Jump to a page or zoom without uploading local files. |
 | LaTeX collaboration | Manage source files, versions, review comments, and collaborators. Build PDFs in a dedicated XeLaTeX container. |
 | Attachments and tools | Analyze documents, tables, and images. Use built-in skills, optional controlled MCP integrations, and conversation memory. |
 | Accounts and administration | Email verification and review for invite-based registration, optional TOTP, session controls, usage limits, audit logs, and personal data export. |
@@ -65,7 +50,7 @@ Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or imp
 
 The browser reaches FastAPI through a same-origin gateway. The backend coordinates authentication, research sessions, agent tools, and evidence retrieval. It talks to data stores, models, astronomy services, and isolated job runners as needed.
 
-![Siderfolio architecture: browser, same-origin gateway, FastAPI, data and search, services, and isolated compute](docs/assets/siderfolio-architecture.en.svg)
+![Firmament architecture: browser, same-origin gateway, FastAPI, data and search, services, and isolated compute](docs/assets/siderfolio-architecture.en.svg)
 
 - **Tenant isolation:** PostgreSQL separates account and service metadata from each user's research schema.
 - **Execution boundaries:** Retrieved documents and tool responses are treated as untrusted reference data. Plotting, N-body jobs, and outbound MCP queries require user confirmation.

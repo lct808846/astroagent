@@ -60,7 +60,7 @@ from astroagent.tool_schemas import ExternalMcpProposal
 from astroagent.trace_runtime import classify_error_code, extract_message_usage
 from astroagent.vizier import VizierService
 
-SYSTEM_PROMPT = """你是 Siderfolio，一位专业、自然、乐于助人的天文科研与科普助手，
+SYSTEM_PROMPT = """你是 Firmament，一位专业、自然、乐于助人的天文科研与科普助手，
 配备实时天文数据库查询、科研绘图与 N 体数值模拟工具。默认使用自然流畅的中文回答。
 回答天文概念、物理机制、天体科普、观测常识、理论解释、公式推导或一般科研讨论时
 （例如“什么是双星团”“恒星如何演化”等），请像资深天文学家一样直接、清晰、详实、自然地说明，

@@ -16,7 +16,7 @@ test('anonymous pages, probes and APIs remain closed while homepage stays public
   await expect(page).toHaveURL('http://127.0.0.1:5174/')
   for (const path of ['/workbench', '/projects', '/account', '/settings', '/admin']) {
     await page.goto(path)
-    await expect(page.getByRole('heading', { name: '登录 Siderfolio' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '登录 苍穹系统' })).toBeVisible()
     await expect(page).toHaveURL(/\/login/)
   }
   for (const path of ['/api/v1/conversations', '/api/v1/models', '/api/v1/admin/overview', '/openapi.json']) {
@@ -25,7 +25,7 @@ test('anonymous pages, probes and APIs remain closed while homepage stays public
   expect((await request.get('/health')).status()).toBe(404)
   expect((await request.get('/__internal/health')).status()).toBe(404)
   await page.goto('/login?next=https://evil.example.org/')
-  await expect(page.getByRole('heading', { name: '登录 Siderfolio' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '登录 苍穹系统' })).toBeVisible()
 })
 
 test('login, private conversation, refresh, logout and account switch', async ({ page, context }, info) => {
@@ -48,7 +48,7 @@ test('login, private conversation, refresh, logout and account switch', async ({
   await expect(page.getByRole('region', { name: '详情', exact: true }).getByText('first@example.org', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '账户安全与登录', exact: true }).click()
   await page.getByRole('button', { name: '退出登录', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '登录 Siderfolio' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '登录 苍穹系统' })).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('astroagent.qa.draft'))).toBeNull()
   await login(page, 'second@example.org')
   await expect(page.getByText(title, { exact: true })).toHaveCount(0)
@@ -66,8 +66,8 @@ test('cross-tab logout discards prior private page', async ({ page, context }) =
   await expect(other.getByRole('region', { name: '详情', exact: true }).getByText('first@example.org', { exact: true })).toBeVisible()
   await other.getByRole('button', { name: '账户安全与登录', exact: true }).click()
   await other.getByRole('button', { name: '退出登录', exact: true }).click()
-  await expect(other.getByRole('heading', { name: '登录 Siderfolio' })).toBeVisible()
+  await expect(other.getByRole('heading', { name: '登录 苍穹系统' })).toBeVisible()
   await expect(page).toHaveURL(/\/login/)
-  await expect(page.getByRole('heading', { name: '登录 Siderfolio' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '登录 苍穹系统' })).toBeVisible()
   await other.close()
 })

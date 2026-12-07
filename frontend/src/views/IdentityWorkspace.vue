@@ -384,7 +384,7 @@ async function submit() {
           <span class="auth-brand-icon" aria-hidden="true">
             <BrandMark variant="mono" :size="23" />
           </span>
-          <span class="auth-brand-name">{{ BRAND.productName }}</span>
+          <span class="auth-brand-name">{{ bi(BRAND.productName, BRAND.productNameEn) }}</span>
         </RouterLink>
         <span class="auth-nav-divider" aria-hidden="true" />
         <RouterLink to="/" class="auth-home-link">

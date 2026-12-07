@@ -134,16 +134,16 @@ const previewSlides = computed(() => [
     id: 'nbody' as const,
     plate: 'diagnose' as ScientificPlateId,
     label: t('home.preview.tabNbody'),
-    metric: bi('待接入', 'Planned'),
+    metric: bi('诊断流程', 'Diagnostics workflow'),
     heading: bi('NbodyCP 轨道与能量守恒诊断', 'NbodyCP Orbit & Energy Diagnostics'),
     desc: bi(
-      '迁移至学院服务器后计划接入 NbodyCP，用于审阅初始条件、查看轨道与检查能量守恒。当前图形仅作示意。',
-      'NbodyCP integration is planned after the move to the institute server, for reviewing initial conditions, inspecting orbits, and checking energy conservation. The graphic is illustrative.',
+      '以层级三星为例，了解 NbodyCP 的工作流程：核对质量、位置与速度，查看轨道演化，再用相对能量偏差检查数值稳定性。',
+      'Walk through the NbodyCP workflow for a hierarchical triple: review masses, positions, and velocities, inspect orbital evolution, then check numerical stability using relative energy drift.',
     ),
     specs: [
-      { label: bi('计划接入', 'Planned engine'), value: 'NbodyCP' },
-      { label: bi('目标环境', 'Target environment'), value: bi('学院服务器', 'Institute server') },
-      { label: bi('结果', 'Results'), value: bi('暂无实测', 'Not measured') },
+      { label: bi('参考引擎', 'Reference engine'), value: 'NbodyCP' },
+      { label: bi('示例系统', 'Sample system'), value: bi('层级三星', 'Hierarchical triple') },
+      { label: bi('诊断指标', 'Diagnostic'), value: '|ΔE/E₀|' },
     ],
     caption: t('home.preview.captionNbody'),
   },
@@ -179,7 +179,7 @@ const telemetrySources = [
   'Gaia DR3',
   'CDS VizieR',
   'NASA ADS',
-  'PeTar · REBOUND',
+  'NbodyCP',
   'XeLaTeX · Yjs',
 ]
 
@@ -498,7 +498,7 @@ onBeforeUnmount(() => {
           <span class="home-brand-icon" aria-hidden="true">
             <BrandMark variant="mono" :size="23" />
           </span>
-          <span class="home-brand-name">{{ BRAND.productName }}</span>
+          <span class="home-brand-name">{{ bi(BRAND.productName, BRAND.productNameEn) }}</span>
         </RouterLink>
 
         <nav class="home-nav-links" :aria-label="bi('首页章节导航', 'Homepage sections')">
@@ -749,7 +749,7 @@ onBeforeUnmount(() => {
             <p class="home-statement-sub">{{ t('home.showcase.sub') }}</p>
 
             <!-- Minimal Underline Tab Bar -->
-            <div class="home-stage-tabs" role="tablist" :aria-label="bi('切换工作台真实产物样例', 'Switch verified workbench artifact preview')">
+            <div class="home-stage-tabs" role="tablist" :aria-label="bi('切换工作台示例', 'Switch workbench examples')">
               <button
                 v-for="slide in previewSlides"
                 :key="slide.id"
@@ -828,7 +828,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <!-- Interactive Course Case Walkthroughs -->
+      <!-- Interactive Research Examples -->
       <section id="cases" class="home-band" data-reveal>
         <div class="home-container">
           <div class="home-section-head">
@@ -841,7 +841,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <!-- Gemini-Style Unboxed Course & Research Scenarios -->
+      <!-- Research Scenarios -->
       <section id="scenarios" class="home-band" data-reveal>
         <div class="home-container">
           <div class="home-section-head">
@@ -978,7 +978,7 @@ onBeforeUnmount(() => {
               <span class="home-brand-icon" aria-hidden="true">
                 <BrandMark variant="mono" :size="22" />
               </span>
-              <span class="home-brand-name">{{ BRAND.productName }}</span>
+              <span class="home-brand-name">{{ bi(BRAND.productName, BRAND.productNameEn) }}</span>
             </RouterLink>
             <p class="home-footer-inst">
               {{ isEn ? BRAND.institute.enName : BRAND.institute.zhName }}

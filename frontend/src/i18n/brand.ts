@@ -1,5 +1,6 @@
 export const BRAND = {
-  productName: 'Siderfolio',
+  productName: '苍穹系统',
+  productNameEn: 'Firmament',
   version: '2.6',
   supportEmail: 'support@siderfolio.com',
   institute: {
@@ -13,7 +14,7 @@ export const BRAND = {
     mottoEn: 'Pragmatic, Persevering, Pursuing Excellence',
   },
   scopeZh:
-    '网站标识由大理大学天文与信息研究院（天信院）学科意象与 Siderfolio 星轨星光视觉系统原创融合：顶部导航栏仅展示简洁产品标识，学院中英文全称集中呈现于首页、项目信息区与关于说明，仅供本科研与教学平台识别使用。',
+    '网站标识由大理大学天文与信息研究院（天信院）学科意象与 苍穹系统 星轨星光视觉系统原创融合：顶部导航栏仅展示简洁产品标识，学院中英文全称集中呈现于首页、项目信息区与关于说明，仅供本科研与教学平台识别使用。',
   scopeEn:
-    'The site identity blends astronomical motifs from the Institute of Astronomy and Information, Dali University (IAI) with Siderfolio’s starlight-orbit system: global navigation keeps a concise product mark, while the full bilingual institute name appears on the homepage and in project info panels for research and teaching identification.',
+    'The site identity blends astronomical motifs from the Institute of Astronomy and Information, Dali University (IAI) with Firmament’s starlight-orbit system: global navigation keeps a concise product mark, while the full bilingual institute name appears on the homepage and in project info panels for research and teaching identification.',
 } as const

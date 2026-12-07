@@ -140,7 +140,7 @@ onMounted(() => {
 
       <div class="appearance-live-stage">
         <div class="appearance-live-topbar" aria-hidden="true">
-          <span class="appearance-live-brand"><BrandMark variant="mono" :size="14" />Siderfolio</span>
+          <span class="appearance-live-brand"><BrandMark variant="mono" :size="14" />{{ bi('苍穹系统', 'Firmament') }}</span>
           <div class="appearance-live-nav">
             <span class="is-active">{{ bi('查询工作台', 'Workbench') }}</span>
             <span>{{ bi('天文数据库', 'Catalogs') }}</span>

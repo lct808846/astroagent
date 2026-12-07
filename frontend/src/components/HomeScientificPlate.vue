@@ -214,7 +214,7 @@ const residualBars = [
     <div v-else-if="plate === 'setup'" class="plate-surface plate-dark-space">
       <div class="plate-head is-dark">
         <span class="plate-kicker">G = 4π² AU³ M☉⁻¹ yr⁻² · COM FRAME</span>
-        <span class="plate-tag is-cosmos">PeTar · SDAR</span>
+        <span class="plate-tag is-cosmos">{{ bi('轨道样例', 'Orbit Sample') }}</span>
       </div>
 
       <div class="plate-svg-box is-tall">
@@ -298,8 +298,8 @@ const residualBars = [
     <!-- 6. Hierarchical Triple Orbit & Energy Conservation Diagnostics Plate -->
     <div v-else-if="plate === 'diagnose'" class="plate-surface plate-dark-space">
       <div class="plate-head is-dark">
-        <span class="plate-kicker">{{ previewPlaceholder ? bi('NbodyCP · 层级三星轨道示意', 'NbodyCP · Hierarchical Triple Orbit Demo') : 'HIERARCHICAL TRIPLE ORBITS · PeTar (t = 5.2 yr)' }}</span>
-        <span class="plate-tag is-cosmos">{{ previewPlaceholder ? bi('示意图', 'Illustration') : '|ΔE/E₀| = 1.20e-13' }}</span>
+        <span class="plate-kicker">{{ previewPlaceholder ? bi('NbodyCP · 层级三星', 'NbodyCP · Hierarchical Triple') : 'HIERARCHICAL TRIPLE ORBITS (t = 5.2 yr)' }}</span>
+        <span class="plate-tag is-cosmos">{{ previewPlaceholder ? bi('示例数据', 'Demo data') : '|ΔE/E₀| = 1.20e-13' }}</span>
       </div>
 
       <div class="plate-svg-box is-tall">
@@ -350,7 +350,7 @@ const residualBars = [
             class="diag-energy-curve"
           />
           <text x="28" y="231" class="space-mono">{{ previewPlaceholder ? bi('能量偏差示意', 'Illustrative energy drift') : 'Energy drift |ΔE/E₀| ≤ 1.2000e-13' }}</text>
-          <text x="372" y="231" text-anchor="end" class="space-mono">{{ previewPlaceholder ? bi('非实测', 'Not measured') : '1.428 s · 129 snapshots' }}</text>
+          <text x="372" y="231" text-anchor="end" class="space-mono">{{ previewPlaceholder ? bi('示意数据', 'Illustrative data') : '1.428 s · 129 snapshots' }}</text>
         </svg>
       </div>
     </div>

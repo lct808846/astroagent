@@ -165,7 +165,7 @@ onMounted(() => {
       </div>
 
       <p v-else class="memory-summary-empty">
-        {{ bi('暂无记忆摘要。开启记忆功能后，Siderfolio 会在对话中自动整理你的研究方向与常用工具，你也可以点击右上角「添加记忆」直接补充。', 'No memory summary yet. Once enabled, Siderfolio synthesizes your research interests automatically, or you can add a note manually.') }}
+        {{ bi('暂无记忆摘要。开启记忆功能后，苍穹系统 会在对话中自动整理你的研究方向与常用工具，你也可以点击右上角「添加记忆」直接补充。', 'No memory summary yet. Once enabled, Firmament synthesizes your research interests automatically, or you can add a note manually.') }}
       </p>
     </section>
 
@@ -173,7 +173,7 @@ onMounted(() => {
       <div class="dialog-header">
         <div class="dialog-header-copy">
           <h2 id="memory-add-title">{{ bi('添加记忆', 'Add Memory') }}</h2>
-          <p class="dialog-subtitle">{{ bi('补充希望 Siderfolio 在后续对话中记住的研究背景、工具习惯或偏好。', 'Add research context, tool habits, or preferences for future conversations.') }}</p>
+          <p class="dialog-subtitle">{{ bi('补充希望 苍穹系统 在后续对话中记住的研究背景、工具习惯或偏好。', 'Add research context, tool habits, or preferences for future conversations.') }}</p>
         </div>
         <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" @click="closeDialogWithMotion(addDialog)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>

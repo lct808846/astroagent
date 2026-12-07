@@ -26,7 +26,7 @@ export function applyLocaleToDom(locale: Locale) {
   if (typeof document === 'undefined') return
   document.documentElement.lang = locale
   document.documentElement.dataset.locale = locale
-  document.title = MESSAGES[locale]['app.title'] || 'Siderfolio'
+  document.title = MESSAGES[locale]['app.title'] || '苍穹系统'
 }
 
 export function persistLocale(locale: Locale) {

@@ -43,6 +43,7 @@ import { projectsApi } from '../api/projects'
 import { tablesApi } from '../api/tables'
 import { deleteConversationResultViews, readResultsPanelStates, saveResultsPanelStates } from '../conversation-panel-state'
 import { useAppearance } from '../stores/appearance'
+import { BRAND } from '../i18n/brand'
 import { useI18n } from '../stores/locale'
 import type { ChatAttachment, ChatToolMode, ExternalMcpResult, LiteratureSaveReceipt, MemorySaveReceipt, Project, SkillResolution, Snapshot, Turn } from '../types'
 
@@ -1479,7 +1480,7 @@ onBeforeUnmount(() => {
             <div class="answer">
               <div class="answer-label">
                 <span class="mini-star" aria-hidden="true">✳</span>
-                <b>Siderfolio</b>
+                <b>{{ BRAND.productNameEn }}</b>
                 <span v-if="turn.response && turn.response.status !== 'success'" class="tag" :class="turn.response.status">{{ turn.response.status === 'partial' ? bi('部分完成', 'Partial') : bi('查询未成功', 'Failed') }}</span>
               </div>
               <p v-if="turnSkillResolution(turn)?.clarification_note && turnSkillResolution(turn)?.selection_mode !== 'ambiguous'" class="turn-skill-note">
@@ -1651,7 +1652,7 @@ onBeforeUnmount(() => {
           <div class="answer pending-answer">
             <div class="answer-label">
               <span class="mini-star is-thinking" aria-hidden="true">✳</span>
-              <b>Siderfolio</b>
+              <b>{{ BRAND.productNameEn }}</b>
             </div>
             <div v-if="store.pendingTurn.streamedText" class="streaming-answer-wrap">
               <MarkdownAnswer class="answer-text" :text="store.pendingTurn.streamedText" />

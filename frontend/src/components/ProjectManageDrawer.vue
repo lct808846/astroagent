@@ -1134,7 +1134,7 @@ defineExpose({ open, close })
                     <div class="drawer-brand-attribution">
                       <BrandMark variant="emblem" :size="28" />
                       <div class="drawer-brand-copy">
-                        <strong>{{ BRAND.productName }} v{{ BRAND.version }} · {{ BRAND.institute.zhName }}</strong>
+                        <strong>{{ bi(BRAND.productName, BRAND.productNameEn) }} v{{ BRAND.version }} · {{ BRAND.institute.zhName }}</strong>
                         <small>{{ BRAND.institute.enName }}</small>
                         <div class="drawer-brand-links">
                           <a :href="BRAND.institute.url" target="_blank" rel="noopener noreferrer">{{ bi('学院官网 ↗', 'Institute ↗') }}</a>

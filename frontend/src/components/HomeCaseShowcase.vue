@@ -60,12 +60,12 @@ const cases = computed<CaseSpec[]>(() => [
     id: 'data-plot',
     shortLabel: bi('案例一 · 数据分析与出图', 'Case 1 · Data & Plotting'),
     title: bi(
-      '课程数据 → 绘图与统计 → 下载图表',
-      'Course Data → Plotting & Statistics → Download Figures',
+      '导入观测数据 → 统计与绘图 → 导出图表',
+      'Import Observations → Analyze & Plot → Export Figures',
     ),
     courseTask: bi(
-      '《实测天体物理与天文大数据处理》实验三：疏散星团 M45 多波段测光数据交叉匹配、线性回归检验与出版级图表导出',
-      'Observational Astrophysics & Big Data Lab 3: M45 multi-band photometry cross-match, linear regression, and publication figure export',
+      '交叉匹配疏散星团 M45 的多波段测光数据，做线性回归并导出图表。',
+      'Cross-match multi-band photometry for the Pleiades (M45), fit a linear model, and export a figure.',
     ),
     deliverables: [
       'derived_table.ecsv',
@@ -81,10 +81,10 @@ const cases = computed<CaseSpec[]>(() => [
     steps: [
       {
         id: 'import',
-        title: bi('课程数据导入与校验', 'Course Data Import & Verification'),
+        title: bi('观测数据导入与校验', 'Observational Data Import & Verification'),
         tag: bi('数据源', 'Dataset'),
         summary: bi(
-          '导入课程 FITS / VOTable / CSV 星表或从天文数据库复制快照，保留 64 位 source_id 字符串精度、ICRS 坐标与各列单位口径。',
+          '导入 FITS / VOTable / CSV 星表或从天文数据库复制快照，保留 64 位 source_id 字符串精度、ICRS 坐标与各列单位口径。',
           'Import FITS / VOTable / CSV datasets or copy catalog snapshots while preserving 64-bit source_id precision, ICRS frame, and column units.',
         ),
         metrics: [
@@ -134,8 +134,8 @@ const cases = computed<CaseSpec[]>(() => [
       'Numerical Setup → Parameter Review → Orbit & Error Diagnostics',
     ),
     courseTask: bi(
-      '《计算天体物理与动力学模拟》实验二：层级三星系统（内双星 + 外伴星）PeTar 数值积分与能量守恒误差诊断',
-      'Computational Astrophysics Lab 2: Hierarchical triple star system integration with PeTar and energy conservation error diagnostics',
+      '设置含内双星与外伴星的层级三星系统，核对初始条件，再查看轨道与能量偏差。',
+      'Set up a hierarchical triple, review its initial conditions, and inspect the orbits and energy drift.',
     ),
     deliverables: [
       bi('已审阅初始条件 (AU/yr/M☉)', 'Reviewed ICs (AU/yr/M☉)'),
@@ -156,11 +156,11 @@ const cases = computed<CaseSpec[]>(() => [
           'Configure center-of-mass conditions (G = 4π² AU³ M☉⁻¹ yr⁻²) for an inner binary (0.8 + 0.6 M☉, a_in = 0.7 AU) and outer companion (0.4 M☉, a_out = 3.2 AU, e_out = 0.22).',
         ),
         metrics: [
-          { label: bi('积分引擎', 'Engine'), value: 'PeTar · SDAR' },
+          { label: bi('诊断主题', 'Diagnostics'), value: 'NbodyCP' },
           { label: bi('总质量', 'Total Mass'), value: '1.8 M☉' },
           { label: bi('积分时长', 'Duration'), value: '5.2 yr · 129 frames' },
         ],
-        caption: bi('草案生成后不会自动提交，须先经过参数审阅。', 'Drafts never execute automatically until explicitly reviewed.'),
+        caption: bi('轨道与误差均为样例数据，不提供 NbodyCP 在线计算。', 'Orbits and errors use sample data. Live NbodyCP runs are not available.'),
       },
       {
         id: 'review',
@@ -282,7 +282,7 @@ onBeforeUnmount(() => {
   <div class="case-editorial" :class="{ 'is-paused': isPaused }">
     <!-- Top Bar: Gemini Underline Case Tabs + Display Mode Pill Controls -->
     <div class="case-bar">
-      <div class="case-underline-tabs" role="tablist" :aria-label="bi('选择课程案例', 'Select course case')">
+      <div class="case-underline-tabs" role="tablist" :aria-label="bi('选择科研案例', 'Select research example')">
         <button
           v-for="item in cases"
           :key="item.id"
@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Course Assignment, Deliverables & Direct Workbench Entry -->
+    <!-- Example Task, Deliverables & Direct Workbench Entry -->
     <div class="case-summary-band">
       <div class="case-summary-head">
         <div class="case-title-block">
@@ -429,7 +429,7 @@ onBeforeUnmount(() => {
                     points="116,33 146,24 176,29 206,18 236,23 266,14 316,18"
                     class="tele-energy-line"
                   />
-                  <text x="116" y="47" class="tele-label">t = 5.2 yr · PeTar</text>
+                  <text x="116" y="47" class="tele-label">t = 5.2 yr</text>
                   <text x="234" y="47" class="tele-label">|ΔE/E₀| 1.2e-13</text>
                 </svg>
               </div>
@@ -739,7 +739,7 @@ onBeforeUnmount(() => {
   flex: none;
 }
 
-/* Course Metadata Band */
+/* Example Metadata Band */
 .case-summary-band {
   display: grid;
   gap: 16px;

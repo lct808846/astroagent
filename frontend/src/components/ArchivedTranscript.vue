@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { api, ApiError } from '../api'
+import { BRAND } from '../i18n/brand'
 import { useI18n } from '../stores/locale'
 import type { Turn } from '../types'
 import MarkdownAnswer from './MarkdownAnswer'
@@ -61,7 +62,7 @@ watch([() => props.conversationId, attempt], async ([id], _, onCleanup) => {
           </ul>
         </article>
         <article class="archive-transcript-answer">
-          <header><strong>Siderfolio</strong></header>
+          <header><strong>{{ BRAND.productNameEn }}</strong></header>
           <MarkdownAnswer v-if="turn.response?.answer" :text="turn.response.answer" />
           <p v-else class="small muted">{{ bi('这条消息没有保存回复。', 'No reply was saved for this message.') }}</p>
         </article>

@@ -477,7 +477,7 @@ onBeforeUnmount(() => {
         <span class="mobile-drawer-emblem" aria-hidden="true">
           <BrandMark variant="mono" :size="16" />
         </span>
-        <b>Siderfolio</b>
+        <b>{{ bi('苍穹系统', 'Firmament') }}</b>
         <span class="mobile-drawer-sub">{{ bi('项目与会话', 'Projects & Chats') }}</span>
       </div>
       <button type="button" class="history-icon-button mobile-drawer-close" :aria-label="bi('关闭会话列表', 'Close sidebar')" @click="emit('close')">

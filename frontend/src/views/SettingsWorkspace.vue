@@ -69,7 +69,7 @@ function backToApp() {
 const sections = computed(() => [
   { id: 'security', group: 'account', label: bi('账户安全与登录', 'Security & Sign-in'), description: bi('管理你的登录方式、多因素验证与已登录设备。', 'Manage sign-in, MFA, and active devices.'), keywords: '登录 密码 身份 验证器 二维码 双因素 TOTP MFA 恢复码 安全 建议 会话 设备 强制 退出 异地 异常 IP 浏览器 security password sessions devices', icon: 'M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6zM9 12l2 2 4-4' },
   { id: 'account', group: 'account', label: bi('账户', 'Account'), description: bi('查看并管理你的个人资料与账户详情。', 'View and manage your profile and account details.'), keywords: '账户 账号 详情 用户名 邮箱 角色 资料 account username email role', icon: 'M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM5.5 19.2a7 7 0 0 1 13 0M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z' },
-  { id: 'language', group: 'app', label: bi('语言与项目信息', 'Language & Project Info'), description: bi('切换中英文界面语言，查看学院归属与 Siderfolio 品牌标识说明。', 'Switch Chinese/English UI language and inspect institute brand info.'), keywords: '语言 language 中文 English 英文 切换 学院 大理大学 天信院 项目信息 关于 brand institute', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' },
+  { id: 'language', group: 'app', label: bi('语言与项目信息', 'Language & Project Info'), description: bi('切换中英文界面语言，查看学院归属与 苍穹系统 品牌标识说明。', 'Switch Chinese/English UI language and inspect institute brand info.'), keywords: '语言 language 中文 English 英文 切换 学院 大理大学 天信院 项目信息 关于 brand institute', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' },
   { id: 'appearance', group: 'app', label: bi('外观与主题', 'Appearance & Themes'), description: bi('自定义配色主题、天文动态背景、界面密度、字号、排版与视觉性能开关。', 'Customize themes, celestial backdrop, density, font size, and visual effects.'), keywords: '外观 主题 配色 暗黑 暗夜 深色 浅色 红光 护眼 天文 背景 星空 轨道 动态 圆角 密度 字体 字号 排版 毛玻璃 模糊 阴影 光影 性能 省电 流畅 动效 appearance theme dark light', icon: 'M12 3a9 9 0 1 0 0 18 1.5 1.5 0 0 0 1.5-1.5c0-.4-.15-.77-.4-1.05-.25-.28-.4-.65-.4-1.05a1.5 1.5 0 0 1 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-7.9-9-7.9ZM7.5 10.5h.01M10.5 7.5h.01M14.5 7.5h.01M17 10.5h.01' },
   { id: 'skills', group: 'app', label: bi('技能与工具', 'Skills & Tools'), description: bi('管理内置科研技能的启停状态（系统默认自动匹配），查看当前获准使用的工具目录。', 'Manage built-in research skills and inspect the approved tool catalog.'), keywords: '技能 skill 自动匹配 科研 工具 目录 MCP 天体 文献 绘图 N体 skills tools', icon: 'M12 3l2.2 5.2L19.5 10l-5.3 1.8L12 17l-2.2-5.2L4.5 10l5.3-1.8L12 3z' },
   { id: 'memory', group: 'app', label: bi('记忆', 'Memory'), description: bi('开启或关闭记忆功能，查看记忆摘要并添加新的记忆内容。', 'Enable or disable memory, view synthesized summaries, and add notes.'), keywords: '记忆 memory 长期记忆 偏好 摘要 上下文', icon: 'M12 4a7 7 0 0 0-4 12.74V20h8v-3.26A7 7 0 0 0 12 4ZM9 22h6' },
@@ -406,7 +406,7 @@ const hasStaticPaneError = computed(() =>
               <div class="settings-brand-row">
                 <BrandMark variant="emblem" :size="54" />
                 <div class="settings-brand-copy">
-                  <h4>{{ BRAND.productName }} v{{ BRAND.version }}</h4>
+                  <h4>{{ bi(BRAND.productName, BRAND.productNameEn) }} v{{ BRAND.version }}</h4>
                   <p class="settings-brand-inst">{{ BRAND.institute.zhName }}</p>
                   <p class="settings-brand-inst-en">{{ BRAND.institute.enName }} ({{ BRAND.institute.enShort }})</p>
                   <div class="ui-pill-list" style="margin-top: 8px;">
