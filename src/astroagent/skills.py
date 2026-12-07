@@ -16,6 +16,28 @@ MAX_SKILL_FILE_BYTES = 32 * 1024
 SKILL_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
 SKILLS_DATA_DIR = Path(__file__).resolve().parent / "skills_data"
 
+_COLLABORATIVE_PAPER_CONTEXT = re.compile(
+    r"协作论文|论文协作|(?:我的|我们的|我正在写的|当前正在写的).{0,12}论文"
+    r"|\b(?:my|our|collaborative)\b[^.!?\n]{0,36}\b(?:paper|manuscript|draft)\b",
+    re.I,
+)
+_COLLABORATIVE_PAPER_READ = re.compile(
+    r"写了什么|写到哪|写得怎么样|进度|概括|总结|谁.{0,25}(?:改|编辑)|哪些修改|"
+    r"修改记录|编辑记录|变更记录|版本差异|版本历史|投稿前.{0,12}(?:体检|检查|审查)|"
+    r"未定义(?:引文|引用|标签)|缺失(?:插图|图片)|残留占位符"
+    r"|\b(?:summari[sz]e|content|progress|revision history|changes|who (?:edited|changed)"
+    r"|pre[- ]submission (?:audit|check)|undefined (?:citations?|references?|labels?)"
+    r"|missing (?:figures?|images?)|placeholders?)\b",
+    re.I,
+)
+_EXTERNAL_LITERATURE_REFERENCE = re.compile(
+    r"\b(?:ads|arxiv|bibcode|doi)\b"
+    r"|(?:查找|检索|搜索|找找|补充).{0,18}(?:文献|参考文献|引文|相关论文|公开论文|已发表论文)"
+    r"|\b(?:search|find|look up)\b[^.!?\n]{0,36}\b"
+    r"(?:literature|articles?|citations?|references?)\b",
+    re.I,
+)
+
 # Structured regex signals complement keyword matching without ever reading full markdown body.
 _INTENT_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
     "celestial-identification-field-query": (
@@ -301,6 +323,20 @@ def _score_skill_intent(
         score += 6
         reasons.append("工具模式=compute")
 
+    collaborative_paper_read = bool(
+        _COLLABORATIVE_PAPER_CONTEXT.search(message) and _COLLABORATIVE_PAPER_READ.search(message)
+    )
+    if collaborative_paper_read:
+        if skill.id == "paper-scientific-review":
+            score += 8
+            reasons.append("协作论文正文或修改历史")
+        elif (
+            skill.id == "astronomy-literature-curation"
+            and not _EXTERNAL_LITERATURE_REFERENCE.search(message)
+        ):
+            # A reference to the user's manuscript alone is not an external literature request.
+            return 0, []
+
     keyword_hits = 0
     for kw in skill.intent_keywords:
         if kw.lower() in lower_msg:
@@ -552,6 +588,30 @@ def resolve_turn_skills(
         selection_mode="auto",
         matched_reason="自动匹配：" + "；".join(reason_parts),
         available_tool_ids=available_tool_ids,
+    )
+
+
+def resolve_workbench_tool_selection(
+    *,
+    requested_skill_id: str | None = None,
+    requested_skill_ids: Sequence[str] | None = None,
+    preferences: SkillPreferences | None = None,
+    available_tool_ids: set[str],
+) -> tuple[tuple[SkillDefinition, ...], SkillResolution]:
+    """Only a manual skill choice can narrow the workbench's built-in tool catalog."""
+    if any(item.strip() for item in requested_skill_ids or ()) or any(
+        part.strip() for part in (requested_skill_id or "").split(",")
+    ):
+        return resolve_turn_skills(
+            "",
+            requested_skill_id=requested_skill_id,
+            requested_skill_ids=requested_skill_ids,
+            preferences=preferences,
+            available_tool_ids=available_tool_ids,
+        )
+    return (), SkillResolution(
+        selection_mode="auto",
+        matched_reason="由当前对话模型从本轮可用工具中直接选择；未预先载入固定技能。",
     )
 
 

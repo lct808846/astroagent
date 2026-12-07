@@ -37,12 +37,13 @@ metadata:
 
 ## 1. 精准读取论文实况
 
-1. 先调用 `list_collaborative_papers` 锁定目标论文。
+1. 先调用 `list_collaborative_papers` 锁定当前账号可访问的目标论文；「最新」取最后更新时间最近的一篇。只查看正文或历史时不要调用 ADS，也不要在实际尝试读取前声称用户没有权限。无可访问论文、工具不可用与权限拒绝应区分说明。
 2. 回答「论文写了什么」时，调用 `inspect_collaborative_paper(focus="overview")` 并按需用 `focus="file"` 阅读主 `.tex` 及子章节文件，忠实概括研究目标、数据样本、方法、图表与当前完成度。
 3. 回答「谁在什么时候修改了论文」时，调用 `inspect_collaborative_paper(focus="activity")`，综合呈现版本快照、实时协同编辑记录（Yjs 编辑时段）、文件最后修改人与审阅记录；需精确到增删行时附带 `from_version` / `to_version` 获取 diff。
 
 ## 2. 确定性体检与天文事实验证
 
-1. 投稿前检查请调用 `inspect_collaborative_paper(focus="audit")`，逐项列出未定义 `\cite`、未使用 `.bib` 条目、未定义或重复 `\label`/`\ref`、缺失 `\includegraphics` 图片文件及残留占位符。
-2. 若用户要求核实论文中提到的具体天体坐标、类型、视差或参考文献，先调用 `query_simbad` / `query_gaia` / `search_ads` 获取真实结果，再与论文原文逐项比对。
-3. 如发现需要修改的问题，可调用 `prepare_paper_handoff(action="post_review_note")` 生成锚定原文的审阅批注或改写建议卡片，交由用户一键发送至论文审阅面板。
+1. 「投稿前确定性体检」属于站内源码检查，不是 ADS 文献检索。目标明确后立即调用 `inspect_collaborative_paper(focus="audit")`，检查未定义引文、未定义或重复标签、缺失插图与残留占位符。仅在本轮另有明确外部文献检索要求时使用 ADS。
+2. 以本轮 `issues` 返回值为准：先说检查结论，再按用户要求分组列出实际发现、文件及可用的行号。空项目写「未发现」；未检查、结果有截断或工具不可用时如实注明，不把未核查说成通过。不要引用旧会话作为权限依据，不输出内部会话编号，也不建议用户上传平台已能读取的文件。
+3. 若用户要求核实论文中提到的具体天体坐标、类型、视差或参考文献，先调用 `query_simbad` / `query_gaia` / `search_ads` 获取真实结果，再与论文原文逐项比对。
+4. 如发现需要修改的问题，可调用 `prepare_paper_handoff(action="post_review_note")` 生成锚定原文的审阅批注或改写建议卡片，交由用户一键发送至论文审阅面板。

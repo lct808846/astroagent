@@ -1727,6 +1727,10 @@
    ========================================================================== */
 
 .ov-ide-workspace {
+  --ov-file-space: 0px;
+  --ov-review-space: 0px;
+  --ov-ai-space: 0px;
+  --ov-main-space: calc(100% - var(--ov-file-space) - var(--ov-review-space) - var(--ov-ai-space));
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1734,6 +1738,10 @@
   background: var(--surface-card);
   overflow: hidden;
 }
+
+.ov-ide-workspace[data-left-open='true'] { --ov-file-space: var(--ov-left-width, 232px); }
+.ov-ide-workspace[data-review-open='true'] { --ov-review-space: 332px; }
+.ov-ide-workspace[data-ai-open='true'] { --ov-ai-space: clamp(340px, 27vw, 430px); }
 
 /* Prevent PDF iframe from swallowing pointermove/pointerup during splitter drag */
 body.workbench-is-resizing iframe,
@@ -2848,8 +2856,11 @@ body.workbench-is-resizing iframe,
 
 /* Right Full-Height PDF Preview Pane */
 .ov-pdf-pane {
-  width: var(--ov-pdf-width, 520px);
-  flex: 0 0 var(--ov-pdf-width, 520px);
+  /* Keep room for the actual page at 100%, plus padding and a scrollbar. */
+  --ov-pdf-default: max(300px, calc(var(--ov-pdf-page-width, 612px) + 42px));
+  --ov-pdf-split-width: min(var(--ov-pdf-width, var(--ov-pdf-default)), max(0px, calc(var(--ov-main-space) - 260px)));
+  width: var(--ov-pdf-split-width);
+  flex: 0 0 var(--ov-pdf-split-width);
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -5395,6 +5406,9 @@ dialog.paper-settings-dialog {
    ========================================================================== */
 
 @media (max-width: 1180px) {
+  .ov-ide-workspace[data-review-open='true'] { --ov-review-space: 296px; }
+  .ov-ide-workspace[data-ai-open='true'] { --ov-ai-space: 296px; }
+
   .ov-review-drawer {
     width: 296px;
     flex-basis: 296px;

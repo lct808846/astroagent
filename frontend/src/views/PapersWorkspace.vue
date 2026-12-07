@@ -166,11 +166,12 @@ const editorRef = ref<InstanceType<typeof PaperLatexEditor> | null>(null)
 const pdfPanelRef = ref<InstanceType<typeof PaperPdfPanel> | null>(null)
 
 // Resizable widths
-const SPLIT_STORAGE_KEY = 'astroagent.papers.overleaf_split.v2'
+const SPLIT_STORAGE_KEY = 'astroagent.papers.overleaf_split.v3'
+const LEGACY_SPLIT_STORAGE_KEY = 'astroagent.papers.overleaf_split.v2'
 const DEFAULT_LEFT_WIDTH = 232
-const DEFAULT_PDF_WIDTH = 520
 const leftWidth = ref(DEFAULT_LEFT_WIDTH)
-const pdfWidth = ref(DEFAULT_PDF_WIDTH)
+const pdfWidth = ref<number | null>(null)
+const pdfPageWidth = ref(0)
 const resizingSide = ref<'left' | 'pdf' | ''>('')
 const ideWorkspaceRef = ref<HTMLElement | null>(null)
 let resizeCleanup: (() => void) | null = null
@@ -180,15 +181,17 @@ let compilePollTimer: ReturnType<typeof setInterval> | null = null
 let studioLoadToken = 0
 
 try {
-  const saved = localStorage.getItem(SPLIT_STORAGE_KEY)
+  const current = localStorage.getItem(SPLIT_STORAGE_KEY)
+  const saved = current ?? localStorage.getItem(LEGACY_SPLIT_STORAGE_KEY)
   if (saved) {
     const parsed = JSON.parse(saved) as { left?: number; pdf?: number }
     if (typeof parsed.left === 'number' && parsed.left >= 180 && parsed.left <= 420) leftWidth.value = parsed.left
-    if (typeof parsed.pdf === 'number' && parsed.pdf >= 300 && parsed.pdf <= 1600) pdfWidth.value = parsed.pdf
+    if (current && typeof parsed.pdf === 'number' && parsed.pdf >= 300 && parsed.pdf <= 1600) pdfWidth.value = parsed.pdf
   }
 } catch { /* ignore */ }
 
 const paper = computed(() => detail.value?.paper || null)
+watch(() => paper.value?.id, () => { pdfPageWidth.value = 0 })
 const files = computed(() => detail.value?.files || [])
 const myRole = computed<PaperRole>(() => paper.value?.role || 'reviewer')
 const canWrite = computed(() => myRole.value === 'owner' || myRole.value === 'editor')
@@ -232,7 +235,8 @@ const lobbyHeading = computed(() => {
 
 const ideGridStyle = computed<Record<string, string>>(() => ({
   '--ov-left-width': `${leftWidth.value}px`,
-  '--ov-pdf-width': `${pdfWidth.value}px`,
+  ...(pdfWidth.value === null ? {} : { '--ov-pdf-width': String(pdfWidth.value) + 'px' }),
+  ...(pdfPageWidth.value > 0 ? { '--ov-pdf-page-width': String(pdfPageWidth.value) + 'px' } : {}),
 }))
 
 interface FolderGroup {
@@ -1035,7 +1039,8 @@ async function handleSynctexInverse(payload: { page: number; x: number; y: numbe
   if (!p || !compiled || !compiled.has_synctex) return
   try {
     const res = await papersApi.synctexInverse(p.id, compiled.id, payload)
-    if (!res.found || !res.file_path || !res.line) {
+    if (paper.value?.id !== p.id || detail.value?.last_successful_compile?.id !== compiled.id) return
+    if (!res.found || !res.file_path || !res.line || !files.value.some(f => f.path === res.file_path)) {
       toast.value = bi('未能将该 PDF 位置映射到项目源码行。', 'No project source line mapped to this PDF location.')
       return
     }
@@ -1135,8 +1140,7 @@ function resetResize(side: 'left' | 'pdf') {
   if (side === 'left') {
     leftWidth.value = DEFAULT_LEFT_WIDTH
   } else {
-    const totalW = ideWorkspaceRef.value?.clientWidth || window.innerWidth
-    pdfWidth.value = Math.round(Math.max(DEFAULT_PDF_WIDTH, Math.min(720, totalW * 0.42)))
+    pdfWidth.value = null
   }
   persistSplitWidths()
 }
@@ -1152,11 +1156,15 @@ function startResize(side: 'left' | 'pdf', event: PointerEvent) {
 
   const startX = event.clientX
   const startLeft = leftWidth.value
-  const startPdf = pdfWidth.value
+  const startPdf = ideWorkspaceRef.value?.querySelector<HTMLElement>('.ov-pdf-pane')?.offsetWidth ?? 656
   const totalW = ideWorkspaceRef.value?.clientWidth || window.innerWidth
-  const reviewW = reviewOpen.value ? 332 : 0
+  const workspace = ideWorkspaceRef.value
+  const reviewW = workspace
+    ? Array.from(workspace.querySelectorAll<HTMLElement>('.ov-review-drawer'))
+        .reduce((width, drawer) => width + drawer.offsetWidth, 0)
+    : 0
   const maxLeft = Math.max(260, Math.min(440, Math.floor(totalW * 0.34)))
-  const maxPdf = Math.max(460, totalW - (leftSidebarOpen.value ? leftWidth.value : 0) - reviewW - 340)
+  const maxPdf = Math.max(300, Math.min(1600, totalW - (leftSidebarOpen.value ? leftWidth.value : 0) - reviewW - 260))
 
   resizingSide.value = side
   document.body.classList.add('workbench-is-resizing')
@@ -1891,6 +1899,7 @@ PDF
           :data-layout="layoutMode"
           :data-left-open="leftSidebarOpen"
           :data-review-open="reviewOpen"
+          :data-ai-open="aiOpen"
           :data-compact-pane="compactPane"
           :data-resizing="resizingSide || undefined"
         >
@@ -2140,6 +2149,7 @@ PDF
               @ask-ai-diagnose="onAskAiDiagnoseBuild"
               @synctex-forward-request="() => handleSynctexForward()"
               @synctex-inverse="handleSynctexInverse"
+              @page-width="value => (pdfPageWidth = value)"
               @error="msg => (error = msg)"
               @toast="msg => (toast = msg)"
             />

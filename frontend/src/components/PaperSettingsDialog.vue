@@ -9,7 +9,6 @@ import {
   usePaperSettings,
   type PaperFontSize,
   type PaperLineHeight,
-  type PaperPdfFitMode,
   type PaperTabSize,
 } from '../stores/paperSettings'
 
@@ -74,12 +73,6 @@ const lineHeightOptions = computed<UiSelectOption<PaperLineHeight>[]>(() => [
 const tabSizeOptions = computed<UiSelectOption<PaperTabSize>[]>(() => [
   { value: 2, label: bi('2 个空格', '2 spaces') },
   { value: 4, label: bi('4 个空格', '4 spaces') },
-])
-
-const pdfFitOptions = computed<UiSelectOption<PaperPdfFitMode>[]>(() => [
-  { value: 'FitH', label: bi('自适应页面宽度（推荐）', 'Fit pane width (Recommended)') },
-  { value: 'Fit', label: bi('完整显示单页', 'Fit whole page') },
-  { value: '100', label: bi('固定 100% 比例', 'Fixed 100% zoom') },
 ])
 
 const aiModelOptions = computed<UiSelectOption<string>[]>(() => {
@@ -148,10 +141,15 @@ defineExpose({ open, close })
 </script>
 
 <template>
-  <dialog ref="dialogRef" class="project-dialog paper-modal-dialog paper-settings-dialog" @click.self="close">
+  <dialog
+    ref="dialogRef"
+    class="project-dialog paper-modal-dialog paper-settings-dialog"
+    aria-labelledby="paper-settings-title"
+    @cancel.prevent="close"
+  >
     <div class="dialog-header">
       <div class="dialog-header-copy">
-        <h2>{{ bi('论文工作区设置', 'Paper Studio Settings') }}</h2>
+        <h2 id="paper-settings-title">{{ bi('论文工作区设置', 'Paper Studio Settings') }}</h2>
         <p class="small muted">
           {{ bi('编辑器与界面偏好实时生效并仅保存在当前浏览器；主编译入口修改会同步给所有协作者。', 'Editor and display preferences apply live locally; main document changes sync to all collaborators.') }}
         </p>
@@ -374,27 +372,18 @@ defineExpose({ open, close })
 
           <div class="ov-setting-row">
             <div class="ov-setting-copy">
-              <b>{{ bi('编译引擎与安全沙箱', 'Compiler engine & sandbox') }}</b>
-              <span>{{ bi('离线只读容器执行 XeLaTeX + BibTeX，禁用外部命令执行，内置中文与 A&A 宏包。', 'Offline read-only XeLaTeX + BibTeX sandbox with shell-escape disabled and CJK/A&A support.') }}</span>
-            </div>
-            <span class="ui-pill" :class="compilerReady ? 'ui-pill-success' : 'ui-pill-warning'">
-              <span class="ui-dot" aria-hidden="true" />
-              {{ compilerReady ? bi('XeLaTeX 就绪', 'XeLaTeX Ready') : bi('容器离线', 'Offline') }}
-            </span>
-          </div>
-
-          <div class="ov-setting-row">
-            <div class="ov-setting-copy">
-              <b>{{ bi('PDF 预览默认缩放模式', 'PDF preview fit mode') }}</b>
-              <span>{{ bi('控制右侧 PDF 查看器加载及拖拽栏宽时的默认适配比例。', 'Default scaling mode for the right-hand PDF preview pane.') }}</span>
-            </div>
-            <div class="ov-setting-control">
-              <UiSelect
-                v-model="settings.pdfFitMode"
-                :options="pdfFitOptions"
-                variant="compact"
-                :aria-label="bi('选择 PDF 默认缩放模式', 'Select PDF fit mode')"
-              />
+              <div class="compiler-heading">
+                <b>{{ bi('编译引擎与安全沙箱', 'Compiler engine & sandbox') }}</b>
+                <div
+                  role="status"
+                  class="ui-pill compiler-status"
+                  :class="compilerReady ? 'ui-pill-success' : 'ui-pill-warning'"
+                >
+                  <span class="ui-dot" aria-hidden="true" />
+                  {{ compilerReady ? bi('XeLaTeX 就绪', 'XeLaTeX ready') : bi('容器离线', 'Container offline') }}
+                </div>
+              </div>
+              <span>{{ bi('在离线只读容器中运行 XeLaTeX 和 BibTeX。禁用外部命令，内置中文与 A&A 宏包。', 'Runs XeLaTeX and BibTeX in an offline, read-only container. Shell commands are disabled; CJK and A&A packages are included.') }}</span>
             </div>
           </div>
 
@@ -578,3 +567,18 @@ defineExpose({ open, close })
     </div>
   </dialog>
 </template>
+
+<style scoped>
+.compiler-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.compiler-status {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-weight: 600;
+}
+</style>

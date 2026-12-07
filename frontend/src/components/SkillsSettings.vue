@@ -61,6 +61,9 @@ onMounted(() => {
         <span class="ui-pill ui-pill-neutral">{{ bi(`已启用 ${enabledCount} / ${skillsStore.skills.length}`, `${enabledCount} / ${skillsStore.skills.length} Enabled`) }}</span>
       </div>
 
+      <p class="small muted">
+        {{ bi('对话默认由模型按需选择可用工具。此处的开关只影响能否手动选用该技能，不改变工具授权。', 'By default, the chat model selects from available tools. These switches control manual skill selection, not tool permissions.') }}
+      </p>
       <p v-if="skillsStore.loading && !skillsStore.skills.length" class="settings-loading" role="status">
         {{ bi('正在读取技能目录…', 'Loading skills catalog…') }}
       </p>

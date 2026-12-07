@@ -1,7 +1,6 @@
 import { reactive, watch } from 'vue'
 import type { PaperAiEditPref, PaperAiLanguagePref } from '../api/papers'
 
-export type PaperPdfFitMode = 'FitH' | 'Fit' | '100'
 export type PaperTabSize = 2 | 4
 export type PaperFontSize = 12 | 13 | 14 | 15 | 16
 export type PaperLineHeight = 1.5 | 1.7 | 1.9
@@ -18,7 +17,6 @@ export interface PaperStudioSettings {
   fontSize: PaperFontSize
   lineHeight: PaperLineHeight
   // Compiler & PDF
-  pdfFitMode: PaperPdfFitMode
   autoOpenLogsOnError: boolean
   // Workspace & Collaboration
   showOutline: boolean
@@ -44,7 +42,6 @@ export const DEFAULT_PAPER_SETTINGS: PaperStudioSettings = {
   tabSize: 2,
   fontSize: 13,
   lineHeight: 1.7,
-  pdfFitMode: 'FitH',
   autoOpenLogsOnError: true,
   showOutline: true,
   showFormatToolbar: true,
@@ -74,9 +71,6 @@ function loadInitialSettings(): PaperStudioSettings {
     }
     if ([1.5, 1.7, 1.9].includes(Number(parsed.lineHeight))) {
       base.lineHeight = Number(parsed.lineHeight) as PaperLineHeight
-    }
-    if (parsed.pdfFitMode === 'FitH' || parsed.pdfFitMode === 'Fit' || parsed.pdfFitMode === '100') {
-      base.pdfFitMode = parsed.pdfFitMode
     }
     if (typeof parsed.autoOpenLogsOnError === 'boolean') base.autoOpenLogsOnError = parsed.autoOpenLogsOnError
     if (typeof parsed.showOutline === 'boolean') base.showOutline = parsed.showOutline

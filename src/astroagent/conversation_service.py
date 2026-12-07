@@ -17,7 +17,7 @@ from astroagent.mcp_client import McpAdsAdapter
 from astroagent.model_providers import configured_pricing_snapshot
 from astroagent.skill_schemas import SkillPreferences
 from astroagent.skill_store import merge_confirmations_into_turn
-from astroagent.skills import resolve_turn_skills
+from astroagent.skills import resolve_workbench_tool_selection
 from astroagent.tool_catalog import build_turn_tool_catalog
 from astroagent.tool_schemas import (
     ExternalMcpConfirmationRecord,
@@ -322,11 +322,9 @@ class ConversationService:
                         error_code="rag_context_failed",
                     )
             project_id = None
-            project_hint = ""
             conversation_title = ""
             if isinstance(project_sources, dict):
                 project_id = project_sources.get("project_id")
-                project_hint = str(project_sources.get("instructions") or "")
             try:
                 with self.repository.connection() as db:
                     crow = db.execute(
@@ -467,25 +465,12 @@ class ConversationService:
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
             )
-            memory_hint = memory_bundle.memory_hint if memory_bundle is not None else ""
-            skill_defs, skill_resolution = resolve_turn_skills(
-                request.message,
+            skill_defs, skill_resolution = resolve_workbench_tool_selection(
                 requested_skill_id=getattr(request, "skill_id", None),
                 requested_skill_ids=getattr(request, "skill_ids", None),
                 preferences=skill_prefs,
                 available_tool_ids=set(base_catalog.tool_ids),
-                tool_mode=request.tool_mode,
-                has_attachments=bool(request.attachments),
-                project_hint=project_hint,
-                memory_hint=memory_hint,
             )
-            if (
-                context.memory_trace is not None
-                and skill_resolution.matched_reason
-                and "记忆协同" in skill_resolution.matched_reason
-            ):
-                context.memory_trace.skill_assisted_by_memory = True
-                turn.context.memory_context = context.memory_trace
             recorder.memory_context = context.memory_trace
             skill_allowed_tools = (
                 list(dict.fromkeys(tool for skill in skill_defs for tool in skill.allowed_tools))

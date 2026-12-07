@@ -32,6 +32,7 @@ const emit = defineEmits<{
   'download-source': []
   'ask-ai-diagnose': []
   'synctex-forward-request': []
+  'page-width': [width: number]
   'synctex-inverse': [payload: { page: number; x: number; y: number }]
   error: [message: string]
   toast: [message: string]
@@ -196,7 +197,10 @@ watch(
   },
 )
 
-const hasSynctex = computed(() => Boolean(props.lastSuccessfulCompile?.has_synctex))
+const hasSynctex = computed(() => Boolean(
+  pdfJobId.value && pdfJobId.value === props.lastSuccessfulCompile?.id
+    && props.lastSuccessfulCompile.has_synctex,
+))
 
 async function highlightSynctex(page: number, boxes: PaperSynctexBox[]) {
   logOpen.value = false
@@ -424,8 +428,8 @@ defineExpose({ toggleLogDrawer, openLogs, highlightSynctex })
         :key="pdfJobId"
         :file="pdfFile"
         :has-synctex="hasSynctex"
-        :default-fit-mode="paperSettings.pdfFitMode"
         @inverse-jump="payload => emit('synctex-inverse', payload)"
+        @page-width="width => emit('page-width', width)"
       />
       <div v-else-if="!pdfFile" class="ui-empty-inline paper-pdf-empty">
         <div class="paper-empty-glyph" aria-hidden="true">

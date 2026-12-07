@@ -17,10 +17,10 @@ GlobalWorkerOptions.workerSrc = workerUrl
 const props = defineProps<{
   file: Blob
   hasSynctex?: boolean
-  defaultFitMode?: 'FitH' | 'Fit' | '100'
 }>()
 
 const emit = defineEmits<{
+  'page-width': [width: number]
   'inverse-jump': [payload: { page: number; x: number; y: number }]
 }>()
 
@@ -38,13 +38,8 @@ const loading = ref(true)
 const loadError = ref(false)
 const currentPage = ref(1)
 const pageInput = ref('1')
-const fitMode = ref<'FitH' | 'Fit' | 'custom'>(
-  props.defaultFitMode === 'Fit' ? 'Fit' : props.defaultFitMode === '100' ? 'custom' : 'FitH',
-)
-const customScale = ref(props.defaultFitMode === '100' ? 1.0 : 1.0)
+const customScale = ref(1)
 const scrollerRef = ref<HTMLElement | null>(null)
-const containerWidth = ref(640)
-const containerHeight = ref(800)
 
 // Active forward-jump highlight boxes (auto-clear after pulse)
 const highlightState = ref<{ page: number; boxes: PaperSynctexBox[]; token: number } | null>(null)
@@ -64,23 +59,7 @@ let pendingPageScrollTop: number | undefined
 
 const pageCount = computed(() => pages.value.length)
 
-function effectiveScale(metric: PageMetrics): number {
-  const availW = Math.max(240, containerWidth.value - 32)
-  const availH = Math.max(260, containerHeight.value - 32)
-  if (fitMode.value === 'FitH') {
-    return Math.min(2.6, Math.max(0.45, availW / metric.widthPt))
-  }
-  if (fitMode.value === 'Fit') {
-    return Math.min(2.6, Math.max(0.4, Math.min(availW / metric.widthPt, availH / metric.heightPt)))
-  }
-  return Math.min(2.8, Math.max(0.4, customScale.value))
-}
-
-const displayZoomPercent = computed(() => {
-  const first = pages.value[0]
-  if (!first) return 100
-  return Math.round(effectiveScale(first) * 100)
-})
+const displayZoomPercent = computed(() => Math.round(customScale.value * 100))
 
 function setPageSlotRef(pageNum: number, el: unknown) {
   if (el instanceof HTMLElement) {
@@ -115,7 +94,7 @@ async function renderPage(pageNum: number) {
   const canvas = canvasRefs.get(pageNum)
   if (!doc || !metric || !canvas) return
 
-  const scale = effectiveScale(metric)
+  const scale = customScale.value
   const prevScale = renderedScaleByPage.get(pageNum)
   if (prevScale !== undefined && Math.abs(prevScale - scale) < 0.015) return
 
@@ -173,25 +152,11 @@ function renderVisibleWindow() {
 }
 
 function zoomIn() {
-  const first = pages.value[0]
-  const base = first ? effectiveScale(first) : customScale.value
-  fitMode.value = 'custom'
-  customScale.value = Math.min(2.6, Math.round((base + 0.15) * 100) / 100)
+  customScale.value = Math.min(2.6, Math.round((customScale.value + 0.15) * 100) / 100)
 }
 
 function zoomOut() {
-  const first = pages.value[0]
-  const base = first ? effectiveScale(first) : customScale.value
-  fitMode.value = 'custom'
-  customScale.value = Math.max(0.45, Math.round((base - 0.15) * 100) / 100)
-}
-
-function setFitWidth() {
-  fitMode.value = 'FitH'
-}
-
-function setFitPage() {
-  fitMode.value = 'Fit'
+  customScale.value = Math.max(0.45, Math.round((customScale.value - 0.15) * 100) / 100)
 }
 
 function scrollPreviewTo(scroller: HTMLElement, top: number, behavior: 'auto' | 'smooth') {
@@ -388,6 +353,7 @@ watch(
       if (!alive) return
       pdfDoc.value = doc
       pages.value = metrics
+      emit('page-width', metrics.reduce((max, page) => Math.max(max, Math.ceil(page.widthPt)), 0))
       currentPage.value = Math.min(currentPage.value, metrics.length) || 1
       pageInput.value = String(currentPage.value)
       loading.value = false
@@ -405,7 +371,7 @@ watch(
   { immediate: true },
 )
 
-watch([fitMode, customScale, containerWidth, containerHeight], () => {
+watch(customScale, () => {
   if (!pages.value.length) return
   renderedScaleByPage.clear()
   pendingPageScrollTop = undefined
@@ -417,18 +383,7 @@ watch([fitMode, customScale, containerWidth, containerHeight], () => {
 
 onMounted(() => {
   if (scrollerRef.value) {
-    containerWidth.value = Math.max(240, Math.floor(scrollerRef.value.clientWidth))
-    containerHeight.value = Math.max(260, Math.floor(scrollerRef.value.clientHeight))
-    resizeObserver = new ResizeObserver(([entry]) => {
-      if (!entry) return
-      const w = Math.max(240, Math.floor(entry.contentRect.width))
-      const h = Math.max(260, Math.floor(entry.contentRect.height))
-      if (Math.abs(w - containerWidth.value) >= 8 || Math.abs(h - containerHeight.value) >= 16) {
-        containerWidth.value = w
-        containerHeight.value = h
-      }
-      schedulePageUpdate()
-    })
+    resizeObserver = new ResizeObserver(schedulePageUpdate)
     resizeObserver.observe(scrollerRef.value)
   }
 })
@@ -493,29 +448,6 @@ defineExpose({ highlightBoxes, scrollToPage })
         </button>
       </div>
 
-      <div class="ui-segmented paper-ipdf-fit" role="group" :aria-label="bi('页面适应', 'Page fit')">
-        <button
-          type="button"
-          :aria-pressed="fitMode === 'FitH'"
-          :title="bi('适合宽度', 'Fit width')"
-          @click="setFitWidth"
-        >
-          {{ bi('适宽', 'Width') }}
-        </button>
-        <button
-          type="button"
-          :aria-pressed="fitMode === 'Fit'"
-          :title="bi('适合整页', 'Fit page')"
-          @click="setFitPage"
-        >
-          {{ bi('整页', 'Page') }}
-        </button>
-      </div>
-
-      <span v-if="hasSynctex" class="paper-ipdf-sync-hint" :title="bi('双击 PDF 段落或 Ctrl/Cmd+单击反向跳回源码', 'Double-click or Ctrl/Cmd+click PDF to jump back to LaTeX source')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></svg>
-        <span class="paper-ipdf-sync-label">{{ bi('双击跳回源码', 'Double-click to source') }}</span>
-      </span>
     </div>
 
     <div
@@ -540,8 +472,8 @@ defineExpose({ highlightBoxes, scrollToPage })
           class="paper-ipdf-page-card"
           :class="{ 'is-synctex-ready': hasSynctex }"
           :style="{
-            width: `${Math.floor(m.widthPt * effectiveScale(m))}px`,
-            height: `${Math.floor(m.heightPt * effectiveScale(m))}px`,
+            width: `${Math.floor(m.widthPt * customScale)}px`,
+            height: `${Math.floor(m.heightPt * customScale)}px`,
           }"
           @click="onPageClick(m.pageNumber, $event)"
           @dblclick="onPageDblClick(m.pageNumber, $event)"
@@ -636,8 +568,7 @@ defineExpose({ highlightBoxes, scrollToPage })
 .paper-ipdf-btn:disabled {
   cursor: not-allowed;
 }
-.paper-ipdf-btn svg,
-.paper-ipdf-sync-hint svg {
+.paper-ipdf-btn svg {
   width: 16px;
   height: 16px;
   fill: none;
@@ -682,38 +613,12 @@ input.paper-ipdf-page-input {
   color: var(--ink);
 }
 
-.paper-ipdf-fit {
-  flex: none;
-  gap: 2px;
-  padding: 2px;
-}
-.paper-ipdf-fit > button {
-  min-height: 26px;
-  padding: 0 6px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.paper-ipdf-btn:focus-visible,
-.paper-ipdf-fit > button:focus-visible {
+.paper-ipdf-btn:focus-visible {
   outline-offset: -2px;
 }
 
 input.paper-ipdf-page-input:focus {
   border-color: var(--accent);
-}
-
-.paper-ipdf-sync-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: 11px;
-  color: var(--muted);
-}
-
-@container paper-ipdf (max-width: 470px) {
-  .paper-ipdf-sync-label {
-    display: none;
-  }
 }
 
 @container paper-ipdf (max-width: 340px) {
@@ -746,7 +651,7 @@ input.paper-ipdf-page-input:focus {
 .paper-ipdf-pages {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: safe center;
   gap: 14px;
 }
 
