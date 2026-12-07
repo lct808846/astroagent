@@ -844,7 +844,7 @@ def login(body: LoginInput, request: Request, response: Response):
                                 mfa_used=mfa,
                                 when_beijing=when_beijing,
                             ),
-                            subject="Siderfolio 异常登录提醒",
+                            subject="Firmament 异常登录提醒",
                         )
                 if PASSWORDS.check_needs_rehash(user["password_hash"]):
                     db.execute(

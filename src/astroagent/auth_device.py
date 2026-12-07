@@ -460,7 +460,7 @@ def build_anomalous_login_email(
     ip_display = current.ip or "未上报"
     mfa_display = "已通过双因素验证" if mfa_used else "未启用双因素验证"
     lines = [
-        f"检测到您的 Siderfolio 账号发生了{reason_text}，以下为本次登录详情：",
+        f"检测到您的 Firmament 账号发生了{reason_text}，以下为本次登录详情：",
         "",
         f"• 异常原因：{reason_text}",
         f"• 登录时间：{when_beijing}（北京时间）",
@@ -473,7 +473,7 @@ def build_anomalous_login_email(
         "",
         "为保障多设备正常使用，本次登录不会强制退出您当前或其他设备的登录状态。",
         (
-            "如果这是您本人操作，无需处理；如非本人操作，请立即登录 Siderfolio "
+            "如果这是您本人操作，无需处理；如非本人操作，请立即登录 Firmament "
             "前往「设置 → 账户安全与登录 → 已登录设备」强制退出该设备，并尽快修改登录密码。"
         ),
     ]

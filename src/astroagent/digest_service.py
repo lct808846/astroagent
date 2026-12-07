@@ -121,9 +121,9 @@ def _build_digest_mail_payload(
 ) -> tuple[str, dict[str, Any]]:
     total_new = sum(len(d.entries) for d in runs)
     if len(runs) == 1:
-        subject = f"Siderfolio 前沿简报：{runs[0].run.subscription_name}（新增 {total_new} 篇）"
+        subject = f"Firmament 前沿简报：{runs[0].run.subscription_name}（新增 {total_new} 篇）"
     else:
-        subject = f"Siderfolio 前沿科研简报（{len(runs)} 项订阅共新增 {total_new} 篇）"
+        subject = f"Firmament 前沿科研简报（{len(runs)} 项订阅共新增 {total_new} 篇）"
 
     plain_lines = [f"本期共发现 {total_new} 篇新命中论文：", ""]
     sections: list[dict[str, Any]] = []

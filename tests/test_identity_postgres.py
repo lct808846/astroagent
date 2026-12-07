@@ -601,12 +601,21 @@ def test_encrypted_outbox_submission_and_expired_mail(identity_client, monkeypat
         yield Connection()
 
     monkeypatch.setattr("astroagent.auth_mail.smtplib.SMTP_SSL", smtp)
+    monkeypatch.setattr(worker.settings, "smtp_from", "Siderfolio <fixture@example.org>")
     worker.deliver(row)
     assert len(sent) == 1
+    assert sent[0]["From"].addresses[0].display_name == "Firmament"
+    assert sent[0]["From"].addresses[0].addr_spec == "fixture@example.org"
+    assert sent[0]["Subject"] == "Firmament 邮箱验证"
     plain_part = sent[0].get_body(preferencelist=("plain",))
     html_part = sent[0].get_body(preferencelist=("html",))
     assert plain_part is not None and token in plain_part.get_content()
     assert html_part is not None and token in html_part.get_content()
+    assert plain_part.get_content().startswith("Firmament\n\n")
+    assert 'alt="Firmament"' in html_part.get_content()
+    assert "#f6f8fa" in html_part.get_content()
+    assert "#0f171e" in html_part.get_content()
+    assert "#52c397" in html_part.get_content()
     assert "cid:siderfolio-logo@siderfolio" in html_part.get_content()
     assert any(
         part.get_content_type() == "image/png"
@@ -1123,7 +1132,7 @@ def test_multidevice_details_anomaly_email_non_revoking_and_revoke_others(identi
             ).fetchone()
             assert mail_row is not None
             payload = json.loads(client.store.crypto.decrypt(mail_row["payload"].encode()))
-            assert payload["subject"] == "Siderfolio 异常登录提醒"
+            assert payload["subject"] == "Firmament 异常登录提醒"
             assert "iPhone" in payload["message"]
             assert "不会强制退出" in payload["message"]
 

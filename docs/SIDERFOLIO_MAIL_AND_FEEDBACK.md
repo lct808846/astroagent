@@ -35,13 +35,13 @@ SMTP_PORT=2465
 SMTP_MODE=tls
 SMTP_USER=resend
 SMTP_PASSWORD=''
-SMTP_FROM=noreply@siderfolio.com
+SMTP_FROM='Firmament <noreply@siderfolio.com>'
 MAIL_HOUR_LIMIT=100
 MAIL_DAY_LIMIT=90
 MAIL_MONTH_LIMIT=2700
 ```
 
-注册、找回和安全通知沿用服务端 `SMTP_FROM`。反馈队列仅在正式域名发件配置就绪时发送，通知正文只包含编号和站内登录链接。开发预览可在邮件未配置时提交和查看反馈。
+系统邮件的发件地址沿用服务端 `SMTP_FROM`，显示名统一为 Firmament。HTML 邮件配色沿用首页的冷白、深空石板与翠绿。反馈队列仅在正式域名发件配置就绪时发送，通知正文只包含编号和站内登录链接。开发预览可在邮件未配置时提交和查看反馈。
 
 验证邮件每次签发至少间隔 60 秒。注册、重发与找回共用每小时阈值，另按邮箱每日 8 次、来源 IP 每日 20 次限制邮件请求。每个来源 IP 每日最多新建 5 个账号，同时遵循现有注册容量。全站发送按 UTC 小时、日、月限额，SMTP 尝试计入限额，达到 80% 时在管理后台和服务日志提示。达到限额后队列等待重置，过期令牌须重新申请。服务商的实际用量以其控制台为准。
 

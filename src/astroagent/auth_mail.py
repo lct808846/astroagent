@@ -18,13 +18,13 @@ LOGO_PATH = Path(__file__).parent / "auth_data" / "siderfolio-logo.png"
 LOGO_CID = "siderfolio-logo@siderfolio"
 
 NOTICE_SUBJECTS = {
-    "security": "Siderfolio 安全通知",
-    "feedback_received": "Siderfolio 收到新反馈",
-    "feedback_reply": "Siderfolio 反馈已回复",
-    "registration_submitted": "Siderfolio 注册申请已提交",
-    "registration_approved": "Siderfolio 注册申请已通过",
-    "registration_rejected": "Siderfolio 注册申请未通过",
-    "literature_digest": "Siderfolio 前沿科研简报",
+    "security": "Firmament 安全通知",
+    "feedback_received": "Firmament 收到新反馈",
+    "feedback_reply": "Firmament 反馈已回复",
+    "registration_submitted": "Firmament 注册申请已提交",
+    "registration_approved": "Firmament 注册申请已通过",
+    "registration_rejected": "Firmament 注册申请未通过",
+    "literature_digest": "Firmament 前沿科研简报",
 }
 
 
@@ -39,7 +39,7 @@ def _load_brand_logo() -> bytes | None:
 def _format_sender(raw_from: str) -> str:
     display, addr = parseaddr(raw_from)
     if addr and not display:
-        return formataddr(("Siderfolio", addr))
+        return formataddr(("Firmament", addr))
     return raw_from
 
 
@@ -65,11 +65,11 @@ def _render_digest_html(payload: dict, origin: str = "") -> str:
         sec_title = html.escape(str(sec.get("title") or "前沿追踪"))
         sec_meta = html.escape(str(sec.get("meta") or ""))
         blocks.append(
-            f'<div style="margin:0 0 18px;padding:14px 16px;border:1px solid #d8e3dc;'
-            f'border-radius:12px;background:#f9fbfa;">'
+            f'<div style="margin:0 0 18px;padding:14px 16px;border:1px solid #dfe7e5;'
+            f'border-radius:12px;background:#f8fafc;">'
             f'<div style="font-size:15px;font-weight:600;color:#10201c;">{sec_title}</div>'
             + (
-                f'<div style="margin-top:4px;font-size:12px;color:#5f736b;">{sec_meta}</div>'
+                f'<div style="margin-top:4px;font-size:12px;color:#526560;">{sec_meta}</div>'
                 if sec_meta
                 else ""
             )
@@ -83,10 +83,10 @@ def _render_digest_html(payload: dict, origin: str = "") -> str:
             esc_sum = html.escape(ai_summary).replace("\n", "<br />")
             blocks.append(
                 f'<div style="margin:10px 0;padding:10px 12px;border-radius:8px;'
-                f'background:#eef6f2;border-left:3px solid #266450;">'
+                f'background:#e6f2ed;border-left:3px solid #266450;">'
                 f'<div style="font-size:11px;font-weight:600;color:#266450;margin-bottom:4px;">'
                 f"{label}</div>"
-                f'<div style="font-size:13px;line-height:1.65;color:#1f3530;">{esc_sum}</div>'
+                f'<div style="font-size:13px;line-height:1.65;color:#0f1b18;">{esc_sum}</div>'
                 f"</div>"
             )
         items = sec.get("items") if isinstance(sec.get("items"), list) else []
@@ -100,26 +100,26 @@ def _render_digest_html(payload: dict, origin: str = "") -> str:
             link = _safe_digest_link(str(item.get("url") or ""), origin)
             title_html = (
                 f'<a href="{html.escape(link, quote=True)}" target="_blank" '
-                f'rel="noopener noreferrer" style="color:#1b4d3e;text-decoration:none;'
+                f'rel="noopener noreferrer" style="color:#266450;text-decoration:none;'
                 f'font-weight:600;">{title}</a>'
                 if link
                 else f'<span style="font-weight:600;color:#10201c;">{title}</span>'
             )
             blocks.append(
-                f'<div style="margin:10px 0 0;padding-top:10px;border-top:1px solid #e4ece7;">'
+                f'<div style="margin:10px 0 0;padding-top:10px;border-top:1px solid #e5ebe9;">'
                 f'<div style="font-size:13.5px;line-height:1.5;">{title_html}</div>'
                 + (
-                    f'<div style="margin-top:3px;font-size:12px;color:#4b5c58;">{authors}</div>'
+                    f'<div style="margin-top:3px;font-size:12px;color:#435550;">{authors}</div>'
                     if authors
                     else ""
                 )
                 + (
-                    f'<div style="margin-top:2px;font-size:11.5px;color:#6b7c77;">{meta}</div>'
+                    f'<div style="margin-top:2px;font-size:11.5px;color:#526560;">{meta}</div>'
                     if meta
                     else ""
                 )
                 + (
-                    f'<div style="margin-top:5px;font-size:12.5px;line-height:1.6;color:#2c3f3a;">'
+                    f'<div style="margin-top:5px;font-size:12.5px;line-height:1.6;color:#435550;">'
                     f"{abstract}</div>"
                     if abstract
                     else ""
@@ -136,7 +136,7 @@ def _render_digest_html(payload: dict, origin: str = "") -> str:
             f'<a href="{esc_app}" target="_blank" rel="noopener noreferrer" '
             f'style="display:inline-block;padding:10px 20px;font-size:13.5px;font-weight:600;'
             f'color:#ffffff;text-decoration:none;border-radius:10px;">'
-            "在 Siderfolio 文献工作台查看与收藏</a>"
+            "在 Firmament 文献工作台查看与收藏</a>"
             f"</td></tr></table>"
         )
     return "".join(blocks)
@@ -148,7 +148,7 @@ def _render_html_body(
     esc_subject = html.escape(subject)
     logo_cell = (
         f'<td style="width:44px;padding-right:12px;vertical-align:middle;">'
-        f'<img src="cid:{LOGO_CID}" alt="Siderfolio" width="40" height="40" '
+        f'<img src="cid:{LOGO_CID}" alt="Firmament" width="40" height="40" '
         f'style="display:block;width:40px;height:40px;border-radius:10px;border:0;" />'
         f"</td>"
         if has_logo
@@ -158,65 +158,68 @@ def _render_html_body(
         content_html = _render_digest_html(payload, origin=origin)
     elif purpose in NOTICE_SUBJECTS:
         paragraphs = [
-            f'<p style="margin:0 0 12px;font-size:14px;line-height:1.7;color:#1f3530;">'
+            f'<p style="margin:0 0 12px;font-size:14px;line-height:1.7;color:#0f1b18;">'
             f"{html.escape(block).replace(chr(10), '<br />')}</p>"
             for block in str(payload.get("message") or "").split("\n\n")
             if block.strip()
         ]
         content_html = "".join(paragraphs) or (
-            '<p style="margin:0;font-size:14px;line-height:1.7;color:#1f3530;">'
-            "您有一条新的 Siderfolio 通知。</p>"
+            '<p style="margin:0;font-size:14px;line-height:1.7;color:#0f1b18;">'
+            "您有一条新的 Firmament 通知。</p>"
         )
     else:
         action_label = "确认并激活邮箱" if purpose == "activate" else "前往重置密码"
         esc_url = html.escape(str(payload["url"]), quote=True)
         minutes = html.escape(str(payload["minutes"]))
         content_html = (
-            f'<p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:#1f3530;">'
+            f'<p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:#0f1b18;">'
             f"请点击下方按钮并在页面中主动确认。链接有效期 <strong>{minutes} 分钟</strong>。</p>"
             f'<table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 20px;">'
-            f'<tr><td style="border-radius:10px;background:#2f6853;">'
+            f'<tr><td style="border-radius:10px;background:#10201c;">'
             f'<a href="{esc_url}" target="_blank" rel="noopener noreferrer" '
             f'style="display:inline-block;padding:11px 22px;font-size:14px;font-weight:600;'
             f'color:#ffffff;text-decoration:none;border-radius:10px;">{action_label}</a>'
             f"</td></tr></table>"
-            f'<p style="margin:0 0 8px;font-size:12px;color:#5f736b;">'
+            f'<p style="margin:0 0 8px;font-size:12px;color:#526560;">'
             f"如果按钮无法打开，请复制以下链接到浏览器访问：</p>"
             f'<p style="margin:0 0 16px;padding:10px 12px;border-radius:8px;'
-            f"background:#f4f8f6;border:1px solid #d8e3dc;font-size:12px;line-height:1.6;"
-            f'color:#28503e;word-break:break-all;">'
-            f'<a href="{esc_url}" style="color:#28503e;text-decoration:none;">{esc_url}</a></p>'
-            f'<p style="margin:0;font-size:12px;line-height:1.6;color:#5f736b;">'
+            f"background:#f4f6f9;border:1px solid #dfe7e5;font-size:12px;line-height:1.6;"
+            f'color:#266450;word-break:break-all;">'
+            f'<a href="{esc_url}" style="color:#266450;text-decoration:none;">{esc_url}</a></p>'
+            f'<p style="margin:0;font-size:12px;line-height:1.6;color:#526560;">'
             f"如果不是您发起的操作，请直接忽略本邮件。</p>"
         )
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" />'
         f"<title>{esc_subject}</title></head>"
-        '<body style="margin:0;padding:24px 12px;background:#f2f6f4;'
+        '<body style="margin:0;padding:24px 12px;background:#f6f8fa;'
         "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC',"
         "'Microsoft YaHei',sans-serif;\">"
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0">'
         '<tr><td align="center">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" '
-        'style="max-width:560px;background:#ffffff;border:1px solid #d8e3dc;'
+        'style="max-width:560px;background:#ffffff;border:1px solid #dfe7e5;'
         'border-radius:16px;overflow:hidden;">'
-        '<tr><td style="padding:20px 24px;background:#132a36;">'
+        # Solid deep-space color remains as the fallback for email clients without gradients.
+        '<tr><td style="padding:20px 24px;background-color:#0f171e;'
+        "background-image:linear-gradient(110deg,#0f171e,#142d29 68%,#261c33);"
+        'border-bottom:2px solid #52c397;">'
         '<table role="presentation" cellspacing="0" cellpadding="0"><tr>'
         f"{logo_cell}"
         '<td style="vertical-align:middle;">'
-        '<div style="font-size:17px;font-weight:700;color:#f6fffb;letter-spacing:-0.01em;">'
-        "Siderfolio</div>"
-        '<div style="margin-top:2px;font-size:12px;color:#a8e8c8;">'
+        '<div style="font-size:17px;font-weight:700;color:#eef5f3;letter-spacing:-0.01em;">'
+        "Firmament</div>"
+        '<div style="margin-top:2px;font-size:12px;color:#99dfc5;">'
         "天文观测与文献工作台</div>"
         "</td></tr></table></td></tr>"
         '<tr><td style="padding:24px;">'
-        f'<h1 style="margin:0 0 14px;font-size:18px;font-weight:600;color:#1f3530;">'
+        f'<h1 style="margin:0 0 14px;font-size:18px;font-weight:600;color:#0f1b18;">'
         f"{esc_subject}</h1>"
         f"{content_html}"
         "</td></tr>"
-        '<tr><td style="padding:14px 24px;background:#f7faf8;border-top:1px solid #e4ece7;'
-        'font-size:12px;color:#5f736b;">'
-        "此邮件由 Siderfolio 系统自动发送，请勿直接回复。"
+        '<tr><td style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e5ebe9;'
+        'font-size:12px;color:#526560;">'
+        "此邮件由 Firmament 系统自动发送，请勿直接回复。"
         "</td></tr></table></td></tr></table></body></html>"
     )
 
@@ -311,11 +314,11 @@ class MailWorker:
         subject = (
             payload.get("subject")
             or NOTICE_SUBJECTS.get(purpose)
-            or ("Siderfolio 邮箱验证" if purpose == "activate" else "Siderfolio 重置密码")
+            or ("Firmament 邮箱验证" if purpose == "activate" else "Firmament 重置密码")
         )
         message["Subject"] = subject
         message.set_content(
-            "Siderfolio\n\n"
+            "Firmament\n\n"
             + (
                 payload["message"]
                 if purpose in NOTICE_SUBJECTS

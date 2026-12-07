@@ -724,7 +724,7 @@ def review_application(
                 note_block = f"\n\n管理员备注：{clean_note}" if clean_note else ""
                 notice_msg = (
                     f"您好，{uname}：\n\n"
-                    "您的 Siderfolio 注册申请已通过管理员审核，账号现已正式启用并开放业务访问。\n\n"
+                    "您的 Firmament 注册申请已通过管理员审核，账号现已正式启用并开放业务访问。\n\n"
                     f"请前往 {login_url} 登录开始使用天文工作台。{note_block}"
                 )
                 purpose = "registration_approved"
@@ -732,7 +732,7 @@ def review_application(
                 status_url = f"{service.settings.origin}/application-status"
                 notice_msg = (
                     f"您好，{uname}：\n\n"
-                    "很抱歉，您的 Siderfolio 注册申请未通过管理员审核，"
+                    "很抱歉，您的 Firmament 注册申请未通过管理员审核，"
                     "当前账号不会开放业务访问。\n\n"
                     f"审核备注：{clean_note}\n\n"
                     f"如需核对申请记录，可前往 {status_url} 查看详情或联系管理员。"
