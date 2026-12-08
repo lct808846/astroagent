@@ -1,5 +1,6 @@
 """V0.7 固定流程：合成数据端到端、幂等与项目归档恢复。"""
 
+import base64
 import hashlib
 import json
 import sqlite3
@@ -120,7 +121,10 @@ def test_flow_archive_and_idempotency(client, monkeypatch, template, parameters,
     assert bundle.status_code == 200, bundle.text
     with ZipFile(BytesIO(bundle.content)) as archive:
         payload = json.loads(archive.read("workflows.json"))
-    assert {o["sha256"] for o in payload["outputs"]} == {o["sha256"] for o in run["outputs"]}
+    assert {
+        hashlib.sha256(base64.b64decode(o["content"], validate=True)).hexdigest()
+        for o in payload["outputs"]
+    } == {o["sha256"] for o in run["outputs"]}
     assert [c[0] for c in client.calls] == [family]
 
 
