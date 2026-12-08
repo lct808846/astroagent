@@ -6457,7 +6457,8 @@ textarea {
   z-index: 1;
 }
 
-:is(.ui-segmented, .workspace-mode-switch, .panel-switcher, .results-panel .result-tabs, .workspace-global-nav)[data-pill-ready="true"]::before {
+:is(.ui-segmented, .workspace-mode-switch, .panel-switcher, .results-panel .result-tabs)[data-pill-ready="true"]::before,
+.workspace-global-nav[data-pill-ready="true"]::before {
   content: '';
   box-sizing: border-box;
   position: absolute;

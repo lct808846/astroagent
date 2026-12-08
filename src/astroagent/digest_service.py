@@ -33,7 +33,6 @@ from astroagent.literature_schemas import (
     verified_doi_urls,
 )
 from astroagent.schemas import LiteratureQuery, Source
-from astroagent.usage import reserve_request
 
 LOGGER = logging.getLogger(__name__)
 MAX_MANUAL_RUNS_PER_HOUR = 2
@@ -50,10 +49,9 @@ def _generate_ai_digest_guide(
     if not entries:
         return None, None, {}
     try:
-        settings = Settings()
+        settings = Settings().for_model()
         if not settings.deepseek_api_key.get_secret_value().strip():
             return None, None, {}
-        reserve_request("model_requests")
     except Exception:
         return None, None, {}
 
@@ -86,10 +84,12 @@ def _generate_ai_digest_guide(
     try:
         from langchain_core.messages import HumanMessage, SystemMessage
 
-        from astroagent.model_client import create_chat_model
+        from astroagent.model_client import chat_model, invoke_model
 
-        llm = create_chat_model(settings, streaming=False)
-        resp = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)])
+        llm = chat_model(settings, json_mode=True)
+        resp = invoke_model(
+            llm, [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)]
+        )
         raw_text = resp.content if isinstance(resp.content, str) else str(resp.content or "")
         text = raw_text.strip()
         if text.startswith("```"):
