@@ -1,14 +1,12 @@
-"""V0.6 行为验收：迁移、不可变副本、重跑并发、离线归档和坏包回滚。"""
+"""V0.6 行为验收：迁移、不可变副本、重跑并发、离线归档和归档导出。"""
 
-import hashlib
 import json
 import sqlite3
-import stat
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from uuid import uuid4
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,10 +14,9 @@ from fastapi.testclient import TestClient
 from astroagent.api import conversations, projects
 from astroagent.config import LocalSettings
 from astroagent.conversation_schemas import Turn
-from astroagent.conversations import ConversationRepository, encode
+from astroagent.conversations import ConversationRepository
 from astroagent.errors import ServiceError
 from astroagent.main import app
-from astroagent.project_archives import decode_archive
 from astroagent.project_service import compare_snapshots
 from astroagent.schemas import ChatResponse
 from scripts.export_samples import synthetic_request
@@ -120,38 +117,6 @@ def archive(client, p):
     return response.content
 
 
-def restore(client, raw):
-    return client.post(
-        "/api/v1/projects/import", content=raw, headers={"Content-Type": "application/zip"}
-    )
-
-
-def repack(raw, mutate=None, extra=None, duplicate=False):
-    with ZipFile(BytesIO(raw)) as z:
-        values = {n: z.read(n) for n in z.namelist()}
-    if mutate:
-        mutate(values)
-        manifest = json.loads(values["manifest.json"])
-        for name in ("project.json", "conversations.json", "snapshots.json"):
-            manifest["files"][name] = {
-                "bytes": len(values[name]),
-                "sha256": hashlib.sha256(values[name]).hexdigest(),
-            }
-        values["manifest.json"] = encode(manifest).encode()
-    out = BytesIO()
-    with ZipFile(out, "w") as z:
-        for name, value in values.items():
-            if isinstance(extra, ZipInfo) and extra.filename == name:
-                z.writestr(extra, value)
-                continue
-            z.writestr(name, value)
-        if extra and not isinstance(extra, ZipInfo):
-            z.writestr(extra, b"invalid")
-        if duplicate:
-            z.writestr("manifest.json", values["manifest.json"])
-    return out.getvalue()
-
-
 def test_full_snapshot_survives_conversation_delete_and_project_delete_retains_other_history(
     client,
 ):
@@ -163,8 +128,7 @@ def test_full_snapshot_survives_conversation_delete_and_project_delete_retains_o
     stored = client.get(f"/api/v1/projects/{p['id']}/snapshots/{s['id']}").json()
     assert stored["response"] == s["response"] and stored["sha256"] == s["sha256"]
     assert stored["conversation_id"] is None and stored["origin"]["conversation_id"] == c["id"]
-    restored = restore(client, archive(client, p))
-    assert restored.status_code == 201, restored.text
+    assert archive(client, p).startswith(b"PK")
     another = client.post("/api/v1/conversations", json={"title": "保留"}).json()
     assert (
         client.request(
@@ -238,15 +202,6 @@ def test_direct_rerun_parameters_idempotency_and_old_snapshot_immutable(
         client.post(f"/api/v1/projects/{p['id']}/snapshots/{s['id']}/reruns", json=body).status_code
         == 409
     )
-    imported = restore(client, archive(client, p))
-    assert imported.status_code == 201, imported.text
-    assert len(detail(client, imported.json()["project"])["reruns"]) == 1
-    imported_body = imported.json()
-    imported_new = client.get(
-        f"/api/v1/projects/{imported_body['project']['id']}/snapshots/{imported_body['id_map']['snapshots'][new['id']]}"
-    ).json()
-    assert imported_new["rerun_of"] == imported_body["id_map"]["snapshots"][s["id"]]
-    assert imported_new["rerun_origin_id"] == s["id"]
     removed = client.request(
         "DELETE",
         f"/api/v1/projects/{p['id']}/snapshots/{s['id']}",
@@ -256,7 +211,7 @@ def test_direct_rerun_parameters_idempotency_and_old_snapshot_immutable(
     retained = client.get(f"/api/v1/projects/{p['id']}/snapshots/{new['id']}").json()
     assert retained["rerun_of"] is None and retained["rerun_origin_id"] == s["id"]
     assert retained["response"] == new["response"] and retained["sha256"] == new["sha256"]
-    assert restore(client, archive(client, p)).status_code == 201
+    assert archive(client, p).startswith(b"PK")
 
 
 def test_failed_direct_rerun_is_deliverable_and_exportable(client, monkeypatch):
@@ -271,7 +226,7 @@ def test_failed_direct_rerun_is_deliverable_and_exportable(client, monkeypatch):
     r = response.json()
     new = client.get(f"/api/v1/projects/{p['id']}/snapshots/{r['snapshot_id']}").json()
     assert new["response"]["status"] == "error" and new["response"]["results"][0]["error"]
-    assert restore(client, archive(client, p)).status_code == 201
+    assert archive(client, p).startswith(b"PK")
 
 
 def test_confirmation_invalid_index_and_no_automatic_retry(client):
@@ -348,8 +303,8 @@ def test_running_rerun_replay_busy_guards_and_global_slots(client, monkeypatch):
     assert result["state"] == "failed" and result["snapshot_id"] is None
 
 
-def test_archive_roundtrip_new_ids_full_response_no_external_calls_and_repeat_import(client):
-    p, c, t, s = prepared(client)
+def test_archive_export_keeps_full_snapshot_without_external_calls(client):
+    p, _, _, s = prepared(client)
     raw = archive(client, p)
     with ZipFile(BytesIO(raw)) as z:
         assert set(z.namelist()) == {
@@ -358,135 +313,12 @@ def test_archive_roundtrip_new_ids_full_response_no_external_calls_and_repeat_im
             "snapshots.json",
             "conversations.json",
         }
-    first, second = restore(client, raw), restore(client, raw)
-    assert first.status_code == second.status_code == 201, first.text
-    a, b = first.json(), second.json()
-    assert a["project"]["id"] != b["project"]["id"] != p["id"]
-    assert a["project"]["import_map"] == a["id_map"]
-    assert a["project"]["provenance"] == "imported_unverified"
-    new_c, new_t, new_s = (
-        a["id_map"][family][old]
-        for family, old in (
-            ("conversations", c["id"]),
-            ("turns", t["turn_id"]),
-            ("snapshots", s["id"]),
-        )
-    )
-    assert (
-        client.get(f"/api/v1/conversations/{new_c}/turns/{new_t}").json()["response"]
-        == t["response"]
-    )
-    saved = client.get(f"/api/v1/projects/{a['project']['id']}/snapshots/{new_s}").json()
-    assert (
-        saved["response"] == s["response"] and saved["sha256"] == s["sha256"] and not client.calls
-    )
-    preview = client.post(
-        f"/api/v1/projects/{a['project']['id']}/snapshots/{new_s}/artifacts",
-        json={"plots": [{"kind": "proper_motion", "gaia_result_index": 0}]},
-    )
-    assert preview.status_code == 201, preview.text
-    assert client.get(preview.json()["download_url"]).status_code == 200
-    assert restore(client, archive(client, a["project"])).status_code == 201
-
-
-@pytest.mark.parametrize(
-    "kind",
-    [
-        "extra",
-        "duplicate",
-        "traversal",
-        "symlink",
-        "corrupt",
-        "unknown_version",
-        "unknown_field",
-        "unknown_response_field",
-        "broken_reference",
-        "changed_response",
-        "nonfinite",
-        "duplicate_json",
-        "invalid_utf8",
-    ],
-)
-def test_bad_archives_reject_atomically(client, kind):
-    p, _, _, _ = prepared(client)
-    raw = archive(client, p)
-
-    def mutate(values):
-        if kind == "unknown_version":
-            m = json.loads(values["manifest.json"])
-            m["version"] = 99
-            values["manifest.json"] = encode(m).encode()
-        elif kind == "unknown_field":
-            v = json.loads(values["project.json"])
-            v["project"]["api_key"] = "not-a-credential"
-            values["project.json"] = encode(v).encode()
-        elif kind in ("unknown_response_field", "broken_reference", "changed_response"):
-            v = json.loads(values["snapshots.json"])
-            if kind == "unknown_response_field":
-                v[0]["response"]["unknown"] = True
-            elif kind == "broken_reference":
-                v[0]["turn_id"] = str(uuid4())
-            else:
-                v[0]["response"]["gaia_results"][0]["data"][0]["source_id"] = "1"
-            values["snapshots.json"] = encode(v).encode()
-        elif kind == "nonfinite":
-            values["snapshots.json"] = b"[NaN]"
-        elif kind == "duplicate_json":
-            values["project.json"] = b'{"project":{},"project":{},"reruns":[]}'
-        elif kind == "invalid_utf8":
-            values["snapshots.json"] = b"\xff"
-
-    if kind == "extra":
-        raw = repack(raw, extra=".env")
-    elif kind == "duplicate":
-        with pytest.warns(UserWarning):
-            raw = repack(raw, duplicate=True)
-    elif kind == "traversal":
-        raw = repack(raw, extra="../outside")
-    elif kind == "symlink":
-        info = ZipInfo("snapshots.json")
-        info.create_system = 3
-        info.external_attr = (stat.S_IFLNK | 0o777) << 16
-        raw = repack(raw, extra=info)
-    elif kind == "corrupt":
-        raw = raw[:25]
-    else:
-        raw = repack(raw, mutate)
-    before = client.get("/api/v1/projects").json()
-    result = restore(client, raw)
-    assert result.status_code == 422, result.text
-    assert client.get("/api/v1/projects").json() == before
+        assert s["id"].encode() in z.read("snapshots.json")
     assert not client.calls
 
 
-def test_import_budget_and_write_failure_roll_back_all_rows(client, monkeypatch):
+def test_project_local_request_boundaries(client):
     p, _, _, _ = prepared(client)
-    raw = archive(client, p)
-    repo = app.state.conversation_service.repository
-    with repo.connection() as db:
-        used = repo._used(db)
-    monkeypatch.setattr(repo.settings, "storage_bytes", used + 1)
-    before = client.get("/api/v1/conversations").json()
-    assert restore(client, raw).status_code == 409
-    assert client.get("/api/v1/conversations").json() == before
-    monkeypatch.setattr(repo.settings, "storage_bytes", 256 * 1024**2)
-    monkeypatch.setattr(
-        app.state.conversation_service.projects.repository,
-        "_insert_snapshot",
-        lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError("synthetic")),
-    )
-    assert restore(client, raw).status_code == 503
-    assert client.get("/api/v1/conversations").json() == before
-
-
-def test_archive_actual_size_limits_and_local_request_boundaries(client, monkeypatch):
-    p, _, _, _ = prepared(client)
-    raw = archive(client, p)
-    import astroagent.project_archives as module
-
-    monkeypatch.setattr(module, "MAX_MEMBER", 1000)
-    with pytest.raises(ServiceError):
-        decode_archive(raw)
     assert (
         client.post(
             "/api/v1/projects",
@@ -523,14 +355,6 @@ def test_archive_actual_size_limits_and_local_request_boundaries(client, monkeyp
             },
         ).status_code
         == 200
-    )
-    assert (
-        client.post(
-            "/api/v1/projects/import",
-            content=(b"x" * 65536 for _ in range(513)),
-            headers={"Content-Type": "application/zip"},
-        ).status_code
-        == 413
     )
 
 
@@ -649,48 +473,6 @@ def test_interrupted_rerun_recovered_without_replaying(client):
     assert result == fetched and code == 200 and not client.calls
 
 
-def test_resaving_imported_history_never_promotes_provenance(client):
-    p, c, t, _ = prepared(client)
-    restored = restore(client, archive(client, p)).json()
-    imported = restored["project"]
-    cid, tid = (
-        restored["id_map"]["conversations"][c["id"]],
-        restored["id_map"]["turns"][t["turn_id"]],
-    )
-    # Removing the imported project must not erase the surviving turn's provenance.
-    assert (
-        client.request(
-            "DELETE",
-            f"/api/v1/projects/{imported['id']}",
-            json={"expected_revision": 0, "confirm": True},
-        ).status_code
-        == 204
-    )
-    target = project(client, "新项目")
-    conv = client.get(f"/api/v1/conversations/{cid}").json()
-    assigned = client.put(
-        f"/api/v1/projects/{target['id']}/conversations/{cid}",
-        json={
-            "expected_revision": 0,
-            "expected_conversation_revision": conv["revision"],
-            "expected_metadata_revision": conv["metadata_revision"],
-        },
-    )
-    assert assigned.status_code == 200
-    saved = client.post(
-        f"/api/v1/projects/{target['id']}/snapshots",
-        json={
-            "expected_revision": 1,
-            "conversation_id": cid,
-            "turn_id": tid,
-            "name": "重新命名的导入数据",
-        },
-    )
-    assert saved.status_code == 201, saved.text
-    assert saved.json()["provenance"] == "imported_unverified"
-    assert saved.json()["origin"]["archive_sha256"] == restored["archive_sha256"]
-
-
 def test_project_revision_follows_linked_conversation_changes(client):
     p, c, _, _ = prepared(client)
     before = detail(client, p)
@@ -710,28 +492,10 @@ def test_project_revision_follows_linked_conversation_changes(client):
     assert stale.status_code == 409
 
 
-def test_compressed_archive_expansion_is_bounded_by_actual_total_bytes(client, monkeypatch):
-    import astroagent.project_archives as module
-
-    monkeypatch.setattr(module, "MAX_TOTAL", 128 * 1024)
-    stream = BytesIO()
-    with ZipFile(stream, "w", compression=ZIP_DEFLATED) as z:
-        z.writestr("manifest.json", b"{}")
-        z.writestr("project.json", b" " * 2 * 1024**2)
-        z.writestr("snapshots.json", b"[]")
-        z.writestr("conversations.json", b"[]")
-    assert len(stream.getvalue()) < 4096
-    before = client.get("/api/v1/projects").json()
-    result = restore(client, stream.getvalue())
-    assert result.status_code == 413
-    assert client.get("/api/v1/projects").json() == before
-
-
 def test_archive_operation_busy_returns_without_writing_or_queueing(client):
     p = project(client)
     service = app.state.conversation_service.projects
     service.archive_export_slot.acquire()
-    service.archive_import_slot.acquire()
     try:
         assert (
             client.post(
@@ -739,36 +503,9 @@ def test_archive_operation_busy_returns_without_writing_or_queueing(client):
             ).status_code
             == 503
         )
-        assert restore(client, b"not-read-while-busy").status_code == 503
         assert len(client.get("/api/v1/projects").json()) == 1
     finally:
         service.archive_export_slot.release()
-        service.archive_import_slot.release()
-
-
-def test_boolean_version_and_broken_history_reference_rejected(client):
-    p, _, _, _ = prepared(client)
-    raw = archive(client, p)
-
-    def boolean_version(values):
-        m = json.loads(values["manifest.json"])
-        m["version"] = True
-        values["manifest.json"] = encode(m).encode()
-
-    assert restore(client, repack(raw, boolean_version)).status_code == 422
-
-    def broken_history(values):
-        data = json.loads(values["conversations.json"])
-        data[0]["turns"][0]["context"]["included_turn_ids"] = [str(uuid4())]
-        values["conversations.json"] = encode(data).encode()
-
-    assert restore(client, repack(raw, broken_history)).status_code == 422
-    assert (
-        client.request(
-            "DELETE", f"/api/v1/projects/{p['id']}", json={"expected_revision": 2, "confirm": 1}
-        ).status_code
-        == 422
-    )
 
 
 def test_project_and_snapshot_quota_never_overwrite_previous_records(client):
@@ -797,3 +534,11 @@ def test_project_and_snapshot_quota_never_overwrite_previous_records(client):
         },
     )
     assert result.status_code == 409 and len(detail(client, p)["snapshots"]) == 100
+
+
+def test_project_zip_restore_is_not_exposed(client):
+    assert "/api/v1/projects/import" not in app.openapi()["paths"]
+    before = client.get("/api/v1/projects").json()
+    response = client.post("/api/v1/projects/import", json={})
+    assert response.status_code in (404, 405)
+    assert client.get("/api/v1/projects").json() == before

@@ -1,6 +1,6 @@
 import { sessionFetch } from '../session-http'
 import { ApiError, apiUrl, assertApiConfiguration, request } from './index'
-import type { Comparison, ImportResult, Project, ProjectDetail, Rerun, RerunRequest, Snapshot } from '../types'
+import type { Comparison, Project, ProjectDetail, Rerun, RerunRequest, Snapshot } from '../types'
 
 const prefix = '/api/v1/projects'
 export const projectsApi = {
@@ -32,11 +32,6 @@ async function binaryRequest(path: string, body: BodyInit, media: string): Promi
     throw new ApiError(code, message, response.status)
   }
   return response
-}
-export async function importProject(file: File): Promise<ImportResult> {
-  if (file.size > 32 * 1024 ** 2) throw new ApiError('project_archive_too_large', '项目备份包超过 32 MiB。')
-  const response = await binaryRequest(`${prefix}/import`, file, 'application/zip')
-  return response.json() as Promise<ImportResult>
 }
 export async function exportProject(project: Project, format_version: 1 | 2 | 3 | 4 | 5 | 6 = 6, knowledge_mode: 'full' | 'metadata' = 'metadata', confirmed_include_originals = false): Promise<void> {
   const response = await binaryRequest(`${prefix}/${project.id}/archive`, JSON.stringify({ expected_revision: project.revision, format_version, knowledge_mode, confirmed_include_originals }), 'application/json')

@@ -338,12 +338,12 @@ def test_scope_changed_original_never_sends(pg_client):
     assert client.get(root + "/rag/status").json()["active_index_id"] is None
 
 
-def test_format5_restores_fixed_citations_with_new_ids(pg_client):
+def test_format5_exports_fixed_citations_without_original_evidence_text(pg_client):
     client = pg_client
     root, _ = project_with_document(client)
     build(client, root)
     value = preview(client, root)
-    answer = client.post(
+    client.post(
         root + "/rag/answers",
         json={
             "client_request_id": str(uuid4()),
@@ -375,16 +375,4 @@ def test_format5_restores_fixed_citations_with_new_ids(pg_client):
             json.loads(archive.read("rag.json"))["answers"][0]["evidence"][0]["view"]["text"]
             is None
         )
-    copied = client.post(
-        "/api/v1/projects/import",
-        content=archived.content,
-        headers={"Content-Type": "application/zip"},
-    )
-    assert copied.status_code == 201
-    restored = client.get(f"/api/v1/projects/{copied.json()['project']['id']}/rag/answers").json()[
-        "items"
-    ][0]
-    assert restored["record"]["id"] != answer["record"]["id"]
-    assert restored["record"]["provenance"] == "imported_unverified"
-    assert restored["current_evidence"][0]["view"]["evidence"]["validity"] == "available"
     assert len(client.model_payloads) == 1

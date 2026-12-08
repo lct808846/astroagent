@@ -118,56 +118,9 @@ def test_flow_archive_and_idempotency(client, monkeypatch, template, parameters,
         base + "/archive", json={"expected_revision": current["revision"], "format_version": 2}
     )
     assert bundle.status_code == 200, bundle.text
-    damaged = BytesIO(bundle.content)
-    with ZipFile(damaged, "a") as archive:
-        archive.writestr("unexpected.json", b"{}")
-    before = len(client.get("/api/v1/projects").json())
-    refused = client.post(
-        "/api/v1/projects/import",
-        content=damaged.getvalue(),
-        headers={"Content-Type": "application/zip"},
-    )
-    assert refused.status_code == 422
-    assert len(client.get("/api/v1/projects").json()) == before
     with ZipFile(BytesIO(bundle.content)) as archive:
-        members = {name: archive.read(name) for name in archive.namelist()}
-    payload = json.loads(members["workflows.json"])
-    payload["outputs"][0]["content"] = "Y29ycnVwdA=="
-    members["workflows.json"] = json.dumps(payload, ensure_ascii=False).encode()
-    manifest = json.loads(members["manifest.json"])
-    manifest["files"]["workflows.json"] = {
-        "bytes": len(members["workflows.json"]),
-        "sha256": hashlib.sha256(members["workflows.json"]).hexdigest(),
-    }
-    members["manifest.json"] = json.dumps(manifest, ensure_ascii=False).encode()
-    damaged = BytesIO()
-    with ZipFile(damaged, "w") as archive:
-        for name, content in members.items():
-            archive.writestr(name, content)
-    refused = client.post(
-        "/api/v1/projects/import",
-        content=damaged.getvalue(),
-        headers={"Content-Type": "application/zip"},
-    )
-    assert refused.status_code == 422
-    assert len(client.get("/api/v1/projects").json()) == before
-    restored = client.post(
-        "/api/v1/projects/import",
-        content=bundle.content,
-        headers={"Content-Type": "application/zip"},
-    )
-    assert restored.status_code == 201, restored.text
-    restored_id = restored.json()["project"]["id"]
-    flows = client.get(f"/api/v1/projects/{restored_id}/workflows").json()
-    assert len(flows) == 1 and flows[0]["provenance"] == "imported_unverified"
-    imported_path = f"/api/v1/projects/{restored_id}/workflows/{flows[0]['id']}"
-    imported = client.get(imported_path).json()
-    assert imported["id"] != run["id"]
-    assert {o["sha256"] for o in imported["outputs"]} == {o["sha256"] for o in run["outputs"]}
-    for output in imported["outputs"]:
-        content = client.get(imported_path + "/outputs/" + output["id"])
-        assert content.status_code == 200
-        assert hashlib.sha256(content.content).hexdigest() == output["sha256"]
+        payload = json.loads(archive.read("workflows.json"))
+    assert {o["sha256"] for o in payload["outputs"]} == {o["sha256"] for o in run["outputs"]}
     assert [c[0] for c in client.calls] == [family]
 
 
@@ -542,26 +495,8 @@ def test_each_failed_step_can_resume_and_archive(
         base + "/archive", json={"expected_revision": current["revision"], "format_version": 2}
     )
     assert bundle.status_code == 200, bundle.text
-    restored = client.post(
-        "/api/v1/projects/import",
-        content=bundle.content,
-        headers={"Content-Type": "application/zip"},
-    )
-    assert restored.status_code == 201, restored.text
-    restored_project = restored.json()["project"]["id"]
-    restored_flows = client.get(f"/api/v1/projects/{restored_project}/workflows").json()
-    imported = restored_flows[0]
-    assert imported["provenance"] == "imported_unverified"
-    blocked = client.post(
-        f"/api/v1/projects/{restored_project}/workflows/{imported['id']}/execute",
-        json={
-            "expected_revision": imported["revision"],
-            "client_request_id": str(uuid4()),
-            "confirmed": True,
-        },
-    )
-    assert blocked.status_code == 409
-    assert blocked.json()["error"]["code"] == "workflow_imported_read_only"
+    with ZipFile(BytesIO(bundle.content)) as archive:
+        assert "workflows.json" in archive.namelist()
     assert client.calls == prior_calls
     result = client.post(
         path + "/execute",

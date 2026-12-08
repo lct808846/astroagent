@@ -3,17 +3,16 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Response
 
 from astroagent.api.conversations import Service
 from astroagent.conversation_schemas import ArtifactInfo, ArtifactRequest
 from astroagent.errors import ServiceError
-from astroagent.project_archives import export_archive, import_archive
+from astroagent.project_archives import export_archive
 from astroagent.project_results import project_chat_results
 from astroagent.project_schemas import (
     CompareRequest,
     Comparison,
-    ImportResult,
     Membership,
     Project,
     ProjectArchiveRequest,
@@ -76,29 +75,6 @@ def default_project(service: Projects):
 def ensure_default_project(service: Projects):
     with service.conversations.gate:
         return service.repository.ensure_default()
-
-
-@router.post(
-    "/import",
-    response_model=ImportResult,
-    status_code=201,
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
-        }
-    },
-)
-async def restore(request: Request, service: Projects):
-    if not service.archive_import_slot.acquire(blocking=False):
-        raise ServiceError(503, "project_import_busy", "已有归档正在导入，请稍后重试。")
-    try:
-        raw = await request.body()
-        from starlette.concurrency import run_in_threadpool
-
-        return await run_in_threadpool(import_archive, service.repository, raw)
-    finally:
-        service.archive_import_slot.release()
 
 
 @router.get("/{project_id}", response_model=ProjectDetail)

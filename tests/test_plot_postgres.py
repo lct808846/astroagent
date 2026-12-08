@@ -122,30 +122,3 @@ def test_plot_lifecycle_confirmations_and_export(pg_client, monkeypatch):
     assert exported.status_code == 200, exported.text
     with ZipFile(BytesIO(exported.content)) as archive:
         assert "plotting.json" in archive.namelist()
-    restored = pg_client.post(
-        "/api/v1/projects/import",
-        content=exported.content,
-        headers={"Content-Type": "application/zip"},
-    )
-    assert restored.status_code == 201, restored.text
-    restored_root = "/api/v1/projects/" + restored.json()["project"]["id"] + "/plotting"
-    restored_page = pg_client.get(restored_root).json()
-    assert len(restored_page["datasets"]) == 1
-    restored_plan = next(op for op in restored_page["operations"] if op["kind"] == "plan")
-    assert restored_plan["id"] != plan_id and restored_plan["imported"] is True
-    restored_run = next(op for op in restored_page["operations"] if op["kind"] == "run")
-    assert restored_run["id"] != run_id and restored_run["imported"] is True
-    assert (
-        pg_client.get(restored_root + f"/runs/{restored_run['id']}/files/figure.png").content
-        == downloaded["figure.png"]
-    )
-    assert (
-        pg_client.put(
-            restored_root + "/runs/" + str(uuid4()),
-            json={
-                "plan_id": restored_plan["id"],
-                "confirm_execute": True,
-            },
-        ).status_code
-        == 409
-    )

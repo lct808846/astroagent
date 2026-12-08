@@ -59,7 +59,6 @@ class ProjectService:
         self.conversations = conversation_service
         self.repository = ProjectRepository(conversation_service.repository)
         self.archive_export_slot = threading.Lock()
-        self.archive_import_slot = threading.Lock()
 
     def rerun(self, project_id, snapshot_id, request, executor_factory=get_executor):
         service = self.conversations

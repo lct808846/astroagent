@@ -17,40 +17,14 @@ import SuccessToast from '../components/SuccessToast.vue'
 import { api, ApiError } from '../api'
 import { BRAND } from '../i18n/brand'
 import { useModels } from '../stores/models'
-import { useProjects } from '../stores/projects'
 import { useWorkbench } from '../stores/workbench'
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
 import { setupApi } from '../api/rag'
-import { importProject } from '../api/projects'
 import type { ArchivedConversation, SetupStatus } from '../types'
 
 const route = useRoute(), router = useRouter(), models = useModels(), store = useWorkbench()
-const projects = useProjects()
 const { locale, isEn, intlLocale, bi, setLocale } = useI18n()
-
-const projectBackupInput = ref<HTMLInputElement | null>(null)
-const importingProject = ref(false)
-const projectImportError = ref('')
-
-async function restoreProjectBackup(event: Event) {
-  const input = event.currentTarget as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || importingProject.value) return
-  importingProject.value = true
-  projectImportError.value = ''
-  try {
-    const { project } = await importProject(file)
-    projects.upsert(project)
-    await projects.load(true).catch(() => { projects.upsert(project) })
-    await router.push({ path: '/workbench', query: { project: project.id, manage: 'context' } })
-  } catch (error) {
-    projectImportError.value = error instanceof Error ? error.message : bi('导入项目备份失败。', 'Project backup import failed.')
-  } finally {
-    importingProject.value = false
-  }
-}
 
 const displayName = computed(() => identityUser.value?.username?.trim() || identityUser.value?.email?.split('@')[0] || bi('科研用户', 'Researcher'))
 const avatarText = computed(() => (displayName.value.slice(0, 2) || 'AA').toUpperCase())
@@ -575,19 +549,6 @@ const hasStaticPaneError = computed(() =>
               </div>
             </section>
             <AccountDataExport />
-            <section class="settings-group" aria-labelledby="settings-project-backup">
-              <div class="settings-group-head settings-group-head-compact">
-                <div>
-                  <h3 id="settings-project-backup">{{ bi('恢复项目备份', 'Restore Project Backup') }}</h3>
-                  <p class="small muted">{{ bi('将 ZIP 备份恢复为独立项目。单个文件最大 32 MiB。', 'Restore a ZIP backup as a new project. Maximum file size is 32 MiB.') }}</p>
-                </div>
-                <button type="button" :disabled="importingProject" @click="projectBackupInput?.click()">
-                  {{ importingProject ? bi('正在导入…', 'Importing…') : bi('导入 ZIP 备份', 'Import ZIP Backup') }}
-                </button>
-                <input ref="projectBackupInput" type="file" accept=".zip,application/zip" :aria-label="bi('项目备份文件', 'Project backup file')" hidden @change="restoreProjectBackup" />
-              </div>
-              <StatusNotice v-if="projectImportError" :title="bi('项目备份导入未完成', 'Project Backup Import Failed')" :message="projectImportError" @dismiss="projectImportError = ''" />
-            </section>
             <section v-if="canManage" class="settings-group">
               <h3>{{ bi('服务器备份与保留', 'Server Backup & Retention') }}</h3>
               <p>{{ bi('整库备份通过 PostgreSQL 维护工具完成；恢复时使用全新数据库。卸载程序默认保留数据库、模型和备份。', 'Full backups use PostgreSQL maintenance tools and restore into a clean database.') }}</p>

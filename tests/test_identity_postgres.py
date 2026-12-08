@@ -767,7 +767,7 @@ def test_email_rate_limit_idempotency_and_expiry(identity_client):
         assert db.execute("SELECT count(*) AS n FROM public.auth_outbox").fetchone()["n"] == 1
 
 
-def test_tenant_document_vector_and_archive_roundtrip(identity_client):
+def test_tenant_document_vector_and_archive_export(identity_client):
     from test_rag_postgres import build, preview, project_with_document
 
     client = identity_client
@@ -798,14 +798,6 @@ def test_tenant_document_vector_and_archive_roundtrip(identity_client):
         root + "/archive", json={"expected_revision": revision, "format_version": 6}
     )
     assert exported.status_code == 200, exported.text
-    restored = client.post(
-        "/api/v1/projects/import",
-        content=exported.content,
-        headers={
-            "Content-Type": "application/zip",
-        },
-    )
-    assert restored.status_code == 201, restored.text
     client.headers.clear()
     assert post(client, "auth/logout", {}).status_code == 200
     account(client, "second@example.org")

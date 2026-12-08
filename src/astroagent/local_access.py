@@ -153,7 +153,6 @@ class LocalAccess:
                 },
             )
             return await response(scope, receive, with_headers)
-        importing = scope["path"] == "/api/v1/projects/import" and scope["method"] == "POST"
         uploading = scope["method"] == "POST" and re.fullmatch(
             r"/api/v1/projects/[0-9a-f-]{36}/documents(?:/[0-9a-f-]{36}/versions)?", scope["path"]
         )
@@ -304,7 +303,7 @@ class LocalAccess:
             if (
                 not bodyless_operation
                 and headers.get(b"content-type", "").split(";", 1)[0].strip().lower()
-                != ("application/zip" if importing else "application/json")
+                != "application/json"
                 or headers.get(b"content-encoding", "identity").strip().lower() != "identity"
             ):
                 return await failure(
@@ -323,9 +322,7 @@ class LocalAccess:
                 "/api/v1/literature/zotero/sync/confirm",
             }
             body_limit = (
-                32 * 1024**2
-                if importing
-                else 4 * 1024**2
+                4 * 1024**2
                 if turn_upload
                 else LITERATURE_IMPORT_BODY_LIMIT
                 if literature_import
@@ -347,9 +344,7 @@ class LocalAccess:
                     return await failure(
                         413,
                         "conversation_request_too_large",
-                        "项目包超过32 MiB。"
-                        if importing
-                        else "请求超过接收上限，请减少附件内容。"
+                        "请求超过接收上限，请减少附件内容。"
                         if turn_upload
                         else f"请求超过{body_limit // 1024**2} MiB。"
                         if body_limit >= 1024**2
@@ -380,7 +375,7 @@ class LocalAccess:
 
                 parsed = (
                     {}
-                    if importing or bodyless_operation
+                    if bodyless_operation
                     else json.loads(
                         body.decode("utf-8"), object_pairs_hook=pairs, parse_constant=constant
                     )

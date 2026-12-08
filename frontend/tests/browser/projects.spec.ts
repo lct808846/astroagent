@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { chooseUiOption } from './ui-select'
 
-test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preserved conversations', async ({ page, request, browser }, info) => {
+test('projects: full snapshots, explicit rerun, compare, ZIP export and preserved conversations', async ({ page, request, browser }, info) => {
   info.annotations.push({ type: 'browser_version', description: browser.version() })
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
   const ownedProjects = new Set<string>(), ownedConversations = new Set<string>()
@@ -99,26 +99,16 @@ test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preser
     await expect(exportControl).toBeEnabled()
     await drawer.getByRole('button', { name: '关闭项目管理面板' }).click()
     await expect(drawer).not.toBeVisible()
-    const upload = await request.post('/api/v1/projects/import', {
-      headers: { 'Content-Type': 'application/zip' }, data: raw,
-    })
-    expect(upload.status(), await upload.text()).toBe(201)
-    const { project: restored } = await upload.json()
-    const importedId = restored.id; ownedProjects.add(importedId)
-    expect(importedId).not.toBe(id)
-    await page.goto('/workbench')
-    const restoredDrawer = await openManager(restored.name, importedId)
-    await expect(restoredDrawer.getByText(/导入来源未经认证。归档哈希只验证包内完整性/)).toBeVisible()
-    const imported = await (await request.get(`/api/v1/projects/${importedId}`)).json()
-    for (const cid of imported.conversation_ids) ownedConversations.add(cid)
-    expect(imported.snapshots).toHaveLength(2)
-    await restoredDrawer.getByRole('tab', { name: /快照与复核/ }).click()
-    await restoredDrawer.getByRole('button', { name: '查看快照 原始完整样本' }).click()
-    await restoredDrawer.getByRole('button', { name: '在结果栏查看数据' }).click()
-    await expect(restoredDrawer).not.toBeVisible()
+    expect(raw.subarray(0, 2).toString()).toBe("PK")
+    await page.goto("/workbench")
+    const resultDrawer = await openManager(projectName, id)
+    await resultDrawer.getByRole('tab', { name: /快照与复核/ }).click()
+    await resultDrawer.getByRole('button', { name: '查看快照 原始完整样本' }).click()
+    await resultDrawer.getByRole('button', { name: '在结果栏查看数据' }).click()
+    await expect(resultDrawer).not.toBeVisible()
     await expect(page.getByRole('complementary', { name: '结果与文件' }).locator('summary').filter({ hasText: /查看完整交付表格\s*100 行/ })).toBeVisible()
     await page.reload()
-    let reopened = await openManager(restored.name, importedId)
+    let reopened = await openManager(projectName, id)
     await reopened.getByRole('tab', { name: /快照与复核/ }).click()
     await reopened.getByRole('button', { name: '查看快照 原始完整样本' }).click()
     await page.setViewportSize({ width: 390, height: 844 })
@@ -127,22 +117,17 @@ test('projects: full snapshots, explicit rerun, compare, ZIP recovery and preser
     const mobileResult = page.getByRole('complementary', { name: '结果与文件' })
     await expect(mobileResult.locator('summary').filter({ hasText: /查看完整交付表格\s*100 行/ })).toBeVisible()
     await mobileResult.getByRole('button', { name: '收起结果面板' }).click()
-    reopened = await openManager(restored.name, importedId)
+    reopened = await openManager(projectName, id)
     expect(await page.locator('.project-drawer-body').evaluate(el => el.clientHeight)).toBeGreaterThan(200)
     await page.locator('.project-drawer-body').evaluate(el => { el.scrollTop = 0 }); await screenshot('mobile')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await reopened.getByRole('tab', { name: /会话与备份/ }).click()
     await reopened.getByRole('button', { name: '删除项目', exact: true }).click()
-    const deleteDialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '删除这个科研项目？' }) })
+    const deleteDialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: /删除.*项目/ }) })
     await expect(deleteDialog).toContainText('会话及其中的消息将移至个人空间')
     await deleteDialog.getByRole('button', { name: '确认删除', exact: true }).click()
     await expect(reopened).not.toBeVisible()
-    for (const cid of imported.conversation_ids) expect((await request.get(`/api/v1/conversations/${cid}`)).ok()).toBe(true)
-    const rejected = await request.post('/api/v1/projects/import', {
-      headers: { 'Content-Type': 'application/zip' }, data: Buffer.from('broken'),
-    })
-    expect(rejected.status()).toBe(422)
-    expect(await rejected.text()).toContain('项目包校验失败')
+    for (const cid of p.conversation_ids) expect((await request.get(`/api/v1/conversations/${cid}`)).ok()).toBe(true)
     expect(errors).toEqual([])
   } finally {
     for (const id of ownedProjects) {

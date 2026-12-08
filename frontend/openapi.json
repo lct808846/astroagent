@@ -13111,36 +13111,6 @@
         "title": "HistoryText",
         "type": "object"
       },
-      "ImportResult": {
-        "additionalProperties": false,
-        "properties": {
-          "archive_sha256": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Archive Sha256",
-            "type": "string"
-          },
-          "id_map": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "title": "Id Map",
-            "type": "object"
-          },
-          "project": {
-            "$ref": "#/components/schemas/Project"
-          }
-        },
-        "required": [
-          "project",
-          "id_map",
-          "archive_sha256"
-        ],
-        "title": "ImportResult",
-        "type": "object"
-      },
       "IndexRequest": {
         "additionalProperties": false,
         "properties": {
@@ -30610,7 +30580,7 @@
   },
   "info": {
     "title": "Siderfolio",
-    "version": "2.6.5"
+    "version": "2.6.6"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -48952,98 +48922,6 @@
           }
         },
         "summary": "Ensure Default Project",
-        "tags": [
-          "projects"
-        ]
-      }
-    },
-    "/api/v1/projects/import": {
-      "post": {
-        "operationId": "restore_api_v1_projects_import_post",
-        "requestBody": {
-          "content": {
-            "application/zip": {
-              "schema": {
-                "format": "binary",
-                "type": "string"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImportResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Restore",
         "tags": [
           "projects"
         ]

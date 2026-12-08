@@ -321,19 +321,11 @@ def test_pdf_page_and_markdown_line_limits(client):
 
 
 @pytest.mark.parametrize("version", [1, 2])
-def test_legacy_archive_roundtrip_and_refusal_with_knowledge(client, version):
+def test_legacy_archive_export_and_refusal_with_knowledge(client, version):
     p = project(client)
     base = f"/api/v1/projects/{p['id']}"
     empty = client.post(base + "/archive", json={"expected_revision": 0, "format_version": version})
     assert empty.status_code == 200, empty.text
-    restored = client.post(
-        "/api/v1/projects/import",
-        content=empty.content,
-        headers={"Content-Type": "application/zip"},
-    )
-    assert restored.status_code == 201, restored.text
-    restored_id = restored.json()["project"]["id"]
-    assert client.get(f"/api/v1/projects/{restored_id}/documents").json() == []
     assert upload(client, base, b"# evidence\nsynthetic", 0).status_code == 201
     revision = client.get(base).json()["revision"]
     refused = client.post(
@@ -654,146 +646,6 @@ def test_reindex_rejects_changed_segmentation_without_retargeting_reference(clie
     assert reference.json()["evidence"]["id"] == evidence["id"]
 
 
-def test_tampered_full_archive_rejected_atomically(client):
-    p = project(client)
-    base = f"/api/v1/projects/{p['id']}"
-    response = upload(client, base, b"# original\nunique evidence\n", 0)
-    assert response.status_code == 201, response.text
-    revision = client.get(base).json()["revision"]
-    archive = client.post(
-        base + "/archive",
-        json={
-            "expected_revision": revision,
-            "format_version": 3,
-            "knowledge_mode": "full",
-            "confirmed_include_originals": True,
-        },
-    )
-    assert archive.status_code == 200, archive.text
-    with ZipFile(BytesIO(archive.content)) as z:
-        files = {name: z.read(name) for name in z.namelist()}
-    bundle = json.loads(files["knowledge.json"])
-    bundle["versions"][0]["content_base64"] = "dGFtcGVyZWQ="
-    files["knowledge.json"] = json.dumps(bundle, ensure_ascii=False).encode()
-    manifest = json.loads(files["manifest.json"])
-    manifest["files"]["knowledge.json"] = {
-        "bytes": len(files["knowledge.json"]),
-        "sha256": hashlib.sha256(files["knowledge.json"]).hexdigest(),
-    }
-    files["manifest.json"] = json.dumps(manifest, ensure_ascii=False).encode()
-    output = BytesIO()
-    with ZipFile(output, "w") as z:
-        for name, data in files.items():
-            z.writestr(name, data)
-    before = client.get("/api/v1/projects").json()
-    imported = client.post(
-        "/api/v1/projects/import",
-        content=output.getvalue(),
-        headers={"Content-Type": "application/zip"},
-    )
-    assert imported.status_code == 422, imported.text
-    assert client.get("/api/v1/projects").json() == before
-
-
-@pytest.mark.parametrize(
-    "mutation",
-    ["unknown", "path", "duplicate", "wrong_owner", "nan", "bad_position", "bad_reference"],
-)
-def test_invalid_knowledge_archives_rejected_without_import(client, mutation):
-    p = project(client)
-    base = f"/api/v1/projects/{p['id']}"
-    assert upload(client, base, b"# evidence\ntext", 0).status_code == 201
-    assert client.post(base + "/knowledge/answers", json={"query": "evidence"}).json()["hits"]
-    revision = client.get(base).json()["revision"]
-    archive = client.post(
-        base + "/archive",
-        json={
-            "expected_revision": revision,
-            "format_version": 3,
-            "knowledge_mode": "full",
-            "confirmed_include_originals": True,
-        },
-    )
-    assert archive.status_code == 200
-    with ZipFile(BytesIO(archive.content)) as z:
-        files = {name: z.read(name) for name in z.namelist()}
-    if mutation in ("wrong_owner", "nan", "bad_position", "bad_reference"):
-        bundle = json.loads(files["knowledge.json"])
-        if mutation == "wrong_owner":
-            bundle["documents"][0]["project_id"] = str(uuid4())
-        elif mutation == "nan":
-            bundle["documents"][0]["metadata"]["year"] = float("nan")
-        elif mutation == "bad_position":
-            bundle["units"][0]["char_start"] = 999999
-        else:
-            bundle["evidence"][0]["version_id"] = str(uuid4())
-        files["knowledge.json"] = json.dumps(bundle, allow_nan=True).encode()
-        manifest = json.loads(files["manifest.json"])
-        manifest["files"]["knowledge.json"] = {
-            "bytes": len(files["knowledge.json"]),
-            "sha256": hashlib.sha256(files["knowledge.json"]).hexdigest(),
-        }
-        files["manifest.json"] = json.dumps(manifest).encode()
-    raw = BytesIO()
-    with ZipFile(raw, "w") as z:
-        for name, data in files.items():
-            z.writestr(name, data)
-        if mutation == "unknown":
-            z.writestr("unknown.json", "{}")
-        elif mutation == "path":
-            z.writestr("../outside.json", "{}")
-        elif mutation == "duplicate":
-            with pytest.warns(UserWarning, match="Duplicate name"):
-                z.writestr("knowledge.json", files["knowledge.json"])
-    before = client.get("/api/v1/projects").json()
-    result = client.post(
-        "/api/v1/projects/import",
-        content=raw.getvalue(),
-        headers={"Content-Type": "application/zip"},
-    )
-    assert result.status_code in (400, 422), result.text
-    assert client.get("/api/v1/projects").json() == before
-
-
-def test_knowledge_archive_import_transaction_failure_rolls_back(client, monkeypatch):
-    from astroagent import knowledge_archives
-
-    p = project(client)
-    base = f"/api/v1/projects/{p['id']}"
-    assert upload(client, base, b"# document\nprivate synthetic", 0).status_code == 201
-    revision = client.get(base).json()["revision"]
-    backup = client.post(
-        base + "/archive",
-        json={
-            "expected_revision": revision,
-            "format_version": 3,
-            "knowledge_mode": "full",
-            "confirmed_include_originals": True,
-        },
-    )
-    assert backup.status_code == 200
-    original = knowledge_archives.import_knowledge
-
-    def fail_after_import(*args, **kwargs):
-        original(*args, **kwargs)
-        raise sqlite3.OperationalError("synthetic transaction failure")
-
-    monkeypatch.setattr(knowledge_archives, "import_knowledge", fail_after_import)
-    before = client.get("/api/v1/projects").json()
-    path = Path(os.environ["ASTROAGENT_DATA_DIR"]) / "astroagent.sqlite3"
-    with sqlite3.connect(path) as db:
-        before_docs = db.execute("SELECT count(*) FROM knowledge_documents").fetchone()[0]
-    result = client.post(
-        "/api/v1/projects/import",
-        content=backup.content,
-        headers={"Content-Type": "application/zip"},
-    )
-    assert result.status_code == 503, result.text
-    assert client.get("/api/v1/projects").json() == before
-    with sqlite3.connect(path) as db:
-        assert db.execute("SELECT count(*) FROM knowledge_documents").fetchone()[0] == before_docs
-
-
 def test_markdown_versions_references_privacy_archive_and_delete(client):
     p = project(client)
     base = f"/api/v1/projects/{p['id']}"
@@ -847,43 +699,6 @@ def test_markdown_versions_references_privacy_archive_and_delete(client):
         },
     )
     assert full_without_confirmation.status_code in (409, 422)
-    metadata_restored = client.post(
-        "/api/v1/projects/import",
-        content=metadata.content,
-        headers={"Content-Type": "application/zip"},
-    )
-    assert metadata_restored.status_code == 201, metadata_restored.text
-    metadata_id = metadata_restored.json()["project"]["id"]
-    metadata_base = f"/api/v1/projects/{metadata_id}"
-    metadata_doc = client.get(metadata_base + "/documents").json()[0]
-    detail = client.get(metadata_base + "/documents/" + metadata_doc["id"]).json()
-    old = next(v for v in detail["versions"] if v["sha256"] == doc["versions"][0]["sha256"])
-    assert not old["content_available"]
-    references = client.get(metadata_base + "/knowledge/evidence").json()
-    missing = client.get(metadata_base + "/knowledge/evidence/" + references[0]["id"]).json()
-    assert missing["evidence"]["validity"] == "original_unavailable" and missing["text"] is None
-    revision = client.get(metadata_base).json()["revision"]
-    mismatch = upload(
-        client,
-        metadata_base,
-        b"different original",
-        revision,
-        document_id=metadata_doc["id"],
-        restore_version_id=old["id"],
-    )
-    assert mismatch.status_code == 422
-    revision = client.get(metadata_base).json()["revision"]
-    restored_original = upload(
-        client,
-        metadata_base,
-        original,
-        revision,
-        document_id=metadata_doc["id"],
-        restore_version_id=old["id"],
-    )
-    assert restored_original.status_code == 200, restored_original.text
-    available = client.get(metadata_base + "/knowledge/evidence/" + references[0]["id"]).json()
-    assert available["evidence"]["validity"] == "available" and "银河潮汐" in available["text"]
     revision = client.get(base).json()["revision"]
     full = client.post(
         base + "/archive",
@@ -895,13 +710,8 @@ def test_markdown_versions_references_privacy_archive_and_delete(client):
         },
     )
     assert full.status_code == 200, full.text
-    restored = client.post(
-        "/api/v1/projects/import", content=full.content, headers={"Content-Type": "application/zip"}
-    )
-    assert restored.status_code == 201, restored.text
-    restored_id = restored.json()["project"]["id"]
-    restored_docs = client.get(f"/api/v1/projects/{restored_id}/documents").json()
-    assert len(restored_docs) == 1 and restored_docs[0]["provenance"] == "imported_unverified"
+    with ZipFile(BytesIO(full.content)) as z:
+        assert any(v["content_base64"] for v in json.loads(z.read("knowledge.json"))["versions"])
     revision = client.get(base).json()["revision"]
     deleted = client.request(
         "DELETE",

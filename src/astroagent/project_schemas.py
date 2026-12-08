@@ -245,9 +245,3 @@ class ProjectArchiveRequest(Revision):
     format_version: StrictInt = Field(default=6, ge=1, le=6)
     knowledge_mode: Literal["full", "metadata"] = "metadata"
     confirmed_include_originals: StrictBool = False
-
-
-class ImportResult(Contract):
-    project: Project
-    id_map: dict[str, dict[str, str]]
-    archive_sha256: Digest
