@@ -14,7 +14,7 @@ test('signed-in homepage CTA is not clipped after changing language and scrollin
   await page.evaluate(() => window.scrollTo({ top: 700, behavior: 'instant' }))
   await expect(page.locator('.home-nav-wrap')).toHaveClass(/is-scrolled/)
 
-  for (const width of [1440, 1110, 960, 420, 320]) {
+  for (const width of [1440, 1201, 1200, 1110, 960, 420, 320]) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => cta.evaluate(el => {
       const bar = el.closest('.home-nav-bar')!.getBoundingClientRect()

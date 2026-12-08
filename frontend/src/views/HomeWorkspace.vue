@@ -1165,7 +1165,7 @@ onBeforeUnmount(() => {
 }
 
 .home-nav-wrap.is-scrolled .home-nav-bar {
-  max-width: 1080px;
+  max-width: 1140px;
   height: 52px;
   padding: 0 10px 0 20px;
   border-radius: 999px;
@@ -2912,7 +2912,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .home-nav-links {
     display: none;
   }
