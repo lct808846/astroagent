@@ -494,7 +494,7 @@ onBeforeUnmount(() => {
           :style="{ transform: `scaleX(${scrollProgress})` }"
           aria-hidden="true"
         />
-        <RouterLink to="/" class="home-brand" @click="navigateSection('#overview', $event)">
+        <RouterLink to="/" class="home-brand" :aria-label="bi(BRAND.productName, BRAND.productNameEn)" @click="navigateSection('#overview', $event)">
           <span class="home-brand-icon" aria-hidden="true">
             <BrandMark variant="mono" :size="23" />
           </span>
@@ -1165,7 +1165,7 @@ onBeforeUnmount(() => {
 }
 
 .home-nav-wrap.is-scrolled .home-nav-bar {
-  max-width: 960px;
+  max-width: 1080px;
   height: 52px;
   padding: 0 10px 0 20px;
   border-radius: 999px;
@@ -1234,6 +1234,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: none;
 }
 
 .home-nav-links[data-pill-ready='true']::before {
@@ -2911,17 +2912,19 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 860px) {
-  .home-institute-results {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
+@media (max-width: 1100px) {
   .home-nav-links {
     display: none;
   }
 
   .home-mobile-trigger {
     display: inline-grid;
+  }
+}
+
+@media (max-width: 860px) {
+  .home-institute-results {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .home-nav-wrap.is-scrolled {
@@ -2930,6 +2933,20 @@ onBeforeUnmount(() => {
 
   .home-nav-wrap.is-scrolled .home-nav-bar {
     padding: 0 8px 0 14px;
+  }
+}
+
+@media (max-width: 460px) {
+  .home-nav-bar .home-brand-name {
+    display: none;
+  }
+
+  .home-nav-bar {
+    gap: 8px;
+  }
+
+  .home-nav-actions {
+    gap: 5px;
   }
 }
 
@@ -3040,6 +3057,25 @@ onBeforeUnmount(() => {
 
   .home-footer-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 380px) {
+  .home-nav-wrap.is-scrolled {
+    padding-inline: 6px;
+  }
+
+  .home-nav-bar,
+  .home-nav-wrap.is-scrolled .home-nav-bar {
+    padding-inline: 8px;
+  }
+
+  .home-lang-pill button {
+    min-width: 29px;
+    padding-inline: 4px;
+  }
+
+  .home-nav-cta {
+    padding-inline: 9px;
   }
 }
 </style>

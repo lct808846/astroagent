@@ -122,9 +122,11 @@ def test_flow_archive_and_idempotency(client, monkeypatch, template, parameters,
     with ZipFile(BytesIO(bundle.content)) as archive:
         payload = json.loads(archive.read("workflows.json"))
     assert {
-        hashlib.sha256(base64.b64decode(o["content"], validate=True)).hexdigest()
-        for o in payload["outputs"]
-    } == {o["sha256"] for o in run["outputs"]}
+        item["info"]["id"]: hashlib.sha256(
+            base64.b64decode(item["content_base64"], validate=True)
+        ).hexdigest()
+        for item in payload["outputs"]
+    } == {output["id"]: output["sha256"] for output in run["outputs"]}
     assert [c[0] for c in client.calls] == [family]
 
 
