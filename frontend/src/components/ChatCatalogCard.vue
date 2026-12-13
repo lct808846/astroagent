@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import '../catalog-workspace.css'
+import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogEntry, CatalogGroup, CatalogTask, CatalogWorkbenchCard } from '../api/catalogs'
-import { tablesApi } from '../api/tables'
+import { isCatalogCopy, tablesApi } from '../api/tables'
 import { useI18n } from '../stores/locale'
-import { useProjects } from '../stores/projects'
 import type { AnalysisDataset, ChatAttachment } from '../types'
 import CatalogComparison from './CatalogComparison.vue'
 import CatalogManagement from './CatalogManagement.vue'
@@ -43,7 +44,6 @@ const importing = ref(false), published = ref(false)
 const taskCenterRef = ref<InstanceType<typeof CatalogTaskCenter> | null>(null)
 const cardImportTasks = ref<CatalogTask[]>([])
 const importedEntries = ref<CatalogEntry[]>([])
-const projectsStore = useProjects()
 const resolvedSpaceProjectId = ref('')
 const spaceDatasets = ref<AnalysisDataset[]>([])
 const selectedSourceDatasetId = ref('')
@@ -127,18 +127,16 @@ function onImportCompleted() {
 }
 
 async function loadSpaceDatasetsForImport() {
-  let pid = props.projectId || projectsStore.activeProjectId || projectsStore.defaultProjectId || ''
-  if (!pid) {
-    try {
-      pid = (await projectsStore.ensureDefault()).id
-    } catch {
-      return
-    }
-  }
+  const pid = props.projectId || ACCOUNT_SCOPE
   resolvedSpaceProjectId.value = pid
+  selectedSourceDatasetId.value = ''
   try {
     const pageData = await tablesApi.list(pid)
-    spaceDatasets.value = pageData.datasets || []
+    const candidates = pageData.datasets || []
+    const requested = candidates.find(ds => ds.id === props.card.source_dataset_id)
+    spaceDatasets.value = requested && isCatalogCopy(requested)
+      ? []
+      : candidates.filter(ds => !isCatalogCopy(ds))
   } catch {
     spaceDatasets.value = []
     return
@@ -171,7 +169,7 @@ async function loadSpaceDatasetsForImport() {
 }
 
 async function publishSpaceDataset() {
-  if (!resolvedSpaceProjectId.value || !selectedSourceDatasetId.value || quickPublishing.value) return
+  if (!resolvedSpaceProjectId.value || !selectedSourceDataset.value || quickPublishing.value) return
   quickPublishing.value = true
   error.value = ''
   try {
@@ -265,7 +263,6 @@ onMounted(() => { if (props.initialOpen) void reveal() })
         :initial-query="published ? undefined : card.query"
         :initial-statement="published ? undefined : card.statement"
         :project-id="props.projectId"
-        :conversation-id="props.conversationId"
         @error="handleError"
         @notice="success = $event"
         @copied="emit('copied', $event)"

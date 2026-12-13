@@ -2,50 +2,51 @@
   <img src="frontend/public/siderfolio-logo.png" alt="Firmament logo" width="88" height="88" />
   <h1>Firmament</h1>
   <p><a href="README.md" lang="zh-CN">简体中文</a> · <strong>English</strong></p>
-  <p><strong>An astronomy database and AI-assisted workbench for research and teaching</strong></p>
+  <p><strong>An AI-assisted workbench for astronomy research</strong></p>
   <p>Institute of Astronomy and Information, <a href="https://www.dali.edu.cn/twy/">Dali University</a></p>
   <p><a href="https://www.siderfolio.com/">Website</a> · <a href="https://www.siderfolio.com/login">Sign in</a></p>
 </div>
 
 ## Overview
 
-[AstroAgent](https://github.com/lct808846/astroagent) is the engineering project; Firmament is the product name.
-
-Firmament brings an astronomy catalog directory, catalog search, image inspection, literature review, scientific computing, and LaTeX collaboration into one research workspace. Use an AI assistant to frame queries and draft analyses, then verify coordinates, units, filters, and citations against the returned data. Projects keep conversations, datasets, snapshots, and research outputs together.
+Firmament, developed in the AstroAgent repository, brings catalog search, image inspection, literature review, scientific computing, and LaTeX collaboration into one research workspace. Use an AI assistant to frame queries and draft analyses, then verify coordinates, units, filters, and citations against the returned data. Projects keep conversations, datasets, snapshots, and research outputs together.
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
 ## Screenshots
 
-These screenshots show the English interface. The workbench and catalogs use an example account and synthetic data, not scientific observations.
+Screenshots show the current Chinese interface. Workbench and paper data are synthetic.
 
-### Homepage
+### Public homepage
 
-![Firmament homepage highlighting the astronomy database, research agent, and paper collaboration](docs/assets/screenshots/v2.6.2/home-en.jpg)
+Find an overview of the platform, research examples, and the workbench sign-in.
+
+![Public homepage in Chinese](docs/assets/screenshots/v2.6.7/home.jpg)
 
 ### Query workbench
 
-![Firmament workbench with starter questions, project navigation, and research tools](docs/assets/screenshots/v2.6.2/workbench-en.jpg)
+Start with a sample catalog, target, or literature query and organize conversations in your personal workspace or a research project.
 
-### Astronomy database
+![Query workbench with starter queries and project navigation](docs/assets/screenshots/v2.6.7/workbench.jpg)
 
-![Astronomy database with a catalog directory, categories, and search filters](docs/assets/screenshots/v2.6.2/catalogs-en.jpg)
+### LaTeX collaboration
 
-The homepage **NbodyCP** case uses illustrative hierarchical triple data to show the orbit and energy diagnostics workflow. It does not submit live NbodyCP runs; see the workbench for available engines.
+Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or import an existing project as a ZIP archive.
+
+![LaTeX collaboration workspace with a paper list and template entry points](docs/assets/screenshots/v2.6.7/papers.jpg)
 
 ## Features
 
 | Area | Capabilities |
 | --- | --- |
 | Astronomy databases | Query SIMBAD, NASA ADS, Gaia DR3, and VizieR. Review units, coordinate epochs, source links, and result limits. |
-| Research projects | Organize conversations and datasets, compare or rerun snapshots, use predefined Gaia and ADS workflows, and archive projects as ZIP files. |
+| Research projects | Organize conversations, datasets, and reproducible snapshots; compare or rerun tool queries; archive projects or export project materials as a ZIP file. Exports default to literature metadata only (full source files require separate confirmation), analysis tables and full simulation results are exported separately, and project ZIP files cannot directly restore a project. |
 | Catalog analysis | Import FITS tables, VOTable, ECSV, CSV, and TSV; filter, transform coordinates, cross-match on the sky, fit, and plot data while retaining provenance. |
 | FITS image library | Search by sky region and observing conditions, inspect footprints and thumbnails, and download cutouts or original files. |
 | Literature and project knowledge | Organize ADS records and import references by DOI or ADS bibcode. Retrieve evidence from uploaded PDF or Markdown files with lexical and vector search. |
-| Scientific plotting and simulation | Review Python/Matplotlib or Gnuplot plans and REBOUND or PeTar initial conditions before running jobs in isolated containers. |
-| PDF reader | Open local PDFs or authorized compiled papers with PDF.js. Jump to a page or zoom without uploading local files. |
+| Scientific plotting and simulation | An explicit chat request runs supported Matplotlib charts or queues REBOUND and PeTar simulations. The plotting workspace handles custom Python and Gnuplot scripts. |
 | LaTeX collaboration | Manage source files, versions, review comments, and collaborators. Build PDFs in a dedicated XeLaTeX container. |
-| Attachments and tools | Analyze documents, tables, and images. Use built-in skills, optional controlled MCP integrations, and conversation memory. |
+| Attachments and tools | Analyze documents, tables, and images. Use built-in skills, optional approved MCP tools, and model-assisted memory. Manually added memories are global by default; projects can limit recall to their own memories. |
 | Accounts and administration | Email verification and review for invite-based registration, optional TOTP, session controls, usage limits, audit logs, and personal data export. |
 
 ## Architecture
@@ -55,7 +56,7 @@ The browser reaches FastAPI through a same-origin gateway. The backend coordinat
 ![Firmament architecture: browser, same-origin gateway, FastAPI, data and search, services, and isolated compute](docs/assets/siderfolio-architecture.en.svg)
 
 - **Tenant isolation:** PostgreSQL separates account and service metadata from each user's research schema.
-- **Execution boundaries:** Retrieved documents and tool responses are treated as untrusted reference data. Plotting, N-body jobs, and outbound MCP queries require user confirmation.
+- **Execution boundaries:** Retrieved documents and tool responses are treated as untrusted reference data. Explicit requests do not trigger a second confirmation card. The server still enforces data scope, execution isolation, and exact outbound MCP authorization.
 - **Shared API contract:** FastAPI OpenAPI definitions generate the frontend TypeScript types.
 
 ## Tech stack

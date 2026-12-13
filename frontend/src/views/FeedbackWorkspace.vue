@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../identity.css'
 import FeedbackPanel from '../components/FeedbackPanel.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { useI18n } from '../stores/locale'

@@ -4,6 +4,7 @@ import { plottingApi, savePlotFile, type PlotOperation } from '../api/plotting'
 import { useI18n } from '../stores/locale'
 import ArtifactFileViewer, { type ArtifactPreviewItem } from './ArtifactFileViewer.vue'
 import StatusNotice from './StatusNotice.vue'
+import ProjectIcon from './ProjectIcon.vue'
 import UiSelect from './UiSelect.vue'
 
 const props = defineProps<{
@@ -48,10 +49,13 @@ function runSubtitle(op: PlotOperation) {
 }
 
 function fileDescription(name: string) {
-  if (name === 'figure.png') return bi('高分辨率科研栅格图（300 DPI PNG）', 'High-resolution raster figure (300 DPI PNG)')
+  if (name === 'figure.png') return bi('PNG 栅格图', 'PNG raster figure')
   if (name === 'figure.pdf') return bi('矢量出版级 PDF 图件（支持页内浏览）', 'Publication vector PDF (in-page viewer)')
   if (name === 'script.py') return bi('独立可复现 Python / Matplotlib 脚本', 'Standalone reproducible Python / Matplotlib script')
   if (name === 'script.plt') return bi('独立可复现 Gnuplot 脚本', 'Standalone reproducible Gnuplot script')
+  if (name === 'README.md') return bi('复现说明', 'Reproduction guide')
+  if (name === 'manifest.json') return bi('文件清单与来源', 'Manifest and provenance')
+  if (name === 'original.csv') return bi('原始数据', 'Original data')
   if (name.endsWith('.csv') || name.endsWith('.tsv')) return bi('绘图输入数据表', 'Plot input table')
   return bi('隔离绘图容器产物文件', 'Isolated plotting container artifact')
 }
@@ -81,12 +85,14 @@ const previewItems = computed<ArtifactPreviewItem[]>(() => {
     name,
     subtitle: fileDescription(name),
     loadBlob: () => plottingApi.output(props.projectId, runId, name),
-    onDownload: async () => {
-      const blob = await plottingApi.output(props.projectId, runId, name)
-      savePlotFile(blob, name)
-    },
+    onDownload: () => downloadSingle(name),
   }))
 })
+
+const figures = computed(() => previewItems.value.filter(item => ['figure.png', 'figure.pdf'].includes(item.name)))
+const otherFiles = computed(() => previewItems.value
+  .filter(item => !figures.value.includes(item))
+  .map(item => ({ value: item.id, label: item.name, description: item.subtitle })))
 
 async function refresh() {
   if (!props.projectId) {
@@ -140,7 +146,7 @@ async function downloadBundle() {
 
 async function downloadSingle(name: string) {
   const runId = effectiveRunId.value
-  if (!props.projectId || !runId) return
+  if (busy.value || !props.projectId || !runId) return
   busy.value = true
   error.value = ''
   try {
@@ -173,50 +179,50 @@ watch(
 
     <div v-else-if="!previewItems.length" class="plot-empty-card">
       <strong>{{ bi('当前空间尚无已生成的科研绘图', 'No scientific plots yet') }}</strong>
-      <p>{{ bi('在对话中直接描述科研绘图需求（或选用「科研绘图与 N 体实验准备」技能），并在绘图审阅卡片点击「确认执行隔离绘图」后，高清 PNG、矢量 PDF 与独立复现脚本会直接展示在这里。', 'Describe a figure in chat and confirm execution on the plot card; 300 DPI PNG, vector PDF, and scripts appear here.') }}</p>
+      <p>{{ bi('从数据表或对话生成绘图后，可在这里预览图片、下载文件和复现脚本。', 'Create a plot from a table or chat to preview and download its files here.') }}</p>
     </div>
 
     <template v-else>
-      <header class="plot-toolbar">
-        <div class="plot-toolbar-top">
+      <header class="plot-run-header">
+        <div class="plot-run-info">
           <UiSelect
             v-if="runs.length > 1"
             class="plot-run-select"
             variant="compact"
             :model-value="effectiveRunId"
             :aria-label="bi('切换本空间科研绘图记录', 'Switch plot run')"
-            :options="runs.map(run => ({ value: run.id, label: `${runTitle(run)} (${run.files?.length || 0} ${bi('文件', 'files')})` }))"
+            :options="runs.map(run => ({ value: run.id, label: runTitle(run), description: runSubtitle(run) }))"
             @update:model-value="chooseRun(String($event))"
           />
           <h3 v-else class="plot-single-title">{{ selectedRun ? runTitle(selectedRun) : (initialTitle || bi('科研绘图产物', 'Plot Outputs')) }}</h3>
+          <span class="plot-detail-meta">
+            {{ selectedRun ? runSubtitle(selectedRun) : '' }}
+            <span v-if="selectedRun && runSubtitle(selectedRun)"> · </span>
+            {{ bi(`${activeFiles.length} 个文件`, `${activeFiles.length} files`) }}
+          </span>
         </div>
-        <div class="plot-toolbar-bottom">
-          <span v-if="selectedRun" class="plot-detail-meta">{{ runSubtitle(selectedRun) }}</span>
-          <div class="plot-quick-downloads">
-            <button
-              v-for="name in activeFiles"
-              :key="name"
-              type="button"
-              class="plot-dl-chip"
-              :disabled="busy"
-              @click="downloadSingle(name)"
-            >
-              ↓ {{ name }}
-            </button>
-            <button
-              v-if="activeFiles.length > 1"
-              type="button"
-              class="button-primary plot-dl-chip"
-              :disabled="busy"
-              @click="downloadBundle"
-            >
-              ZIP
-            </button>
-          </div>
-        </div>
+        <button v-if="activeFiles.length > 1" class="button-primary plot-bundle" type="button"
+          :disabled="busy" @click="downloadBundle">
+          <ProjectIcon name="download" />
+          {{ bi('下载全部 ZIP', 'Download ZIP') }}
+        </button>
       </header>
 
-      <ArtifactFileViewer :items="previewItems" :initial-id="`${effectiveRunId}:figure.png`" />
+      <ArtifactFileViewer :items="previewItems" :download-busy="busy" :initial-id="`${effectiveRunId}:figure.png`">
+        <template #picker="{ active, select }">
+          <div class="plot-picker" role="group" :aria-label="bi('预览文件', 'Preview file')">
+            <button v-for="file in figures" :key="file.id" type="button"
+              :aria-pressed="active.id === file.id" :title="file.name" @click="select(file.id)">
+              {{ file.name === 'figure.png' ? 'PNG' : 'PDF' }}
+            </button>
+            <UiSelect v-if="otherFiles.length" variant="compact" class="plot-attachments"
+              :model-value="otherFiles.some(file => file.value === active.id) ? active.id : null"
+              :aria-label="bi('其他文件', 'Other files')" :options="otherFiles"
+              :placeholder="bi(`其他文件（${otherFiles.length}）`, `Other files (${otherFiles.length})`)"
+              @update:model-value="select(String($event))" />
+          </div>
+        </template>
+      </ArtifactFileViewer>
     </template>
   </div>
 </template>
@@ -224,67 +230,60 @@ watch(
 <style scoped>
 .plot-result-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
-.plot-toolbar {
-  display: grid;
-  gap: 7px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--border-subtle) 85%, transparent);
-  background: color-mix(in srgb, var(--surface-muted) 56%, transparent);
-}
-
-.plot-toolbar-top {
+.plot-run-header, .plot-picker, .plot-bundle {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-width: 0;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.plot-run-select {
-  flex: 1 1 auto;
+.plot-run-header {
+  justify-content: space-between;
+  padding-block: 4px;
+}
+
+.plot-run-info {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 220px;
   min-width: 0;
-  min-height: 30px;
-  padding: 3px 8px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
-  background: color-mix(in srgb, var(--surface-card) 86%, transparent);
-  color: var(--text-primary);
-  font-size: 12.5px;
-  font-weight: 620;
-  box-shadow: none;
 }
 
 .plot-single-title {
-  flex: 1 1 auto;
   margin: 0;
-  min-width: 0;
-  font-size: 13.5px;
-  font-weight: 680;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
-.plot-toolbar-bottom {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+.plot-bundle { flex-wrap: nowrap; }
+.plot-bundle .project-icon { width: 16px; height: 16px; }
+.plot-picker { min-width: 0; max-width: 100%; gap: 5px; }
+.plot-picker button {
+  padding: 0 14px;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  box-shadow: none;
 }
-
-.plot-alert {
-  padding: 9px 12px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--danger-text) 28%, transparent);
-  background: color-mix(in srgb, var(--danger-bg) 70%, transparent);
-  color: var(--danger-text);
-  font-size: 12.5px;
+.plot-picker button:hover, .plot-picker button[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
+.plot-picker button[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.plot-attachments { width: 172px; max-width: 100%; }
+.plot-result-panel :deep(.afv-image-trigger img) { max-height: var(--plot-preview-height, 440px); }
+.plot-result-panel :deep(.afv-action-btn) { min-height: 32px; font-size: 13px; }
 
 .plot-empty-card {
   padding: 28px 16px;
@@ -310,42 +309,8 @@ watch(
 
 .plot-detail-meta {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
-.plot-quick-downloads {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.plot-dl-chip {
-  min-height: 25px;
-  padding: 0 9px;
-  border-radius: 999px;
-  border: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--surface-card) 86%, transparent);
-  box-shadow: none;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.plot-dl-chip:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.plot-dl-chip.button-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-.plot-dl-chip.button-primary:hover:not(:disabled) {
-  color: #fff;
-  filter: brightness(1.06);
-}
 </style>

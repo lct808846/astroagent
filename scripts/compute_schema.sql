@@ -3,7 +3,7 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public.compute_tasks (
     id uuid PRIMARY KEY,
     account_id text NOT NULL REFERENCES public.auth_users(id) ON DELETE CASCADE,
-    project_id uuid NOT NULL,
+    project_id uuid,
     namespace text NOT NULL CHECK (namespace ~ '^aa_[0-9a-f]{32}$'),
     name text NOT NULL,
     source text NOT NULL,
@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS public.compute_tasks (
     result jsonb,
     UNIQUE (account_id, project_id, request_id)
 );
+ALTER TABLE public.compute_tasks ALTER COLUMN project_id DROP NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS compute_account_request
+    ON public.compute_tasks(account_id, namespace, request_id) WHERE project_id IS NULL;
 CREATE INDEX IF NOT EXISTS compute_tasks_owner ON public.compute_tasks(account_id, project_id, created_at);
 CREATE INDEX IF NOT EXISTS compute_tasks_queue ON public.compute_tasks(queued_at) WHERE state = 'queued';
 CREATE UNIQUE INDEX IF NOT EXISTS compute_tasks_execution_slot ON public.compute_tasks ((1))

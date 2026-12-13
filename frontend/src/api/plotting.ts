@@ -1,3 +1,4 @@
+import { resourceRoot } from './resourceScope'
 import { sessionFetch } from '../session-http'
 import { ApiError, apiUrl, assertApiConfiguration, request } from './index'
 import type { components } from '../types/generated'
@@ -6,11 +7,9 @@ export type PlotDataset = components['schemas']['PlotDataset']
 export type PlotOperation = components['schemas']['PlotOperation']
 export type PlotPage = components['schemas']['PlotPage']
 export type PlotStatus = components['schemas']['PlotStatus']
-export type PlotPlanRequest = components['schemas']['PlotPlanRequest']
 export type PlotCustomPlanRequest = components['schemas']['PlotCustomPlanRequest']
 export type PlotRunRequest = components['schemas']['PlotRunRequest']
-export type DatasetPreview = components['schemas']['PlotDataPreview']
-const root = (project: string) => `/api/v1/projects/${encodeURIComponent(project)}/plotting`
+const root = (project: string) => `${resourceRoot(project)}/plotting`
 
 async function binary(path: string, method = 'GET', body?: BodyInit, json = false): Promise<Response> {
   assertApiConfiguration()
@@ -33,14 +32,12 @@ export const plottingApi = {
     const form = new FormData(); form.set('file', file)
     return (await binary(`${root(project)}/datasets/${id}/upload`, 'PUT', form)).json() as Promise<PlotDataset>
   },
-  snapshot: (project: string, id: string, snapshot_id: string, query_index: number) => request<PlotDataset>(`${root(project)}/datasets/${id}/snapshot`, 'PUT', { snapshot_id, query_index }),
   turn: (project: string, id: string, source: { conversation_id: string; turn_id: string; query_index: number }) => request<PlotDataset>(`${root(project)}/datasets/${id}/turn`, 'PUT', source),
-  preview: (project: string, id: string) => request<DatasetPreview>(`${root(project)}/datasets/${id}/preview`),
-  plan: (project: string, id: string, payload: PlotPlanRequest) => request<PlotOperation>(`${root(project)}/plans/${id}`, 'PUT', payload),
+  retain: (project: string, id: string, payload?: { target_project_id?: string | null; name?: string }) =>
+    request<PlotDataset>(`${root(project)}/datasets/${encodeURIComponent(id)}/retain`, 'POST', payload),
   customPlan: (project: string, id: string, payload: PlotCustomPlanRequest) => request<PlotOperation>(`${root(project)}/plans/${id}/custom`, 'PUT', payload),
   run: (project: string, id: string, payload: PlotRunRequest) => request<PlotOperation>(`${root(project)}/runs/${id}`, 'PUT', payload),
   output: async (project: string, id: string, name: string) => (await binary(`${root(project)}/runs/${id}/files/${encodeURIComponent(name)}`)).blob(),
-  data: async (project: string, id: string) => (await binary(`${root(project)}/datasets/${id}/data.csv`)).blob(),
   bundle: async (project: string, id: string, files: string[]) => (await binary(`${root(project)}/runs/${id}/bundle`, 'POST', JSON.stringify({ files }), true)).blob(),
 }
 

@@ -53,7 +53,9 @@ def export_archive(
 ):
     with repository.repo.connection() as db:
         db.execute("BEGIN")
-        project = repository._project(db, identifier, revision)
+        from astroagent.projects import normalize_project_record
+
+        project = normalize_project_record(repository._project(db, identifier, revision))
         ids = [
             r[0]
             for r in db.execute(
@@ -181,3 +183,185 @@ def export_archive(
     if len(result) > MAX_COMPRESSED:
         raise ServiceError(413, "project_archive_too_large", "压缩归档超过32 MiB，未交付半包。")
     return result
+
+
+def export_manifest_preview(
+    repository,
+    identifier: str,
+    format_version: int = 6,
+    knowledge_mode: str = "metadata",
+) -> dict:
+    """Return exact ZIP member manifest, included counts, and omitted items
+    before download (P19)."""
+    with repository.repo.connection() as db:
+        db.execute("BEGIN")
+        repository._project(db, identifier)
+        conv_count = int(
+            db.execute(
+                "SELECT count(*) FROM project_conversations WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        snap_count = int(
+            db.execute(
+                "SELECT count(*) FROM snapshots WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        rerun_count = int(
+            db.execute("SELECT count(*) FROM reruns WHERE project_id=?", (identifier,)).fetchone()[
+                0
+            ]
+        )
+        wf_count = int(
+            db.execute(
+                "SELECT count(*) FROM workflows WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        doc_count = int(
+            db.execute(
+                "SELECT count(*) FROM knowledge_documents WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        doc_bytes = int(
+            db.execute(
+                (
+                    "SELECT coalesce(sum(length(content)),0) FROM knowledge_versions "
+                    "WHERE project_id=?"
+                ),
+                (identifier,),
+            ).fetchone()[0]
+        )
+        link_count = int(
+            db.execute(
+                "SELECT count(*) FROM project_links WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        rag_count = 0
+        table_count = 0
+        plot_count = 0
+        compute_count = 0
+        memory_count = 0
+        if getattr(db, "dialect", None) == "postgresql":
+            rag_count = int(
+                db.execute(
+                    "SELECT count(*) FROM rag_answers WHERE project_id=?", (identifier,)
+                ).fetchone()[0]
+            )
+            from astroagent.plot_store import ready as plot_ready
+            from astroagent.table_store import ready as table_ready
+
+            if table_ready(db):
+                table_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM analysis_datasets WHERE project_id=?", (identifier,)
+                    ).fetchone()[0]
+                )
+            if plot_ready(db):
+                plot_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM plot_datasets WHERE project_id=?", (identifier,)
+                    ).fetchone()[0]
+                ) + int(
+                    db.execute(
+                        "SELECT count(*) FROM plot_operations WHERE project_id=?", (identifier,)
+                    ).fetchone()[0]
+                )
+            if db.execute("SELECT to_regclass('public.compute_tasks')").fetchone()[0]:
+                ns = getattr(repository.repo, "namespace", None)
+                if ns:
+                    compute_count = int(
+                        db.execute(
+                            (
+                                "SELECT count(*) FROM public.compute_tasks WHERE namespace=? "
+                                "AND project_id=?"
+                            ),
+                            (ns, identifier),
+                        ).fetchone()[0]
+                    )
+            if db.execute("SELECT to_regclass('memories')").fetchone()[0]:
+                memory_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM memories WHERE scope='project' AND project_id=?",
+                        (identifier,),
+                    ).fetchone()[0]
+                )
+    eff_mode = knowledge_mode if format_version >= 3 else "metadata"
+    included = [
+        {"filename": "manifest.json", "label": "导出清单与 SHA-256 校验", "item_count": 1},
+        {
+            "filename": "project.json",
+            "label": "项目元数据与重跑记录",
+            "item_count": 1 + rerun_count,
+        },
+        {
+            "filename": "conversations.json",
+            "label": "项目内会话与轮次记录",
+            "item_count": conv_count,
+        },
+        {"filename": "snapshots.json", "label": "命名快照完整响应", "item_count": snap_count},
+    ]
+    if format_version >= 2:
+        included.append(
+            {"filename": "workflows.json", "label": "历史流程记录", "item_count": wf_count}
+        )
+    if format_version >= 3:
+        included.append(
+            {
+                "filename": "knowledge.json",
+                "label": "项目文献原文与索引元数据"
+                if eff_mode == "full"
+                else "项目文献元数据（不含 PDF/MD 原文）",
+                "item_count": doc_count,
+            }
+        )
+    if format_version >= 4:
+        included.append(
+            {"filename": "links.json", "label": "历史显式关联记录", "item_count": link_count}
+        )
+    if format_version >= 5:
+        included.append(
+            {"filename": "rag.json", "label": "历史文献问答记录", "item_count": rag_count}
+        )
+    if format_version >= 6:
+        included.append(
+            {"filename": "plotting.json", "label": "绘图数据集与运行记录", "item_count": plot_count}
+        )
+    omitted = [
+        {
+            "kind": "analysis_datasets",
+            "label": "分析数据表（CSV / ECSV / FITS）",
+            "count": table_count,
+            "export_hint": "请在分析表工作区单独导出",
+        },
+        {
+            "kind": "compute_tasks",
+            "label": "N 体模拟任务与轨道完整结果",
+            "count": compute_count,
+            "export_hint": "请在模拟结果面板单独下载实验 ZIP",
+        },
+        {
+            "kind": "memories",
+            "label": "项目长期记忆与待确认建议",
+            "count": memory_count,
+            "export_hint": "可在「设置 → 长期记忆」中查看与管理",
+        },
+    ]
+    if eff_mode != "full" and doc_count > 0:
+        omitted.insert(
+            0,
+            {
+                "kind": "knowledge_originals",
+                "label": "文献 PDF / Markdown 原始文件",
+                "count": doc_count,
+                "export_hint": "如需一并打包，请切换文献原文选项并单独确认",
+            },
+        )
+    return {
+        "project_id": identifier,
+        "format_version": format_version,
+        "knowledge_mode": eff_mode,
+        "can_restore": False,
+        "included_files": included,
+        "omitted_items": omitted,
+        "requires_originals_confirmation": format_version >= 3 and eff_mode == "full",
+        "document_bytes": doc_bytes,
+    }

@@ -7,7 +7,7 @@ test('production build: conversation, follow-up, complete table, preview, downlo
   testInfo.annotations.push({ type: 'browser_version', description: browser.version() })
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
   await page.goto('/workbench')
-  await expect(page.getByRole('heading', { name: '天文数据、星表分析与数值实验工作台' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '今天想研究什么？' })).toBeVisible()
   if (process.env.ASTROAGENT_RECORD_DIR) { mkdirSync(process.env.ASTROAGENT_RECORD_DIR, { recursive: true }); await page.screenshot({ path: path.join(process.env.ASTROAGENT_RECORD_DIR, `${testInfo.project.name}-empty.png`) }) }
   await page.getByRole('button', { name: '新建会话', exact: true }).click()
   const question = page.getByRole('textbox', { name: '天文问题' })

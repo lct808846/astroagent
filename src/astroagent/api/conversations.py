@@ -8,10 +8,12 @@ from contextvars import copy_context
 from typing import Annotated
 from uuid import UUID
 
+from anyio import from_thread
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 
 from astroagent.api.chat import get_agent, get_agent_for_model
+from astroagent.chat_paper_execution import paper_request_runner
 from astroagent.conversation_schemas import (
     ArchivedConversation,
     ArtifactInfo,
@@ -74,8 +76,32 @@ def detail(conversation_id: UUID, service: Service):
 
 
 @router.get("/{conversation_id}/bundle", response_model=ConversationBundle)
-def bundle(conversation_id: UUID, service: Service):
-    return service.bundle(str(conversation_id))
+def bundle(
+    conversation_id: UUID,
+    service: Service,
+    request: Request,
+    response: Response,
+    limit: int | None = None,
+    before_ordinal: int | None = None,
+    around_turn_id: UUID | None = None,
+):
+    if_none_match = request.headers.get("if-none-match")
+    result = service.bundle(
+        str(conversation_id),
+        limit=limit,
+        before_ordinal=before_ordinal,
+        around_turn_id=str(around_turn_id) if around_turn_id is not None else None,
+        if_none_match=if_none_match,
+    )
+    if result.get("not_modified"):
+        return Response(
+            status_code=304,
+            headers={"ETag": result["etag"], "Cache-Control": "private, no-cache"},
+        )
+    if result.get("etag"):
+        response.headers["ETag"] = result["etag"]
+        response.headers["Cache-Control"] = "private, no-cache"
+    return result
 
 
 @router.post("/{conversation_id}/archive", response_model=ArchivedConversation)
@@ -128,11 +154,27 @@ def _sse_frame(event: str, payload: dict) -> bytes:
         **{code: {"model": TurnFailureResponse} for code in (502, 503, 504)},
     },
 )
-def submit(conversation_id: UUID, request: TurnRequest, response: Response, service: Service):
-    turn, response.status_code = service.submit(
-        str(conversation_id), request, _agent_factory(request.model)
+def submit(
+    conversation_id: UUID,
+    request: TurnRequest,
+    response: Response,
+    service: Service,
+    http_request: Request,
+):
+    from astroagent.chat_paper_execution import apply_paper_command
+
+    token = paper_request_runner.set(
+        lambda paper_id, payload: from_thread.run(
+            apply_paper_command, http_request, paper_id, payload
+        )
     )
-    return turn
+    try:
+        turn, response.status_code = service.submit(
+            str(conversation_id), request, _agent_factory(request.model)
+        )
+        return turn
+    finally:
+        paper_request_runner.reset(token)
 
 
 @router.post(
@@ -142,7 +184,12 @@ def submit(conversation_id: UUID, request: TurnRequest, response: Response, serv
         **{code: {"model": TurnFailureResponse} for code in (502, 503, 504)},
     },
 )
-async def submit_stream(conversation_id: UUID, request: TurnRequest, service: Service):
+async def submit_stream(
+    conversation_id: UUID,
+    request: TurnRequest,
+    service: Service,
+    http_request: Request,
+):
     factory = _agent_factory(request.model)
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, dict] | None] = asyncio.Queue()
@@ -169,6 +216,13 @@ async def submit_stream(conversation_id: UUID, request: TurnRequest, service: Se
             push("reset", {})
 
     def worker():
+        from astroagent.chat_paper_execution import apply_paper_command
+
+        token = paper_request_runner.set(
+            lambda paper_id, payload: asyncio.run_coroutine_threadsafe(
+                apply_paper_command(http_request, paper_id, payload), loop
+            ).result()
+        )
         try:
             turn, status_code = service.submit(
                 str(conversation_id), request, factory, on_event=on_event
@@ -202,6 +256,7 @@ async def submit_stream(conversation_id: UUID, request: TurnRequest, service: Se
                 },
             )
         finally:
+            paper_request_runner.reset(token)
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
     threading.Thread(target=copy_context().run, args=(worker,), daemon=True).start()

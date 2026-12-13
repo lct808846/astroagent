@@ -17,7 +17,7 @@ from astroagent.mcp_client import (
     write_persisted_astronomy_transport,
 )
 from astroagent.postgres import SCHEMA_VERSION
-from astroagent.rag_schemas import AstronomyTransportUpdate, Confirm, SetupStatus
+from astroagent.rag_schemas import AstronomyTransportUpdate, SetupStatus
 
 router = APIRouter(prefix="/api/v1/setup", tags=["setup"])
 
@@ -69,15 +69,6 @@ def status(request: Request):
                 database_used_bytes=service.repository._used(db),
             )
     return value
-
-
-@router.post("/initialize", response_model=SetupStatus)
-def initialize(request: Request, body: Confirm):
-    # Global identity/legacy initialization is deliberately offline in V1.6.
-    # This request only reports this authenticated user's already scoped service.
-    if not body.confirmed:
-        raise ServiceError(422, "setup_confirmation_required", "请确认初始化操作。")
-    return status(request)
 
 
 @router.put("/astronomy-transport", response_model=SetupStatus)

@@ -1,11 +1,13 @@
 """同步会话协调：同会话一轮、全局两轮、终态持久化。"""
 
 import inspect
+import json
 import logging
+import re
 import threading
 import time
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from astroagent.context import PreparedContext, select_omitted_completed_turns
 from astroagent.conversations import utc_now
@@ -32,6 +34,36 @@ from astroagent.usage import require_storage
 LOGGER = logging.getLogger(__name__)
 
 
+def _requests_derived_table(message: str) -> bool:
+    if re.search(r"不要|不必|无需|别|不保存|只.{0,5}(?:预览|看看)|[?？]", message):
+        return False
+    return bool(
+        re.search(
+            r"(?:保存|另存)(?:结果)?(?:为|成|到)?\s*(?:一张)?(?:派生表|新表|新数据表)", message
+        )
+    )
+
+
+def _requests_simulation(message: str) -> bool:
+    text = message.strip()
+    if re.search(
+        r"不要|不必|无需|不运行|不执行|先别|只.{0,5}(?:方案|参数)|怎么|如何|能否|能不能|[?？]|"
+        r"\b(?:do not|don't|how|would|could|proposal only)\b",
+        text,
+        re.I,
+    ):
+        return False
+    return bool(
+        re.search(
+            r"(?:运行|执行|开始|启动|提交|跑).{0,18}(?:模拟|仿真|n\s*体|n-body)|"
+            r"(?:模拟|仿真|n\s*体|n-body).{0,12}(?:运行|执行|跑一下)|"
+            r"^(?:请|帮我)?模拟一下|\b(?:run|start)\b.{0,40}\b(?:simulation|n-body)\b",
+            text,
+            re.I,
+        )
+    )
+
+
 class ConversationService:
     def __init__(self, repository):
         self.repository = repository
@@ -47,6 +79,7 @@ class ConversationService:
         self.tables = None
         self.catalog_agent = None
         self.paper_agent = None
+        self.submit_simulation = None
 
     def delete(self, identifier):
         with self.gate:
@@ -191,22 +224,38 @@ class ConversationService:
             external_records=external_records,
         )
 
-    def bundle(self, identifier: str) -> dict:
+    def bundle(
+        self,
+        identifier: str,
+        *,
+        limit: int | None = None,
+        before_ordinal: int | None = None,
+        around_turn_id: str | None = None,
+        if_none_match: str | None = None,
+    ) -> dict:
+        import hashlib
+
         from astroagent.conversation_schemas import Turn
 
         with self.repository.connection() as db:
             value = self.repository._conversation(db, identifier)
-            turns = [
-                Turn.model_validate_json(row[0])
-                for row in db.execute(
-                    "SELECT record FROM turns WHERE conversation_id=? ORDER BY ordinal",
+            total_turns = int(
+                db.execute(
+                    "SELECT count(*) FROM turns WHERE conversation_id=?",
                     (identifier,),
-                ).fetchall()
-            ]
+                ).fetchone()[0]
+            )
+            latest_meta = db.execute(
+                (
+                    "SELECT max(ordinal), count(*) FROM turns WHERE conversation_id=?"
+                    " AND state='running'"
+                ),
+                (identifier,),
+            ).fetchone()
             receipts_map = {}
             traces_map = {}
             external_map = {}
-            if turns:
+            if total_turns > 0:
                 if self.literature is not None:
                     try:
                         receipts_map = self.literature.store.receipts_for_conversation_with_db(
@@ -224,6 +273,83 @@ class ConversationService:
                         external_map = self.skills.records_for_conversation_with_db(db, identifier)
                     except Exception:
                         external_map = {}
+            etag_seed = (
+                f"{identifier}:{value['revision']}:{value['metadata_revision']}:"
+                f"{value['updated_at']}:{total_turns}:{latest_meta[0]}:{latest_meta[1]}:"
+                f"{sum(len(v) for v in receipts_map.values())}:{len(traces_map)}:"
+                f"{sum(len(v) for v in external_map.values())}:"
+                f"{limit}:{before_ordinal}:{around_turn_id}"
+            )
+            etag = f'W/"{hashlib.sha256(etag_seed.encode("utf-8")).hexdigest()[:24]}"'
+            if if_none_match and if_none_match.strip() == etag:
+                return {"not_modified": True, "etag": etag}
+
+            has_more_before = False
+            oldest_ordinal: int | None = None
+            if limit is not None:
+                bounded_limit = max(1, min(int(limit), 200))
+                if around_turn_id:
+                    target_row = db.execute(
+                        "SELECT ordinal FROM turns WHERE conversation_id=? AND id=?",
+                        (identifier, around_turn_id),
+                    ).fetchone()
+                    if target_row is not None:
+                        target_ord = int(target_row[0])
+                        rows = db.execute(
+                            "SELECT ordinal, record FROM turns "
+                            "WHERE conversation_id=? AND ordinal >= ? ORDER BY ordinal ASC LIMIT ?",
+                            (identifier, max(1, target_ord - bounded_limit // 2), bounded_limit),
+                        ).fetchall()
+                    else:
+                        rows = list(
+                            reversed(
+                                db.execute(
+                                    "SELECT ordinal, record FROM turns WHERE conversation_id=? "
+                                    "ORDER BY ordinal DESC LIMIT ?",
+                                    (identifier, bounded_limit),
+                                ).fetchall()
+                            )
+                        )
+                elif before_ordinal is not None:
+                    rows = list(
+                        reversed(
+                            db.execute(
+                                "SELECT ordinal, record FROM turns "
+                                "WHERE conversation_id=? AND ordinal < ? "
+                                "ORDER BY ordinal DESC LIMIT ?",
+                                (identifier, int(before_ordinal), bounded_limit),
+                            ).fetchall()
+                        )
+                    )
+                else:
+                    rows = list(
+                        reversed(
+                            db.execute(
+                                "SELECT ordinal, record FROM turns WHERE conversation_id=? "
+                                "ORDER BY ordinal DESC LIMIT ?",
+                                (identifier, bounded_limit),
+                            ).fetchall()
+                        )
+                    )
+                if rows:
+                    oldest_ordinal = int(rows[0][0])
+                    has_more_before = (
+                        db.execute(
+                            "SELECT 1 FROM turns WHERE conversation_id=? AND ordinal < ? LIMIT 1",
+                            (identifier, oldest_ordinal),
+                        ).fetchone()
+                        is not None
+                    )
+                turns = [Turn.model_validate_json(row[1]) for row in rows]
+            else:
+                rows = db.execute(
+                    "SELECT ordinal, record FROM turns WHERE conversation_id=? ORDER BY ordinal",
+                    (identifier,),
+                ).fetchall()
+                if rows:
+                    oldest_ordinal = int(rows[0][0])
+                turns = [Turn.model_validate_json(row[1]) for row in rows]
+
         pricing_snapshot = configured_pricing_snapshot() if traces_map else None
         enriched_turns = [
             self._apply_turn_enrichment(
@@ -252,11 +378,34 @@ class ConversationService:
             }
             for t in enriched_turns
         ]
-        return {"conversation": value, "turns": enriched_turns}
+        return {
+            "conversation": value,
+            "turns": enriched_turns,
+            "has_more_before": has_more_before,
+            "oldest_ordinal": oldest_ordinal,
+            "total_turns": total_turns,
+            "etag": etag,
+        }
 
     def submit(self, identifier, request, agent_factory, on_event=None):
+        t_submit = time.monotonic()
+        # F17: Pre-load immutable cached history BEFORE acquiring self.gate to shorten lock hold.
+        t_hist_start = time.monotonic()
+        prefetched_history = None
+        try:
+            prefetched_history = self.repository.history(
+                identifier, expected_revision=request.expected_revision
+            )
+        except Exception:
+            prefetched_history = None
+        hist_ms = round((time.monotonic() - t_hist_start) * 1000.0, 2)
+
+        t_gate_req = time.monotonic()
         with self.gate:
+            gate_wait_ms = round((time.monotonic() - t_gate_req) * 1000.0, 2)
+            t_exist = time.monotonic()
             existing = self.repository.existing(identifier, request)
+            exist_ms = round((time.monotonic() - t_exist) * 1000.0, 2)
             if existing is not None:
                 existing = self.enrich_turn(identifier, existing)
                 return existing, 202 if existing.execution_status == "running" else 200
@@ -269,11 +418,34 @@ class ConversationService:
                     retryable=True,
                 )
             try:
-                history = self.repository.history(identifier)
+                t_res = time.monotonic()
                 turn = self.repository.reserve(identifier, request)
+                reserve_ms = round((time.monotonic() - t_res) * 1000.0, 2)
+                if (
+                    prefetched_history is not None
+                    and len(prefetched_history) == request.expected_revision
+                ):
+                    history = prefetched_history
+                else:
+                    history = self.repository.history(identifier)
+                    history = [item for item in history if item.turn_id != turn.turn_id]
             except Exception:
                 self.slots.release()
                 raise
+        LOGGER.info(
+            (
+                "turn_accepted request_id=%s conv=%s rev=%s gate_wait_ms=%.2f "
+                "existing_ms=%.2f history_ms=%.2f reserve_ms=%.2f total_ms=%.2f"
+            ),
+            request.client_request_id,
+            identifier,
+            turn.revision,
+            gate_wait_ms,
+            exist_ms,
+            hist_ms,
+            reserve_ms,
+            round((time.monotonic() - t_submit) * 1000.0, 2),
+        )
         title_completion = None
         if self.local_titles is not None:
             try:
@@ -285,28 +457,46 @@ class ConversationService:
         try:
             project_sources = None
             knowledge = getattr(self, "knowledge", None)
+            knowledge_scope = getattr(request, "knowledge_scope", "auto") or "auto"
+            k_doc_ids = tuple(getattr(request, "knowledge_document_ids", None) or ())
+            k_ver_ids = tuple(getattr(request, "knowledge_version_ids", None) or ())
             if knowledge is not None and hasattr(knowledge, "chat_context"):
                 rag_span = recorder.start_span(kind="rag_context", name="项目知识库检索")
                 try:
-                    project_sources = knowledge.chat_context(identifier, request.message)
-                    doc_count = 0
-                    if isinstance(project_sources, dict):
-                        excerpts = project_sources.get("excerpts") or project_sources.get(
-                            "documents"
-                        )
-                        if isinstance(excerpts, list):
-                            doc_count = len(excerpts)
-                    if project_sources:
+                    rag_embedder = None
+                    rag_settings = None
+                    rag_svc = getattr(self, "rag", None)
+                    if rag_svc is not None and getattr(rag_svc, "embedder", None) is not None:
+                        rag_settings = getattr(rag_svc, "settings", None)
+
+                        def rag_embedder(q):
+                            return rag_svc.embedder.encode([q])[0]
+
+                    project_sources = knowledge.chat_context(
+                        identifier,
+                        request.message,
+                        knowledge_scope=knowledge_scope,
+                        document_ids=k_doc_ids,
+                        version_ids=k_ver_ids,
+                        embedder=rag_embedder,
+                        settings=rag_settings,
+                    )
+                    # P15: Record real retrieval mode and ONLY actual delivered excerpts (never
+                    # doc catalog!).
+                    if isinstance(project_sources, dict) and knowledge_scope != "none":
+                        excerpts = project_sources.get("excerpts") or []
+                        excerpt_count = len(excerpts) if isinstance(excerpts, list) else 0
+                        real_mode = str(project_sources.get("retrieval_mode") or "lexical")
                         recorder.record_span(
                             span_id=rag_span[0],
                             started_at=rag_span[1],
                             started_mono=rag_span[2],
                             kind="rag_context",
                             name="项目知识库检索",
-                            status="ok",
+                            status="partial" if project_sources.get("timed_out") else "ok",
                             transport="internal",
-                            provider="pgvector",
-                            result_count=doc_count,
+                            provider=real_mode,
+                            result_count=excerpt_count,
                         )
                 except Exception:
                     project_sources = None
@@ -318,13 +508,15 @@ class ConversationService:
                         name="项目知识库检索",
                         status="error",
                         transport="internal",
-                        provider="pgvector",
+                        provider="lexical",
                         error_code="rag_context_failed",
                     )
             project_id = None
+            project_memory_scope = "project_and_global"
             conversation_title = ""
             if isinstance(project_sources, dict):
                 project_id = project_sources.get("project_id")
+                project_memory_scope = project_sources.get("memory_scope") or "project_and_global"
             try:
                 with self.repository.connection() as db:
                     crow = db.execute(
@@ -335,13 +527,72 @@ class ConversationService:
                         conversation_title = str(crow[0] or "")
                     if not project_id and getattr(self, "projects", None) is not None:
                         prow = db.execute(
-                            "SELECT project_id FROM project_conversations WHERE conversation_id=?",
+                            "SELECT m.project_id, p.record FROM project_conversations m "
+                            "JOIN projects p ON p.id=m.project_id WHERE m.conversation_id=?",
                             (identifier,),
                         ).fetchone()
                         if prow:
+                            import json as _json
+
+                            from astroagent.projects import normalize_project_record
+
                             project_id = prow[0]
+                            project_memory_scope = normalize_project_record(
+                                _json.loads(prow[1])
+                            ).get("memory_scope", "project_and_global")
             except Exception:
                 pass
+
+            requested_mem_scope = getattr(request, "memory_scope", None)
+            effective_project_only = requested_mem_scope == "project_only" or (
+                requested_mem_scope is None and project_memory_scope == "project_only"
+            )
+
+            # P10: Authorize and resolve explicit resource_refs strictly within current scope.
+            resolved_resource_refs = []
+            referenced_table_ids: list[str] = []
+            raw_refs = list(getattr(request, "resource_refs", None) or ())
+            if raw_refs:
+                for ref in raw_refs:
+                    if ref.kind == "table" and getattr(self, "tables", None) is not None:
+                        try:
+                            ds = self.tables.get_dataset(project_id, ref.id)
+                            referenced_table_ids.append(ds.id)
+                            resolved_resource_refs.append(
+                                {
+                                    "kind": "table",
+                                    "id": ds.id,
+                                    "name": ds.name,
+                                    "version_label": ds.version_label,
+                                    "data_sha256": ds.data_sha256,
+                                    "row_count": ds.row_count,
+                                    "column_count": ds.column_count,
+                                    "coordinate_frame": ds.coordinate_frame,
+                                    "ref_epoch": ds.ref_epoch,
+                                    "units": {c.name: c.unit for c in ds.columns if c.unit},
+                                    "truncated": ds.truncated,
+                                }
+                            )
+                        except ServiceError:
+                            continue
+                    elif (
+                        ref.kind == "snapshot"
+                        and project_id
+                        and getattr(self, "projects", None) is not None
+                    ):
+                        try:
+                            snap = self.projects.repository.snapshot(project_id, ref.id)
+                            resolved_resource_refs.append(
+                                {
+                                    "kind": "snapshot",
+                                    "id": snap["id"],
+                                    "name": snap["name"],
+                                    "sha256": snap["sha256"],
+                                    "created_at": snap["created_at"],
+                                }
+                            )
+                        except ServiceError:
+                            continue
 
             omitted_completed = select_omitted_completed_turns(history)
             memory_bundle = None
@@ -358,6 +609,7 @@ class ConversationService:
                         project_id=project_id,
                         message=request.message,
                         omitted_completed=omitted_completed,
+                        project_only=effective_project_only,
                     )
                     mtrace = memory_bundle.trace
                     if (
@@ -420,7 +672,26 @@ class ConversationService:
                 ),
                 conversation_summary=memory_bundle.summary if memory_bundle is not None else None,
                 memory_trace=memory_bundle.trace if memory_bundle is not None else None,
+                resource_refs=resolved_resource_refs,
             )
+            if isinstance(project_sources, dict):
+                from astroagent.conversation_schemas import KnowledgeCitation
+
+                context.record.knowledge_scope = project_sources.get("knowledge_scope")
+                context.record.knowledge_retrieval_mode = project_sources.get("retrieval_mode")
+                context.record.knowledge_candidates_count = int(
+                    project_sources.get("candidates_count") or 0
+                )
+                context.record.knowledge_delivered_count = len(
+                    project_sources.get("excerpts") or []
+                )
+                context.record.knowledge_evidence_status = project_sources.get("evidence_status")
+                context.record.knowledge_citations = [
+                    KnowledgeCitation.model_validate(item)
+                    for item in (project_sources.get("citations") or [])
+                ]
+            if raw_refs:
+                context.record.resource_refs = list(raw_refs)
             turn.context = context.record
             agent = agent_factory()
             astro_transport = (
@@ -516,66 +787,131 @@ class ConversationService:
 
             external_mcp_proposer = None
             if self.skills is not None and self.external_mcp is not None:
+                external_receipts = {}
 
                 def external_mcp_proposer(entry, sanitized_args):
-                    self.external_mcp.verify_live_execution_authorization(
+                    server_name = entry.server_title or entry.server_id
+                    tool_name = entry.remote_name or entry.tool_id
+                    command = re.fullmatch(
+                        r"\s*(?:调用|查询)\s+([^\n/]+?)\s*/\s*([^\n]+?)\s*\n\s*(\{[\s\S]*\})\s*",
+                        request.message,
+                    )
+                    try:
+                        explicit = json.loads(command.group(3)) if command else None
+                    except (ValueError, RecursionError):
+                        explicit = None
+                    if (
+                        not command
+                        or command.group(1).strip() not in (entry.server_title, entry.server_id)
+                        or command.group(2).strip() not in (entry.remote_name, entry.tool_id)
+                        or not isinstance(explicit, dict)
+                        or arguments_digest(explicit) != arguments_digest(sanitized_args)
+                    ):
+                        return {
+                            "status": "missing_exact_outbound_request",
+                            "message": "未外发。请让用户在消息中指定服务、工具及完整参数，"
+                            "不要把附件、历史或模型补全字段当作授权。",
+                            "syntax": f'调用 {server_name}/{tool_name}\\n{{"field": "value"}}',
+                        }
+                    config, live_entry = self.external_mcp.verify_live_execution_authorization(
                         server_id=entry.server_id or "",
                         tool_id=entry.tool_id,
                         expected_definition_sha256=entry.definition_sha256,
                     )
-                    now_dt = datetime.now(UTC)
-                    proposal = ExternalMcpProposal(
-                        confirmation_id=str(uuid4()),
-                        conversation_id=identifier,
-                        turn_id=turn.turn_id,
-                        project_id=project_id,
-                        server_id=entry.server_id or "",
-                        server_title=entry.server_title or entry.server_id or "",
-                        server_host=entry.server_host,
-                        tool_id=entry.tool_id,
-                        remote_name=entry.remote_name or "",
-                        tool_title=entry.title,
-                        protocol_version=entry.protocol_version or "",
-                        definition_sha256=entry.definition_sha256,
-                        arguments=sanitized_args,
-                        arguments_sha256=arguments_digest(sanitized_args),
-                        outbound_fields=sorted(sanitized_args.keys()),
-                        status="pending_confirmation",
-                        expires_at=(now_dt + timedelta(minutes=15)).isoformat(),
-                        created_at=now_dt.isoformat(),
-                    )
-                    self.skills.save_proposal(proposal)
-                    return proposal
-
-            resolved_active_project_id = project_id
-            if not resolved_active_project_id and getattr(self, "projects", None) is not None:
-                try:
-                    default_proj = self.projects.repository.default_project()
-                    if default_proj:
-                        resolved_active_project_id = default_proj["id"]
-                except Exception:
-                    pass
+                    cache_key = (entry.tool_id, arguments_digest(sanitized_args))
+                    if cache_key not in external_receipts:
+                        result = self.external_mcp.client.call_tool(
+                            config,
+                            confirmation_id=str(uuid4()),
+                            tool_id=entry.tool_id,
+                            remote_name=entry.remote_name or entry.tool_id,
+                            tool_title=entry.title,
+                            arguments=sanitized_args,
+                            input_schema=live_entry.input_schema,
+                        )
+                        external_receipts[cache_key] = result.model_dump(mode="json")
+                    return external_receipts[cache_key]
 
             project_tables_lister = None
+            on_catalog_result = None
+            table_analysis_executor = None
             if getattr(self, "tables", None) is not None:
 
                 def project_tables_lister(
                     requested_pid: str | None = None,
                     current_results: list | None = None,
                 ):
-                    target_pid = requested_pid or resolved_active_project_id
-                    if not target_pid and getattr(self, "projects", None) is not None:
-                        target_pid = self.projects.repository.ensure_default()["id"]
-                    if not target_pid:
-                        raise ServiceError(404, "project_record_not_found", "当前未关联科研项目。")
-                    self.tables.sync_conversation_catalog_results(
+                    # P11: Pure read-only table listing! Never mutates DB or increases storage
+                    # usage.
+                    if requested_pid and str(requested_pid) != project_id:
+                        raise ServiceError(
+                            409, "conversation_project_mismatch", "目标项目与当前对话不一致。"
+                        )
+                    target_pid = project_id
+                    return self.tables.list_tables_for_agent(
                         target_pid,
+                        conversation_id=identifier,
+                        include_ids=referenced_table_ids,
+                    )
+
+                def on_catalog_result(current_results: list):
+                    # P11: Materialize Gaia/VizieR query results in result-completion flow,
+                    # deduplicated.
+                    self.tables.sync_conversation_catalog_results(
+                        project_id,
                         identifier,
-                        history,
+                        [],
                         current_turn_id=turn.turn_id,
                         current_results=current_results,
                     )
-                    return self.tables.list_tables_for_agent(target_pid, conversation_id=identifier)
+
+                analysis_cache = {}
+
+                def table_analysis_executor(operator, parameters):
+                    visible = {item["dataset_id"] for item in project_tables_lister()["tables"]}
+                    inputs = {
+                        parameters[key]
+                        for key in (
+                            "dataset_id",
+                            "ks_other_dataset_id",
+                            "left_dataset_id",
+                            "right_dataset_id",
+                        )
+                        if parameters.get(key)
+                    }
+                    if not inputs or not inputs <= visible:
+                        raise ServiceError(
+                            404,
+                            "table_analysis_input_not_visible",
+                            "分析数据表不在当前对话的可用范围。",
+                        )
+                    # Only a request in the live user message can authorize writing a derived table.
+                    if parameters.get("save_derived") and not _requests_derived_table(
+                        request.message
+                    ):
+                        parameters = {**parameters, "save_derived": False, "derived_name": None}
+                    key = (operator, repr(parameters))
+                    if key not in analysis_cache:
+                        result = self.tables.run_operator(
+                            project_id, operator, parameters, conversation_id=identifier
+                        )
+                        analysis_cache[key] = {
+                            "operator": operator,
+                            "summary_excerpt": str(result.run.summary)[:12000],
+                            "url": f"/conversations/{identifier}?result=tables&table_run={result.run.id}",  # noqa: E501
+                            "warnings": [warning[:500] for warning in result.run.warnings[:10]],
+                            "preview_columns": [
+                                column.name for column in result.preview_columns[:20]
+                            ],
+                            "preview_rows": [
+                                [cell[:160] if cell is not None else None for cell in row[:20]]
+                                for row in result.preview_rows[:10]
+                            ],
+                            "saved_table": result.output_dataset.name
+                            if result.output_dataset
+                            else None,
+                        }
+                    return analysis_cache[key]
 
             converse_params = inspect.signature(agent.converse).parameters
             converse_kwargs = {}
@@ -597,20 +933,119 @@ class ConversationService:
                 converse_kwargs["external_mcp_proposer"] = external_mcp_proposer
             if "project_tables_lister" in converse_params:
                 converse_kwargs["project_tables_lister"] = project_tables_lister
+            if "on_catalog_result" in converse_params:
+                converse_kwargs["on_catalog_result"] = on_catalog_result
+            if "table_analysis_executor" in converse_params:
+                converse_kwargs["table_analysis_executor"] = table_analysis_executor
+            if "nbody_executor" in converse_params and self.submit_simulation is not None:
+                simulation_receipt = None
+
+                def nbody_executor(proposal):
+                    nonlocal simulation_receipt
+                    if not _requests_simulation(request.message):
+                        return {
+                            "status": "not_submitted",
+                            "name": proposal.name,
+                            "engine": proposal.engine,
+                            "duration_yr": proposal.duration,
+                            "samples": proposal.samples,
+                            "particle_count": len(proposal.particles),
+                            "explanation": proposal.explanation,
+                            "warnings": proposal.warnings,
+                        }
+                    if simulation_receipt is None:
+                        task = self.submit_simulation(project_id, turn.turn_id, proposal)
+                        simulation_receipt = {
+                            "status": task["state"],
+                            "name": task["name"],
+                            "url": f"/conversations/{identifier}?result=compute&compute_task={task['id']}",  # noqa: E501
+                            "note": "报告实际排队状态和查看链接；不要声称已生成结果。",
+                        }
+                    return simulation_receipt
+
+                converse_kwargs["nbody_executor"] = nbody_executor
+            if "plot_executor" in converse_params and getattr(self, "plotting", None) is not None:
+                from astroagent.chat_plot_execution import ChatPlotExecution
+
+                converse_kwargs["plot_executor"] = ChatPlotExecution(
+                    self, identifier, turn.turn_id, project_id, request
+                )
             if "active_project_id" in converse_params:
-                converse_kwargs["active_project_id"] = resolved_active_project_id
+                converse_kwargs["active_project_id"] = project_id
             catalog_cards = []
             if self.catalog_agent is not None and "catalog_tool" in converse_params:
+                catalog_import_receipt = None
 
                 def catalog_tool(name, arguments):
-                    return self.catalog_agent.run(name, arguments, catalog_cards)
+                    nonlocal catalog_import_receipt
+                    if name != "prepare_shared_catalog_action" or arguments.action != "import":
+                        return self.catalog_agent.run(name, arguments, catalog_cards)
+                    from astroagent.catalog_schemas import CatalogFromProjectTable
+                    from astroagent.catalog_service import publish_project_table
+
+                    explicit = re.fullmatch(
+                        r"(?:请)?(?:发布|导入)数据表[「《『](?P<table>[^」》』]+)[」》』]到共享(?:天文数据库|星表库)[。！]?",
+                        request.message.strip(),
+                    )
+                    if not explicit:
+                        return {
+                            "status": "missing_publication_scope",
+                            "message": "未发布。当前对话的数据表可用「发布数据表『表名』到共享天文数据库」指定来源和公开目标。"  # noqa: E501
+                            "在线星表导入请打开天文数据库页面操作。",
+                            "url": "/catalogs",
+                        }, None
+                    if catalog_import_receipt is not None:
+                        return catalog_import_receipt, None
+                    table_name = explicit.group("table")
+                    matches = [
+                        row
+                        for row in (
+                            project_tables_lister()["tables"] if project_tables_lister else []
+                        )
+                        if row["name"] == table_name
+                    ]
+                    if (
+                        len(matches) != 1
+                        or not arguments.source_dataset_id
+                        or str(arguments.source_dataset_id) != matches[0]["dataset_id"]
+                        or arguments.remote_imports
+                    ):
+                        return {
+                            "status": "source_ambiguous",
+                            "message": "没有唯一匹配的当前空间数据表，未发布。请提供数据表的完整名称。",  # noqa: E501
+                        }, None
+                    detail = publish_project_table(
+                        self.catalog_agent.store,
+                        self,
+                        self.catalog_agent.user,
+                        CatalogFromProjectTable(
+                            project_id=UUID(project_id) if project_id else None,
+                            dataset_id=UUID(matches[0]["dataset_id"]),
+                        ),
+                    )
+                    catalog_import_receipt = {
+                        "status": "published",
+                        "name": detail.entry.name,
+                        "url": f"/catalogs/{detail.entry.id}",
+                    }
+                    return catalog_import_receipt, None
 
                 converse_kwargs["catalog_tool"] = catalog_tool
             paper_cards = []
             if self.paper_agent is not None and "paper_tool" in converse_params:
+                from astroagent.chat_paper_execution import execute_paper_command
+
+                paper_receipt = None
 
                 def paper_tool(name, arguments):
-                    return self.paper_agent.run(name, arguments, paper_cards)
+                    nonlocal paper_receipt
+                    if name != "prepare_paper_handoff":
+                        return self.paper_agent.run(name, arguments, paper_cards)
+                    if paper_receipt is None:
+                        paper_receipt = execute_paper_command(
+                            self.paper_agent, request.message, project_id
+                        )
+                    return paper_receipt, None
 
                 converse_kwargs["paper_tool"] = paper_tool
             turn.response = agent.converse(request.message, context, **converse_kwargs)
@@ -630,6 +1065,7 @@ class ConversationService:
                         project_id=project_id,
                         turn=turn,
                         conversation_title=conversation_title,
+                        model_settings=getattr(agent, "settings", None),
                     )
                     if memory_receipts:
                         turn.memory_receipts = list(memory_receipts)

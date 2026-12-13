@@ -6,6 +6,7 @@ import multiprocessing
 import os
 import sqlite3
 import threading
+from collections import OrderedDict
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -24,6 +25,42 @@ def encode(value):
     return json.dumps(
         value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
     )
+
+
+_HISTORY_CACHE_LOCK = threading.Lock()
+_HISTORY_CACHE: OrderedDict[tuple[str, str, int], list[Turn]] = OrderedDict()
+_MAX_HISTORY_CACHE = 64
+
+
+def _history_cache_get(scope: str, conv_id: str, revision: int) -> list[Turn] | None:
+    key = (scope, conv_id, revision)
+    with _HISTORY_CACHE_LOCK:
+        cached = _HISTORY_CACHE.get(key)
+        if cached is not None:
+            _HISTORY_CACHE.move_to_end(key)
+            return list(cached)
+    return None
+
+
+def _history_cache_put(scope: str, conv_id: str, revision: int, turns: list[Turn]) -> None:
+    key = (scope, conv_id, revision)
+    with _HISTORY_CACHE_LOCK:
+        stale = [
+            k for k in _HISTORY_CACHE if k[0] == scope and k[1] == conv_id and k[2] != revision
+        ]
+        for k in stale:
+            _HISTORY_CACHE.pop(k, None)
+        _HISTORY_CACHE[key] = list(turns)
+        _HISTORY_CACHE.move_to_end(key)
+        while len(_HISTORY_CACHE) > _MAX_HISTORY_CACHE:
+            _HISTORY_CACHE.popitem(last=False)
+
+
+def _history_cache_evict(scope: str, conv_id: str) -> None:
+    with _HISTORY_CACHE_LOCK:
+        stale = [k for k in _HISTORY_CACHE if k[0] == scope and k[1] == conv_id]
+        for k in stale:
+            _HISTORY_CACHE.pop(k, None)
 
 
 def storage_error():
@@ -299,6 +336,50 @@ class ConversationRepository:
     def _used(db):
         from astroagent.knowledge import used_bytes
 
+        if getattr(db, "dialect", None) == "postgresql":
+            # F18: Aggregate all table byte budgets in PostgreSQL without transferring rows to
+            # Python.
+            has_arch = ConversationRepository._has_archive_table(db)
+            arch_expr = (
+                "COALESCE((SELECT sum(octet_length(convert_to(row_to_json(t)::text, 'UTF8'))) "
+                "FROM conversation_archives t), 0)"
+                if has_arch
+                else "0"
+            )
+            pg_total = db.execute(
+                "SELECT "
+                "COALESCE((SELECT sum(size_bytes + reserved_bytes) FROM turns), 0) + "
+                "COALESCE((SELECT "
+                "sum(octet_length(convert_to(row_to_json(t)::text, 'UTF8'))) FROM"
+                " conversations t), 0) + "
+                f"{arch_expr} + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8'))) "
+                "FROM projects), 0) + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8'))) "
+                "FROM snapshots), 0) + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8')) + "
+                "reserved_bytes) FROM reruns), 0) + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8'))) "
+                "FROM imported_turn_origins), 0) + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8')) + "
+                "reserved_bytes) FROM workflows), 0) + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8')) + "
+                "reserved_bytes) FROM workflow_operations), 0) + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8')) + "
+                "COALESCE(length(content), 0)) FROM workflow_outputs), 0) + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8'))) "
+                "FROM project_links), 0) + "
+                "COALESCE((SELECT sum(octet_length(convert_to(record, 'UTF8'))) "
+                "FROM project_link_requests), 0) + "
+                "COALESCE((SELECT "
+                "sum(octet_length(convert_to(row_to_json(t)::text, 'UTF8'))) FROM"
+                " workflow_snapshot_refs t), 0) + "
+                "COALESCE((SELECT "
+                "sum(octet_length(convert_to(row_to_json(t)::text, 'UTF8'))) FROM"
+                " project_conversations t), 0)"
+            ).fetchone()[0]
+            return int(used_bytes(db)) + int(pg_total)
+
         turns = db.execute(
             "SELECT coalesce(sum(size_bytes+reserved_bytes),0) FROM turns"
         ).fetchone()[0]
@@ -518,6 +599,13 @@ class ConversationRepository:
             delete_conversation_tables(db, identifier, owner_project_id=owner[0] if owner else None)
             ProjectRepository.detach_conversation(db, identifier)
             db.execute("DELETE FROM conversations WHERE id=?", (identifier,))
+        _history_cache_evict(self._cache_scope(), identifier)
+
+    def _cache_scope(self) -> str:
+        ns = getattr(self, "namespace", None)
+        if ns:
+            return str(ns)
+        return str(getattr(self, "path", id(self)))
 
     def turn(self, identifier, turn_id):
         with self.connection() as db:
@@ -529,15 +617,28 @@ class ConversationRepository:
                 raise ServiceError(404, "turn_not_found", "该会话中没有这条记录。")
             return Turn.model_validate_json(row[0])
 
-    def history(self, identifier):
+    def history(self, identifier, *, expected_revision: int | None = None):
+        scope = self._cache_scope()
+        if expected_revision is not None:
+            cached = _history_cache_get(scope, identifier, expected_revision)
+            if cached is not None:
+                return cached
         with self.connection() as db:
-            return [
+            conv = self._conversation(db, identifier)
+            rev = int(conv["revision"])
+            cached = _history_cache_get(scope, identifier, rev)
+            if cached is not None:
+                return cached
+            turns = [
                 Turn.model_validate_json(r[0])
                 for r in db.execute(
                     "SELECT record FROM turns WHERE conversation_id=? ORDER BY ordinal",
                     (identifier,),
                 )
             ]
+        if all(t.execution_status != "running" for t in turns):
+            _history_cache_put(scope, identifier, rev, turns)
+        return turns
 
     def existing(self, identifier, request):
         with self.connection() as db:
@@ -565,7 +666,7 @@ class ConversationRepository:
                     409, "conversation_limit_reached", "会话已达消息上限，请新建会话。"
                 )
             used = self._used(db)
-            if used + self.settings.turn_bytes + 32768 > self.settings.storage_bytes:
+            if used + self.settings.turn_bytes + 33792 > self.settings.storage_bytes:
                 raise ServiceError(
                     409, "conversation_storage_limit", "本地历史预算已满，请整理会话后再提交。"
                 )
@@ -629,10 +730,6 @@ class ConversationRepository:
                     (identifier,),
                 )
             self._touch_project(db, identifier)
-            if self._used(db) > self.settings.storage_bytes:
-                raise ServiceError(
-                    409, "conversation_storage_limit", "项目历史预算已满，未执行查询。"
-                )
             return turn
 
     @staticmethod
@@ -658,4 +755,5 @@ class ConversationRepository:
             )
         with self.connection() as db, self.transaction(db):
             self._save(db, turn)
+        _history_cache_evict(self._cache_scope(), turn.conversation_id)
         return turn

@@ -1,4 +1,4 @@
-"""Independent RAG API. Preview is local; generation requires the exact preview token."""
+"""Test-only compatibility adapters for historical records."""
 
 from uuid import UUID
 

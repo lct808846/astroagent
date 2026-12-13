@@ -12,6 +12,27 @@ def isolate_local_storage(tmp_path, monkeypatch, request):
     monkeypatch.setenv("ASTROAGENT_ALLOWED_HOSTS", '["testserver","127.0.0.1","localhost","[::1]"]')
     if request.node.get_closest_marker("identity"):
         return
+    from legacy_knowledge_http import router as legacy_knowledge
+    from legacy_links_http import router as legacy_links
+    from legacy_plotting_http import router as legacy_plotting
+    from legacy_rag_http import router as legacy_rag
+    from legacy_workflows_http import router as legacy_workflows
+
+    from astroagent.main import app
+
+    legacy_routes = [
+        route
+        for router in (
+            legacy_knowledge,
+            legacy_links,
+            legacy_plotting,
+            legacy_rag,
+            legacy_workflows,
+        )
+        for route in router.routes
+    ]
+    monkeypatch.setattr(app.router, "routes", [*app.router.routes, *legacy_routes])
+    monkeypatch.setattr(app, "openapi_schema", None)
     # Old business contract fixtures intentionally exclude identity. New identity
     # tests run the unmodified production middleware and real tenant repositories.
     import astroagent.main as main

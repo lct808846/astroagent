@@ -24,6 +24,8 @@ class Contract(BaseModel):
 class ProjectCreate(Contract):
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=2000)
+    instructions: str | None = Field(default=None, max_length=2000)
+    memory_scope: Literal["project_and_global", "project_only"] = "project_and_global"
 
     @field_validator("name")
     @classmethod
@@ -38,11 +40,12 @@ class Revision(Contract):
 
 
 class ProjectUpdate(ProjectCreate, Revision):
-    pass
+    clear_instructions_review: StrictBool = False
 
 
 class ProjectDelete(Revision):
     confirm: StrictBool
+    expected_preview_digest: Digest | None = None
 
     @field_validator("confirm")
     @classmethod
@@ -54,6 +57,10 @@ class ProjectDelete(Revision):
 
 class Project(ProjectCreate):
     id: Identifier
+    instructions: str = ""
+    instructions_needs_review: StrictBool = False
+    memory_scope: Literal["project_and_global", "project_only"] = "project_and_global"
+    archived_at: str | None = None
     revision: StrictInt = Field(ge=0)
     created_at: str
     updated_at: str
@@ -71,34 +78,82 @@ class Project(ProjectCreate):
         return value
 
 
-class ProjectResultItem(BaseModel):
-    kind: Literal["gaia", "vizier", "ads", "simbad", "files", "compute", "plot", "tables", "export"]
-    turn_id: str
-    title: str
-    index: int = 0
-    status: str = ""
-    count: int | None = None
-    resource_id: str = ""
-    project_id: str = ""
-
-
-class ProjectChatResults(BaseModel):
-    conversation_id: str
-    title: str
-    items: list[ProjectResultItem] = Field(default_factory=list)
-
-
 class Membership(Revision):
     expected_source_project_id: Identifier | None = None
     expected_source_revision: StrictInt | None = Field(default=None, ge=0)
     expected_conversation_revision: StrictInt = Field(ge=0)
     expected_metadata_revision: StrictInt = Field(ge=0)
+    expected_preview_digest: Digest | None = None
+
+
+class MovePreviewRequest(Contract):
+    remove: StrictBool = False
+
+
+class MovePreviewResponse(Contract):
+    conversation_id: Identifier
+    conversation_title: str
+    source_project_id: Identifier | None
+    source_project_name: str | None
+    target_project_id: Identifier | None
+    target_project_name: str | None
+    remove: StrictBool
+    ephemeral_tables_to_move: int = 0
+    saved_tables_staying: int = 0
+    ephemeral_runs_to_move: int = 0
+    links_to_invalidate: int = 0
+    memories_to_pause: int = 0
+    candidates_to_remove: int = 0
+    summary_to_remove: StrictBool = False
+    blocking_reasons: list[str] = Field(default_factory=list)
+    expected_revision: int
+    expected_source_revision: int | None = None
+    expected_conversation_revision: int
+    expected_metadata_revision: int
+    preview_digest: Digest
+
+
+class ProjectDeletePreview(Contract):
+    project_id: Identifier
+    project_name: str
+    revision: int
+    preview_digest: Digest
+    preserved: dict[str, int]
+    deleted: dict[str, int]
+    export_separately: dict[str, int]
+    blocking_active_tasks: list[str] = Field(default_factory=list)
+
+
+class ProjectExportManifest(Contract):
+    project_id: Identifier
+    format_version: int
+    knowledge_mode: Literal["full", "metadata"]
+    can_restore: Literal[False] = False
+    included_files: list[dict]
+    omitted_items: list[dict]
+    requires_originals_confirmation: StrictBool = False
+    document_bytes: int = 0
+
+
+class ProjectSummary(Contract):
+    project: Project
+    counts: dict[str, int]
+    recent_outputs: list[dict] = Field(default_factory=list)
+    recent_conversations: list[dict] = Field(default_factory=list)
+    last_progress: str | None = None
+    next_step: str | None = None
+    pending_memory_candidates: int = 0
+
+
+class ProjectExperimentsResponse(Contract):
+    items: list[dict] = Field(default_factory=list)
 
 
 class SnapshotCreate(Revision):
     name: str = Field(min_length=1, max_length=100)
     conversation_id: Identifier
     turn_id: Identifier
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
 
     _nonblank = field_validator("name")(ProjectCreate.nonblank.__func__)
 
@@ -168,7 +223,7 @@ class SnapshotSummary(Contract):
 
 
 class RerunRequest(Revision):
-    family: Literal["simbad", "ads", "gaia"]
+    family: Literal["simbad", "ads", "gaia", "vizier"]
     result_index: StrictInt = Field(ge=0, le=11)
     client_request_id: Identifier
     confirmed: StrictBool
@@ -185,7 +240,7 @@ class Rerun(Contract):
     source_snapshot_id: Identifier | None
     source_origin_id: Identifier
     client_request_id: Identifier
-    family: Literal["simbad", "ads", "gaia"]
+    family: Literal["simbad", "ads", "gaia", "vizier"]
     result_index: StrictInt = Field(ge=0, le=11)
     parameters: dict
     state: Literal["running", "completed", "failed", "interrupted"]

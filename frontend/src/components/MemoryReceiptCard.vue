@@ -11,7 +11,6 @@ const { bi } = useI18n()
 function statusLabel(action: MemorySaveReceipt['action']) {
   if (action === 'saved') return bi('已保存记忆', 'Memory Saved')
   if (action === 'already_saved') return bi('已存在', 'Already Saved')
-  if (action === 'conflict_candidate') return bi('待解决冲突', 'Conflict Candidate')
   if (action === 'limit_reached') return bi('记忆已达上限', 'Memory Limit Reached')
   return bi('需补充确认', 'Confirmation Needed')
 }

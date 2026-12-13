@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import '../papers-workspace.css'
+import { ACCOUNT_SCOPE, optionalProject } from '../api/resourceScope'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { papersApi, type PaperSummary } from '../api/papers'
 import { plottingApi, type PlotOperation } from '../api/plotting'
 import { useI18n } from '../stores/locale'
-import { useProjects } from '../stores/projects'
 import type { PaperWorkbenchCard } from '../types'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -16,7 +17,6 @@ const props = defineProps<{
 }>()
 
 const { bi } = useI18n()
-const projectsStore = useProjects()
 
 const papers = ref<PaperSummary[]>([])
 const loadingPapers = ref(false)
@@ -177,14 +177,7 @@ async function loadTargets() {
   }
 
   if (props.card.action === 'attach_plot_figure' || props.card.plot_run_id) {
-    let pid = resolvedPlotProjectId.value || projectsStore.activeProjectId || projectsStore.defaultProjectId || ''
-    if (!pid) {
-      try {
-        pid = (await projectsStore.ensureDefault()).id
-      } catch (err) {
-        error.value = err instanceof Error ? err.message : bi('读取绘图项目失败。', 'Failed to load plot project.')
-      }
-    }
+    const pid = resolvedPlotProjectId.value || ACCOUNT_SCOPE
     resolvedPlotProjectId.value = pid
     if (pid) {
       try {
@@ -229,10 +222,10 @@ async function confirmSync() {
         title: newPaperTitle.value.trim(),
         description: props.card.new_paper_description || props.card.summary || '',
         template_key: templateKey.value,
-        project_id: props.projectId || projectsStore.activeProjectId || null,
+        project_id: optionalProject(props.projectId),
         latex_snippet: latexDraft.value,
         bibtex_entries: bibtexDraft.value,
-        plot_project_id: selectedPlotRunId.value ? resolvedPlotProjectId.value : null,
+        plot_project_id: selectedPlotRunId.value ? optionalProject(resolvedPlotProjectId.value) : null,
         plot_run_id: selectedPlotRunId.value || null,
         plot_file_name: plotFileName.value,
         figure_target_path: figureTargetPath.value.trim(),
@@ -254,7 +247,7 @@ async function confirmSync() {
         quote_text: props.card.quote_text || '',
         comment_body: commentBodyDraft.value || props.card.summary || props.card.title,
         comment_kind: props.card.comment_kind || 'comment',
-        plot_project_id: resolvedPlotProjectId.value || null,
+        plot_project_id: optionalProject(resolvedPlotProjectId.value),
         plot_run_id: selectedPlotRunId.value || null,
         plot_file_name: plotFileName.value,
         figure_target_path: figureTargetPath.value.trim(),

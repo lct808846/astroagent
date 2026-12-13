@@ -12,7 +12,13 @@ from psycopg.errors import QueryCanceled
 from psycopg.types.json import Jsonb
 
 from astroagent.catalog_media import compute_sky_footprint
-from astroagent.catalog_schemas import CatalogDetail, CatalogEntry, CatalogPage, CatalogVersion
+from astroagent.catalog_schemas import (
+    CatalogDetail,
+    CatalogEntry,
+    CatalogIndexResponse,
+    CatalogPage,
+    CatalogVersion,
+)
 from astroagent.errors import ServiceError
 from astroagent.table_io import sha256_hex
 
@@ -503,6 +509,55 @@ class CatalogStore:
             has_more=len(rows) > page_size,
             counts_by_type=counts_by_type,
             total_items=int(total_items),
+        )
+
+    @staticmethod
+    def lightweight_index(db, user, *, group_id=None, model_only=False):
+        """Lightweight catalog tree/tool index without multi-page pagination or
+        full metadata (F01)."""
+        is_admin = bool(user.get("admin"))
+        groups = (
+            []
+            if model_only
+            else db.execute(
+                "SELECT g.id,g.name,%s AS role "
+                "FROM astronomy_catalog.groups g ORDER BY g.name,g.id",
+                ("maintainer" if is_admin else "member",),
+            ).fetchall()
+        )
+        type_rows = db.execute(
+            "SELECT asset_type, count(*) AS count FROM astronomy_catalog.datasets "
+            "WHERE NOT archived AND latest_version > 0 GROUP BY asset_type"
+        ).fetchall()
+        counts_by_type = {"catalog": 0, "spectrum": 0, "image": 0}
+        for row in type_rows:
+            counts_by_type[row["asset_type"]] = int(row["count"])
+        clauses = ["NOT d.archived", "d.latest_version > 0"]
+        params: list[object] = []
+        if model_only:
+            clauses.append("d.policy->>'allow_model_summary'='true'")
+        if group_id is not None:
+            clauses.append("d.group_id=%s")
+            params.append(group_id)
+        where_sql = " WHERE " + " AND ".join(clauses)
+        order = (
+            "d.display_order NULLS LAST, d.name, d.id"
+            if group_id
+            else "g.name, d.display_order NULLS LAST, d.name, d.id"
+        )
+        rows = db.execute(
+            "SELECT d.id, d.group_id, g.name AS group_name, d.key, d.name, d.asset_type, "
+            "d.display_order, d.latest_version, d.band, d.facility, d.target_name "
+            "FROM astronomy_catalog.datasets d "
+            "JOIN astronomy_catalog.groups g ON g.id=d.group_id" + where_sql + " ORDER BY " + order,
+            params,
+        ).fetchall()
+        items = [{**row, "can_manage": is_admin} for row in rows]
+        return CatalogIndexResponse(
+            items=items,
+            groups=groups,
+            counts_by_type=counts_by_type,
+            total_items=len(items),
         )
 
     @staticmethod

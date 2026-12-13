@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { readResultLink, saveResultLink } from '../conversation-panel-state'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { computeApi, type ComputeParameters, type ComputeResult, type ComputeStatus, type ComputeTask, type PlotKind } from '../api/compute'
 import { centerOfMassReset, systemDiagnostics } from '../compute-presets'
+import { useComputeTasks } from '../stores/compute'
 import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import type { NBodyProposalResult } from '../types'
@@ -32,6 +34,7 @@ const emit = defineEmits<{
 
 const { bi } = useI18n()
 const projectsStore = useProjects()
+const computeStore = useComputeTasks()
 const nbodyEngineOptions = computed<readonly UiSelectOption<'rebound' | 'petar'>[]>(() => [
   { value: 'rebound', label: bi('REBOUND（IAS15 高精度少体）', 'REBOUND (IAS15 high-order few-body)') },
   { value: 'petar', label: bi('PeTar（Tree + Hermite + SDAR）', 'PeTar (Tree + Hermite + SDAR)') },
@@ -65,7 +68,7 @@ const selectedPlot = ref<PlotKind>('trajectory')
 const selectedSample = ref(0)
 const plotFailed = ref(false)
 
-let pollTimer: ReturnType<typeof setTimeout> | undefined
+let stopTaskWatch: (() => void) | null = null
 let alive = true
 
 const plotTabs = computed<ReadonlyArray<{ kind: PlotKind; label: string }>>(() => [
@@ -89,7 +92,7 @@ const isActive = computed(() => !!task.value && ['queued', 'running', 'cancellin
 const diagnostics = computed(() => systemDiagnostics(draftParams.value.particles))
 const spaceLabel = computed(() => {
   const id = taskProjectId.value || props.projectId || ''
-  if (!id || id === projectsStore.defaultProjectId) return bi('个人空间（默认）', 'Personal Space (Default)')
+  if (!id || id === ACCOUNT_SCOPE) return bi('独立对话', 'Independent chat')
   return projectsStore.labelFor(id)
 })
 const computeDisabled = computed(() => props.computeStatus !== null && props.computeStatus !== undefined && !props.computeStatus.enabled)
@@ -218,10 +221,10 @@ function persistTask(projectId: string, taskId: string) {
   } catch { /* Ignore storage quota restrictions. */ }
 }
 
-async function fetchResult(projectId: string, taskId: string) {
+async function fetchResult(projectId: string, taskId: string, updatedAt = '') {
   resultError.value = ''
   try {
-    const data = await computeApi.result(projectId, taskId)
+    const data = await computeStore.fetchResult(projectId, taskId, updatedAt)
     if (!alive) return
     result.value = data
     selectedSample.value = Math.max(0, data.samples.length - 1)
@@ -230,25 +233,31 @@ async function fetchResult(projectId: string, taskId: string) {
   }
 }
 
-async function pollTask(projectId: string, taskId: string, notifyOnComplete = false) {
-  clearTimeout(pollTimer)
-  try {
-    const latest = await computeApi.detail(projectId, taskId)
-    if (!alive) return
-    task.value = latest
-    if (latest.state === 'succeeded') {
-      await fetchResult(projectId, taskId)
+function attachTaskWatcher(projectId: string, taskId: string, notifyOnComplete = false) {
+  stopTaskWatch?.()
+  stopTaskWatch = computeStore.watchTask(projectId, taskId, {
+    onUpdate: latest => {
+      if (!alive) return
+      task.value = latest
+      if (latest.state === 'succeeded' && !result.value) {
+        void fetchResult(projectId, taskId, latest.updated_at)
+      }
+    },
+    onComplete: (latest, data) => {
+      if (!alive) return
+      task.value = latest
+      if (data) {
+        result.value = data
+        selectedSample.value = Math.max(0, data.samples.length - 1)
+      }
       if (notifyOnComplete) {
         emit('open-result', { kind: 'compute', projectId, taskId, title: latest.name || draftName.value })
       }
-      return
-    }
-    if (['queued', 'running', 'cancelling'].includes(latest.state)) {
-      pollTimer = setTimeout(() => void pollTask(projectId, taskId, notifyOnComplete), 1100)
-    }
-  } catch (e) {
-    if (alive) error.value = e instanceof Error ? e.message : bi('查询模拟状态失败。', 'Failed to poll simulation status.')
-  }
+    },
+    onError: e => {
+      if (alive) error.value = e instanceof Error ? e.message : bi('查询模拟状态失败。', 'Failed to poll simulation status.')
+    },
+  })
 }
 
 async function confirmAndRun() {
@@ -259,11 +268,7 @@ async function confirmAndRun() {
   resultError.value = ''
   plotFailed.value = false
   try {
-    let targetProject = props.projectId || ''
-    if (!targetProject) {
-      const fallback = await projectsStore.ensureDefault()
-      targetProject = fallback.id
-    }
+    const targetProject = props.projectId || ACCOUNT_SCOPE
     const created = await computeApi.create(targetProject, {
       name: draftName.value.trim(),
       source: props.turnId ? 'conversation' : 'template',
@@ -278,6 +283,7 @@ async function confirmAndRun() {
     editing.value = false
     taskProjectId.value = targetProject
     task.value = confirmed
+    computeStore.upsertTask(targetProject, confirmed)
     persistTask(targetProject, confirmed.id)
     emit('open-result', {
       kind: 'compute',
@@ -286,9 +292,10 @@ async function confirmAndRun() {
       title: confirmed.name || draftName.value,
     })
     if (confirmed.state === 'succeeded') {
-      await fetchResult(targetProject, confirmed.id)
+      computeStore.markNotified(targetProject, confirmed.id, confirmed.updated_at)
+      await fetchResult(targetProject, confirmed.id, confirmed.updated_at)
     } else if (['queued', 'running', 'cancelling'].includes(confirmed.state)) {
-      pollTimer = setTimeout(() => void pollTask(targetProject, confirmed.id, true), 900)
+      attachTaskWatcher(targetProject, confirmed.id, true)
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : bi('提交模拟任务失败，请稍后重试。', 'Failed to queue simulation task.')
@@ -302,8 +309,14 @@ async function cancelRun() {
   busy.value = true
   error.value = ''
   try {
-    task.value = await computeApi.cancel(taskProjectId.value, task.value.id)
-    void pollTask(taskProjectId.value, task.value.id)
+    const updated = await computeStore.cancelTask(taskProjectId.value, task.value.id)
+    task.value = updated
+    if (['queued', 'running', 'cancelling'].includes(updated.state)) {
+      attachTaskWatcher(taskProjectId.value, updated.id, false)
+    } else {
+      stopTaskWatch?.()
+      stopTaskWatch = null
+    }
   } catch (e) {
     error.value = e instanceof Error ? e.message : bi('取消运行失败。', 'Failed to cancel simulation.')
   } finally {
@@ -337,7 +350,7 @@ onMounted(() => {
       const parsed = JSON.parse(saved) as { projectId?: string; taskId?: string }
       if (parsed.projectId && parsed.taskId) {
         taskProjectId.value = parsed.projectId
-        void pollTask(parsed.projectId, parsed.taskId, false)
+        attachTaskWatcher(parsed.projectId, parsed.taskId, false)
       }
     }
   } catch { /* Ignore invalid session cache. */ }
@@ -345,7 +358,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   alive = false
-  clearTimeout(pollTimer)
+  stopTaskWatch?.()
+  stopTaskWatch = null
 })
 </script>
 

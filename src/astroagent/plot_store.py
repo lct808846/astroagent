@@ -1,6 +1,7 @@
 """Optional PostgreSQL extension; initialized only by an explicit setup request."""
 
 import json
+from uuid import NAMESPACE_URL, uuid5
 
 from astroagent.conversations import encode, utc_now
 from astroagent.errors import ServiceError
@@ -11,10 +12,10 @@ from astroagent.projects import ProjectRepository
 DDL = (
     "CREATE TABLE plot_meta (version INTEGER PRIMARY KEY CHECK (version=1))",
     "CREATE TABLE plot_datasets (id TEXT PRIMARY KEY, "
-    "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
+    "project_id TEXT REFERENCES projects(id) ON DELETE CASCADE, "
     "record TEXT NOT NULL, data BYTEA NOT NULL, original BYTEA NOT NULL)",
     "CREATE TABLE plot_operations (id TEXT PRIMARY KEY, "
-    "project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, "
+    "project_id TEXT REFERENCES projects(id) ON DELETE CASCADE, "
     "kind TEXT NOT NULL, state TEXT NOT NULL, record TEXT NOT NULL)",
     "CREATE TABLE plot_outputs (run_id TEXT NOT NULL "
     "REFERENCES plot_operations(id) ON DELETE CASCADE, "
@@ -54,7 +55,11 @@ def assert_idle(db, project_id):
     if (
         ready(db)
         and db.execute(
-            "SELECT 1 FROM plot_operations WHERE project_id=? AND state='running'", (project_id,)
+            (
+                "SELECT 1 FROM plot_operations WHERE project_id IS NOT DISTINCT "
+                "FROM ? AND state='running'"
+            ),
+            (project_id,),
         ).fetchone()
     ):
         raise ServiceError(
@@ -92,17 +97,59 @@ class PlotStore:
     def dataset(self, db, project_id, identifier):
         require(db)
         row = db.execute(
-            "SELECT record,data,original FROM plot_datasets WHERE id=? AND project_id=?",
+            (
+                "SELECT record,data,original FROM plot_datasets WHERE id=? AND "
+                "project_id IS NOT DISTINCT FROM ?"
+            ),
             (identifier, project_id),
         ).fetchone()
         if row is None:
-            raise ServiceError(404, "plot_dataset_not_found", "该项目中不存在此数据集。")
+            raise ServiceError(
+                404,
+                "plot_dataset_not_found",
+                "该项目中不存在此数据集。"
+                if project_id is not None
+                else "当前账号空间中不存在此数据集。",
+            )
         return json.loads(row[0]), bytes(row[1]), bytes(row[2])
+
+    def retain_dataset(
+        self,
+        project_id,
+        identifier,
+        *,
+        target_project_id=...,
+        name=None,
+    ):
+        dest_pid = project_id if target_project_id is ... else target_project_id
+        with self.repo.connection() as db:
+            info, data, original = self.dataset(db, project_id, identifier)
+        base_name = (name or info.get("name") or "绘图数据集").strip()[:120]
+        new_id = str(
+            uuid5(
+                NAMESPACE_URL,
+                f"siderfolio:plot:retain:{dest_pid}:{identifier}:{info.get('data_sha256')}",
+            )
+        )
+        provenance = dict(info.get("provenance") or {})
+        provenance["retained"] = True
+        provenance["source_plot_dataset_id"] = identifier
+        provenance["source_project_id"] = project_id
+        copied = {
+            **info,
+            "id": new_id,
+            "project_id": dest_pid,
+            "name": base_name,
+            "provenance": provenance,
+            "created_at": utc_now(),
+        }
+        return self.save_dataset(copied, data, original)
 
     def save_dataset(self, info, data, original):
         with self.repo.connection() as db, self.repo.transaction(db):
             require(db)
-            self.projects._project(db, info["project_id"])
+            if info["project_id"] is not None:
+                self.projects._project(db, info["project_id"])
             row = db.execute(
                 "SELECT record FROM plot_datasets WHERE id=?", (info["id"],)
             ).fetchone()
@@ -122,35 +169,48 @@ class PlotStore:
                 return old
             if (
                 db.execute(
-                    "SELECT count(*) FROM plot_datasets WHERE project_id=?", (info["project_id"],)
+                    "SELECT count(*) FROM plot_datasets WHERE project_id IS NOT DISTINCT FROM ?",
+                    (info["project_id"],),
                 ).fetchone()[0]
                 >= 30
             ):
-                raise ServiceError(409, "plot_dataset_limit", "每个项目最多30份绘图数据集。")
+                raise ServiceError(
+                    409,
+                    "plot_dataset_limit",
+                    "每个项目最多30份绘图数据集。"
+                    if info["project_id"] is not None
+                    else "当前账号空间最多30份绘图数据集。",
+                )
             db.execute(
                 "INSERT INTO plot_datasets(id,project_id,record,data,original) VALUES(?,?,?,?,?)",
                 (info["id"], info["project_id"], encode(info), data, original),
             )
-            self.projects._touch(db, info["project_id"])
+            if info["project_id"] is not None:
+                self.projects._touch(db, info["project_id"])
             self.projects._budget(db)
             return info
 
     def list(self, project_id):
         with self.repo.connection() as db:
             require(db)
-            self.projects._project(db, project_id)
+            if project_id is not None:
+                self.projects._project(db, project_id)
             return {
                 "datasets": [
                     json.loads(r[0])
                     for r in db.execute(
-                        "SELECT record FROM plot_datasets WHERE project_id=? ORDER BY id",
+                        (
+                            "SELECT record FROM plot_datasets WHERE project_id IS NOT "
+                            "DISTINCT FROM ? ORDER BY id"
+                        ),
                         (project_id,),
                     )
                 ],
                 "operations": [
                     json.loads(r[0])
                     for r in db.execute(
-                        "SELECT record FROM plot_operations WHERE project_id=? "
+                        "SELECT record FROM plot_operations WHERE project_id IS NOT "
+                        "DISTINCT FROM ? "
                         "ORDER BY record::jsonb->>'created_at' DESC",
                         (project_id,),
                     )
@@ -160,11 +220,17 @@ class PlotStore:
     def operation(self, db, project_id, identifier):
         require(db)
         row = db.execute(
-            "SELECT record FROM plot_operations WHERE id=? AND project_id=?",
+            "SELECT record FROM plot_operations WHERE id=? AND project_id IS NOT DISTINCT FROM ?",
             (identifier, project_id),
         ).fetchone()
         if not row:
-            raise ServiceError(404, "plot_operation_not_found", "该项目中不存在此绘图记录。")
+            raise ServiceError(
+                404,
+                "plot_operation_not_found",
+                "该项目中不存在此绘图记录。"
+                if project_id is not None
+                else "当前账号空间中不存在此绘图记录。",
+            )
         return json.loads(row[0])
 
     @staticmethod
@@ -178,7 +244,8 @@ class PlotStore:
         request_hash = digest(encode(request).encode())
         with self.repo.connection() as db, self.repo.transaction(db):
             require(db)
-            self.projects._project(db, project_id)
+            if project_id is not None:
+                self.projects._project(db, project_id)
             row = db.execute(
                 "SELECT record FROM plot_operations WHERE id=?", (identifier,)
             ).fetchone()
@@ -194,11 +261,18 @@ class PlotStore:
             assert_idle(db, project_id)
             if (
                 db.execute(
-                    "SELECT count(*) FROM plot_operations WHERE project_id=?", (project_id,)
+                    "SELECT count(*) FROM plot_operations WHERE project_id IS NOT DISTINCT FROM ?",
+                    (project_id,),
                 ).fetchone()[0]
                 >= 100
             ):
-                raise ServiceError(409, "plot_operation_limit", "每个项目最多100条方案及运行记录。")
+                raise ServiceError(
+                    409,
+                    "plot_operation_limit",
+                    "每个项目最多100条方案及运行记录。"
+                    if project_id is not None
+                    else "当前账号空间最多100条方案及运行记录。",
+                )
             value = PlotOperation(
                 id=identifier,
                 project_id=project_id,
@@ -213,7 +287,8 @@ class PlotStore:
                 "INSERT INTO plot_operations(id,project_id,kind,state,record) VALUES(?,?,?,?,?)",
                 (identifier, project_id, kind, "running", encode(value)),
             )
-            self.projects._touch(db, project_id)
+            if project_id is not None:
+                self.projects._touch(db, project_id)
             self.projects._budget(db)
             return value, True
 
@@ -230,6 +305,7 @@ class PlotStore:
                     "INSERT INTO plot_outputs(run_id,name,content) VALUES(?,?,?)",
                     (value["id"], name, raw),
                 )
-            self.projects._touch(db, value["project_id"])
+            if value["project_id"] is not None:
+                self.projects._touch(db, value["project_id"])
             self.projects._budget(db)
             return value

@@ -11,8 +11,15 @@ from astroagent.gaia import GaiaService
 from astroagent.projects import ProjectRepository
 from astroagent.schemas import ChatResponse, GaiaQuery, LiteratureQuery, ObjectQuery
 from astroagent.simbad import SimbadService
+from astroagent.table_schemas import VizierQuery
+from astroagent.vizier import VizierService
 
-FAMILIES = {"simbad": "results", "ads": "literature_results", "gaia": "gaia_results"}
+FAMILIES = {
+    "simbad": "results",
+    "ads": "literature_results",
+    "gaia": "gaia_results",
+    "vizier": "vizier_results",
+}
 
 
 def selection(snapshot, family, index):
@@ -24,6 +31,8 @@ def selection(snapshot, family, index):
             parameters = LiteratureQuery(
                 **{k: result[k] for k in LiteratureQuery.model_fields}
             ).model_dump()
+        elif family == "vizier":
+            parameters = VizierQuery.model_validate(result["query"]).effective_parameters()
         else:
             parameters = GaiaQuery.model_validate(result["query"]).effective_parameters()
         return parameters
@@ -48,6 +57,10 @@ def get_executor():
         if family == "ads":
             return AdsService(settings.ads_api_token, settings.ads_timeout_seconds).search(
                 LiteratureQuery(**parameters)
+            )
+        if family == "vizier":
+            return VizierService(timeout=settings.vizier_timeout_seconds).query(
+                VizierQuery(**parameters)
             )
         return GaiaService(settings.gaia_timeout_seconds).query(GaiaQuery(**parameters))
 
@@ -124,7 +137,7 @@ def snapshot_summary(snapshot):
     response = snapshot["response"]
     tools = []
     for family, field in FAMILIES.items():
-        for index, result in enumerate(response[field]):
+        for index, result in enumerate(response.get(field) or []):
             tools.append(
                 {
                     "family": family,

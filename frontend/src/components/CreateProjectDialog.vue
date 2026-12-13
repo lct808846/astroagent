@@ -7,6 +7,9 @@ import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import type { Project } from '../types'
 import StatusNotice from './StatusNotice.vue'
+import SuccessToast from './SuccessToast.vue'
+import { memoryScopeOptions } from '../i18n/projectMemory'
+import UiSelect from './UiSelect.vue'
 
 interface QueuedSource {
   id: string
@@ -15,12 +18,6 @@ interface QueuedSource {
   status: 'queued' | 'uploading' | 'ready' | 'failed'
   error?: string
 }
-
-const props = withDefaults(defineProps<{
-  defaultStartChat?: boolean
-}>(), {
-  defaultStartChat: false,
-})
 
 const emit = defineEmits<{
   created: [payload: { project: Project; uploadedCount: number; startChat: boolean }]
@@ -37,14 +34,16 @@ const fileInput = ref<HTMLInputElement | null>(null)
 
 const name = ref('')
 const description = ref('')
+const instructions = ref('')
+const memoryScope = ref<'project_only' | 'project_and_global'>('project_and_global')
 const sources = ref<QueuedSource[]>([])
-const startChat = ref(props.defaultStartChat)
 const dragging = ref(false)
 const busy = ref(false)
 const progress = ref('')
 const error = ref('')
 const fileWarning = ref('')
 const createdProject = ref<Project | null>(null)
+const creationToast = ref('')
 const uploadedReady = ref(0)
 
 function formatSize(bytes: number) {
@@ -63,8 +62,9 @@ function detectKind(filename: string): 'PDF' | 'MD' | null {
 function resetState() {
   name.value = ''
   description.value = ''
+  instructions.value = ''
+  memoryScope.value = 'project_and_global'
   sources.value = []
-  startChat.value = props.defaultStartChat
   dragging.value = false
   busy.value = false
   progress.value = ''
@@ -137,8 +137,16 @@ function removeSource(id: string) {
 function finishCreated(openChat: boolean) {
   const project = createdProject.value
   if (!project) return
+  completeCreation(project, uploadedReady.value, openChat)
+}
+
+function completeCreation(project: Project, uploadedCount: number, openChat: boolean) {
   dialog.value?.close()
-  emit('created', { project, uploadedCount: uploadedReady.value, startChat: openChat })
+  const sourceNote = uploadedCount
+    ? bi(`，已解析 ${uploadedCount} 份参考来源`, ` (${uploadedCount} source(s) parsed)`)
+    : ''
+  creationToast.value = bi(`已创建科研项目「${project.name}」${sourceNote}。`, `Created project "${project.name}"${sourceNote}.`)
+  emit('created', { project, uploadedCount, startChat: openChat })
 }
 
 async function submit() {
@@ -150,7 +158,10 @@ async function submit() {
 
   let project: Project
   try {
-    project = await projectsStore.create(name.value.trim(), description.value.trim())
+    project = await projectsStore.create(name.value.trim(), description.value.trim(), {
+      instructions: instructions.value.trim(),
+      memory_scope: memoryScope.value,
+    })
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : bi('创建科研项目失败，请稍后重试。', 'Failed to create project. Please try again.')
     progress.value = ''
@@ -209,8 +220,7 @@ async function submit() {
     return
   }
 
-  dialog.value?.close()
-  emit('created', { project, uploadedCount: readyCount, startChat: startChat.value })
+  completeCreation(project, readyCount, false)
 }
 
 defineExpose({ open, close })
@@ -255,14 +265,35 @@ defineExpose({ open, close })
         </div>
 
         <div class="dialog-field">
-          <label :for="`${dialogId}-description`">{{ bi('项目指令与说明', 'Instructions & Notes') }} <span class="field-optional">{{ bi('可选', 'Optional') }}</span></label>
-          <textarea
+          <label :for="`${dialogId}-description`">{{ bi('研究简介', 'Research Summary') }} <span class="field-optional">{{ bi('仅展示，不发给模型', 'Display only') }}</span></label>
+          <input
             :id="`${dialogId}-description`"
             v-model="description"
+            maxlength="400"
+            :placeholder="bi('简述课题背景与目标，用于项目卡片与概览展示…', 'Brief topic summary shown on project overview…')"
+            :disabled="busy || !!createdProject"
+          >
+        </div>
+
+        <div class="dialog-field">
+          <label :for="`${dialogId}-instructions`">{{ bi('长期指令', 'Long-Term Instructions') }} <span class="field-optional">{{ bi('自动带入项目对话', 'Injected into project chats') }}</span></label>
+          <textarea
+            :id="`${dialogId}-instructions`"
+            v-model="instructions"
             maxlength="2000"
             rows="3"
-            :placeholder="bi('写明课题目标、目标天体、筛选口径或回答侧重；项目内所有对话将自动携带此指令…', 'Specify targets, selection cuts, or output preferences; included in every chat in this project…')"
+            :placeholder="bi('写明坐标参考系、筛选口径、单位约定或回答格式；项目内所有对话将自动遵循…', 'Specify coordinate frame, selection cuts, unit conventions, or response format for all chats in this project…')"
             :disabled="busy || !!createdProject"
+          />
+        </div>
+
+        <div class="dialog-field">
+          <label>{{ bi('记忆范围', 'Memory Scope') }}</label>
+          <UiSelect
+            v-model="memoryScope"
+            :options="memoryScopeOptions"
+            :disabled="busy || !!createdProject"
+            :aria-label="bi('项目记忆范围', 'Project memory scope')"
           />
         </div>
 
@@ -334,11 +365,6 @@ defineExpose({ open, close })
           </ul>
         </div>
 
-        <label v-if="!createdProject" class="dialog-check-row">
-          <input v-model="startChat" type="checkbox" :disabled="busy">
-          <span>{{ bi('创建后立即在项目中新建对话', 'Open a new chat in this project immediately') }}</span>
-        </label>
-
         <p v-if="progress" class="processing" role="status">{{ progress }}</p>
         <StatusNotice v-if="error" :title="bi('项目创建未完成', 'Project Creation Incomplete')" :message="error" @dismiss="error = ''" />
       </div>
@@ -357,6 +383,7 @@ defineExpose({ open, close })
       </div>
     </form>
   </dialog>
+  <SuccessToast v-model:message="creationToast" />
 </template>
 
 <style scoped>
@@ -433,7 +460,7 @@ defineExpose({ open, close })
 
 .dialog-field textarea {
   min-height: 84px;
-  resize: vertical;
+
 }
 
 .source-field-heading {
@@ -619,22 +646,6 @@ defineExpose({ open, close })
   stroke-linecap: round;
 }
 
-.dialog-check-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--ink);
-  cursor: pointer;
-  user-select: none;
-}
-
-.dialog-check-row input {
-  width: 15px;
-  height: 15px;
-  min-height: 0;
-  margin: 0;
-}
 
 .dialog-footer {
   flex: none;

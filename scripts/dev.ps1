@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Update', 'Start', 'Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26', 'BuildPlot', 'Config')]
+    [ValidateSet('Update', 'Start', 'Status', 'Logs', 'Stop', 'Account', 'MigrateResources', 'ResetDevBusiness', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26', 'BuildPlot', 'Config')]
     [string]$Action = 'Update',
     [ValidateSet('frontend', 'backend', 'postgres', 'compute-worker', 'latex-compiler', 'ollama', 'plot-executor')]
     [string]$Service,
@@ -247,7 +247,7 @@ try {
         foreach ($id in $networks) { Confirm-DevResource 'network' $id }
     }
 
-    if ($Action -in @('Status', 'Logs', 'Stop', 'Account', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26') -and
+    if ($Action -in @('Status', 'Logs', 'Stop', 'Account', 'MigrateResources', 'ResetDevBusiness', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26') -and
         -not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
         throw 'No configured development stack. Run scripts/dev.ps1 -Action Start first.'
     }
@@ -390,6 +390,12 @@ try {
             }
             Invoke-DevCompose @('exec', '-T', 'backend', 'python', '-m', 'astroagent.identity_cli',
                 'install-v26', '--expect-database', 'astroagent_dev')
+            return
+        }
+        { $_ -in @('MigrateResources', 'ResetDevBusiness') } {
+            Confirm-ComputeIdle
+            $file = if ($Action -eq 'MigrateResources') { 'dev_resource_scope.sql' } else { 'dev_reset_business.sql' }
+            Invoke-DevSql (Get-Content -LiteralPath (Join-Path $PSScriptRoot $file) -Raw)
             return
         }
         'InitCompute' {

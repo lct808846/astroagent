@@ -18,7 +18,7 @@ class DatasetColumn(Contract):
 
 class PlotDataset(Contract):
     id: Identifier
-    project_id: Identifier
+    project_id: Identifier | None
     name: str = Field(min_length=1, max_length=128)
     created_at: str
     source: Literal["upload", "snapshot"]
@@ -105,7 +105,7 @@ class PlotRunRequest(Contract):
 
 class PlotOperation(Contract):
     id: Identifier
-    project_id: Identifier
+    project_id: Identifier | None
     dataset_id: Identifier
     kind: Literal["plan", "run"]
     state: Literal["running", "completed", "failed", "interrupted"]

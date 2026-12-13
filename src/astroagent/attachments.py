@@ -175,7 +175,7 @@ def parse_attachment(filename, content):
             "及 PDF、DOCX、TXT、Markdown、CSV、TSV、JSON。",
         )
     if not content or len(content) > MAX_FILE_BYTES:
-        raise ServiceError(413, "attachment_size_limit", "附件不能为空，单个文件最多 10 MiB。")
+        raise ServiceError(413, "attachment_size_limit", "附件不能为空，单个文件最多 50 MiB。")
     if not name or len(name) > 180 or any(ord(char) < 32 for char in name):
         raise ServiceError(
             422, "attachment_filename_invalid", "文件名无效或过长，请修改后重新选择。"

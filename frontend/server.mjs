@@ -81,6 +81,13 @@ if (containerMode && !/^[0-9a-f]{64}$/.test(proxyToken)) throw new Error('Proxy 
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' }
 const compressibleExt = new Set(['.html', '.js', '.mjs', '.css', '.svg', '.json'])
 const staticCache = new Map()
+async function readOptionalFile(file) {
+  try {
+    const info = await stat(file)
+    if (info.isFile()) return await readFile(file)
+  } catch { /* Sidecar not present */ }
+  return null
+}
 async function loadStaticAsset(file) {
   const cached = staticCache.get(file)
   if (cached) return cached
@@ -88,8 +95,11 @@ async function loadStaticAsset(file) {
   if (!info.isFile()) return null
   const raw = await readFile(file)
   const ext = path.extname(file)
-  const gzipped = compressibleExt.has(ext) && raw.length > 1024 ? gzipSync(raw, { level: 6 }) : null
-  const entry = { raw, gzipped, contentType: mime[ext] || 'application/octet-stream' }
+  const compressible = compressibleExt.has(ext)
+  const brotli = compressible ? await readOptionalFile(`${file}.br`) : null
+  const preGzipped = compressible ? await readOptionalFile(`${file}.gz`) : null
+  const gzipped = preGzipped || (compressible && raw.length > 1024 ? gzipSync(raw, { level: 6 }) : null)
+  const entry = { raw, brotli, gzipped, compressible, contentType: mime[ext] || 'application/octet-stream' }
   if (staticCache.size < 128) staticCache.set(file, entry)
   return entry
 }
@@ -163,13 +173,16 @@ const server = http.createServer(async (req, res) => {
     const asset = await loadStaticAsset(file)
     if (!asset) { res.writeHead(404); return res.end() }
     const isImmutableBundle = pathname.startsWith('/assets/') && !isHtmlEntry
-    const acceptsGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''))
-    const useGzip = Boolean(asset.gzipped && acceptsGzip)
-    const body = useGzip ? asset.gzipped : asset.raw
+    const acceptEncoding = String(req.headers['accept-encoding'] || '')
+    const acceptsBr = /\bbr\b/i.test(acceptEncoding)
+    const acceptsGzip = /\bgzip\b/i.test(acceptEncoding)
+    const encoding = asset.brotli && acceptsBr ? 'br' : asset.gzipped && acceptsGzip ? 'gzip' : ''
+    const body = encoding === 'br' ? asset.brotli : encoding === 'gzip' ? asset.gzipped : asset.raw
     res.writeHead(200, {
       'Content-Type': asset.contentType,
       'Content-Length': String(body.length),
-      ...(useGzip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}),
+      ...(encoding ? { 'Content-Encoding': encoding } : {}),
+      ...(asset.compressible ? { Vary: 'Accept-Encoding' } : {}),
       'Cache-Control': isImmutableBundle ? 'public, max-age=31536000, immutable' : publicBrandAsset ? 'public, max-age=86400' : 'no-store',
       'Referrer-Policy': 'no-referrer',
       'X-Content-Type-Options': 'nosniff',

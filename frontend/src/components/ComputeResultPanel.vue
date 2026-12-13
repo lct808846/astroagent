@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { closeDialogWithMotion } from '../utils/dialogMotion'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ACCOUNT_SCOPE, resourceRoot } from '../api/resourceScope'
 import { ApiError, apiUrl } from '../api'
 import {
   computeApi,
+  type ComputeCompareResponse,
   type ComputeList,
   type ComputeParameters,
   type ComputeResult,
@@ -11,10 +13,13 @@ import {
   type PlotKind,
 } from '../api/compute'
 import { sessionFetch } from '../session-http'
+import { useComputeTasks } from '../stores/compute'
 import { useI18n } from '../stores/locale'
 import ArtifactFileViewer, { type ArtifactPreviewItem } from './ArtifactFileViewer.vue'
 import NBodyProgressVisual from './NBodyProgressVisual.vue'
+import SaveToProjectDialog from './SaveToProjectDialog.vue'
 import StatusNotice from './StatusNotice.vue'
+import SuccessToast from './SuccessToast.vue'
 import UiSelect from './UiSelect.vue'
 
 const props = defineProps<{
@@ -24,10 +29,14 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  changed: []
   'select-task': [taskId: string]
 }>()
 
 const { bi, intlLocale } = useI18n()
+const computeStore = useComputeTasks()
+const saveDialog = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
+const toastMessage = ref('')
 const listing = ref<ComputeList | null>(null)
 const task = ref<ComputeTask | null>(null)
 const result = ref<ComputeResult | null>(null)
@@ -45,6 +54,7 @@ const zoomDialog = ref<HTMLDialogElement | null>(null)
 const downloadPlots = ref<PlotKind[]>(['trajectory', 'snapshot', 'energy'])
 const compareId = ref('')
 const compared = ref<{ task: ComputeTask; result: ComputeResult } | null>(null)
+const compareDiff = ref<ComputeCompareResponse | null>(null)
 const compareError = ref('')
 const deleteArmed = ref(false)
 
@@ -71,7 +81,14 @@ const plotOptions = computed(() => [
 
 const selectedTaskId = ref('')
 let generation = 0
-let pollTimer: ReturnType<typeof setTimeout> | undefined
+let detailProject = ''
+const stopWatchers: Array<() => void> = []
+
+function clearTaskWatchers() {
+  while (stopWatchers.length) {
+    stopWatchers.pop()?.()
+  }
+}
 
 const isActiveState = (state: ComputeTask['state']) => ['queued', 'running', 'cancelling'].includes(state)
 const formatSci = (value: number | null | undefined) => (value == null ? bi('不适用', 'N/A') : value.toExponential(4))
@@ -161,7 +178,7 @@ const artifactItems = computed<ArtifactPreviewItem[]>(() => {
         mediaType: 'text/csv',
         loadBlob: async () => {
           const resp = await sessionFetch(
-            apiUrl(`/api/v1/projects/${encodeURIComponent(props.projectId)}/compute-tasks/${encodeURIComponent(current.id)}/snapshots`),
+            apiUrl(`${resourceRoot(props.projectId)}/compute-tasks/${encodeURIComponent(current.id)}/snapshots`),
             { cache: 'no-store' },
           )
           if (!resp.ok) throw new Error(bi('无法读取快照 CSV 数据。', 'Failed to load snapshots CSV.'))
@@ -217,19 +234,48 @@ const overlay = computed(() => {
   }
 })
 
-function schedulePoll(token: number) {
-  clearTimeout(pollTimer)
-  const needsPoll =
-    (task.value && isActiveState(task.value.state)) ||
-    !!listing.value?.tasks.some(item => isActiveState(item.state))
-  if (!needsPoll) return
-  pollTimer = setTimeout(() => void refresh(token, false), 1400)
+function syncTaskWatchers(token: number) {
+  clearTaskWatchers()
+  const activeIds = new Set<string>()
+  if (task.value && isActiveState(task.value.state)) activeIds.add(task.value.id)
+  for (const item of visibleTasks.value) {
+    if (isActiveState(item.state)) activeIds.add(item.id)
+  }
+  for (const id of activeIds) {
+    stopWatchers.push(computeStore.watchTask(props.projectId, id, {
+      onUpdate: updated => {
+        if (token !== generation) return
+        if (listing.value) {
+          listing.value = {
+            ...listing.value,
+            tasks: listing.value.tasks.map(row => (row.id === updated.id ? { ...row, state: updated.state, samples_completed: updated.samples_completed, updated_at: updated.updated_at } : row)),
+          }
+        }
+        if (task.value?.id === updated.id) {
+          task.value = updated
+          if (updated.state === 'succeeded' && !result.value) {
+            void loadResult(props.projectId, updated.id, token, updated.updated_at)
+          }
+        }
+      },
+      onComplete: (updated, data) => {
+        if (token !== generation) return
+        if (task.value?.id === updated.id) {
+          task.value = updated
+          if (data) {
+            result.value = data
+            selectedSample.value = Math.max(0, data.samples.length - 1)
+          }
+        }
+      },
+    }))
+  }
 }
 
-async function loadResult(project: string, id: string, token: number) {
+async function loadResult(project: string, id: string, token: number, updatedAt = '') {
   resultError.value = ''
   try {
-    const data = await computeApi.result(project, id)
+    const data = await computeStore.fetchResult(project, id, updatedAt)
     if (token !== generation) return
     result.value = data
     selectedSample.value = Math.max(0, data.samples.length - 1)
@@ -242,7 +288,7 @@ async function loadResult(project: string, id: string, token: number) {
 
 async function refresh(token = generation, showLoader = false) {
   if (!props.projectId || token !== generation) return
-  clearTimeout(pollTimer)
+  clearTaskWatchers()
   if (showLoader) loading.value = true
   try {
     const list = await computeApi.list(props.projectId)
@@ -261,12 +307,18 @@ async function refresh(token = generation, showLoader = false) {
       result.value = null
       return
     }
-    const detail = await computeApi.detail(props.projectId, targetId)
+    const summary = pool.find(item => item.id === targetId)
+    const previous = task.value || computeStore.getCachedTask(props.projectId, targetId)
+    const detail = previous && previous.id === targetId && detailProject === props.projectId &&
+      !isActiveState(previous.state) && previous.state === summary?.state && previous.updated_at === summary.updated_at
+      ? previous : await computeStore.fetchDetail(props.projectId, targetId, Boolean(summary && isActiveState(summary.state)))
     if (token !== generation) return
-    const changedTask = task.value?.id !== detail.id
+    const changedTask = detailProject !== props.projectId || task.value?.id !== detail.id ||
+      task.value.updated_at !== detail.updated_at
+    detailProject = props.projectId
     task.value = detail
     if (detail.state === 'succeeded' && (changedTask || !result.value)) {
-      await loadResult(props.projectId, detail.id, token)
+      await loadResult(props.projectId, detail.id, token, detail.updated_at)
     } else if (detail.state !== 'succeeded') {
       result.value = null
     }
@@ -277,7 +329,7 @@ async function refresh(token = generation, showLoader = false) {
   } finally {
     if (token === generation) {
       loading.value = false
-      schedulePoll(token)
+      syncTaskWatchers(token)
     }
   }
 }
@@ -310,8 +362,27 @@ async function cancelRun() {
   if (!task.value) return
   const id = task.value.id
   await runAction(async () => {
-    task.value = await computeApi.cancel(props.projectId, id)
+    task.value = await computeStore.cancelTask(props.projectId, id)
     await refresh(generation, false)
+  })
+}
+
+function openSaveToProject() {
+  if (!task.value || !props.projectId) return
+  const currentTask = task.value
+  void saveDialog.value?.open({
+    title: bi('将 N 体实验保存到项目', 'Save N-Body Run to Project'),
+    defaultName: currentTask.name,
+    defaultProjectId: props.projectId === ACCOUNT_SCOPE ? '' : props.projectId,
+    showNameInput: false,
+    onSave: async targetProjectId => {
+      const saved = await computeApi.saveToProject(props.projectId, currentTask.id, targetProjectId)
+      if (targetProjectId === props.projectId) {
+        emit('changed')
+        await refresh(++generation, true)
+      }
+      toastMessage.value = bi(`已保存到项目：${saved.name}`, `Saved to project: ${saved.name}`)
+    },
   })
 }
 
@@ -335,6 +406,7 @@ async function duplicateTask() {
   await runAction(async () => {
     const copy = await computeApi.copy(props.projectId, id)
     selectedTaskId.value = copy.id
+    emit('changed')
     emit('select-task', copy.id)
     await refresh(++generation, true)
   })
@@ -350,6 +422,7 @@ async function deleteTask() {
   deleteArmed.value = false
   await runAction(async () => {
     await computeApi.remove(props.projectId, id)
+    emit('changed')
     selectedTaskId.value = ''
     task.value = null
     result.value = null
@@ -375,16 +448,19 @@ watch(plotUrl, () => {
 
 watch(compareId, async id => {
   compared.value = null
+  compareDiff.value = null
   compareError.value = ''
-  if (!id || !props.projectId) return
+  if (!id || !props.projectId || !task.value) return
   const token = generation
   try {
-    const [other, data] = await Promise.all([
-      computeApi.detail(props.projectId, id),
-      computeApi.result(props.projectId, id),
+    const [other, data, diff] = await Promise.all([
+      computeStore.fetchDetail(props.projectId, id),
+      computeStore.fetchResult(props.projectId, id),
+      computeApi.compare(props.projectId, task.value.id, id).catch(() => null),
     ])
     if (token === generation && id === compareId.value) {
       compared.value = { task: other, result: data }
+      compareDiff.value = diff
     }
   } catch (reason) {
     if (token === generation && id === compareId.value) {
@@ -396,12 +472,13 @@ watch(compareId, async id => {
 watch(
   [() => props.projectId, () => props.taskId],
   ([project, incomingTaskId]) => {
-    clearTimeout(pollTimer)
+    clearTaskWatchers()
     const token = ++generation
     error.value = ''
     resultError.value = ''
     compareId.value = ''
     compared.value = null
+    compareDiff.value = null
     deleteArmed.value = false
     if (incomingTaskId) selectedTaskId.value = incomingTaskId
     if (!project) {
@@ -415,9 +492,10 @@ watch(
   { immediate: true },
 )
 
+onMounted(() => undefined)
 onBeforeUnmount(() => {
   generation++
-  clearTimeout(pollTimer)
+  clearTaskWatchers()
 })
 
 const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engine === 'petar' ? 'PeTar' : 'REBOUND')
@@ -426,6 +504,8 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
 <template>
   <div class="compute-panel">
     <StatusNotice v-if="error" :title="bi('N 体模拟操作未完成', 'N-Body Action Incomplete')" :message="error" @dismiss="error = ''" />
+    <SuccessToast v-model:message="toastMessage" />
+    <SaveToProjectDialog ref="saveDialog" />
 
     <div v-if="loading && !task" class="compute-empty-card">
       <p>{{ bi('正在加载空间 N 体模拟记录…', 'Loading space N-body runs…') }}</p>
@@ -433,7 +513,7 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
 
     <div v-else-if="!task" class="compute-empty-card">
       <strong>{{ bi('当前空间尚无 N 体模拟记录', 'No N-Body Runs Yet') }}</strong>
-      <p>{{ bi('在左侧对话中直接描述 N 体模拟需求（或选用「科研绘图与 N 体实验准备」技能），模型会自动生成参数方案，确认运行后在此展示图表与守恒诊断。', 'Describe an N-body simulation in chat and confirm the proposed initial conditions to view trajectories and conservation diagnostics here.') }}</p>
+      <p>{{ bi('在对话中提出 N 体模拟需求，确认运行后可在这里查看轨迹和守恒诊断。', 'Describe an N-body simulation in chat and confirm the proposed initial conditions to view trajectories and conservation diagnostics here.') }}</p>
     </div>
 
     <template v-else>
@@ -465,6 +545,7 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
             >
               {{ bi('确认运行', 'Confirm & Run') }}
             </button>
+            <button type="button" class="compute-inline-link" :disabled="busy" @click="openSaveToProject">{{ bi('保存到项目', 'Save to Project') }}</button>
             <button type="button" class="compute-inline-link" :disabled="busy" @click="duplicateTask">{{ bi('复制', 'Duplicate') }}</button>
             <button
               v-if="!isActiveState(task.state)"
@@ -616,6 +697,30 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
               </svg>
             </div>
             <p v-else class="compute-compare-note">{{ bi('两组实验的采样时刻序列或参考能量阈值不同，仅展示指标对比表。', 'Sample timelines or reference thresholds differ; showing summary metrics only.') }}</p>
+            <div v-if="compareDiff && ((compareDiff.parameter_differences || []).length || (compareDiff.particle_differences || []).length || (compareDiff.limitations || []).length)" class="compute-compare-diffs">
+              <div v-if="(compareDiff.parameter_differences || []).length" class="compute-diff-block">
+                <strong>{{ bi('参数与软件版本差异', 'Parameter & Version Differences') }}</strong>
+                <ul>
+                  <li v-for="(item, idx) in compareDiff.parameter_differences" :key="idx">
+                    <code>{{ String(item.field ?? '') }}</code>: {{ String(item.left ?? '—') }} vs {{ String(item.right ?? '—') }}
+                  </li>
+                </ul>
+              </div>
+              <div v-if="(compareDiff.particle_differences || []).length" class="compute-diff-block">
+                <strong>{{ bi('初始条件（粒子）差异', 'Initial Condition (Particle) Differences') }}</strong>
+                <ul>
+                  <li v-for="(item, idx) in compareDiff.particle_differences.slice(0, 12)" :key="idx">
+                    <code>{{ String(item.particle_id ?? '') }}</code> · {{ String(item.field ?? '') }}
+                  </li>
+                </ul>
+              </div>
+              <div v-if="(compareDiff.limitations || []).length" class="compute-diff-block is-warn">
+                <strong>{{ bi('复现与可比性提示', 'Reproducibility Notes') }}</strong>
+                <ul>
+                  <li v-for="note in compareDiff.limitations" :key="note">{{ note }}</li>
+                </ul>
+              </div>
+            </div>
           </template>
         </section>
 
@@ -712,6 +817,37 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
   align-items: center;
   gap: 7px;
   min-width: 0;
+}
+
+.compute-compare-diffs {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.compute-diff-block {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.compute-diff-block.is-warn {
+  border-color: color-mix(in srgb, var(--warning, #b45309) 35%, var(--line));
+}
+
+.compute-diff-block strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+.compute-diff-block ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 3px;
 }
 
 .compute-task-select {

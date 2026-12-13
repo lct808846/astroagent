@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../catalog-workspace.css'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { activeDomain, isDefaultCollection } from '../domains'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -9,6 +10,7 @@ import type {
   CatalogDetail,
   CatalogEntry,
   CatalogGroup,
+  CatalogIndexEntry,
   CatalogPage,
   TargetResolveResult,
 } from '../api/catalogs'
@@ -150,6 +152,11 @@ watch([discoveryPortal, catalogGrid], ([portal, grid], [previousPortal]) => {
   grid.style.setProperty('--catalog-results-start', Math.round(remaining) + 'ms')
 }, { flush: 'post' })
 const allCatalogEntries = ref<CatalogEntry[]>([])
+const indexedGroups = ref(new Map<string, CatalogEntry[]>())
+const indexComplete = ref(false)
+const busyGroups = ref(new Set<string>())
+const treeEntries = computed(() => indexComplete.value
+  ? allCatalogEntries.value : Array.from(indexedGroups.value.values()).flat())
 const detail = ref<CatalogDetail | null>(null)
 const sourceRequestRadius = computed(() => isAstro.value && detail.value
   ? sourceQueryRadiusArcmin(detail.value.data.coverage, detail.value.data.origin_query, detail.value.data.institution)
@@ -238,7 +245,7 @@ function isSidebarCatalogActive(entryId: string): boolean {
 
 const projectTree = computed<ProjectTreeNode[]>(() => {
   const byGroup = new Map<string, CatalogEntry[]>()
-  for (const entry of allCatalogEntries.value) {
+  for (const entry of treeEntries.value) {
     const bucket = byGroup.get(entry.group_id) || []
     bucket.push(entry)
     byGroup.set(entry.group_id, bucket)
@@ -354,7 +361,10 @@ const phoneSortNeighbors = computed(() => {
     after: index >= 0 ? entries[index + 1] : undefined,
   }
 })
-watch(detail, result => { phoneMoveGroup.value = result?.entry.group_id || '' })
+watch(detail, result => {
+  phoneMoveGroup.value = result?.entry.group_id || ''
+  if (result?.entry.can_manage) void loadEntries(result.entry.group_id)
+})
 
 async function reorderPhoneCatalog(direction: 'up' | 'down' | 'group') {
   const result = detail.value
@@ -369,7 +379,11 @@ async function reorderPhoneCatalog(direction: 'up' | 'down' | 'group') {
       if (detail.value === result) detail.value = { ...result, entry: { ...result.entry, group_id: targetGroup.id, group_name: targetGroup.name } }
     } else if (anchor) await catalogsApi.reorder(result.entry.id, { anchor_id: anchor.id, placement: direction === 'up' ? 'before' : 'after' })
     toast.value = direction === 'group' ? bi('已移动到所选分类。', 'Moved to selected group.') : bi('已更新分类内顺序。', 'Updated group order.')
-    await Promise.all([readCatalogIndex(), readDirectory()])
+    const affectedGroups = direction === 'group' && targetGroup
+      ? [result.entry.group_id, targetGroup.id]
+      : [result.entry.group_id]
+    invalidateIndexGroups(affectedGroups)
+    await Promise.all([refreshAffectedGroups(affectedGroups), readDirectory()])
   } catch (failure) { showError(failure) }
   finally { phoneSortBusy.value = false }
 }
@@ -451,6 +465,8 @@ async function moveToCategory(event: DragEvent, category: ProjectTreeNode, surfa
     await catalogsApi.reorder(dragged.id, anchor
       ? { anchor_id: anchor.id, placement }
       : { group_id: category.id, placement: 'end' })
+    const affectedGroups = changesGroup ? [dragged.group_id, category.id] : [category.id]
+    invalidateIndexGroups(affectedGroups)
     setProjectExpanded(category.id, true)
     if (changesGroup && detail.value?.entry.id === dragged.id) {
       const result = detail.value
@@ -460,7 +476,7 @@ async function moveToCategory(event: DragEvent, category: ProjectTreeNode, surfa
     const filteredGroup = filterCategoryId.value
     const visibleMembershipChanged = changesGroup && (!filteredGroup
       || filteredGroup === dragged.group_id || filteredGroup === category.id)
-    await Promise.all([readCatalogIndex(), ...(surface === 'grid' || visibleMembershipChanged ? [readDirectory()] : [])])
+    await Promise.all([refreshAffectedGroups(affectedGroups), ...(surface === 'grid' || visibleMembershipChanged ? [readDirectory()] : [])])
   } catch (failure) { showError(failure) }
 }
 
@@ -493,18 +509,153 @@ function showError(failure: unknown) {
   error.value = failure instanceof Error ? failure.message : bi('操作未完成，请重试。', 'Operation failed; please retry.')
 }
 
-async function readCatalogIndex() {
-  const revision = ++indexRevision
-  try {
-    const items: CatalogEntry[] = []
-    for (let indexPage = 1; indexPage <= 1000; indexPage++) {
-      const res = await catalogsApi.list({ asset_type: 'catalog', page: indexPage })
-      if (revision !== indexRevision) return
-      items.push(...res.items)
-      if (!res.has_more) break
+// Share overlapping directory and tree reads, without caching across writes.
+const pendingPages = new Map<string, Promise<CatalogPage>>()
+function catalogPage(filters: typeof directoryFilters.value | { asset_type: 'catalog'; group_id?: string }, number: number) {
+  const key = JSON.stringify([filters, number])
+  const pending = pendingPages.get(key)
+  if (pending) return pending
+  const task = catalogsApi.list({ ...filters, page: number }).finally(() => {
+    if (pendingPages.get(key) === task) pendingPages.delete(key)
+  })
+  pendingPages.set(key, task)
+  return task
+}
+
+let firstPage: CatalogPage | undefined
+const indexRequests = new Map<string, Promise<void>>()
+
+function indexEntryToCatalogEntry(item: CatalogIndexEntry): CatalogEntry {
+  const existing = directory.value?.items.find(entry => entry.id === item.id)
+    || allCatalogEntries.value.find(entry => entry.id === item.id)
+    || indexedGroups.value.get(item.group_id)?.find(entry => entry.id === item.id)
+  if (existing) {
+    return {
+      ...existing,
+      group_id: item.group_id,
+      group_name: item.group_name,
+      key: item.key,
+      name: item.name,
+      asset_type: item.asset_type,
+      display_order: item.display_order ?? existing.display_order ?? null,
+      latest_version: item.latest_version,
+      can_manage: item.can_manage,
+      band: item.band || existing.band,
+      facility: item.facility || existing.facility,
+      target_name: item.target_name || existing.target_name,
     }
-    allCatalogEntries.value = items
-  } catch { /* Ignore background catalog tool preload error */ }
+  }
+  return {
+    id: item.id,
+    group_id: item.group_id,
+    group_name: item.group_name,
+    key: item.key,
+    name: item.name,
+    description: '',
+    tags: [],
+    latest_version: item.latest_version,
+    can_manage: item.can_manage,
+    display_order: item.display_order ?? null,
+    asset_type: item.asset_type,
+    band: item.band || '',
+    facility: item.facility || '',
+    target_name: item.target_name || '',
+    icrs_ra: null,
+    icrs_dec: null,
+    radius_deg: null,
+    obs_mjd: null,
+    policy: {
+      allow_download: false,
+      allow_copy: false,
+      allow_model_summary: false,
+      allow_model_rows: false,
+    },
+  }
+}
+
+function invalidateIndex() {
+  indexRevision++
+  firstPage = undefined
+  pendingPages.clear()
+  indexRequests.clear()
+  busyGroups.value.clear()
+  indexedGroups.value.clear()
+  indexComplete.value = false
+  allCatalogEntries.value = []
+}
+
+function invalidateIndexGroups(groupIds: string[]) {
+  const unique = [...new Set(groupIds.filter(Boolean))]
+  if (!unique.length) return
+  firstPage = undefined
+  pendingPages.clear()
+  if (indexComplete.value) {
+    indexRequests.delete('')
+    indexComplete.value = false
+  }
+  for (const id of unique) {
+    indexRequests.delete(id)
+    busyGroups.value.delete(id)
+    indexedGroups.value.delete(id)
+  }
+  if (allCatalogEntries.value.length) {
+    const affected = new Set(unique)
+    const remaining = allCatalogEntries.value.filter(entry => !affected.has(entry.group_id))
+    allCatalogEntries.value = remaining
+    for (const entry of remaining) {
+      if (!indexedGroups.value.has(entry.group_id)) {
+        indexedGroups.value.set(entry.group_id, remaining.filter(item => item.group_id === entry.group_id))
+      }
+    }
+  }
+}
+
+async function refreshAffectedGroups(groupIds: string[]) {
+  if (mode.value !== 'directory') {
+    await loadEntries('')
+    return
+  }
+  const unique = [...new Set(groupIds.filter(Boolean))]
+  await Promise.all(unique.map(id => loadEntries(id)))
+}
+
+// Single-shot lightweight index read (F01); an empty group key requests all entries for SQL/cross-catalog tools.
+function loadEntries(group = ''): Promise<void> {
+  if (indexComplete.value || (group && indexedGroups.value.has(group))) return Promise.resolve()
+  const pending = indexRequests.get('') || indexRequests.get(group)
+  if (pending) return pending
+  const revision = indexRevision
+  busyGroups.value.add(group)
+  const task = (async () => {
+    const result = await catalogsApi.index(group || undefined, 'catalog')
+    if (revision !== indexRevision || indexComplete.value) return
+    const items = result.items.map(indexEntryToCatalogEntry)
+    if (group) {
+      const next = new Map(indexedGroups.value)
+      next.set(group, items)
+      indexedGroups.value = next
+    } else {
+      allCatalogEntries.value = items
+      indexedGroups.value = new Map()
+      indexComplete.value = true
+    }
+  })().catch(failure => {
+    if (revision === indexRevision) showError(failure)
+  }).finally(() => {
+    if (revision !== indexRevision) return
+    indexRequests.delete(group)
+    busyGroups.value.delete(group)
+  })
+  indexRequests.set(group, task)
+  return task
+}
+
+async function readCatalogIndex() {
+  if (indexComplete.value) return
+  if (mode.value !== 'directory') return loadEntries()
+  const ids = groups.value.filter(group => isProjectExpanded(group.id)).map(group => group.id)
+  if (detail.value?.entry.can_manage) ids.push(detail.value.entry.group_id)
+  await Promise.all(ids.map(loadEntries))
 }
 
 async function readDirectory() {
@@ -513,13 +664,22 @@ async function readDirectory() {
   const filterKey = directoryFilterKey.value
   loading.value = true
   try {
-    const result = await catalogsApi.list({ ...filters, page: page.value })
+    const result = await catalogPage(filters, page.value)
     if (revision === listRevision) {
       if (appliedDirectoryFilterKey.value !== filterKey) {
         isFilterSwitch.value = directory.value !== null && mode.value === 'directory' && !catalogId.value
         appliedDirectoryFilterKey.value = filterKey
       }
       directory.value = result
+      if (page.value === 1 && filterKey === JSON.stringify({ asset_type: 'catalog' })) {
+        firstPage = result
+        if (!result.has_more) {
+          allCatalogEntries.value = result.items
+          indexComplete.value = true
+          indexedGroups.value.clear()
+        }
+      }
+      void readCatalogIndex()
     }
   } catch (failure) {
     if (revision === listRevision) showError(failure)
@@ -552,7 +712,7 @@ watch(directoryFilterKey, () => {
 watch(page, readDirectory, { immediate: true })
 watch(() => route.query.mode, value => {
   mode.value = parseMode(value)
-  if (mode.value !== 'directory' && !allCatalogEntries.value.length) void readCatalogIndex()
+  if (mode.value !== 'directory') void readCatalogIndex()
 })
 watch([catalogId, () => route.query.version], ([id, value]) => {
   const version = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : undefined
@@ -682,6 +842,8 @@ async function openProjectMenu(event: MouseEvent, id: string) {
     ? rect.bottom + 6
     : Math.max(10, rect.top - approxH - 6)
   projectMenuPosition.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` }
+  await loadEntries(id)
+  if (projectMenuId.value !== id) return
   await nextTick()
   const menuEl = projectMenuRef.value
   if (menuEl) {
@@ -732,7 +894,7 @@ onMounted(() => {
   syncPhoneMode()
   phoneMedia.addEventListener('change', syncPhoneMode)
   window.addEventListener('keydown', handlePhoneDrawerKey)
-  void readCatalogIndex()
+  if (mode.value !== 'directory') void readCatalogIndex()
   void catalogsApi.tasks()
     .then(list => { activeTaskCount.value = list.filter(task => task.state === 'queued' || task.state === 'running').length })
     .catch(() => {})
@@ -771,6 +933,7 @@ function isProjectExpanded(id: string) {
 function setProjectExpanded(id: string, expanded: boolean) {
   expandedProjects.value = { ...expandedProjects.value, [id]: expanded }
   saveExpandedProjects(expandedProjects.value)
+  if (expanded) void loadEntries(id)
 }
 
 function toggleProjectCollapse(id: string) {
@@ -830,6 +993,7 @@ async function submitProjectAction() {
     }
     projectActionBusy.value = false
     closeProjectAction()
+    invalidateIndex()
     void readDirectory()
     void readCatalogIndex()
   } catch (failure) {
@@ -848,8 +1012,8 @@ function selectToolMode(next: 'sql' | 'region' | 'match') {
     }
     return
   }
-  if (!allCatalogEntries.value.length) void readCatalogIndex()
   mode.value = next
+  void readCatalogIndex()
   if (route.query.mode !== next) {
     void router.replace({ path: route.path, query: { ...route.query, mode: next } })
   }
@@ -880,6 +1044,8 @@ async function openToolForProject(next: 'region' | 'match', projectId: string) {
   if (route.query.mode !== next) {
     void router.replace({ path: route.path, query: { ...route.query, mode: next } })
   }
+  await readCatalogIndex()
+  if (mode.value !== next || toolProjectId.value !== projectId) return
   await nextTick()
   comparisonRef.value?.applyProject(projectId)
 }
@@ -933,6 +1099,7 @@ async function copyQueryKey(key: string) {
 async function published(value: CatalogDetail) {
   closeModal()
   toast.value = bi(`已发布，当前查看第 ${value.data.version} 版。`, `Published; viewing v${value.data.version}.`)
+  invalidateIndex()
   void readDirectory()
   void readCatalogIndex()
   await openCatalog(value.entry.id, value.data.version)
@@ -948,6 +1115,7 @@ function handleCollectionCreated(created: CatalogGroup) {
 
 async function updateDetailView() {
   if (detail.value) await readDetail(detail.value.entry.id, detail.value.data.version)
+  invalidateIndex()
   void readDirectory()
   void readCatalogIndex()
   toast.value = bi('已更新数据设置。', 'Catalog settings updated.')
@@ -955,6 +1123,7 @@ async function updateDetailView() {
 
 async function archive() {
   await router.push('/catalogs')
+  invalidateIndex()
   void readDirectory()
   void readCatalogIndex()
   toast.value = isAstro.value ? bi('已归档该天文数据。', 'Astronomical asset archived.') : `已归档该${domainLabel.value}数据。`
@@ -1075,7 +1244,7 @@ function bandLabel(band: string): string {
                     </button>
 
                     <button
-                      v-if="project.id !== uncategorizedId && (isAdmin || project.items.some(e => e.asset_type === 'catalog'))"
+                      v-if="project.id !== uncategorizedId && (isAdmin || (isAstro && ((!indexComplete && !indexedGroups.has(project.id)) || project.items.length)))"
                       type="button"
                       class="catalog-tree-more"
                       :aria-label="bi(`分类操作：${project.name}`, `Group actions: ${project.name}`)"
@@ -1099,7 +1268,8 @@ function bandLabel(band: string): string {
                   >
                     <div class="catalog-tree-disclosure-inner">
                       <ul class="catalog-tree-children">
-                        <li v-if="!project.items.length" class="catalog-tree-empty-leaf">{{ bi('暂无' + tableWord, 'Empty') }}</li>
+                        <li v-if="busyGroups.has(project.id) || busyGroups.has('')" class="catalog-tree-empty-leaf">{{ bi('加载中…', 'Loading…') }}</li>
+                        <li v-else-if="!project.items.length" class="catalog-tree-empty-leaf">{{ bi('暂无' + tableWord, 'Empty') }}</li>
                         <li
                           v-for="entry in project.items" :key="entry.id"
                           :class="entryDropClass(entry.id, 'sidebar')"
@@ -1908,7 +2078,7 @@ v-if="modalKind === 'online'" :groups="groups" @error="showError"
 v-else-if="modalKind === 'tasks'" @error="showError"
             @notice="toast = $event"
             @count-change="activeTaskCount = $event"
-            @imported="() => { void readDirectory(); void readCatalogIndex() }" />
+            @imported="() => { invalidateIndex(); void readDirectory(); void readCatalogIndex() }" />
           <CatalogResources v-else-if="modalKind === 'resources'" :can-manage="isAdmin" @error="showError" />
           <CatalogManagement
             v-else-if="modalKind === 'import' || modalKind === 'project'"
@@ -1921,7 +2091,7 @@ v-else-if="modalKind === 'tasks'" @error="showError"
             :existing="modalExisting"
             @error="showError"
             @notice="toast = $event"
-            @changed="() => { void readDirectory(); void readCatalogIndex() }"
+            @changed="() => { invalidateIndex(); void readDirectory(); void readCatalogIndex() }"
             @project-created="handleCollectionCreated"
             @published="published"
           />

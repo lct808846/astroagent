@@ -10,7 +10,9 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from astroagent.api import conversations as routes
+from astroagent.attachment_schemas import MAX_FILE_BYTES, ChatAttachment
 from astroagent.config import Settings
+from astroagent.conversation_schemas import TurnRequest
 from astroagent.errors import ServiceError
 from astroagent.main import app
 from astroagent.schemas import ChatResponse
@@ -52,6 +54,27 @@ def test_local_text_upload_preserves_content(client, name, body):
     assert response.status_code == 200, response.text
     assert response.json()["text"] == body
     assert response.json()["truncated"] is False
+    assert not client.calls
+
+
+def test_chat_upload_size_and_multiple_files(client):
+    assert MAX_FILE_BYTES == 50 * 1024**2
+    response = client.post(
+        "/api/v1/chat/attachments", files={"file": ("large.txt", b"a" * (10 * 1024**2 + 1))}
+    )
+    assert response.status_code == 200
+    parsed = response.json()
+    assert parsed["truncated"] is True
+    assert ChatAttachment.model_validate(dict(parsed, size=MAX_FILE_BYTES)).size == MAX_FILE_BYTES
+    with pytest.raises(ValueError):
+        ChatAttachment.model_validate(dict(parsed, size=MAX_FILE_BYTES + 1))
+    turn = TurnRequest(
+        message="multiple files",
+        expected_revision=0,
+        client_request_id=str(uuid4()),
+        attachments=[dict(parsed, filename=f"{index}.txt") for index in range(5)],
+    )
+    assert len(turn.attachments) == 5
     assert not client.calls
 
 

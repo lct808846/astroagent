@@ -49,6 +49,7 @@ let highlightTimer: ReturnType<typeof setTimeout> | undefined
 const pageSlotRefs = new Map<number, HTMLElement>()
 const canvasRefs = new Map<number, HTMLCanvasElement>()
 const renderedScaleByPage = new Map<number, number>()
+const renderRequests = new Map<number, { scale: number; done: Promise<void> }>()
 const activeRenders = new Map<number, RenderTask>()
 const visiblePages = new Set<number>()
 let resizeObserver: ResizeObserver | undefined
@@ -56,6 +57,7 @@ let intersectionObserver: IntersectionObserver | undefined
 let loadTask: PDFDocumentLoadingTask | undefined
 let pageUpdateFrame = 0
 let pendingPageScrollTop: number | undefined
+let pendingHighlight: { page: number; boxes: PaperSynctexBox[] } | null = null
 
 const pageCount = computed(() => pages.value.length)
 
@@ -81,6 +83,7 @@ function setCanvasRef(pageNum: number, el: unknown) {
 }
 
 function cancelAllRenders() {
+  renderRequests.clear()
   for (const task of activeRenders.values()) {
     try { task.cancel() } catch { /* ignore */ }
   }
@@ -88,7 +91,19 @@ function cancelAllRenders() {
   renderedScaleByPage.clear()
 }
 
-async function renderPage(pageNum: number) {
+function renderPage(pageNum: number): Promise<void> {
+  const scale = customScale.value
+  const pending = renderRequests.get(pageNum)
+  if (pending?.scale === scale) return pending.done
+  const valid = () => renderRequests.get(pageNum)?.done === done && customScale.value === scale
+  const done: Promise<void> = paintPage(pageNum, valid).finally(() => {
+    if (renderRequests.get(pageNum)?.done === done) renderRequests.delete(pageNum)
+  })
+  renderRequests.set(pageNum, { scale, done })
+  return done
+}
+
+async function paintPage(pageNum: number, valid: () => boolean) {
   const doc = pdfDoc.value
   const metric = pages.value[pageNum - 1]
   const canvas = canvasRefs.get(pageNum)
@@ -106,7 +121,21 @@ async function renderPage(pageNum: number) {
 
   try {
     const page = await doc.getPage(pageNum)
-    if (pdfDoc.value !== doc) return
+    if (pdfDoc.value !== doc || !valid() || canvasRefs.get(pageNum) !== canvas) return
+    const natural = page.getViewport({ scale: 1 })
+    if (metric.widthPt !== natural.width || metric.heightPt !== natural.height) {
+      const scroller = scrollerRef.value
+      const anchor = pageSlotRefs.get(currentPage.value)
+      const beforeTop = anchor?.getBoundingClientRect().top
+      metric.widthPt = natural.width
+      metric.heightPt = natural.height
+      if (scroller && anchor && beforeTop !== undefined && pendingPageScrollTop === undefined) {
+        await nextTick()
+        if (pdfDoc.value === doc && scrollerRef.value === scroller && anchor.isConnected) {
+          scroller.scrollTop += anchor.getBoundingClientRect().top - beforeTop
+        }
+      }
+    }
     const viewport = page.getViewport({ scale })
     const dpr = Math.min(
       window.devicePixelRatio || 1,
@@ -143,8 +172,21 @@ function renderVisibleWindow() {
     if (p < pageCount.value) targets.add(p + 1)
   }
   if (!targets.size && pageCount.value > 0) {
-    targets.add(1)
-    if (pageCount.value > 1) targets.add(2)
+    targets.add(currentPage.value)
+    if (currentPage.value < pageCount.value) targets.add(currentPage.value + 1)
+  }
+  // Keep a one-page margin beyond the preloaded window to avoid churn at boundaries.
+  const keep = new Set(targets)
+  keep.add(currentPage.value)
+  for (const p of targets) { keep.add(p - 1); keep.add(p + 1) }
+  for (const p of new Set([...renderRequests.keys(), ...activeRenders.keys(), ...renderedScaleByPage.keys()])) {
+    if (keep.has(p)) continue
+    renderRequests.delete(p)
+    activeRenders.get(p)?.cancel()
+    activeRenders.delete(p)
+    renderedScaleByPage.delete(p)
+    const canvas = canvasRefs.get(p)
+    if (canvas) { canvas.width = 0; canvas.height = 0 }
   }
   for (const p of targets) {
     void renderPage(p)
@@ -222,6 +264,11 @@ function onPageDblClick(pageNum: number, event: MouseEvent) {
 
 async function highlightBoxes(pageNum: number, boxes: PaperSynctexBox[]) {
   if (!pageNum || !boxes.length) return
+  if (loading.value || !pageCount.value) {
+    pendingHighlight = { page: pageNum, boxes }
+    return
+  }
+  pendingHighlight = null
   const clamped = Math.max(1, Math.min(pageCount.value || pageNum, pageNum))
   currentPage.value = clamped
   pageInput.value = String(clamped)
@@ -234,6 +281,7 @@ async function highlightBoxes(pageNum: number, boxes: PaperSynctexBox[]) {
 
   await nextTick()
   await renderPage(clamped)
+  await nextTick()
   const scroller = scrollerRef.value
   const slot = pageSlotRefs.get(clamped)
   if (scroller && slot) {
@@ -324,6 +372,8 @@ watch(
     let alive = true
     onCleanup(() => {
       alive = false
+      intersectionObserver?.disconnect()
+      intersectionObserver = undefined
       cancelAllRenders()
       if (loadTask) {
         void loadTask.destroy().catch(() => undefined)
@@ -344,23 +394,60 @@ watch(
       loadTask = getDocument({ data, useWasm: false, useSystemFonts: true })
       const doc = await loadTask.promise
       if (!alive) return
-      const metrics: PageMetrics[] = []
-      for (let i = 1; i <= doc.numPages; i++) {
-        const page = await doc.getPage(i)
-        const vp = page.getViewport({ scale: 1 })
-        metrics.push({ pageNumber: i, widthPt: vp.width, heightPt: vp.height })
-      }
+      const target = Math.max(1, Math.min(currentPage.value, doc.numPages))
+      const initial = await doc.getPage(target)
       if (!alive) return
+      const viewport = initial.getViewport({ scale: 1 })
+      let widest = Math.ceil(viewport.width)
       pdfDoc.value = doc
-      pages.value = metrics
-      emit('page-width', metrics.reduce((max, page) => Math.max(max, Math.ceil(page.widthPt)), 0))
-      currentPage.value = Math.min(currentPage.value, metrics.length) || 1
-      pageInput.value = String(currentPage.value)
+      pages.value = Array.from({ length: doc.numPages }, (_, index) => ({
+        pageNumber: index + 1, widthPt: viewport.width, heightPt: viewport.height,
+      }))
+      emit('page-width', widest)
+      currentPage.value = target
+      pageInput.value = String(target)
       loading.value = false
       await nextTick()
+      if (!alive) return
+      scrollToPage(target, false)
       setupIntersectionObserver()
-      renderVisibleWindow()
+      await renderPage(target)
+      if (!alive) return
       schedulePageUpdate()
+      if (pendingHighlight) {
+        const queued = pendingHighlight
+        pendingHighlight = null
+        void highlightBoxes(queued.page, queued.boxes)
+      }
+
+      // Fill in mixed page sizes after first paint, keeping the visible page anchored.
+      for (let start = 1; start <= doc.numPages && alive; start += 8) {
+        await new Promise(resolve => setTimeout(resolve, 16))
+        if (!alive) return
+        const batch: PageMetrics[] = []
+        for (let i = start; i < start + 8 && i <= doc.numPages; i++) {
+          if (i === target) continue
+          const page = await doc.getPage(i).catch(() => null)
+          if (!alive) return
+          if (!page) continue
+          const vp = page.getViewport({ scale: 1 })
+          widest = Math.max(widest, Math.ceil(vp.width))
+          const previous = pages.value[i - 1]
+          if (previous && (previous.widthPt !== vp.width || previous.heightPt !== vp.height)) {
+            batch.push({ pageNumber: i, widthPt: vp.width, heightPt: vp.height })
+          }
+        }
+        if (!batch.length) continue
+        const anchor = pageSlotRefs.get(currentPage.value)
+        const before = anchor?.getBoundingClientRect().top
+        for (const metric of batch) pages.value[metric.pageNumber - 1] = metric
+        await nextTick()
+        if (!alive) return
+        if (anchor && before !== undefined && scrollerRef.value && pendingPageScrollTop === undefined) {
+          scrollerRef.value.scrollTop += anchor.getBoundingClientRect().top - before
+        }
+      }
+      if (alive && widest > Math.ceil(viewport.width)) emit('page-width', widest)
     } catch {
       if (alive) {
         loadError.value = true
@@ -371,11 +458,25 @@ watch(
   { immediate: true },
 )
 
-watch(customScale, () => {
+watch(customScale, (nextScale, prevScale) => {
   if (!pages.value.length) return
+  const scroller = scrollerRef.value
+  const anchor = pageSlotRefs.get(currentPage.value)
+  let relOffset = 0
+  if (scroller && anchor && prevScale && prevScale > 0) {
+    const sRect = scroller.getBoundingClientRect()
+    const aRect = anchor.getBoundingClientRect()
+    relOffset = aRect.height > 0 ? Math.max(0, Math.min(1, (sRect.top - aRect.top) / aRect.height)) : 0
+  }
   renderedScaleByPage.clear()
   pendingPageScrollTop = undefined
   void nextTick(() => {
+    if (scroller && anchor && anchor.isConnected) {
+      const sRect = scroller.getBoundingClientRect()
+      const aRect = anchor.getBoundingClientRect()
+      const targetTop = scroller.scrollTop + (aRect.top - sRect.top) + relOffset * aRect.height
+      scroller.scrollTop = Math.max(0, Math.min(targetTop, scroller.scrollHeight - scroller.clientHeight))
+    }
     renderVisibleWindow()
     schedulePageUpdate()
   })

@@ -10,7 +10,6 @@ import type { Turn } from '../../src/types'
 beforeEach(() => {
   setActivePinia(createPinia())
   const projects = useProjects()
-  projects.defaultProjectId = 'personal'
   vi.spyOn(projects, 'load').mockResolvedValue(undefined)
 })
 afterEach(() => vi.restoreAllMocks())
@@ -19,6 +18,7 @@ it('restores saved turns without invoking the model', async () => {
   vi.spyOn(api, 'bundle').mockResolvedValue({
     conversation: { id: 'c', title: '历史', metadata_revision: 0, revision: 1, created_at: '', updated_at: '', turns: [{ turn_id: 't', revision: 1, message: '旧问题', execution_status: 'completed', received_at: '', completed_at: '', response_status: 'success' }] },
     turns: [turn],
+    has_more_before: false,
   })
   const submit = vi.spyOn(api, 'submitStream')
   const store = useWorkbench(); await store.load('c')
@@ -54,9 +54,9 @@ it('ignores an older response arriving after a newer navigation', async () => {
   const store = useWorkbench()
   let finish: ((value: Awaited<ReturnType<typeof api.bundle>>) => void) | undefined
   const conversation = { id: 'new', title: '新会话', created_at: '', updated_at: '', revision: 0, metadata_revision: 0, turns: [] }
-  vi.spyOn(api, 'bundle').mockImplementation(id => id === 'slow' ? new Promise(resolve => { finish = resolve }) : Promise.resolve({ conversation, turns: [] }))
+  vi.spyOn(api, 'bundle').mockImplementation(id => id === 'slow' ? new Promise(resolve => { finish = resolve }) : Promise.resolve({ conversation, turns: [], has_more_before: false }))
   const slow = store.load('slow'); await store.load('new')
-  finish?.({ conversation: { ...conversation, id: 'slow', title: '迟到响应' }, turns: [] }); await slow
+  finish?.({ conversation: { ...conversation, id: 'slow', title: '迟到响应' }, turns: [], has_more_before: false }); await slow
   expect(store.current?.id).toBe('new')
 })
 
@@ -94,13 +94,14 @@ it('blocks repeated creation while the first request is pending and reuses its e
   expect(await first).toBe('new')
   expect(store.creating).toBe(false)
   expect(await store.create()).toBe('new')
-  expect(create).toHaveBeenCalledExactlyOnceWith(undefined, 'personal')
+  expect(create).toHaveBeenCalledExactlyOnceWith()
+  expect(useProjects().load).not.toHaveBeenCalled()
 })
 
 it('keeps a confirmed empty conversation when the subsequent list refresh fails', async () => {
   const store = useWorkbench()
   const create = vi.spyOn(api, 'create').mockResolvedValue({ id: 'new', title: '新会话', created_at: '', updated_at: '', revision: 0, metadata_revision: 0 })
-  vi.spyOn(api, 'list').mockResolvedValueOnce([]).mockRejectedValue(new ApiError('connection_lost', '断线'))
+  vi.spyOn(api, 'list').mockRejectedValue(new ApiError('connection_lost', '断线'))
   expect(await store.create()).toBe('new')
   expect(store.current?.id).toBe('new')
   expect(await store.create()).toBe('new')
@@ -113,7 +114,7 @@ it('does not overwrite a conversation selected during creation', async () => {
   let finish: ((value: typeof conversation) => void) | undefined
   vi.spyOn(api, 'create').mockImplementation(() => new Promise(resolve => { finish = resolve }))
   vi.spyOn(api, 'list').mockResolvedValue([conversation])
-  vi.spyOn(api, 'bundle').mockResolvedValue({ conversation: { ...conversation, id: 'other', turns: [] }, turns: [] })
+  vi.spyOn(api, 'bundle').mockResolvedValue({ conversation: { ...conversation, id: 'other', turns: [] }, turns: [], has_more_before: false })
   const pending = store.create()
   await store.load('other')
   finish?.(conversation)

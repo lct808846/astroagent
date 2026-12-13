@@ -20,7 +20,14 @@ export const useAttachments = defineStore('attachments', {
     rows: state => (scope: string): AttachmentDraft[] => state.drafts.get(scope) || [],
     ready: state => (scope: string): ChatAttachment[] => (state.drafts.get(scope) || []).flatMap(item => item.state === 'ready' && item.data ? [item.data] : []),
     blocked: state => (scope: string): boolean => (state.drafts.get(scope) || []).some(item => item.state !== 'ready'),
-    rawFile: () => (sha256: string): File | undefined => rawFilesBySha.get(sha256),
+    rawFile: state => (sha256: string): File | undefined => {
+      const cached = rawFilesBySha.get(sha256)
+      if (cached) return cached
+      for (const rows of state.drafts.values()) {
+        const row = rows.find(item => item.data?.sha256 === sha256)
+        if (row) return row.file
+      }
+    },
   },
   actions: {
     async add(scope: string, files: File[]) {
@@ -36,10 +43,9 @@ export const useAttachments = defineStore('attachments', {
         }
         const rows = this.drafts.get(scope) || []
         if (rows.some(row => row.file.name === file.name && row.file.size === file.size && row.file.lastModified === file.lastModified)) continue
-        if (rows.length >= 3) { problems.push('每条消息最多添加 3 个附件。'); break }
         const extension = '.' + (file.name.split('.').at(-1) || '').toLowerCase()
         if (!attachmentExtensions.has(extension)) { problems.push(`${file.name}：支持图片（PNG、JPG、WebP、GIF）、天文数据表（FITS、VOTable、ECSV）及 PDF、DOCX、TXT、Markdown、CSV、TSV、JSON。`); continue }
-        if (!file.size || file.size > attachmentFileLimit) { problems.push(`${file.name}：文件不能为空，单个最多 10 MiB。`); continue }
+        if (!file.size || file.size > attachmentFileLimit) { problems.push(`${file.name}：文件不能为空，单个最多 50 MiB。`); continue }
         const id = crypto.randomUUID()
         this.drafts.set(scope, [...rows, { id, file, state: 'reading', error: '' }])
         added.push(id)
@@ -64,7 +70,11 @@ export const useAttachments = defineStore('attachments', {
         }
       } catch (error) {
         const latest = this.drafts.get(scope)?.find(item => item.id === id)
-        if (latest && !controller.signal.aborted) { latest.state = 'error'; latest.error = error instanceof Error ? error.message : '附件解析失败。' }
+        if (latest && !controller.signal.aborted) {
+          latest.state = 'error'
+          latest.error = error instanceof Error ? error.message : '附件解析失败。'
+          this.notices.set(scope, `${latest.file.name}：${latest.error}`)
+        }
       } finally { requests.delete(id) }
     },
     remove(scope: string, id: string) {

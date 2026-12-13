@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ComputeTask } from '../api/compute'
 import { useI18n } from '../stores/locale'
 
@@ -32,7 +32,8 @@ function syncTicker() {
     clearInterval(ticker)
     ticker = undefined
   }
-  if (isActive.value) {
+  const hidden = typeof document !== 'undefined' && document.hidden
+  if (isActive.value && !hidden) {
     nowMs.value = Date.now()
     ticker = setInterval(() => {
       nowMs.value = Date.now()
@@ -40,8 +41,19 @@ function syncTicker() {
   }
 }
 
+function handleVisibility() {
+  if (typeof document !== 'undefined' && !document.hidden) {
+    nowMs.value = Date.now()
+  }
+  syncTicker()
+}
+
 watch(isActive, syncTicker, { immediate: true })
+onMounted(() => {
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', handleVisibility)
+})
 onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', handleVisibility)
   if (ticker) clearInterval(ticker)
 })
 

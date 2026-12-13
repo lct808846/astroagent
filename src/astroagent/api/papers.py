@@ -207,7 +207,7 @@ async def create_paper_from_research(request: Request, payload: PaperHandoffCrea
         tree_version = detail.paper.tree_version
         uploaded_fig_path: str | None = None
 
-        if payload.plot_project_id and payload.plot_run_id:
+        if payload.plot_run_id:
             tenant = identity.tenants.for_user(user)
             raw_plot = tenant.plotting.output(
                 payload.plot_project_id, payload.plot_run_id, payload.plot_file_name
@@ -1275,7 +1275,7 @@ async def apply_paper_handoff(request: Request, paper_id: UUID, payload: PaperHa
         )
 
     if action == "attach_plot_figure":
-        if not payload.plot_project_id or not payload.plot_run_id:
+        if not payload.plot_run_id:
             raise ServiceError(422, "plot_run_required", "请选择要导入论文的科研绘图运行记录。")
         target_tex = payload.target_file.strip() or detail.paper.main_file
         tex_entry = next(

@@ -6,11 +6,12 @@ import { useRoute, useRouter } from 'vue-router'
 import BrandMark from './BrandMark.vue'
 import { BRAND } from '../i18n/brand'
 import { useI18n } from '../stores/locale'
+import { warmRouteChunk, type RouteChunkKey } from '../utils/routePreload'
 
 defineProps<{ title: string }>()
 const route = useRoute(), router = useRouter()
 const { t, bi } = useI18n()
-const createConversation = inject<() => Promise<string | undefined>>('astroagent.create-conversation')
+const createConversation = inject<() => Promise<void>>('astroagent.create-conversation')
 function openNewConversation() {
   if (createConversation) void createConversation()
   else void router.push('/workbench')
@@ -51,6 +52,16 @@ const destinations = computed(() => [
   { key: 'literature', to: '/literature', label: t('nav.literature'), active: isLiteratureRoute.value },
   { key: 'papers', to: '/papers', label: t('nav.papers'), active: isPapersRoute.value },
 ])
+function preparePage(entry: { key: string; domain?: string }) {
+  const chunkKey: RouteChunkKey | null = entry.domain
+    ? 'catalogs'
+    : entry.key === 'workbench' || entry.key === 'images' || entry.key === 'literature' || entry.key === 'papers' || entry.key === 'settings'
+      ? entry.key
+      : null
+  if (!chunkKey) return
+  void warmRouteChunk(chunkKey, { respectSaveData: true, maxConcurrent: 2 })
+}
+
 const mobileNavigation = ref<HTMLDialogElement | null>(null)
 const mobileNavId = useId()
 const mobileNavOpen = ref(false)
@@ -100,6 +111,9 @@ void loadDomains()
           v-for="entry in destinations"
           :key="entry.key"
           :to="entry.to"
+          @pointerenter="preparePage(entry)"
+          @focus="preparePage(entry)"
+          @touchstart.passive="preparePage(entry)"
           :aria-current="entry.active ? 'page' : undefined"
           @click="selectDestination(entry.domain)"
         >{{ entry.label }}</RouterLink>
@@ -157,6 +171,9 @@ void loadDomains()
             v-for="entry in destinations"
             :key="entry.key"
             :to="entry.to"
+            @pointerenter="preparePage(entry)"
+            @focus="preparePage(entry)"
+            @touchstart.passive="preparePage(entry)"
             :aria-current="entry.active ? 'page' : undefined"
             @click="selectDestination(entry.domain)"
           >

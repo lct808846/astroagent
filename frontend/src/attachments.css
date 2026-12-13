@@ -1,6 +1,7 @@
-.attachment-add {
-  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 34px;
-  padding: 0; border: 1px solid transparent; border-radius: var(--radius-control, 8px);
+.composer .attachment-add {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 34px; width: 34px; height: 34px; min-height: 34px;
+  padding: 0; border: 1px solid transparent; border-radius: 50%;
   background: transparent; box-shadow: none; color: var(--muted);
   transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), color 160ms var(--ease-out), transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
 }
@@ -8,16 +9,71 @@
   width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
   transition: transform 200ms var(--ease-out);
 }
-.attachment-add:hover:not(:disabled) {
+.attachment-add:hover:not(:disabled), .attachment-add[aria-expanded="true"] {
   background: color-mix(in srgb, var(--accent) 13%, transparent);
   border-color: color-mix(in srgb, var(--accent) 26%, transparent);
   color: var(--accent);
   box-shadow: 0 4px 12px -4px color-mix(in srgb, var(--accent) 34%, transparent), inset 0 1px 0 rgb(255 255 255 / 35%);
-  transform: translateY(-1px);
 }
-.attachment-add:hover:not(:disabled) svg { transform: rotate(-14deg) scale(1.08); }
+.attachment-add[aria-expanded="true"] svg { transform: rotate(45deg); }
 .attachment-add:active:not(:disabled) { transform: scale(0.93); }
+.composer-add-menu {
+  position: fixed;
+  width: min(192px, calc(100vw - 24px));
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: calc(var(--radius-control) + 6px);
+  background: var(--specular-spot), var(--surface-glass-float);
+  backdrop-filter: blur(28px) saturate(190%);
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+}
+.composer-add-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.composer-add-menu button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+  transform: none;
+}
+.composer-add-menu button svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.composer-add-menu button .add-arrow { margin-inline-start: auto; width: 14px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .composer-add-menu:popover-open {
+    animation: sf-emerge 180ms var(--sf-ease-emerge) backwards;
+  }
+}
 .attachment-tray { padding: 12px 14px 2px; }
+.attachment-tray .attachment-drafts { max-height: min(24dvh, 220px); overflow-y: auto; overscroll-behavior: contain; }
 .attachment-drafts, .message-attachments { display: flex; flex-wrap: wrap; gap: 8px; }
 .attachment-draft { display: flex; align-items: center; flex-wrap: wrap; max-width: 300px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-tint); color: var(--ink); }
 .attachment-file { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 250px; padding: 4px; border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); }
@@ -32,7 +88,6 @@
 .attachment-remove { flex: 0 0 22px; width: 22px; height: 22px; min-height: 22px; margin-left: 3px; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--muted); font-size: 18px; }
 .attachment-remove:hover:not(:disabled) { background: var(--soft); color: var(--ink); border: 0; box-shadow: none; }
 .attachment-retry { padding: 3px 6px; border: 0; background: transparent; box-shadow: none; color: var(--accent); font-size: 10px; }
-.attachment-error { flex: 0 0 100%; padding: 5px 4px; color: var(--danger); font-size: 11px; overflow-wrap: anywhere; }
 .attachment-draft[data-state="error"] { border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); background: var(--danger-soft); }
 .message-attachments { justify-content: flex-end; margin-bottom: 10px; }
 .message-attachments .attachment-file { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-tint); }

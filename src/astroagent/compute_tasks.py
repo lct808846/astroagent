@@ -60,6 +60,12 @@ def remove_project(db, identifier):
     ):
         return
     lock(db.raw)
+    if db.raw.execute(
+        f"SELECT 1 FROM {TABLE} WHERE account_id=%s AND namespace=%s AND project_id=%s::uuid "
+        "AND state IN ('queued','running','cancelling') LIMIT 1",
+        (db.identity[0], db.namespace, identifier),
+    ).fetchone():
+        raise ServiceError(409, "project_busy", "项目中仍有计算任务，请等待结束后再删除。")
     db.raw.execute(
         f"DELETE FROM {TABLE} WHERE account_id=%s AND namespace=%s AND project_id=%s::uuid",
         (db.identity[0], db.namespace, identifier),
@@ -72,12 +78,13 @@ def available_project(db, account_id, namespace, project_id) -> bool:
         "FOR SHARE",
         (account_id, namespace),
     ).fetchone()
-    if (
-        not user
-        or not db.execute(
-            "SELECT to_regclass(%s) AS relation", (f"{namespace}.projects",)
-        ).fetchone()["relation"]
-    ):
+    if not user:
+        return False
+    if project_id is None:
+        return True
+    if not db.execute("SELECT to_regclass(%s) AS relation", (f"{namespace}.projects",)).fetchone()[
+        "relation"
+    ]:
         return False
     return bool(
         db.execute(
@@ -106,7 +113,7 @@ def owner_fields(request, project_id):
 
 def summary(db, owner):
     return db.execute(
-        f"SELECT {LIST_FIELDS} FROM {TABLE} WHERE account_id=%s AND project_id=%s "
+        f"SELECT {LIST_FIELDS} FROM {TABLE} WHERE account_id=%s AND project_id IS NOT DISTINCT FROM %s "  # noqa: E501
         "AND namespace=%s ORDER BY created_at DESC",
         owner,
     ).fetchall()
@@ -115,7 +122,8 @@ def summary(db, owner):
 def task(db, owner, identifier, *, update=False, result=False):
     row = db.execute(
         f"SELECT {TASK_FIELDS}{',result' if result else ''} FROM {TABLE} WHERE account_id=%s "
-        "AND project_id=%s AND namespace=%s AND id=%s" + (" FOR UPDATE" if update else ""),
+        "AND project_id IS NOT DISTINCT FROM %s AND namespace=%s AND id=%s"
+        + (" FOR UPDATE" if update else ""),
         (*owner, identifier),
     ).fetchone()
     if row is None:

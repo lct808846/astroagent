@@ -7,13 +7,15 @@ import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogFormat, CatalogQuery, CatalogQueryInput, CatalogResult, CatalogSearch } from '../api/catalogs'
 import { activeDomain } from '../domains'
 import { useI18n } from '../stores/locale'
-import CatalogConversationTarget, { type ConversationDeliveryTarget, type CopiedConversationTarget } from './CatalogConversationTarget.vue'
+import { useProjects } from '../stores/projects'
+import SaveToProjectDialog from './SaveToProjectDialog.vue'
 import CatalogPreview from './CatalogPreview.vue'
 import CatalogPlots from './CatalogPlots.vue'
 import CatalogPositionMatch from './CatalogPositionMatch.vue'
 import UiSelect from './UiSelect.vue'
 
 const { bi } = useI18n()
+const projectsStore = useProjects()
 const isAstro = computed(() => activeDomain.key === 'astronomy')
 
 const props = defineProps<{
@@ -21,7 +23,6 @@ const props = defineProps<{
   initialQuery?: CatalogQuery | null
   initialStatement?: string | null
   projectId?: string
-  conversationId?: string
 }>()
 const emit = defineEmits<{
   error: [unknown]
@@ -94,10 +95,12 @@ const comparisons = computed(() => [
 ] as const)
 const usesValue = (operator: Condition['operator']) => operator !== 'is_null' && operator !== 'is_not_null'
 const busy = ref(false)
+const addingToProject = ref(false)
 const result = ref<CatalogResult | null>(null)
 const activeQuery = ref<CatalogQueryInput | null>(null)
 const advanced = ref(false)
-const copiedTarget = ref<CopiedConversationTarget | null>(null)
+const projectSave = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
+const copiedTarget = ref<{ projectId: string; datasetId: string } | null>(null)
 const format = ref<CatalogFormat>('ecsv')
 const exportOptions = CATALOG_EXPORT_OPTIONS
 const utility = ref<'plots' | 'positions' | ''>('')
@@ -191,7 +194,7 @@ async function run(request?: CatalogQueryInput, offset = 0) {
   }
 }
 
-async function deliver(action: 'original' | 'export' | 'copy' | 'archive', target?: ConversationDeliveryTarget) {
+async function deliver(action: 'original' | 'export' | 'archive') {
   if (busy.value) return
   const query = activeQuery.value
   if (action !== 'original' && action !== 'archive' && !query) return
@@ -206,20 +209,47 @@ async function deliver(action: 'original' | 'export' | 'copy' | 'archive', targe
         await catalogsApi.export(id, version, query, format.value)
       }
     }
-    if (action === 'copy' && query && target) {
-      const dataset = await catalogsApi.copy(id, version, query, target.projectId, target.conversationId)
-      copiedTarget.value = {
-        projectId: target.projectId,
-        conversationId: target.conversationId,
-        datasetId: dataset.id,
-      }
-      emit('copied', copiedTarget.value)
-      emit('notice', bi(`已送入对话「${target.conversationTitle}」。`, `Sent to "${target.conversationTitle}".`))
-    }
   } catch (failure) {
     emit('error', failure)
   } finally {
     busy.value = false
+  }
+}
+
+async function addResultsToProject() {
+  const query = activeQuery.value
+  if (!query || busy.value || addingToProject.value || !result.value?.total_rows || advanced.value || !props.detail.entry.policy.allow_copy) return
+  const save = async (projectId: string) => {
+    const dataset = await catalogsApi.copy(id, version, query, projectId)
+    const target = { projectId, datasetId: dataset.id }
+    if (activeQuery.value === query) copiedTarget.value = target
+    emit('copied', { ...target, conversationId: '' })
+    emit('notice', bi('查询结果已加入项目数据表。', 'Query results added to the project tables.'))
+  }
+  addingToProject.value = true
+  try {
+    await projectsStore.load()
+    const projects = projectsStore.customProjects
+    const target = props.projectId
+      ? projects.find(project => project.id === props.projectId)
+      : projects.length === 1 ? projects[0] : undefined
+    if (target) {
+      await save(target.id)
+      projectsStore.invalidateProject(target.id)
+      return
+    }
+    await projectSave.value?.open({
+      title: bi('将查询结果加入项目', 'Add Query Results to Project'),
+      confirmLabel: bi('加入项目', 'Add to Project'),
+      defaultProjectId: props.projectId,
+      showNameInput: false,
+      allowCreateProject: false,
+      onSave: save,
+    })
+  } catch (failure) {
+    emit('error', failure)
+  } finally {
+    addingToProject.value = false
   }
 }
 
@@ -362,20 +392,19 @@ onMounted(() => {
             <button type="button" :disabled="busy" @click="deliver('export')">{{ bi('导出结果', 'Export Results') }}</button>
           </template>
           <template v-if="!advanced && detail.entry.policy.allow_copy">
-            <CatalogConversationTarget
-              :preferred-group-name="detail.entry.group_name"
-              :preferred-project-id="props.projectId"
-              :preferred-conversation-id="props.conversationId"
-              :disabled="busy"
-              :can-send="Boolean(result.total_rows)"
-              :copied-target="copiedTarget"
-              @send="target => deliver('copy', target)"
-              @error="emit('error', $event)"
-            />
+            <button type="button" :disabled="busy || addingToProject || !result.total_rows" @click="addResultsToProject">
+              {{ bi('加入项目', 'Add to Project') }}
+            </button>
+            <RouterLink
+              v-if="copiedTarget"
+              class="catalog-inline-link"
+              :to="{ path: '/projects/' + copiedTarget.projectId, query: { manage: 'data' } }"
+            >{{ bi('打开项目数据表 →', 'Open Project Tables →') }}</RouterLink>
           </template>
         </div>
       </div>
     </template>
+    <SaveToProjectDialog ref="projectSave" />
     <Teleport to="body">
       <dialog ref="utilityDialog" class="catalog-modal-dialog" :class="utility === 'plots' ? 'is-xl' : 'is-wide'" :aria-label="bi('星表分析', 'Catalog Analysis')" @close="utility = ''">
         <header class="catalog-modal-header">

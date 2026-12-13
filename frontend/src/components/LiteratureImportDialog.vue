@@ -212,14 +212,17 @@ function resetForm() {
   notFoundHint.value = ''
 }
 
-async function open(initialMode: ImportDialogMode = 'identifier') {
+async function open(initialMode: ImportDialogMode = 'identifier', identifier = '') {
   resetForm()
   mode.value = initialMode
+  identifierInput.value = identifier
   await nextTick()
   if (dialogEl.value && !dialogEl.value.open) {
     dialogEl.value.showModal()
   }
-  if (initialMode === 'zotero') {
+  if (initialMode === 'identifier' && identifier) {
+    await runPreview()
+  } else if (initialMode === 'zotero') {
     void loadZoteroStatus()
   }
 }

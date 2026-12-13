@@ -425,7 +425,6 @@ defineExpose({ toggleLogDrawer, openLogs, highlightSynctex })
       <PaperInteractivePdf
         v-else-if="!compactPreview && pdfFile"
         ref="interactivePdfRef"
-        :key="pdfJobId"
         :file="pdfFile"
         :has-synctex="hasSynctex"
         @inverse-jump="payload => emit('synctex-inverse', payload)"

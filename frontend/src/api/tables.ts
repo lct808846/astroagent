@@ -1,10 +1,13 @@
+import { resourceRoot } from './resourceScope'
 import { sessionFetch } from '../session-http'
 import { ApiError, apiUrl, assertApiConfiguration, request } from './index'
 import type {
   AnalysisDataset,
+  AnalysisRunRecord,
   AnalysisRunResponse,
   ProjectTablesPage,
   SendToPlotResponse,
+  TableBackfillResponse,
   TableExploreExportRequest,
   TableExploreRequest,
   TableExploreResponse,
@@ -12,14 +15,20 @@ import type {
   TableImportVizierTurnRequest,
   TableInspectResponse,
   TablePreviewResponse,
+  TableRetainRequest,
   VizierPreset,
   VizierQueryHttpRequest,
   VizierQueryHttpResponse,
 } from '../types'
 
+// Mirrors catalog_service.copy_to_project, including retained copies.
+export function isCatalogCopy(dataset: AnalysisDataset): boolean {
+  return dataset.source === 'derived' && Boolean(dataset.lineage?.origin?.copied_at)
+}
+
 export type TableOperatorName = 'stats' | 'filter_derive' | 'coordinates' | 'crossmatch' | 'fit'
 
-const projectRoot = (projectId: string) => `/api/v1/projects/${encodeURIComponent(projectId)}/tables`
+const projectRoot = (projectId: string) => `${resourceRoot(projectId)}/tables`
 
 async function parseError(response: Response, fallbackMessage: string): Promise<ApiError> {
   let code = 'table_request_failed'
@@ -81,7 +90,30 @@ export const tablesApi = {
   vizierPresets: () => request<VizierPreset[]>('/api/v1/tables/vizier/presets'),
   vizierQuery: (payload: VizierQueryHttpRequest) =>
     request<VizierQueryHttpResponse>('/api/v1/tables/vizier/query', 'POST', payload),
-  list: (projectId: string) => request<ProjectTablesPage>(projectRoot(projectId)),
+  list: (
+    projectId: string,
+    options?: { conversationId?: string; savedOnly?: boolean; limit?: number; offset?: number },
+  ) => {
+    const params = new URLSearchParams()
+    if (options?.conversationId) params.set('conversation_id', options.conversationId)
+    if (options?.savedOnly) params.set('saved_only', 'true')
+    if (options?.limit !== undefined) params.set('limit', String(options.limit))
+    if (options?.offset) params.set('offset', String(options.offset))
+    const qs = params.toString()
+    return request<ProjectTablesPage>(`${projectRoot(projectId)}${qs ? `?${qs}` : ''}`)
+  },
+  runDetail: (projectId: string, runId: string) =>
+    request<AnalysisRunRecord>(`${projectRoot(projectId)}/runs/${encodeURIComponent(runId)}`),
+  retain: (projectId: string, datasetId: string, payload?: TableRetainRequest) =>
+    request<AnalysisDataset>(
+      `${projectRoot(projectId)}/${encodeURIComponent(datasetId)}/retain`,
+      'POST',
+      payload,
+    ),
+  backfillConversation: (projectId: string, conversationId: string) =>
+    request<TableBackfillResponse>(`${projectRoot(projectId)}/backfill-conversation`, 'POST', {
+      conversation_id: conversationId,
+    }),
   inspect: (projectId: string, file: File) => {
     const form = new FormData()
     form.set('file', file)
@@ -94,12 +126,19 @@ export const tablesApi = {
   upload: (
     projectId: string,
     file: File,
-    options?: { name?: string; hduIndex?: number | null; selectedColumns?: string[] | null; conversationId?: string },
+    options?: {
+      name?: string
+      hduIndex?: number | null
+      selectedColumns?: string[] | null
+      conversationId?: string
+      clientRequestId?: string
+    },
   ) => {
     const form = new FormData()
     form.set('file', file)
     if (options?.name) form.set('name', options.name)
     if (options?.conversationId) form.set('conversation_id', options.conversationId)
+    if (options?.clientRequestId) form.set('client_request_id', options.clientRequestId)
     if (options?.hduIndex !== undefined && options.hduIndex !== null) {
       form.set('hdu_index', String(options.hduIndex))
     }

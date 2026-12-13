@@ -5,9 +5,18 @@ import { useRoute } from 'vue-router'
 import { plottingApi } from '../api/plotting'
 import { useDirectPlots, type DirectPlotJob } from '../stores/directPlots'
 import { useI18n } from '../stores/locale'
-import type { AnalysisDataset, TableColumnMeta } from '../types'
+import type { AnalysisDataset, ExploreChartMode, TableColumnMeta } from '../types'
 import StatusNotice from './StatusNotice.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
+
+export interface PlotPreset {
+  mode: ExploreChartMode
+  x: string
+  y: string
+  color: string
+  bins: number
+  invertY: boolean | null
+}
 
 export interface DirectPlotCompletedPayload {
   projectId: string
@@ -141,7 +150,7 @@ watch(yCol, nextY => {
   if (nextY) {
     invertY.value = isMagnitudeCol(nextY)
   }
-})
+}, { flush: 'sync' })
 
 function buildPythonScript(): { script: string; columns: string[]; axes: Record<string, string>; explanation: string } {
   const py = (v: unknown) => JSON.stringify(v)
@@ -327,12 +336,25 @@ const canSubmit = computed(() => {
   return true
 })
 
-async function open(pid: string, ds: AnalysisDataset) {
+async function open(pid: string, ds: AnalysisDataset, preset?: PlotPreset) {
   projectId.value = pid
   dataset.value = ds
   error.value = ''
   needsStorageInit.value = false
   pickSmartDefaults(ds)
+  if (preset) {
+    const names = new Set(numericColumns.value.map(col => col.name))
+    if (names.has(preset.x)) xCol.value = preset.x
+    if (preset.mode === '2d_hist') {
+      chart.value = 'histogram'
+      bins.value = preset.bins
+    } else if (names.has(preset.x) && names.has(preset.y)) {
+      chart.value = preset.mode === '2d_line' ? 'line' : 'scatter'
+      yCol.value = preset.y
+      if (preset.invertY !== null) invertY.value = preset.invertY
+      if (chart.value === 'scatter' && names.has(preset.color)) colorCol.value = preset.color
+    }
+  }
   await nextTick()
   if (dialogEl.value && !dialogEl.value.open) {
     dialogEl.value.showModal()
@@ -404,7 +426,8 @@ defineExpose({ open, close })
         <div>
           <h2 id="direct-plot-title">{{ bi('科研绘图', 'Scientific Plotting') }}</h2>
           <p v-if="dataset" class="small muted">
-            {{ bi(`使用「${dataset.name}」（${dataset.row_count} 行）绘图，完成后自动显示在结果栏。`, `Plotting "${dataset.name}" (${dataset.row_count} rows); outputs appear automatically in Results.`) }}
+            {{ bi(`使用「${dataset.name}」全表（${dataset.row_count} 行）生成二维 PNG 和 PDF，不沿用预览筛选与分组。`, `Generate 2D PNG and PDF plots from all ${dataset.row_count} rows of "${dataset.name}", without preview filters or groups.`) }}
+            <template v-if="chart === 'line'">{{ bi('折线按 X 轴升序连接。', ' Lines follow ascending X values.') }}</template>
           </p>
         </div>
         <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="initializing" @click="close">

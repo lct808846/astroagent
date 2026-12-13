@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage
 import astroagent.main as main
 import astroagent.services as services
 from astroagent.agent import AstroAgent
-from astroagent.api import conversations, models, projects, workflows
+from astroagent.api import conversations, models, projects
 from astroagent.auth_access import IdentityAccess
 from astroagent.compute_schemas import binary_template
 from astroagent.config import Settings
@@ -223,4 +223,3 @@ def fixture_executor():
 
 
 projects.get_executor = fixture_executor
-workflows.get_executor = fixture_executor

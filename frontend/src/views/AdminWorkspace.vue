@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../identity.css'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'

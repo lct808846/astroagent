@@ -974,6 +974,7 @@ class LiteratureKnowledgeLinkItem(BaseModel):
     project_id: str
     project_name: str
     document_id: str
+    version_id: str | None = None
     filename: str
     document_state: str
     page_count: int | None = None

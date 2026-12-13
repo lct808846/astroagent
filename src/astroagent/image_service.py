@@ -8,8 +8,12 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
+import threading
+from collections import OrderedDict
+from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -436,6 +440,49 @@ def _page(items: list, total: int, q: ImageSearch, truncated: bool) -> dict[str,
     }
 
 
+_CACHE_LOCK = threading.Lock()
+_FACET_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
+_POSITION_CACHE: OrderedDict[str, tuple[list[tuple[Any, float, Any]], bool]] = OrderedDict()
+_MAX_FACET_CACHE = 96
+_MAX_POSITION_CACHE = 64
+
+
+def _data_version(db) -> str:
+    row = db.execute(
+        f"SELECT count(*) AS n, count(*) FILTER (WHERE NOT archived) AS a, "
+        f"max(updated) AS u FROM {T}"
+    ).fetchone()
+    u = row["u"].isoformat() if hasattr(row["u"], "isoformat") else str(row["u"] or "")
+    return f"{row['n']}:{row['a']}:{u}"
+
+
+def _canonical_filter_key(q: ImageSearch, *, exclude: set[str]) -> str:
+    payload = q.model_dump(mode="json", exclude=exclude)
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"))
+
+
+def _cache_get(cache: OrderedDict, key: str):
+    with _CACHE_LOCK:
+        value = cache.get(key)
+        if value is not None:
+            cache.move_to_end(key)
+        return value
+
+
+def _cache_put(cache: OrderedDict, key: str, value: Any, max_size: int) -> None:
+    with _CACHE_LOCK:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > max_size:
+            cache.popitem(last=False)
+
+
+def clear_image_caches() -> None:
+    with _CACHE_LOCK:
+        _FACET_CACHE.clear()
+        _POSITION_CACHE.clear()
+
+
 def search_images(
     db, q: ImageSearch, *, admin: bool = False, model: bool = False
 ) -> dict[str, Any]:
@@ -454,37 +501,50 @@ def search_images(
         ).fetchall()
         return _page([_item(r) for r in rows], total, q, False)
 
-    psql, pparams = _position_sql(q)
+    # Reuse exact position-search hit IDs & distances across pages/sorts for the same data version
+    # (F13).
+    version = _data_version(db)
     sort_col = SORT_COLS.get(sort)
-    select = "id, s_ra, s_dec, s_region" + (f", {sort_col} AS sv" if sort_col else "")
-    cand = db.execute(
-        f"SELECT {select} FROM {T} WHERE {where} AND {psql} LIMIT %s",
-        [*params, *pparams, MAX_CANDIDATES + 1],
-    ).fetchall()
-    truncated = len(cand) > MAX_CANDIDATES
-    cand = cand[:MAX_CANDIDATES]
-
-    hits: list[tuple[dict, float]] = []
-    for row in cand:
-        ok, sep = _exact(q, row)
-        if ok:
-            hits.append((row, sep))
-    total = len(hits)
-
-    desc = order == "desc"
-    if sort == "distance":
-        hits.sort(key=lambda h: (h[1], str(h[0]["id"])), reverse=desc)
+    pos_key = (
+        f"pos:{int(admin)}:{int(model)}:{version}:{sort_col or ''}:{order}:"
+        + _canonical_filter_key(q, exclude={"page", "page_size", "sort", "order"})
+    )
+    cached = _cache_get(_POSITION_CACHE, pos_key)
+    if cached is not None:
+        compact_hits, truncated = cached
     else:
-        with_v = [h for h in hits if h[0]["sv"] is not None]
-        no_v = [h for h in hits if h[0]["sv"] is None]
-        with_v.sort(key=lambda h: (h[0]["sv"], str(h[0]["id"])), reverse=desc)
-        hits = with_v + no_v
+        psql, pparams = _position_sql(q)
+        select = "id, s_ra, s_dec, s_region" + (f", {sort_col} AS sv" if sort_col else "")
+        cand = db.execute(
+            f"SELECT {select} FROM {T} WHERE {where} AND {psql} LIMIT %s",
+            [*params, *pparams, MAX_CANDIDATES + 1],
+        ).fetchall()
+        truncated = len(cand) > MAX_CANDIDATES
+        cand = cand[:MAX_CANDIDATES]
 
-    page_hits = hits[offset : offset + q.page_size]
+        hits: list[tuple[Any, float, Any]] = []
+        for row in cand:
+            ok, sep = _exact(q, row)
+            if ok:
+                hits.append((row["id"], sep, row.get("sv")))
+
+        desc = order == "desc"
+        if sort == "distance":
+            hits.sort(key=lambda h: (h[1], str(h[0])), reverse=desc)
+        else:
+            with_v = [h for h in hits if h[2] is not None]
+            no_v = [h for h in hits if h[2] is None]
+            with_v.sort(key=lambda h: (h[2], str(h[0])), reverse=desc)
+            hits = with_v + no_v
+        compact_hits = hits
+        _cache_put(_POSITION_CACHE, pos_key, (compact_hits, truncated), _MAX_POSITION_CACHE)
+
+    total = len(compact_hits)
+    page_hits = compact_hits[offset : offset + q.page_size]
     if not page_hits:
         return _page([], total, q, truncated)
-    ids = [h[0]["id"] for h in page_hits]
-    seps = {h[0]["id"]: h[1] for h in page_hits}
+    ids = [h[0] for h in page_hits]
+    seps = {h[0]: h[1] for h in page_hits}
     rows = {
         r["id"]: r
         for r in db.execute(
@@ -512,6 +572,13 @@ RANGE_COLS = ("s_fov", "s_pixel_scale", "t_exptime", "seeing", "airmass", "obs_d
 
 def image_facets(db, q: ImageSearch, *, admin: bool = False, model: bool = False) -> dict[str, Any]:
     """各筛选项的可选值与数量。每个分面不受自身条件限制，其余条件照常生效。位置条件不参与。"""
+    version = _data_version(db)
+    cache_key = f"facets:{int(admin)}:{int(model)}:{version}:" + _canonical_filter_key(
+        q, exclude={"page", "page_size", "sort", "order", "ra", "dec", "radius", "match"}
+    )
+    cached = _cache_get(_FACET_CACHE, cache_key)
+    if cached is not None:
+        return deepcopy(cached)
     facets: dict[str, list] = {}
     for group, col in FACET_COLS.items():
         where, params = _where(q, admin, skip=frozenset({group}), model=model)
@@ -527,7 +594,9 @@ def image_facets(db, q: ImageSearch, *, admin: bool = False, model: bool = False
     sel = ", ".join(f"min({c}) AS {c}_min, max({c}) AS {c}_max" for c in RANGE_COLS)
     row = db.execute(f"SELECT {sel}, count(*) AS n FROM {T} WHERE {where}", params).fetchone()
     ranges = {c: {"min": row[f"{c}_min"], "max": row[f"{c}_max"]} for c in RANGE_COLS}
-    return {"facets": facets, "ranges": ranges, "total": row["n"]}
+    result = {"facets": facets, "ranges": ranges, "total": row["n"]}
+    _cache_put(_FACET_CACHE, cache_key, result, _MAX_FACET_CACHE)
+    return deepcopy(result)
 
 
 # ---------------------------------------------------------------- 详情

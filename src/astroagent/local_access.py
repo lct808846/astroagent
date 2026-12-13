@@ -8,6 +8,7 @@ import tempfile
 
 from fastapi.responses import JSONResponse
 
+from astroagent.attachment_schemas import MAX_FILE_BYTES as MAX_CHAT_FILE_BYTES
 from astroagent.catalog_media import MAX_CATALOG_UPLOAD_BYTES
 from astroagent.config import LocalSettings
 from astroagent.paper_archive import MAX_SINGLE_BINARY_BYTES, MAX_ZIP_UPLOAD_BYTES
@@ -160,7 +161,7 @@ class LocalAccess:
         avatar_uploading = scope["method"] == "POST" and scope["path"] == "/api/v1/profile/avatar"
         feedback_uploading = scope["method"] == "POST" and scope["path"] == "/api/v1/feedback"
         plot_uploading = scope["method"] == "PUT" and re.fullmatch(
-            r"/api/v1/projects/[0-9a-fA-F-]{36}/plotting/datasets/[0-9a-fA-F-]{36}/upload",
+            r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/plotting/datasets/[0-9a-fA-F-]{36}/upload",
             scope["path"],
         )
         catalog_uploading = scope["method"] == "POST" and re.fullmatch(
@@ -168,7 +169,7 @@ class LocalAccess:
             scope["path"],
         )
         table_uploading = scope["method"] == "POST" and re.fullmatch(
-            r"/api/v1/projects/[0-9a-fA-F-]{36}/tables/(?:inspect|upload)",
+            r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/tables/(?:inspect|upload)",
             scope["path"],
         )
         paper_zip_uploading = scope["method"] == "POST" and scope["path"] in {
@@ -216,12 +217,11 @@ class LocalAccess:
                 if paper_file_uploading
                 else 5 * 1024**2
                 if (plot_uploading or avatar_uploading or feedback_uploading)
-                else 10 * 1024**2
+                else MAX_CHAT_FILE_BYTES
                 if chat_uploading
                 else 20 * 1024**2
             )
             # Bound actual transport bytes, spool to disk above 1 MiB, and replay in chunks.
-            # Never allocate a 20 MiB multipart bytearray in the ASGI middleware.
             with tempfile.SpooledTemporaryFile(max_size=1024**2) as spool:
                 received = 0
                 while True:
@@ -231,6 +231,10 @@ class LocalAccess:
                     chunk = message.get("body", b"")
                     received += len(chunk)
                     if received > limit_bytes + 64 * 1024:
+                        if chat_uploading:
+                            return await failure(
+                                413, "attachment_size_limit", "单个附件最多 50 MiB。"
+                            )
                         return await failure(
                             413, "knowledge_upload_too_large", "文件及multipart开销超过接收上限。"
                         )
@@ -249,10 +253,19 @@ class LocalAccess:
                     return {"type": "http.request", "body": b"", "more_body": False}
 
                 return await self.app(scope, replay_upload, with_headers)
+        if scope["method"] == "POST" and scope["path"] == "/api/v1/literature/import/extract-file":
+            if (
+                headers.get(b"content-type", "").split(";", 1)[0].strip().lower()
+                != "multipart/form-data"
+                or headers.get(b"content-encoding", "identity").strip().lower() != "identity"
+            ):
+                return await failure(415, "literature_upload_media", "请选择 PDF 文件上传。")
+            return await self.app(scope, receive, with_headers)
         if scope["path"].startswith(
             (
                 "/api/v1/conversations",
                 "/api/v1/projects",
+                "/api/v1/account/",
                 "/api/v1/setup",
                 "/api/v1/local-titles",
                 "/api/v1/literature",
@@ -268,7 +281,7 @@ class LocalAccess:
                 return await self.app(scope, receive, with_headers)
             bodyless_delete = scope["method"] == "DELETE" and (
                 re.fullmatch(
-                    r"/api/v1/projects/[0-9a-fA-F-]{36}/(?:rag/previews|compute-tasks|tables)/[0-9a-fA-F-]{36}",
+                    r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/(?:rag/previews|compute-tasks|tables)/[0-9a-fA-F-]{36}",
                     scope["path"],
                 )
                 is not None
@@ -284,15 +297,24 @@ class LocalAccess:
                 is not None
             )
             bodyless_action = scope["method"] == "POST" and (
-                scope["path"] == "/api/v1/projects/default"
-                or re.fullmatch(r"/api/v1/catalogs/[0-9a-fA-F-]{36}/archive", scope["path"])
+                re.fullmatch(r"/api/v1/catalogs/[0-9a-fA-F-]{36}/archive", scope["path"])
                 or re.fullmatch(
                     r"/api/v1/conversations/[0-9a-fA-F-]{36}/archive",
                     scope["path"],
                 )
                 is not None
                 or re.fullmatch(
-                    r"/api/v1/projects/[0-9a-fA-F-]{36}/compute-tasks/[0-9a-fA-F-]{36}/(?:cancel|copy)",
+                    r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/compute-tasks/[0-9a-fA-F-]{36}/(?:cancel|copy)",
+                    scope["path"],
+                )
+                is not None
+                or re.fullmatch(
+                    r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/tables/[0-9a-fA-F-]{36}/retain",
+                    scope["path"],
+                )
+                is not None
+                or re.fullmatch(
+                    r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/plotting/datasets/[0-9a-fA-F-]{36}/retain",
                     scope["path"],
                 )
                 is not None
@@ -322,7 +344,7 @@ class LocalAccess:
                 "/api/v1/literature/zotero/sync/confirm",
             }
             body_limit = (
-                4 * 1024**2
+                50 * 1024**2
                 if turn_upload
                 else LITERATURE_IMPORT_BODY_LIMIT
                 if literature_import

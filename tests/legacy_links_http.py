@@ -1,4 +1,4 @@
-"""项目总览和用户显式引用；所有读取均不访问外部服务。"""
+"""Test-only compatibility adapters for historical records."""
 
 from typing import Annotated
 from uuid import UUID

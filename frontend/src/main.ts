@@ -6,6 +6,7 @@ import { identityGuard } from './identity-state'
 import { initAppearance } from './stores/appearance'
 import { initLocale } from './stores/locale'
 import { initMotionEngine } from './utils/motionEngine'
+import { preloadRouteForPath } from './utils/routePreload'
 import './style.css'
 import './observation-log.css'
 import './glass-surfaces.css'
@@ -21,11 +22,7 @@ import './plot-workspace.css'
 import './research-flow.css'
 import './workspace-theme.css'
 import './workbench-plot.css'
-import './identity.css'
-import './catalog-workspace.css'
-import './papers-workspace.css'
 import './page-transitions.css'
-import './image-library.css'
 
 function plottingRedirect(to: Pick<RouteLocationNormalized, 'query' | 'params'>) {
   const conversation = typeof to.query.conversation === 'string' ? to.query.conversation : ''
@@ -38,12 +35,6 @@ function plottingRedirect(to: Pick<RouteLocationNormalized, 'query' | 'params'>)
     ...(typeof to.query.snapshot === 'string' ? { plot_snapshot: to.query.snapshot } : {}),
     ...(typeof to.query.query === 'string' ? { plot_query: to.query.query } : {}),
   } }
-}
-
-function projectRedirect(to: Pick<RouteLocationNormalized, 'query' | 'params'>) {
-  const project = typeof to.params.projectId === 'string' ? to.params.projectId : ''
-  if (!project) return { path: '/workbench' }
-  return { path: '/workbench', query: { ...to.query, project } }
 }
 
 function computeRedirect(to: Pick<RouteLocationNormalized, 'query' | 'params'>) {
@@ -97,8 +88,9 @@ const router = createRouter({
     { path: '/workbench', component: { render: () => null } },
     { path: '/conversations/:id', component: { render: () => null } },
     { path: '/projects', redirect: '/workbench' },
-    { path: '/projects/:projectId', redirect: projectRedirect },
-    { path: '/projects/:projectId/overview', redirect: retiredPageRedirect },
+    { path: '/projects/:projectId', component: { render: () => null } },
+    { path: '/projects/:projectId/resources/:resource(knowledge|tables|plot|compute|snapshots)', name: 'project-resources', component: { render: () => null } },
+    { path: '/projects/:projectId/overview', redirect: to => '/projects/' + to.params.projectId },
     { path: '/projects/:projectId/knowledge/:documentId?', redirect: retiredPageRedirect },
     { path: '/projects/:projectId/workflows/:runId?', redirect: retiredPageRedirect },
     { path: '/projects/:projectId/tables', redirect: tablesRedirect },
@@ -121,6 +113,12 @@ router.addRoute({ path: '/account', redirect: { path: '/settings', query: { sect
 for (const path of ['/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/application-status', '/admin', '/feedback']) router.addRoute({ path, component: { render: () => null } })
 initAppearance()
 initLocale()
+router.beforeEach(to => {
+  void preloadRouteForPath(to.path)
+})
 router.beforeEach(identityGuard)
+router.beforeResolve(async to => {
+  await preloadRouteForPath(to.path)
+})
 createApp(IdentityRoot).use(createPinia()).use(router).mount('#app')
 initMotionEngine()

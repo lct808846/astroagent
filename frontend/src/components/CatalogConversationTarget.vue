@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from '../stores/locale'
@@ -19,7 +20,6 @@ export interface CopiedConversationTarget {
 }
 
 const props = withDefaults(defineProps<{
-  preferredGroupName?: string
   preferredProjectId?: string
   preferredConversationId?: string
   disabled?: boolean
@@ -28,7 +28,6 @@ const props = withDefaults(defineProps<{
   buttonClass?: string
   copiedTarget?: CopiedConversationTarget | null
 }>(), {
-  preferredGroupName: '',
   preferredProjectId: '',
   preferredConversationId: '',
   disabled: false,
@@ -51,59 +50,53 @@ const projectId = ref('')
 const conversationId = ref('')
 const userPickedProject = ref(false)
 
-const projectOptions = computed<UiSelectOption<string>[]>(() =>
-  projects.copyProjectOptions.map(option => ({
-    value: option.value,
-    label: option.value === projects.defaultProjectId
-      ? bi('个人空间（默认）', 'Personal Space (Default)')
-      : option.label,
-  })),
-)
+const projectOptions = computed<UiSelectOption<string>[]>(() => [
+  { value: ACCOUNT_SCOPE, label: bi('独立对话', 'Independent chats') },
+  ...projects.projects.map(project => ({ value: project.id, label: project.name })),
+])
 
 const projectConversations = computed(() => {
-  if (!projectId.value) return []
-  const isDefault = projectId.value === projects.defaultProjectId
-  return workbench.conversations.filter(item => {
-    const owner = projects.memberships[item.id]
-    if (isDefault) return !owner || owner === projects.defaultProjectId
-    return owner === projectId.value
-  })
+  if (!projectId.value || !projects.loaded) return []
+  return workbench.conversations.filter(item =>
+    (projects.memberships[item.id] || ACCOUNT_SCOPE) === projectId.value,
+  )
 })
 
-const conversationOptions = computed<UiSelectOption<string>[]>(() =>
-  projectConversations.value.map(conv => ({
-    value: conv.id,
-    label: conv.title || bi('未命名对话', 'Untitled Chat'),
-  })),
-)
+const conversationOptions = computed<UiSelectOption<string>[]>(() => {
+  const list: UiSelectOption<string>[] = []
+  if (projectId.value && projectId.value !== ACCOUNT_SCOPE) {
+    list.push({ value: '__project_only__', label: bi('仅存入项目数据表（不关联对话）', 'Save to project tables only') })
+  }
+  for (const conv of projectConversations.value) {
+    list.push({
+      value: conv.id,
+      label: conv.title || bi('未命名对话', 'Untitled Chat'),
+    })
+  }
+  return list
+})
 
 watch(
   [
-    () => projects.projects,
+    () => projectOptions.value,
     () => props.preferredProjectId,
-    () => props.preferredGroupName,
-    () => projects.defaultProjectId,
     () => projects.activeCustomProjectId,
   ],
-  ([list, preferredPid, groupName, defaultId, activeCustom]) => {
-    if (!list.length) return
-    if (userPickedProject.value && projectId.value && list.some(item => item.id === projectId.value)) {
+  ([list, preferredPid, activeCustom]) => {
+    if (!list.length) {
+      projectId.value = ''
+      userPickedProject.value = false
       return
     }
-    if (preferredPid && list.some(item => item.id === preferredPid)) {
+    if (userPickedProject.value && projectId.value && list.some(item => item.value === projectId.value)) {
+      return
+    }
+    if (preferredPid && list.some(item => item.value === preferredPid)) {
       projectId.value = preferredPid
       return
     }
-    if (groupName) {
-      const matched = list.find(item => item.name.trim().toLowerCase() === groupName.trim().toLowerCase())
-      if (matched) {
-        projectId.value = matched.id
-        return
-      }
-    }
-    if (!projectId.value || !list.some(item => item.id === projectId.value)) {
-      projectId.value = activeCustom || defaultId || list[0]?.id || ''
-    }
+    userPickedProject.value = false
+    projectId.value = activeCustom || ACCOUNT_SCOPE
   },
   { immediate: true },
 )
@@ -111,7 +104,7 @@ watch(
 watch(
   [projectId, projectConversations, () => props.preferredConversationId],
   ([pid, list, preferredCid]) => {
-    if (!pid || !list.length) {
+    if (!pid) {
       conversationId.value = ''
       return
     }
@@ -121,10 +114,11 @@ watch(
         return
       }
     }
+    if (conversationId.value === '__project_only__' && pid !== ACCOUNT_SCOPE) return
     if (conversationId.value && list.some(item => item.id === conversationId.value)) {
       return
     }
-    conversationId.value = list[0]?.id || ''
+    conversationId.value = pid !== ACCOUNT_SCOPE && list.length === 0 ? '__project_only__' : ''
   },
   { immediate: true },
 )
@@ -132,11 +126,20 @@ watch(
 function onSelectProject(value: string) {
   projectId.value = value
   userPickedProject.value = true
-  conversationId.value = ''
+  conversationId.value = value !== ACCOUNT_SCOPE ? '__project_only__' : ''
 }
 
 function handleSend() {
-  if (props.disabled || !props.canSend || !projectId.value || !conversationId.value) return
+  if (props.disabled || !props.canSend || !projectId.value) return
+  if (conversationId.value === '__project_only__' && projectId.value !== ACCOUNT_SCOPE) {
+    emit('send', {
+      projectId: projectId.value,
+      conversationId: '',
+      conversationTitle: projects.labelFor(projectId.value) || bi('科研项目', 'Project'),
+    })
+    return
+  }
+  if (!conversationId.value) return
   const matched = projectConversations.value.find(item => item.id === conversationId.value)
   if (!matched) return
   emit('send', {
@@ -147,8 +150,8 @@ function handleSend() {
 }
 
 onMounted(() => {
-  void projects.loadWithDefault().catch(failure => emit('error', failure))
-  void workbench.refreshList().catch(() => undefined)
+  void projects.load().catch(failure => emit('error', failure))
+  void workbench.refreshList().catch(failure => emit('error', failure))
 })
 </script>
 
@@ -183,12 +186,17 @@ onMounted(() => {
     <RouterLink
       v-if="copiedTarget"
       class="catalog-inline-link"
-      :to="{
-        path: `/conversations/${copiedTarget.conversationId}`,
-        query: { project: copiedTarget.projectId, result: 'tables', table_dataset: copiedTarget.datasetId },
-      }"
+      :to="copiedTarget.conversationId
+        ? {
+            path: `/conversations/${copiedTarget.conversationId}`,
+            query: { project: copiedTarget.projectId === ACCOUNT_SCOPE ? undefined : copiedTarget.projectId, result: 'tables', table_dataset: copiedTarget.datasetId },
+          }
+        : {
+            path: `/projects/${copiedTarget.projectId}`,
+            query: { manage: 'data' },
+          }"
     >
-      {{ bi('打开该对话 →', 'Open Conversation →') }}
+      {{ copiedTarget.conversationId ? bi('打开该对话 →', 'Open Conversation →') : bi('打开项目资料 →', 'Open Project Data →') }}
     </RouterLink>
   </span>
 </template>

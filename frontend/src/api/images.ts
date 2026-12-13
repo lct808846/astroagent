@@ -137,10 +137,10 @@ export function toParams(q: ImageQuery): URLSearchParams {
   return p
 }
 
-export const searchImages = (q: ImageQuery) =>
-  request<ImagePage>(`/api/v1/images/search?${toParams(q).toString()}`)
-export const imageFacets = (q: ImageQuery) =>
-  request<ImageFacets>(`/api/v1/images/facets?${toParams(q).toString()}`)
+export const searchImages = (q: ImageQuery, signal?: AbortSignal) =>
+  request<ImagePage>(`/api/v1/images/search?${toParams(q).toString()}`, 'GET', undefined, { signal })
+export const imageFacets = (q: ImageQuery, signal?: AbortSignal) =>
+  request<ImageFacets>(`/api/v1/images/facets?${toParams(q).toString()}`, 'GET', undefined, { signal })
 export const getImage = (id: string) => request<ImageDetail>(`/api/v1/images/${id}`)
 export const thumbUrl = (id: string) => apiUrl(`/api/v1/images/${id}/thumb`)
 export const previewUrl = (id: string) => apiUrl(`/api/v1/images/${id}/preview`)

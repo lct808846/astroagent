@@ -1745,6 +1745,7 @@ class LiteratureStore:
                         project_id=proj_id,
                         project_name=str(proj_data.get("name") or "未命名项目"),
                         document_id=doc_id,
+                        version_id=str(cur_ver_id) if cur_ver_id else None,
                         filename=str(doc_data.get("filename") or "document.pdf"),
                         document_state=str(doc_data.get("state") or "ready"),
                         page_count=page_count,

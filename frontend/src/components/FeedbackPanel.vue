@@ -1013,7 +1013,7 @@ onMounted(() => {
 
 .feedback-panel textarea {
   min-height: 132px;
-  resize: vertical;
+
   line-height: 1.72;
 }
 

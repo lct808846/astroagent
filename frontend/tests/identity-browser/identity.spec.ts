@@ -8,7 +8,7 @@ async function login(page: Page, email: string) {
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '继续', exact: true }).click()
   await expect(page).toHaveURL('http://127.0.0.1:5174/workbench')
-  await expect(page.getByRole('heading', { name: '天文数据、星表分析与数值实验工作台' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '今天想研究什么？' })).toBeVisible()
 }
 
 test('anonymous pages, probes and APIs remain closed while homepage stays public', async ({ page, request }) => {

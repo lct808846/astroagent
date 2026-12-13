@@ -18,7 +18,6 @@ from astroagent.memory_extractor import (
     compute_omitted_turns_sha256,
     contains_policy_override,
     contains_sensitive_data,
-    extract_rule_candidates,
     infer_query_category_boosts,
     memory_dedup_key,
     normalize_memory_text,
@@ -26,6 +25,7 @@ from astroagent.memory_extractor import (
     score_lexical_relevance,
     select_summary_source_turns,
 )
+from astroagent.memory_judgment import judge_automatic_memories
 from astroagent.memory_schemas import (
     MAX_HISTORY_SNIPPETS,
     MAX_INJECTED_MEMORIES,
@@ -34,24 +34,18 @@ from astroagent.memory_schemas import (
     PRESERVED_RECORD_CATEGORIES,
     ConversationSummaryRecord,
     HistorySnippet,
-    MemoryCandidate,
-    MemoryCandidateListResponse,
-    MemoryCandidateReviewRequest,
-    MemoryCandidateReviewResponse,
     MemoryContextTrace,
     MemoryCreateRequest,
     MemoryHistoryRef,
     MemoryItem,
-    MemoryListResponse,
     MemoryPreferences,
     MemoryPreferencesUpdate,
     MemorySaveReceipt,
     MemoryScope,
     MemorySource,
-    MemoryStatusResponse,
+    MemorySummaryEntry,
     MemorySummaryOverview,
     MemorySummarySection,
-    MemoryUpdateRequest,
     MemoryVectorStatus,
     RetrievalMode,
 )
@@ -83,14 +77,6 @@ class MemoryService:
     def initialize(self) -> None:
         self.store.initialize()
 
-    def _resolve_custom_project_id(self, db, project_id: str | None) -> str | None:
-        if not project_id:
-            return None
-        default_id = self.store.default_project_id(db)
-        if default_id and project_id == default_id:
-            return None
-        return project_id
-
     def _verify_project_scope(self, db, scope: MemoryScope, project_id: str | None) -> str | None:
         if scope == "global":
             if project_id is not None:
@@ -98,15 +84,9 @@ class MemoryService:
             return None
         if not project_id:
             raise ServiceError(422, "memory_scope_invalid", "项目记忆必须指定有效的所属项目。")
-        exists, name, is_default = self.store.project_exists(db, project_id)
+        exists, name = self.store.project_exists(db, project_id)
         if not exists:
             raise ServiceError(404, "project_not_found", "所选项目不存在或无访问权限。")
-        if is_default:
-            raise ServiceError(
-                422,
-                "memory_scope_invalid",
-                "个人空间（默认）请使用「全局个人」范围，项目记忆仅绑定具体科研项目。",
-            )
         return name
 
     def get_preferences(self) -> MemoryPreferences:
@@ -197,7 +177,7 @@ class MemoryService:
         return self.vector_status()
 
     def summary_overview(self) -> MemorySummaryOverview:
-        """Synthesize a high-level narrative memory summary without exposing raw item records."""
+        """Summarize active memories without exposing their source records."""
         prefs = self.store.get_preferences()
         enabled = bool(
             prefs.auto_extract or prefs.cross_session_injection or prefs.history_retrieval
@@ -251,22 +231,27 @@ class MemoryService:
             and m.category not in ("research_focus", "background", "tool_habit", "preference")
         ]
 
-        sections: list[MemorySummarySection] = []
-        if focus_items:
+        sections = []
+        for title, items in (
+            ("研究方向与背景", focus_items),
+            ("常用工具与偏好", habit_items),
+            ("科研项目脉络", project_items),
+            ("补充信息", other_items),
+        ):
+            if not items:
+                continue
+            entries = [
+                MemorySummaryEntry(
+                    id=item.id,
+                    revision=item.revision,
+                    text=f"「{item.project_name}」{item.summary}"
+                    if item.project_name
+                    else item.summary,
+                )
+                for item in items
+            ]
             sections.append(
-                MemorySummarySection(title="研究方向与背景", content=_join_clauses(focus_items))
-            )
-        if habit_items:
-            sections.append(
-                MemorySummarySection(title="常用工具与偏好", content=_join_clauses(habit_items))
-            )
-        if project_items:
-            sections.append(
-                MemorySummarySection(title="科研项目脉络", content=_join_clauses(project_items))
-            )
-        if other_items:
-            sections.append(
-                MemorySummarySection(title="补充信息", content=_join_clauses(other_items))
+                MemorySummarySection(title=title, content=_join_clauses(items), entries=entries)
             )
 
         summary_text = "\n".join(f"{sec.title}：{sec.content}" for sec in sections if sec.content)
@@ -280,66 +265,6 @@ class MemoryService:
             sections=sections,
             updated_at=latest_updated,
             preferences=prefs,
-        )
-
-    def status(self) -> MemoryStatusResponse:
-        prefs = self.store.get_preferences()
-        all_items = self.store.list_memories(include_superseded=False)
-        pending = self.store.list_candidates(status="pending")
-        return MemoryStatusResponse(
-            preferences=prefs,
-            active_global_count=sum(
-                1 for item in all_items if item.status == "active" and item.scope == "global"
-            ),
-            active_project_count=sum(
-                1 for item in all_items if item.status == "active" and item.scope == "project"
-            ),
-            paused_count=sum(1 for item in all_items if item.status == "paused"),
-            pending_candidate_count=len(pending),
-            summary_count=self.store.summary_count(),
-            vector_status=self.vector_status(),
-        )
-
-    def list_memories(
-        self,
-        *,
-        scope: str | None = None,
-        project_id: str | None = None,
-        category: str | None = None,
-        status: str | None = None,
-        q: str | None = None,
-        include_superseded: bool = False,
-    ) -> MemoryListResponse:
-        if project_id:
-            with self.repo.connection() as db:
-                exists, _, _ = self.store.project_exists(db, project_id)
-                if not exists:
-                    raise ServiceError(404, "project_not_found", "项目不存在。")
-        items = self.store.list_memories(
-            scope=scope,
-            project_id=project_id,
-            category=category,
-            status=status,
-            include_superseded=include_superseded,
-        )
-        if q and q.strip():
-            query = q.strip()
-            norm_q = normalize_memory_text(query)
-            scored: list[tuple[float, MemoryItem]] = []
-            for item in items:
-                norm_sum = normalize_memory_text(item.summary)
-                if norm_q and norm_q in norm_sum:
-                    scored.append((10.0, item))
-                    continue
-                s = score_lexical_relevance(query, norm_sum)
-                if s > 0:
-                    scored.append((s, item))
-            scored.sort(key=lambda pair: (-pair[0], pair[1].updated_at), reverse=False)
-            items = [pair[1] for pair in scored]
-        return MemoryListResponse(
-            items=items,
-            total=len(items),
-            preferences=self.store.get_preferences(),
         )
 
     @staticmethod
@@ -473,237 +398,20 @@ class MemoryService:
             self.store.save_memory_with_db(db, item)
             return item
 
-    def update_memory(self, memory_id: str, body: MemoryUpdateRequest) -> MemoryItem:
-        if body.summary is not None:
-            if contains_sensitive_data(body.summary):
-                raise ServiceError(
-                    422,
-                    "memory_sensitive_rejected",
-                    "记忆内容疑似包含密钥、密码或个人敏感联系方式，未保存。",
-                )
-            if contains_policy_override(body.summary):
-                raise ServiceError(
-                    422,
-                    "memory_policy_rejected",
-                    "记忆内容不能用于授权工具自动执行或覆盖系统安全规则。",
-                )
-        now = utc_now()
-        with self.repo.connection() as db, self.repo.transaction(db):
-            self.store._ensure_ready(db)
-            row = db.execute("SELECT record FROM memories WHERE id=?", (memory_id,)).fetchone()
-            if row is None:
-                raise ServiceError(404, "memory_not_found", "记忆条目不存在。")
-            item = MemoryItem.model_validate_json(row[0])
-            if item.status == "superseded":
-                raise ServiceError(409, "memory_superseded", "该历史版本已被替代，无法直接编辑。")
-            if item.revision != body.expected_revision:
-                raise ServiceError(
-                    409,
-                    "memory_revision_conflict",
-                    "记忆条目已更新，请重新读取最新修订号后再修改。",
-                )
-            summary_changed = body.summary is not None and body.summary != item.summary
-            if body.summary is not None:
-                item.summary = body.summary
-                if item.source.source_type == "manual":
-                    item.source.validity = "valid"
-            if body.category is not None:
-                item.category = body.category
-            if body.promote_to_global:
-                item.scope = "global"
-                item.project_id = None
-                item.project_name = None
-            if body.status is not None:
-                item.status = body.status
-            item.normalized_key = memory_dedup_key(item.category, item.summary)
-            item.revision += 1
-            item.updated_at = now
-            self.store.save_memory_with_db(db, item)
-            if summary_changed or item.status != "active":
-                # Drop stale embedding so outdated content is never semantically recalled.
-                db.execute("DELETE FROM memory_vectors WHERE memory_id=?", (item.id,))
-            if item.project_id:
-                item.project_name = self.store.project_names_map(db).get(item.project_id)
-            return item
-
     def delete_memory(self, memory_id: str, *, expected_revision: int | None = None) -> None:
         self.store.delete_memory(memory_id, expected_revision=expected_revision)
-
-    def list_candidates(
-        self,
-        *,
-        scope: str | None = None,
-        project_id: str | None = None,
-        status: str | None = "pending",
-    ) -> MemoryCandidateListResponse:
-        if project_id:
-            with self.repo.connection() as db:
-                exists, _, _ = self.store.project_exists(db, project_id)
-                if not exists:
-                    raise ServiceError(404, "project_not_found", "项目不存在。")
-        items = self.store.list_candidates(scope=scope, project_id=project_id, status=status)
-        return MemoryCandidateListResponse(items=items, total=len(items))
-
-    def review_candidate(
-        self, candidate_id: str, body: MemoryCandidateReviewRequest
-    ) -> MemoryCandidateReviewResponse:
-        now = utc_now()
-        with self.repo.connection() as db, self.repo.transaction(db):
-            self.store._ensure_ready(db)
-            row = db.execute(
-                "SELECT record FROM memory_candidates WHERE id=?", (candidate_id,)
-            ).fetchone()
-            if row is None:
-                raise ServiceError(404, "candidate_not_found", "候选记忆不存在。")
-            candidate = MemoryCandidate.model_validate_json(row[0])
-
-            # Idempotent replay if already reviewed with the exact same decision.
-            target_status = {"accept": "accepted", "reject": "rejected", "skip": "skipped"}[
-                body.action
-            ]
-            if candidate.status == target_status:
-                existing_mem = None
-                if candidate.accepted_memory_id:
-                    mrow = db.execute(
-                        "SELECT record FROM memories WHERE id=?", (candidate.accepted_memory_id,)
-                    ).fetchone()
-                    if mrow:
-                        existing_mem = MemoryItem.model_validate_json(mrow[0])
-                return MemoryCandidateReviewResponse(
-                    candidate=candidate,
-                    memory=existing_mem,
-                    replayed=True,
-                    message="该候选已按相同操作处理，返回原结果。",
-                )
-            if candidate.status != "pending":
-                raise ServiceError(
-                    409,
-                    "candidate_already_reviewed",
-                    "该候选记忆已被处理，无法重复变更为其他状态。",
-                )
-
-            if body.action in ("reject", "skip"):
-                candidate.status = target_status
-                candidate.reviewed_at = now
-                self.store.save_candidate_with_db(db, candidate)
-                return MemoryCandidateReviewResponse(
-                    candidate=candidate,
-                    memory=None,
-                    replayed=False,
-                    message="已拒绝该候选，同轮次同一内容不会再次提议。"
-                    if body.action == "reject"
-                    else "已跳过该候选。",
-                )
-
-            final_summary = body.summary if body.summary is not None else candidate.summary
-            final_category = body.category if body.category is not None else candidate.category
-            final_scope = body.scope if body.scope is not None else candidate.scope
-            final_project_id = (
-                body.project_id
-                if body.scope is not None
-                else (candidate.project_id if final_scope == "project" else None)
-            )
-            if contains_sensitive_data(final_summary):
-                raise ServiceError(
-                    422,
-                    "memory_sensitive_rejected",
-                    "候选内容疑似包含密钥或敏感联系方式，无法入库。",
-                )
-            if contains_policy_override(final_summary):
-                raise ServiceError(
-                    422,
-                    "memory_policy_rejected",
-                    "候选内容包含越权指令，无法保存为长期记忆。",
-                )
-            project_name = self._verify_project_scope(db, final_scope, final_project_id)
-            dedup = memory_dedup_key(final_category, final_summary)
-
-            exact, conflict = self._find_scope_matches(
-                db,
-                scope=final_scope,
-                project_id=final_project_id,
-                category=final_category,
-                normalized_key=dedup,
-            )
-            if candidate.conflict_memory_id and conflict is None:
-                crow = db.execute(
-                    "SELECT record FROM memories WHERE id=? AND status='active'",
-                    (candidate.conflict_memory_id,),
-                ).fetchone()
-                if crow:
-                    conflict = MemoryItem.model_validate_json(crow[0])
-
-            saved_memory: MemoryItem
-            if exact is not None:
-                saved_memory = exact
-                msg = "同范围内已存在相同记忆，已复用原记录。"
-            elif conflict is not None and body.resolution == "merge":
-                conflict.summary = final_summary
-                conflict.category = final_category
-                conflict.normalized_key = dedup
-                conflict.revision += 1
-                conflict.updated_at = now
-                conflict.source = candidate.source.model_copy(
-                    update={"verification_status": "user_confirmed"}
-                )
-                self.store.save_memory_with_db(db, conflict)
-                db.execute("DELETE FROM memory_vectors WHERE memory_id=?", (conflict.id,))
-                saved_memory = conflict
-                msg = "已与原有记忆合并并更新修订号。"
-            else:
-                supersedes_id = None
-                if conflict is not None and body.resolution == "replace":
-                    conflict.status = "superseded"
-                    conflict.revision += 1
-                    conflict.updated_at = now
-                    self.store.save_memory_with_db(db, conflict)
-                    supersedes_id = conflict.id
-                else:
-                    self._require_memory_capacity(db)
-                saved_memory = MemoryItem(
-                    id=str(uuid4()),
-                    scope=final_scope,
-                    project_id=final_project_id,
-                    project_name=project_name,
-                    category=final_category,
-                    summary=final_summary,
-                    normalized_key=dedup,
-                    status="active",
-                    revision=1,
-                    supersedes_memory_id=supersedes_id,
-                    source=candidate.source.model_copy(
-                        update={"verification_status": "user_confirmed"}
-                    ),
-                    created_at=now,
-                    updated_at=now,
-                )
-                self.store.save_memory_with_db(db, saved_memory)
-                msg = (
-                    "已替换旧版本记忆并撤回旧检索项。"
-                    if supersedes_id
-                    else "已确认并保存到长期记忆。"
-                )
-
-            candidate.status = "accepted"
-            candidate.accepted_memory_id = saved_memory.id
-            candidate.reviewed_at = now
-            self.store.save_candidate_with_db(db, candidate)
-            if saved_memory.project_id and project_name:
-                saved_memory.project_name = project_name
-            return MemoryCandidateReviewResponse(
-                candidate=candidate,
-                memory=saved_memory,
-                replayed=False,
-                message=msg,
-            )
 
     def _retrieve_memories(
         self,
         message: str,
         *,
         custom_project_id: str | None,
+        project_only: bool = False,
     ) -> tuple[list[MemoryItem], RetrievalMode, list[str]]:
-        candidates = self.store.list_active_for_turn(custom_project_id=custom_project_id)
+        candidates = self.store.list_active_for_turn(
+            custom_project_id=custom_project_id,
+            project_only=project_only,
+        )
         if not candidates:
             return [], "lexical", []
 
@@ -784,7 +492,6 @@ class MemoryService:
         custom_project_id: str | None,
     ) -> list[HistorySnippet]:
         with self.repo.connection() as db:
-            default_id = self.store.default_project_id(db)
             if custom_project_id:
                 rows = db.execute(
                     "SELECT t.conversation_id, c.title, t.id, t.ordinal, t.record, pc.project_id "
@@ -796,33 +503,18 @@ class MemoryService:
                     (current_conversation_id, custom_project_id, MAX_CROSS_SESSION_SCAN_TURNS),
                 ).fetchall()
             else:
-                if default_id:
-                    rows = db.execute(
-                        "SELECT t.conversation_id, c.title, t.id, t.ordinal, "
-                        "t.record, pc.project_id "
-                        "FROM turns t "
-                        "JOIN conversations c ON c.id=t.conversation_id "
-                        "LEFT JOIN project_conversations pc "
-                        "ON pc.conversation_id=t.conversation_id "
-                        "WHERE t.state='completed' AND t.conversation_id != ? "
-                        "AND (pc.project_id IS NULL OR pc.project_id=?) "
-                        "ORDER BY c.updated_at DESC, t.ordinal DESC LIMIT ?",
-                        (current_conversation_id, default_id, MAX_CROSS_SESSION_SCAN_TURNS),
-                    ).fetchall()
-                else:
-                    rows = db.execute(
-                        "SELECT t.conversation_id, c.title, t.id, t.ordinal, "
-                        "t.record, pc.project_id "
-                        "FROM turns t "
-                        "JOIN conversations c ON c.id=t.conversation_id "
-                        "LEFT JOIN project_conversations pc "
-                        "ON pc.conversation_id=t.conversation_id "
-                        "WHERE t.state='completed' AND t.conversation_id != ? "
-                        "AND pc.project_id IS NULL "
-                        "ORDER BY c.updated_at DESC, t.ordinal DESC LIMIT ?",
-                        (current_conversation_id, MAX_CROSS_SESSION_SCAN_TURNS),
-                    ).fetchall()
-
+                rows = db.execute(
+                    "SELECT t.conversation_id, c.title, t.id, t.ordinal, "
+                    "t.record, pc.project_id "
+                    "FROM turns t "
+                    "JOIN conversations c ON c.id=t.conversation_id "
+                    "LEFT JOIN project_conversations pc "
+                    "ON pc.conversation_id=t.conversation_id "
+                    "WHERE t.state='completed' AND t.conversation_id != ? "
+                    "AND pc.project_id IS NULL "
+                    "ORDER BY c.updated_at DESC, t.ordinal DESC LIMIT ?",
+                    (current_conversation_id, MAX_CROSS_SESSION_SCAN_TURNS),
+                ).fetchall()
         hits: list[HistorySnippet] = []
         seen_turn_ids: set[str] = set()
         for row in rows:
@@ -918,6 +610,7 @@ class MemoryService:
         project_id: str | None,
         message: str,
         omitted_completed: list,
+        project_only: bool = False,
     ) -> TurnMemoryBundle:
         bundle = TurnMemoryBundle()
         try:
@@ -929,8 +622,8 @@ class MemoryService:
         custom_project_id = None
         if project_id:
             try:
-                with self.repo.connection() as db:
-                    custom_project_id = self._resolve_custom_project_id(db, project_id)
+                with self.repo.connection():
+                    custom_project_id = project_id
             except Exception:
                 custom_project_id = None
 
@@ -940,7 +633,9 @@ class MemoryService:
         if prefs.cross_session_injection:
             try:
                 selected, retrieval_mode, mem_degraded = self._retrieve_memories(
-                    message, custom_project_id=custom_project_id
+                    message,
+                    custom_project_id=custom_project_id,
+                    project_only=project_only,
                 )
                 bundle.memories = selected
                 degraded_reasons.extend(mem_degraded)
@@ -1003,6 +698,7 @@ class MemoryService:
         project_id: str | None,
         turn: Turn,
         conversation_title: str = "",
+        model_settings=None,
     ) -> list[MemorySaveReceipt]:
         """Handle explicit direct save and optional automatic extraction after completion."""
         if turn.execution_status != "completed":
@@ -1011,7 +707,7 @@ class MemoryService:
         now = utc_now()
         try:
             with self.repo.connection() as db:
-                custom_project_id = self._resolve_custom_project_id(db, project_id)
+                custom_project_id = project_id
         except Exception:
             custom_project_id = None
 
@@ -1142,61 +838,77 @@ class MemoryService:
                     )
                 return receipts
 
-        # 2. Automatic bounded extraction when memory is enabled: store directly into active
-        # memories (passing sensitive & policy filters) so the narrative summary stays updated.
+        # The model judges only the user's current text, never tool results or attachments.
+        # Scope, source validation, limits and deduplication remain server-owned.
         try:
-            prefs = self.store.get_preferences()
-            if not prefs.auto_extract:
+            if model_settings is None or not self.store.get_preferences().auto_extract:
                 return receipts
-            extracted = extract_rule_candidates(turn.message, project_id=custom_project_id)
-            if not extracted:
+            choices = judge_automatic_memories(
+                turn.message, model_settings, in_project=bool(custom_project_id)
+            )
+            if not choices or not self.store.get_preferences().auto_extract:
                 return receipts
+            scope: MemoryScope = "project" if custom_project_id else "global"
             with self.repo.connection() as db, self.repo.transaction(db):
                 self.store._ensure_ready(db)
-                names = self.store.project_names_map(db)
-                for item in extracted:
-                    dedup = memory_dedup_key(item.category, item.summary)
+                self.repo._conversation(db, conversation_id)
+                membership = db.execute(
+                    "SELECT project_id FROM project_conversations WHERE conversation_id=?",
+                    (conversation_id,),
+                ).fetchone()
+                if (membership[0] if membership else None) != custom_project_id:
+                    return receipts
+                project_name = self._verify_project_scope(db, scope, custom_project_id)
+                for choice in choices:
+                    summary = choice.quote
+                    key = memory_dedup_key(choice.category, summary)
                     exact, _ = self._find_scope_matches(
                         db,
-                        scope=item.scope,
-                        project_id=item.project_id,
-                        category=item.category,
-                        normalized_key=dedup,
+                        scope=scope,
+                        project_id=custom_project_id,
+                        category=choice.category,
+                        normalized_key=key,
                     )
                     if exact is not None:
                         continue
-                    try:
-                        self._require_memory_capacity(db)
-                    except ServiceError:
-                        break
-                    record = MemoryItem(
+                    self._require_memory_capacity(db)
+                    item = MemoryItem(
                         id=str(uuid4()),
-                        scope=item.scope,
-                        project_id=item.project_id,
-                        project_name=names.get(item.project_id) if item.project_id else None,
-                        category=item.category,
-                        summary=item.summary,
-                        normalized_key=dedup,
+                        scope=scope,
+                        project_id=custom_project_id,
+                        project_name=project_name,
+                        category=choice.category,
+                        summary=summary,
+                        normalized_key=key,
                         status="active",
-                        revision=1,
                         source=MemorySource(
                             source_type="conversation_turn",
-                            source_label=(
-                                f"自动整理（{conversation_title or '会话'} · r{turn.revision}）"
-                            ),
+                            source_label="从对话自动保存",
                             conversation_id=conversation_id,
-                            conversation_title=conversation_title or None,
+                            conversation_title=conversation_title[:120] or None,
                             turn_id=turn.turn_id,
                             turn_revision=turn.revision,
-                            project_id=item.project_id,
-                            quote=item.quote,
+                            project_id=custom_project_id,
+                            quote=summary,
                             verification_status="unverified",
-                            validity="valid",
                         ),
                         created_at=now,
                         updated_at=now,
                     )
-                    self.store.save_memory_with_db(db, record)
+                    self.store.save_memory_with_db(db, item)
+                    receipts.append(
+                        MemorySaveReceipt(
+                            receipt_id=str(uuid4()),
+                            action="saved",
+                            memory_id=item.id,
+                            scope=item.scope,
+                            project_id=item.project_id,
+                            category=item.category,
+                            summary=item.summary,
+                            message="已自动保存到记忆。",
+                        )
+                    )
         except Exception as exc:
-            LOGGER.warning("Automatic memory extraction failed: %s", type(exc).__name__)
+            LOGGER.warning("Automatic memory save skipped: %s", type(exc).__name__)
+            return []
         return receipts

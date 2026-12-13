@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import App from './App.vue'
 import InteractionHints from '../components/InteractionHints.vue'
 import AstroBackdrop from '../components/AstroBackdrop.vue'
 import { clearPrivateBrowserData, identityReady, identityUser, isIdentityPage } from '../identity-state'
 import { useAppearance } from '../stores/appearance'
 import { useI18n } from '../stores/locale'
 
+const App = defineAsyncComponent(() => import('./App.vue'))
 const HomeWorkspace = defineAsyncComponent(() => import('./HomeWorkspace.vue'))
 const IdentityWorkspace = defineAsyncComponent(() => import('./IdentityWorkspace.vue'))
 const SettingsWorkspace = defineAsyncComponent(() => import('./SettingsWorkspace.vue'))
@@ -19,13 +19,15 @@ const appearance = useAppearance()
 const { t } = useI18n()
 
 type PortalTransition = 'portal-enter' | 'portal-return' | 'portal-switch' | ''
-const transitionName = ref<PortalTransition>('portal-switch')
+const routeReady = computed(() => route.matched.length > 0)
+const transitionName = ref<PortalTransition>('')
 const portalVeilActive = ref(false)
 const portalVeilSoft = ref(false)
 let portalVeilTimer: ReturnType<typeof setTimeout> | null = null
+let lastSwitchAt = 0
 
 const showAstroBackdrop = computed(
-  () => route.path !== '/' && route.path !== '/pdf-reader' && !isIdentityPage(route.path) && appearance.astroBackdrop && identityReady.value && !!identityUser.value,
+  () => routeReady.value && route.path !== '/' && route.path !== '/pdf-reader' && !isIdentityPage(route.path) && appearance.astroBackdrop && identityReady.value && !!identityUser.value,
 )
 
 function triggerPortalVeil(soft = false) {
@@ -51,15 +53,16 @@ function routePageKey(path: string): string {
   if (path === '/feedback') return 'feedback'
   if (path === '/literature' || path.startsWith('/literature/')) return 'literature'
   if (path === '/catalogs' || path.startsWith('/catalogs/')) return 'catalogs'
+  if (path === '/images' || path.startsWith('/images/')) return 'images'
   if (path === '/papers' || path.startsWith('/papers/')) return 'papers'
   if (path === '/profile') return 'profile'
   return 'workbench'
 }
 
 watch(
-  () => route.path,
-  (to, from) => {
-    if (!from || to === from) return
+  () => [routeReady.value, route.path] as const,
+  ([ready, to], [wasReady, from]) => {
+    if (!ready || !wasReady || !from || to === from) return
     const toKey = routePageKey(to)
     const fromKey = routePageKey(from)
     if (toKey === fromKey) return
@@ -68,6 +71,13 @@ watch(
       document.documentElement.dataset.routeEntry = leavingPublic ? 'portal' : 'switch'
     }
     if (appearance.reducedMotion) {
+      transitionName.value = ''
+      return
+    }
+    const now = performance.now()
+    const rapidRoundTrip = now - lastSwitchAt < 380
+    lastSwitchAt = now
+    if (rapidRoundTrip && fromKey !== 'home' && toKey !== 'home') {
       transitionName.value = ''
       return
     }
@@ -112,8 +122,8 @@ onBeforeUnmount(() => {
   <AstroBackdrop v-if="showAstroBackdrop" />
   <div v-if="portalVeilActive" class="route-portal-veil" :class="{ 'is-soft': portalVeilSoft }" aria-hidden="true" />
   <Transition :name="transitionName" mode="out-in">
-    <HomeWorkspace v-if="route.path === '/'" key="home" />
-    <main v-else-if="!identityReady" key="loading" class="identity-loading" role="status">{{ t('app.verifying') }}</main>
+    <main v-if="!routeReady || (route.path !== '/' && !identityReady)" key="loading" class="identity-loading" role="status">{{ t('app.verifying') }}</main>
+    <HomeWorkspace v-else-if="route.path === '/'" key="home" />
     <IdentityWorkspace
       v-else-if="!identityUser || isIdentityPage(route.path) || (identityUser.approval_status && identityUser.approval_status !== 'approved')"
       key="identity"
@@ -130,6 +140,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.identity-loading {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  color: var(--muted, #61736e);
+  background: var(--bg, #ffffff);
+  font-size: 13.5px;
+  letter-spacing: 0.02em;
+}
+
 .route-shell-wrap {
   min-height: 100dvh;
   width: 100%;

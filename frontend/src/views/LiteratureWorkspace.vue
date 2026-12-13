@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
 import LiteratureFrontiersView from '../components/LiteratureFrontiersView.vue'
+import LiteratureStart from '../components/LiteratureStart.vue'
 import LiteratureImportDialog, { type ImportDialogMode } from '../components/LiteratureImportDialog.vue'
 import LiteratureKnowledgePanel from '../components/LiteratureKnowledgePanel.vue'
 import LiteraturePushPaperDialog from '../components/LiteraturePushPaperDialog.vue'
@@ -49,6 +50,7 @@ const mobilePane = ref<'list' | 'detail'>(
   typeof route.params.itemId === 'string' && route.params.itemId ? 'detail' : 'list',
 )
 const searchText = ref('')
+const importIdentifier = ref('')
 const mobileFiltersOpen = ref(false)
 const listScroll = ref<HTMLElement | null>(null)
 const detailScroll = ref<HTMLElement | null>(null)
@@ -133,30 +135,6 @@ const isDirty = computed(() => {
     origTags.every((tag, idx) => tag === draftTags.value[idx])
   return !(sameNote && sameTags)
 })
-
-const guideSteps = [
-  {
-    step: '01',
-    badge: 'ADS 检索',
-    badgeClass: 'ui-pill-ads',
-    title: '检索真实天文论文',
-    summary: '在查询工作台按主题、作者、年份或 bibcode 检索 NASA ADS 书目与摘要。',
-  },
-  {
-    step: '02',
-    badge: '归档入库',
-    badgeClass: 'ui-pill-gaia',
-    title: '一键收藏至私有库',
-    summary: '在结果栏点击「加入文献库」，或在对话中直接让助手保存指定文献。',
-  },
-  {
-    step: '03',
-    badge: '精读溯源',
-    badgeClass: 'ui-pill-compute',
-    title: '标签、笔记与原会话',
-    summary: '清晰区分 ADS 原始摘要、模型说明与个人阅读批注，随时跳回原对话上下文。',
-  },
-]
 
 function syncDraft(item: LiteratureItem | null) {
   draftTags.value = item ? [...(item.tags || [])] : []
@@ -293,12 +271,13 @@ function importOriginLabel(item: LiteratureItem): string {
   return bi('手动加入', 'Manual')
 }
 
-async function openImportDialog(initialMode: ImportDialogMode = 'identifier') {
-  await importDialog.value?.open(initialMode)
+async function openImportDialog(initialMode: ImportDialogMode = 'identifier', identifier = '') {
+  await importDialog.value?.open(initialMode, identifier)
 }
 
 async function onImported(receipt: LiteratureSaveReceipt) {
   const count = (receipt.items || []).length
+  if (count) importIdentifier.value = ''
   const added = receipt.added_count || 0
   const updated = (receipt.items || []).filter(i => i.status === 'updated').length
   if (count > 1) {
@@ -708,7 +687,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Quiet minimalist empty state in sidebar (no competing giant card) -->
-          <div v-else-if="!(listing.items || []).length" class="lit-list-quiet-empty">
+          <div v-else-if="!(listing.items || []).length" class="lit-list-quiet-empty" :class="{ 'is-empty-library': !hasActiveFilter }">
             <div class="lit-quiet-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24">
                 <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
@@ -719,21 +698,13 @@ onBeforeUnmount(() => {
               {{
                 hasActiveFilter
                   ? '可尝试放宽关键词、年份或标签条件。'
-                  : '在工作台检索 NASA ADS 后即可一键收入私有库。'
+                  : '导入后，文献会显示在这里。'
               }}
             </p>
             <button v-if="hasActiveFilter" type="button" class="lit-quiet-action" @click="clearFilters">
               清空筛选条件
             </button>
-            <div v-else class="lit-empty-cta-stack">
-              <button type="button" class="button-primary lit-mobile-empty-cta" @click="openImportDialog('identifier')">
-                + 手动导入文献
-              </button>
-              <RouterLink class="button-secondary lit-mobile-empty-cta" to="/workbench">
-                前往查询工作台检索 ADS
-                <span aria-hidden="true">→</span>
-              </RouterLink>
-            </div>
+            <LiteratureStart v-else class="lit-mobile-start" v-model="importIdentifier" @start="openImportDialog" />
           </div>
 
           <ul v-else class="lit-items">
@@ -870,8 +841,7 @@ onBeforeUnmount(() => {
           </template>
           <template v-else>
             <div class="lit-detail-bar-meta">
-              <span class="lit-bar-heading">{{ bi('个人私有文献库', 'Personal Literature Library') }}</span>
-              <span class="lit-bar-sub">{{ bi('当前账号独立保存 · 来源可追溯', 'Private to your account · verifiable provenance') }}</span>
+              <span class="lit-bar-heading">{{ bi('个人文献库', 'Personal Literature Library') }}</span>
             </div>
             <div class="lit-detail-bar-actions lit-detail-empty-actions">
               <RouterLink class="lit-bar-link is-ads" to="/workbench">{{ bi('前往查询工作台 ↗', 'Open Workbench ↗') }}</RouterLink>
@@ -907,39 +877,7 @@ onBeforeUnmount(() => {
             <button type="button" class="lit-quiet-action" @click="router.replace('/literature')">返回文献列表</button>
           </div>
 
-          <!-- Editorial Onboarding Hero when Library is Empty -->
-          <div v-else-if="!activeItem && isLibraryCompletelyEmpty" class="lit-welcome">
-            <div class="lit-welcome-copy">
-              <div class="ui-pill-list lit-welcome-pills">
-                <span class="ui-pill ui-pill-ads">NASA ADS · 原始书目快照</span>
-                <span class="ui-pill ui-pill-gaia">会话来源可追溯</span>
-                <span class="ui-pill ui-pill-compute">个人标签与精读笔记</span>
-              </div>
-              <h2>个人天文文献库</h2>
-              <p>统一沉淀你在 NASA ADS 检索到的天文学论文、摘要快照与阅读批注，随时按关键词、年份与标签回溯研究脉络。</p>
-            </div>
-
-            <div class="lit-guide-grid">
-              <div v-for="step in guideSteps" :key="step.step" class="lit-guide-card">
-                <div class="lit-guide-head">
-                  <span class="ui-pill" :class="step.badgeClass">{{ step.badge }}</span>
-                  <span class="lit-guide-num">{{ step.step }}</span>
-                </div>
-                <strong>{{ step.title }}</strong>
-                <p>{{ step.summary }}</p>
-              </div>
-            </div>
-
-            <div class="lit-welcome-cta-wrap">
-              <button type="button" class="button-primary lit-welcome-cta" @click="openImportDialog('identifier')">
-                + {{ bi('导入文献', 'Import Literature') }}
-              </button>
-              <RouterLink class="button-secondary lit-welcome-cta" to="/workbench">
-                前往查询工作台检索 ADS
-                <span aria-hidden="true">→</span>
-              </RouterLink>
-            </div>
-          </div>
+          <LiteratureStart v-else-if="!activeItem && isLibraryCompletelyEmpty" v-model="importIdentifier" @start="openImportDialog" />
 
           <!-- Calm Empty Selection State when library has items (or active filter has 0 results) -->
           <div v-else-if="!activeItem" class="lit-detail-state">
@@ -1305,20 +1243,6 @@ onBeforeUnmount(() => {
   padding: 5px 11px;
   font-size: 12.5px;
   white-space: nowrap;
-}
-
-.lit-empty-cta-stack {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  max-width: 240px;
-}
-
-.lit-welcome-cta-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
 }
 
 /* Search & Filter Dock */
@@ -1905,135 +1829,6 @@ onBeforeUnmount(() => {
   line-height: 1.65;
 }
 
-/* Editorial Welcome View (Empty Library) */
-.lit-welcome {
-  width: 100%;
-  max-width: 780px;
-  margin: auto;
-  padding: 16px 0 28px;
-  display: grid;
-  gap: 24px;
-}
-
-.lit-welcome-copy {
-  text-align: center;
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-}
-
-.lit-welcome-pills {
-  justify-content: center;
-}
-
-.lit-welcome-copy h2 {
-  margin: 0;
-  font-family: var(--font-editorial);
-  font-size: clamp(26px, 2.4vw, 32px);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
-  color: var(--ink);
-}
-
-.lit-welcome-copy p {
-  margin: 0;
-  max-width: 560px;
-  font-size: 13.5px;
-  line-height: 1.75;
-  color: var(--muted);
-}
-
-.lit-guide-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.lit-guide-card {
-  position: relative;
-  display: grid;
-  gap: 8px;
-  padding: 16px 18px;
-  border-radius: 15px;
-  border: 1px solid var(--glass-edge);
-  background-color: var(--surface-card);
-  background-image: var(--sf-pointer-spotlight), var(--surface-glass-card);
-  -webkit-backdrop-filter: blur(18px) saturate(155%);
-  backdrop-filter: blur(18px) saturate(155%);
-  box-shadow: var(--shadow-card);
-  overflow: hidden;
-  transition:
-    --sf-spot-alpha 260ms var(--ease-out),
-    transform 200ms var(--ease-out),
-    border-color 180ms var(--ease-out),
-    box-shadow 200ms var(--ease-out);
-}
-
-.lit-guide-card:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--glass-edge));
-  box-shadow: var(--shadow-card-hover);
-}
-
-.lit-guide-card::before {
-  content: '';
-  position: absolute;
-  inset: 0 16px auto 16px;
-  height: 1.5px;
-  background: var(--specular-sheen);
-  opacity: 0.7;
-  pointer-events: none;
-}
-
-.lit-guide-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.lit-guide-num {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-tertiary);
-}
-
-.lit-guide-card strong {
-  font-size: 14px;
-  font-weight: 640;
-  color: var(--ink);
-}
-
-.lit-guide-card p {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.65;
-  color: var(--muted);
-}
-
-.lit-welcome-cta-wrap {
-  display: flex;
-  justify-content: center;
-}
-
-.lit-welcome-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 22px;
-  border-radius: var(--radius-pill);
-  font-size: 13.5px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.lit-welcome-cta:hover {
-  text-decoration: none;
-}
-
 /* Monograph Detail Reading Content */
 .lit-detail-content {
   width: 100%;
@@ -2413,7 +2208,7 @@ onBeforeUnmount(() => {
   font-family: var(--reading-font, var(--font-ui));
   font-size: 13.5px;
   line-height: 1.72;
-  resize: vertical;
+
 }
 
 .lit-note-editor textarea:focus {
@@ -2549,15 +2344,11 @@ onBeforeUnmount(() => {
 }
 
 .lit-mobile-back,
-.lit-mobile-empty-cta {
+.is-empty-library > .lit-mobile-start {
   display: none;
 }
 
 @media (max-width: 1120px) {
-  .lit-guide-grid {
-    grid-template-columns: 1fr;
-  }
-
   .lit-meta-strip {
     grid-template-columns: 1fr;
   }
@@ -2589,16 +2380,17 @@ onBeforeUnmount(() => {
     display: none;
   }
 
-  .lit-mobile-empty-cta {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 6px;
-    min-height: 40px;
-    padding: 0 18px;
-    border-radius: var(--radius-pill);
-    font-size: 13px;
-    text-decoration: none;
+  .lit-list-quiet-empty.is-empty-library {
+    padding: 20px 4px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .is-empty-library > :is(.lit-quiet-icon, strong, p) {
+    display: none;
+  }
+
+  .is-empty-library > .lit-mobile-start {
+    display: grid;
   }
 
   .lit-mobile-back {

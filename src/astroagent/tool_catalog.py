@@ -395,7 +395,7 @@ def builtin_tool_entries(
             "从外部查表并添加到共享天文数据库时使用 action=import 和 remote_imports。"
             "为每张表指定 source、query、source_table、唯一 key 和 name。"
             "用户没说分类时省略 category。"
-            "用户在卡片确认后提交取数和发布任务。"
+            "线上导入通过天文数据库页面；对话发布当前数据表需要明确指定名称与共享目标。"
             "若要把对话中刚上传的本地 FITS / 表格或已有空间数据表转存到天文数据库，"
             "先调用 list_project_tables 获取 dataset_id，"
             "再传 action=import、source_dataset_id 和可选 import_name。",
@@ -418,26 +418,26 @@ def builtin_tool_entries(
             "readonly",
             ProjectTablesListQuery,
             False,
-            ("当前处于科研项目或个人空间上下文",),
+            ("当前对话可访问数据表",),
             ("validation", "authorization", "not_found"),
             "正在读取项目数据表清单…",
             None,
         ),
         (
             "prepare_table_analysis",
-            "天文数据表确定性分析方案",
+            "天文数据表确定性分析",
             (
                 "基于项目内真实数据表构建统计检验、白名单筛选/派生列、坐标变换、交叉匹配或曲线拟合参数方案，"
-                "在对话中生成交互式确认卡片，由用户核对并确认由服务端 Astropy/SciPy 执行。"
+                "请求明确时由服务端 Astropy/SciPy 直接执行并返回结果。仅方案请求不要调用。"
             ),
             "builtin",
             "project_draft",
-            "draft_only",
+            "internal_write",
             TableAnalysisProposalQuery,
-            True,
+            False,
             (
                 "引用 list_project_tables 返回的真实 dataset_id 与列名",
-                "仅生成草案，实际运算由用户在原卡片确认",
+                "仅处理当前对话可用的数据表；只在用户明确要求时保存输出表",
             ),
             ("validation",),
             "正在构建天文数据表确定性分析方案…",
@@ -448,14 +448,14 @@ def builtin_tool_entries(
             "N 体模拟参数方案",
             (
                 "根据用户需求自动计算并生成孤立牛顿 N 体模拟参数方案（REBOUND 或 PeTar），"
-                "固定单位 AU、yr、M_sun、AU/yr（G=4*pi^2），在对话中交由用户核对、修改并确认运行。"
+                "固定单位 AU、yr、M_sun、AU/yr（G=4*pi^2）；用户本轮明确要求运行时提交，否则仅提供参数。"  # noqa: E501
             ),
             "builtin",
             "project_draft",
-            "draft_only",
+            "internal_write",
             NBodyProposalQuery,
-            True,
-            ("2–128 粒子孤立点质量参数合法", "仅生成草案，实际运行由用户在原卡片确认"),
+            False,
+            ("2–128 粒子孤立点质量参数合法", "仅明确要求运行时提交，且受队列配额和引擎状态限制"),
             ("validation",),
             "正在构建 N 体模拟初始条件与参数方案…",
             None,
@@ -465,14 +465,14 @@ def builtin_tool_entries(
             "科研绘图方案与脚本",
             (
                 "基于本轮或历史 Gaia 查询结果或用户 CSV/TSV 附件生成独立 Python(Matplotlib) 或 "
-                "Gnuplot 科研绘图方案与脚本，在对话中交由用户核对、修改并确认在隔离容器中出图。"
+                "Gnuplot 科研绘图方案。工作台仅直接运行支持的标准 Matplotlib 图，不自动执行自定义脚本。"  # noqa: E501
             ),
             "builtin",
             "project_draft",
-            "draft_only",
+            "internal_write",
             PlotProposalQuery,
-            True,
-            ("引用真实 Gaia/附件数据列", "仅生成草案，实际出图由用户在原卡片确认"),
+            False,
+            ("引用真实 Gaia/附件数据列", "仅在用户明确要求出图时运行隔离的标准模板"),
             ("validation",),
             "正在生成科研绘图方案与脚本…",
             None,
@@ -515,9 +515,9 @@ def builtin_tool_entries(
         ),
         (
             "prepare_paper_handoff",
-            "准备论文协作同步卡片",
+            "执行论文协作操作",
             (
-                "在对话中生成交互式论文联动确认卡片，由用户一键执行以下动作之一："
+                "针对本轮明确指定的论文命令直接执行以下动作之一："
                 "sync_bibtex（将真实 ADS 文献去重写入 references.bib）、"
                 "insert_latex_draft（将三线表/方法/结果等 LaTeX 插入论文或发为多人审阅建议）、"
                 "attach_plot_figure（将科研绘图 figure.pdf/png 导入论文并附带 figure 环境代码）、"
@@ -526,12 +526,15 @@ def builtin_tool_entries(
             ),
             "builtin",
             "project_draft",
-            "draft_only",
+            "internal_write",
             PreparePaperHandoffQuery,
-            True,
-            ("所有引文与数值来自真实工具输出", "仅生成待确认卡片，实际写入由用户在原卡片点击执行"),
+            False,
+            (
+                "所有引文与数值来自真实工具输出",
+                "必须由用户提供准确目标与内容；不从外部资料补全授权",
+            ),
             ("authorization", "validation", "not_found"),
-            "正在准备论文协作同步卡片…",
+            "正在处理论文协作操作…",
             None,
         ),
     ]

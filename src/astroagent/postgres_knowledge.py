@@ -83,6 +83,220 @@ def candidates(db, project_id, query, document_ids=(), version_ids=(), limit=20)
     return found[:limit], len(found), terms
 
 
+def retrieve_candidates(
+    db,
+    project_id: str,
+    query: str,
+    *,
+    document_ids: tuple[str, ...] = (),
+    version_ids: tuple[str, ...] = (),
+    timeout_seconds: float = 1.5,
+    max_hits: int = 6,
+    embedder=None,
+    settings=None,
+) -> dict:
+    """Shared bounded candidate retrieval (lexical + optional valid pgvector RRF) for P14/P15."""
+    from astroagent.knowledge_service import _chat_query_tokens, _score_chat_unit
+
+    started = time.monotonic()
+    deadline = started + max(0.2, float(timeout_seconds))
+    normalized_query = normalize(query or "").strip()
+    latin_terms, cjk_terms = _chat_query_tokens(normalized_query)
+    is_pg = getattr(db, "dialect", None) == "postgresql"
+    timed_out = False
+    scanned_units = 0
+    scanned_bytes = 0
+    lexical_hits: list[tuple[float, TextUnit]] = []
+    semantic_hits: list[tuple[float, TextUnit]] = []
+    semantic_state = "not_indexed"
+
+    # Build strict project -> document -> version scope FIRST in SQL.
+    where = [
+        "u.project_id=?",
+        "(d.record::jsonb->>'state') IN ('ready','partial')" if is_pg else "1=1",
+        "(v.record::jsonb->>'indexed')='true'" if is_pg else "1=1",
+    ]
+    params: list[object] = [project_id]
+    if version_ids:
+        where.append("u.version_id IN (" + ",".join("?" for _ in version_ids) + ")")
+        params.extend(version_ids)
+    elif is_pg:
+        where.append("(d.record::jsonb->>'current_version_id')=u.version_id")
+    if document_ids:
+        where.append("u.document_id IN (" + ",".join("?" for _ in document_ids) + ")")
+        params.extend(document_ids)
+
+    # Construct SQL-side lexical predicate so passages late in long papers are recalled.
+    term_preds = []
+    term_params: list[object] = []
+    for term in latin_terms[:10]:
+        if is_pg:
+            term_preds.append("to_tsvector('simple', u.normalized) @@ plainto_tsquery('simple', ?)")
+        else:
+            term_preds.append("instr(u.normalized, ?) > 0")
+        term_params.append(term)
+    for term in cjk_terms[:12]:
+        if is_pg:
+            term_preds.append("strpos(u.normalized, ?) > 0")
+        else:
+            term_preds.append("instr(u.normalized, ?) > 0")
+        term_params.append(term)
+
+    if term_preds:
+        scoped_where = [*where, "(" + " OR ".join(term_preds) + ")"]
+        scoped_params = [*params, *term_params]
+        if is_pg:
+            remaining_ms = max(200, int((deadline - time.monotonic()) * 1000))
+            try:
+                db.execute(f"SET LOCAL statement_timeout = '{remaining_ms}ms'")
+            except Exception:
+                pass
+        sql_text = (
+            "SELECT u.record, u.normalized FROM knowledge_units u "
+            "JOIN knowledge_documents d ON d.id=u.document_id "
+            "JOIN knowledge_versions v ON v.id=u.version_id "
+            "WHERE " + " AND ".join(scoped_where) + " ORDER BY u.id LIMIT 600"
+        )
+        try:
+            rows = db.execute(sql_text, scoped_params).fetchall()
+        except Exception:
+            timed_out = True
+            rows = []
+        for row in rows:
+            if time.monotonic() > deadline:
+                timed_out = True
+                break
+            scanned_units += 1
+            haystack = row[1] or ""
+            scanned_bytes += len(haystack.encode("utf-8"))
+            unit = TextUnit.model_validate_json(row[0])
+            if unit.text is None or checksum(unit.text) != unit.sha256:
+                continue
+            score = _score_chat_unit(
+                haystack or normalize(unit.text), normalized_query, latin_terms, cjk_terms
+            )
+            if score > 0:
+                lexical_hits.append((float(score), unit))
+        lexical_hits.sort(
+            key=lambda item: (
+                -item[0],
+                item[1].document_id,
+                item[1].source_position,
+                item[1].ordinal,
+                item[1].id,
+            )
+        )
+
+    # Optional pgvector hybrid fusion ONLY when an active, ready, non-stale index exists.
+    if (
+        is_pg
+        and not timed_out
+        and time.monotonic() < deadline
+        and settings is not None
+        and getattr(settings, "rag_semantic_enabled", False)
+        and embedder is not None
+        and normalized_query
+    ):
+        try:
+            if db.execute("SELECT to_regclass('rag_active')").fetchone()[0]:
+                active_row = db.execute(
+                    "SELECT i.record FROM rag_active a JOIN rag_indexes i ON i.id=a.index_id "
+                    "WHERE a.project_id=? AND i.state='ready'",
+                    (project_id,),
+                ).fetchone()
+                if active_row:
+                    import json as _json
+
+                    active = _json.loads(active_row[0])
+                    if active.get("model_sha256") == getattr(
+                        settings, "rag_model_sha256", None
+                    ) and active.get("dimension") == getattr(settings, "rag_dimension", None):
+                        vector = embedder(query)
+                        vec_lit = "[" + ",".join(f"{float(x):.8f}" for x in vector) + "]"
+                        vclauses = [
+                            "e.project_id=?",
+                            "e.index_id=?",
+                            "e.text_sha256=(u.record::jsonb->>'sha256')",
+                            "vector_dims(e.embedding)=?",
+                        ]
+                        vparams: list[object] = [project_id, active["id"], settings.rag_dimension]
+                        if document_ids:
+                            vclauses.append(
+                                "e.document_id IN (" + ",".join("?" for _ in document_ids) + ")"
+                            )
+                            vparams.extend(document_ids)
+                        if version_ids:
+                            vclauses.append(
+                                "e.version_id IN (" + ",".join("?" for _ in version_ids) + ")"
+                            )
+                            vparams.extend(version_ids)
+                        vrows = db.execute(
+                            "SELECT u.record, (e.embedding <=> ?::vector) AS distance "
+                            "FROM rag_vectors e JOIN knowledge_units u ON u.id=e.unit_id "
+                            "JOIN rag_indexes i ON i.id=e.index_id WHERE i.state='ready' AND "
+                            + " AND ".join(vclauses)
+                            + " ORDER BY distance, u.id LIMIT 20",
+                            (vec_lit, *vparams),
+                        ).fetchall()
+                        max_dist = getattr(settings, "rag_max_cosine_distance", 0.65)
+                        for vrow in vrows:
+                            if float(vrow[1]) <= max_dist:
+                                semantic_hits.append(
+                                    (1.0 - float(vrow[1]), TextUnit.model_validate_json(vrow[0]))
+                                )
+                        semantic_state = "ready"
+                    else:
+                        semantic_state = "stale"
+        except Exception:
+            semantic_state = "vector_unavailable"
+
+    mode = "hybrid" if semantic_hits else "lexical"
+    if semantic_hits:
+        merged: dict[str, dict] = {}
+        for _channel, items in (("lexical", lexical_hits[:24]), ("semantic", semantic_hits[:20])):
+            for rank, (_, unit) in enumerate(items, 1):
+                slot = merged.setdefault(unit.id, {"unit": unit, "score": 0.0})
+                slot["score"] += 1.0 / (60.0 + rank)
+        ranked_units = [
+            (item["score"], item["unit"])
+            for item in sorted(merged.values(), key=lambda x: (-x["score"], x["unit"].id))
+        ]
+    else:
+        ranked_units = lexical_hits
+
+    # Diversify across documents first, then fill up to max_hits.
+    chosen: list[tuple[float, TextUnit]] = []
+    chosen_ids: set[str] = set()
+    seen_docs: set[str] = set()
+    for score, unit in ranked_units:
+        if len(chosen) >= max_hits:
+            break
+        if unit.document_id not in seen_docs:
+            seen_docs.add(unit.document_id)
+            chosen.append((score, unit))
+            chosen_ids.add(unit.id)
+    for score, unit in ranked_units:
+        if len(chosen) >= max_hits:
+            break
+        if unit.id not in chosen_ids:
+            chosen.append((score, unit))
+            chosen_ids.add(unit.id)
+
+    elapsed_ms = round((time.monotonic() - started) * 1000.0, 2)
+    return {
+        "mode": mode,
+        "hits": chosen,
+        "lexical_hits": lexical_hits,
+        "semantic_hits": semantic_hits,
+        "candidate_count": len(ranked_units),
+        "scanned_units": scanned_units,
+        "scanned_bytes": scanned_bytes,
+        "elapsed_ms": elapsed_ms,
+        "timed_out": timed_out,
+        "semantic_state": semantic_state,
+    }
+
+
 def evidence_view(service, db, project_id, unit, query, cache, *, reuse=False):
     if reuse:
         rows = db.execute(

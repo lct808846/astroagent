@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { closeDialogWithMotion } from '../utils/dialogMotion'
+import { registerSlidingTrack } from '../utils/motionEngine'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import {
   providersApiFor,
@@ -22,6 +23,11 @@ const models = useModels()
 const { bi } = useI18n()
 const isAdmin = computed(() => Boolean(identityUser.value?.admin))
 const scope = ref<ProviderScope>(isAdmin.value ? 'shared' : 'personal')
+const scopeTrack = ref<HTMLElement | null>(null)
+const scopeSwitched = ref(false)
+watch(scopeTrack, (track, _, onCleanup) => {
+  onCleanup(registerSlidingTrack(track))
+}, { flush: 'post' })
 const effectiveScope = computed<ProviderScope>(() => (isAdmin.value ? scope.value : 'personal'))
 const activeApi = computed(() => providersApiFor(effectiveScope.value))
 const catalog = ref<ProviderCatalog | null>(null), busy = ref(false), loading = ref(false)
@@ -70,6 +76,7 @@ async function load() {
 }
 function switchScope(next: ProviderScope) {
   if (!isAdmin.value || busy.value || scope.value === next) return
+  scopeSwitched.value = true
   scope.value = next
   catalog.value = null
   error.value = ''
@@ -266,7 +273,7 @@ onMounted(() => { void load() })
     <SuccessToast v-model:message="message" />
     <StatusNotice v-if="error && !editor?.open && !deleteDialog?.open" :title="bi('模型服务操作未完成', 'Provider Action Failed')" :message="error" @dismiss="error = ''" />
     <div v-if="isAdmin" class="provider-scope-bar">
-      <div class="ui-segmented" role="tablist" :aria-label="bi('切换模型配置范围', 'Switch model provider scope')">
+      <div ref="scopeTrack" class="ui-segmented" role="tablist" :aria-label="bi('切换模型配置范围', 'Switch model provider scope')">
         <button type="button" role="tab" :aria-selected="effectiveScope === 'shared'" :disabled="busy" @click="switchScope('shared')">
           {{ bi('共享模型', 'Shared') }}
         </button>
@@ -278,8 +285,8 @@ onMounted(() => { void load() })
     <div class="provider-section-heading">
       <h3>{{ bi('模型服务商', 'Model Providers') }}</h3>
     </div>
-    <p v-if="loading" role="status">{{ bi('正在读取服务商…', 'Loading providers…') }}</p>
-    <template v-else-if="catalog">
+    <p v-if="loading" class="provider-loading" role="status">{{ bi('正在读取服务商…', 'Loading providers…') }}</p>
+    <div v-else-if="catalog" :key="effectiveScope" class="provider-scope-content" :class="{ 'is-scope-switch': scopeSwitched }">
       <article v-for="provider in catalog.providers" :key="provider.id" class="provider-card">
         <header class="provider-card-heading">
           <div>
@@ -309,12 +316,12 @@ onMounted(() => { void load() })
           <p v-if="!provider.models.length" class="settings-footnote">{{ bi('还未选择模型，编辑服务商后获取目录或手动添加。', 'No models selected yet. Edit provider to discover or add manually.') }}</p>
         </details>
       </article>
-      <div v-if="!catalog.providers.length" class="ui-empty-inline">
+      <div v-if="!catalog.providers.length" class="ui-empty-inline provider-empty">
         <h3>{{ bi('尚未添加服务商', 'No Providers Yet') }}</h3>
         <p>{{ bi('添加并选择模型后，即可在工作台使用。', 'Add a provider and select models to use them in the workbench.') }}</p>
       </div>
       <button type="button" class="provider-add-button" :disabled="busy || catalog.providers.length >= 16" @click="edit()">{{ bi('＋ 添加模型服务商', '+ Add Model Provider') }}</button>
-    </template>
+    </div>
 
     <dialog ref="editor" class="project-dialog provider-dialog" aria-labelledby="provider-edit-title" @close="apiKey = ''" @cancel="busy && $event.preventDefault()">
       <header class="provider-dialog-heading"><h2 id="provider-edit-title">{{ editing ? bi('编辑模型服务商', 'Edit Model Provider') : bi('添加模型服务商', 'Add Model Provider') }}</h2><button type="button" class="provider-close" :aria-label="bi('关闭服务商编辑', 'Close')" :disabled="busy" @click="closeDialogWithMotion(editor)">×</button></header>

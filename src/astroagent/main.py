@@ -29,7 +29,6 @@ from astroagent.api.feedback import router as feedback_router
 from astroagent.api.health import router as health_router
 from astroagent.api.images import router as images_router
 from astroagent.api.knowledge import router as knowledge_router
-from astroagent.api.links import router as links_router
 from astroagent.api.literature import router as literature_router
 from astroagent.api.local_titles import router as local_titles_router
 from astroagent.api.memory import router as memory_router
@@ -40,7 +39,6 @@ from astroagent.api.papers import router as papers_router
 from astroagent.api.plotting import router as plotting_router
 from astroagent.api.profile import router as profile_router
 from astroagent.api.projects import router as projects_router
-from astroagent.api.rag import router as rag_router
 from astroagent.api.setup import router as setup_router
 from astroagent.api.skills import router as skills_router
 from astroagent.api.tables import router as tables_router
@@ -136,8 +134,6 @@ app.include_router(compute_status_router)
 app.include_router(compute_router)
 app.include_router(workflows_router)
 app.include_router(knowledge_router)
-app.include_router(links_router)
-app.include_router(rag_router)
 app.include_router(setup_router)
 app.include_router(skills_router)
 app.include_router(memory_router)
@@ -320,20 +316,22 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
             "/api/v1/conversations",
             "/api/v1/artifacts",
             "/api/v1/projects",
+            "/api/v1/account",
             "/api/v1/setup",
             "/api/v1/local-titles",
             "/api/v1/profile",
         )
     ):
+        is_project_or_account = request.url.path.startswith(("/api/v1/projects", "/api/v1/account"))
         return JSONResponse(
             status_code=422,
             content={
                 "error": {
                     "code": "invalid_project_request"
-                    if request.url.path.startswith("/api/v1/projects")
+                    if is_project_or_account
                     else "invalid_conversation_request",
-                    "message": "项目请求参数无效。"
-                    if request.url.path.startswith("/api/v1/projects")
+                    "message": "项目或资源请求参数无效。"
+                    if is_project_or_account
                     else "会话请求参数无效。",
                     "retryable": False,
                 }

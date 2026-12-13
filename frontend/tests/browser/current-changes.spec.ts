@@ -69,7 +69,16 @@ test('model selection and attachment preview do not send a message', async ({ pa
     }),
   }))
   await page.goto('/workbench')
-  await page.getByLabel('选择附件').setInputFiles({ name: 'synthetic.txt', mimeType: 'text/plain', buffer: Buffer.from('合成附件内容') })
+  await page.locator('.composer').getByRole('button', { name: '添加', exact: true }).click()
+  const menu = page.getByRole('menu', { name: '添加', exact: true })
+  await expect(menu.getByRole('menuitem')).toHaveCount(2)
+  await expect(menu.getByRole('menuitem', { name: /项目资料/ })).toBeDisabled()
+  const chooser = page.waitForEvent('filechooser')
+  await menu.getByRole('menuitem', { name: /文件上传/ }).click()
+  await (await chooser).setFiles(['synthetic', 'second', 'third', 'fourth'].map(name => ({
+    name: name + '.txt', mimeType: 'text/plain', buffer: Buffer.from('合成附件内容'),
+  })))
+  await expect(page.getByRole('button', { name: '查看附件文本：fourth.txt' })).toBeVisible()
   await page.getByRole('button', { name: '查看附件文本：synthetic.txt' }).click()
   await expect(page.getByRole('dialog').getByText('合成附件内容')).toBeVisible()
   await page.getByRole('button', { name: '关闭附件预览' }).click()

@@ -6,7 +6,9 @@ import threading
 from uuid import UUID
 
 from psycopg import sql
+from psycopg.errors import UndefinedTable
 
+from astroagent import compute_tasks
 from astroagent.auth_config import AuthSettings
 from astroagent.auth_mail import MailWorker
 from astroagent.auth_security import PASSWORDS, blocklist, keyed, normalize_client_source, opaque
@@ -14,6 +16,7 @@ from astroagent.auth_store import AUTH_LOCK, AuthStore
 from astroagent.catalog_agent import CatalogAgent
 from astroagent.catalog_store import CatalogStore
 from astroagent.catalog_tasks import CatalogTasks
+from astroagent.compute_schemas import ComputeConfirm, ComputeDraft, SimulationParameters
 from astroagent.errors import ServiceError
 from astroagent.mcp_registry_store import ExternalMcpRegistryService
 from astroagent.paper_agent import PaperAgent
@@ -108,6 +111,64 @@ class TenantServices:
                 service.skills.initialize()
                 service.memory.initialize()
                 service.external_mcp = self.external_mcp
+
+                def submit_simulation(project_id, turn_id, proposal):
+                    compute_tasks.availability()
+                    if not authorized():
+                        raise ServiceError(
+                            403, "compute_identity_inactive", "当前账户无法提交计算。"
+                        )
+                    draft = ComputeDraft(
+                        name=proposal.name,
+                        source="conversation",
+                        parameters=SimulationParameters.model_validate(
+                            proposal.model_dump(
+                                mode="json", include={"engine", "duration", "samples", "particles"}
+                            )
+                        ),
+                    )
+                    try:
+                        with self.store.connect() as db:
+                            compute_tasks.lock(db)
+                            owner = (
+                                identifier,
+                                UUID(project_id) if project_id else None,
+                                namespace,
+                            )
+                            current_account = db.execute(
+                                "SELECT 1 FROM public.auth_users WHERE id=%s AND generation=%s "
+                                "AND active AND NOT disabled AND approval_status='approved' FOR SHARE",  # noqa: E501
+                                (identifier, user["generation"]),
+                            ).fetchone()
+                            if not current_account or not compute_tasks.available_project(
+                                db, identifier, namespace, owner[1]
+                            ):
+                                raise ServiceError(404, "project_not_found", "找不到该项目。")
+                            prior = db.execute(
+                                "SELECT id FROM public.compute_tasks WHERE request_id=%s "
+                                "AND account_id=%s "
+                                "AND namespace=%s AND project_id IS NOT DISTINCT FROM %s",
+                                (UUID(turn_id), identifier, namespace, owner[1]),
+                            ).fetchone()
+                            if prior:
+                                return compute_tasks.task(db, owner, prior["id"])
+                            row = compute_tasks.create(db, owner, draft)
+                            return compute_tasks.confirm(
+                                db,
+                                row,
+                                ComputeConfirm(
+                                    request_id=UUID(turn_id),
+                                    expected_revision=row["revision"],
+                                    parameter_sha256=row["parameter_sha256"],
+                                    confirmed=True,
+                                ),
+                            )
+                    except UndefinedTable as exc:
+                        raise ServiceError(
+                            503, "compute_schema_missing", "计算任务数据表等待初始化。"
+                        ) from exc
+
+                service.submit_simulation = submit_simulation
                 if self.catalogs is not None:
                     service.catalog_agent = CatalogAgent(
                         self.catalogs, user, tasks=self.catalog_tasks

@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { readResultLink, saveResultLink } from '../conversation-panel-state'
 import { computed, onMounted, ref } from 'vue'
 import { tablesApi, type TableOperatorName } from '../api/tables'
 import { useI18n } from '../stores/locale'
-import { useProjects } from '../stores/projects'
 import type { AnalysisRunResponse, TableAnalysisProposalResult } from '../types'
 import DirectPlotDialog from './DirectPlotDialog.vue'
 import type { DirectPlotJob } from '../stores/directPlots'
@@ -39,7 +39,6 @@ const emit = defineEmits<{
 }>()
 
 const { bi } = useI18n()
-const projectsStore = useProjects()
 const directPlotDialog = ref<InstanceType<typeof DirectPlotDialog> | null>(null)
 const storageKey = computed(() => `astroagent.chat_table.${props.turnId}.${props.proposalIndex}`)
 
@@ -130,9 +129,8 @@ function formatNum(value: unknown, digits = 4): string {
 
 async function resolveProject(): Promise<string> {
   if (resolvedProjectId.value) return resolvedProjectId.value
-  const def = await projectsStore.ensureDefault()
-  resolvedProjectId.value = def.id
-  return def.id
+  resolvedProjectId.value = props.projectId || ACCOUNT_SCOPE
+  return resolvedProjectId.value
 }
 
 async function confirmAndRun() {

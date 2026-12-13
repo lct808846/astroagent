@@ -4,6 +4,247 @@
  */
 
 export interface paths {
+    "/api/v1/account/compute-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account List Tasks
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_list_tasks_api_v1_account_compute_tasks_get"];
+        put?: never;
+        /**
+         * Account Create
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_create_api_v1_account_compute_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Compare Tasks
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_compare_tasks_api_v1_account_compute_tasks_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Detail
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_detail_api_v1_account_compute_tasks__task_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Account Delete
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        delete: operations["account_delete_api_v1_account_compute_tasks__task_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Archive
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_archive_api_v1_account_compute_tasks__task_id__archive_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Cancel
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_cancel_api_v1_account_compute_tasks__task_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Confirm
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_confirm_api_v1_account_compute_tasks__task_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Copy
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_copy_api_v1_account_compute_tasks__task_id__copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}/plots/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Plot
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_plot_api_v1_account_compute_tasks__task_id__plots__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Result
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_result_api_v1_account_compute_tasks__task_id__result_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}/save-to-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Save Task To Project
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_save_task_to_project_api_v1_account_compute_tasks__task_id__save_to_project_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compute-tasks/{task_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Snapshots
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_snapshots_api_v1_account_compute_tasks__task_id__snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/export": {
         parameters: {
             query?: never;
@@ -15,6 +256,536 @@ export interface paths {
         get: operations["export_account_data_api_v1_account_export_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Page
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_page_api_v1_account_plotting_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting/datasets/{dataset_id}/retain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Retain Plot Dataset
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_retain_plot_dataset_api_v1_account_plotting_datasets__dataset_id__retain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting/datasets/{dataset_id}/turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Account Turn
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        put: operations["account_turn_api_v1_account_plotting_datasets__dataset_id__turn_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting/datasets/{dataset_id}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Account Upload
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        put: operations["account_upload_api_v1_account_plotting_datasets__dataset_id__upload_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting/operations/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Operation
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_operation_api_v1_account_plotting_operations__operation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting/plans/{plan_id}/custom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Account Custom Plan
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        put: operations["account_custom_plan_api_v1_account_plotting_plans__plan_id__custom_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Account Run
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        put: operations["account_run_api_v1_account_plotting_runs__run_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting/runs/{run_id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Bundle
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_bundle_api_v1_account_plotting_runs__run_id__bundle_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plotting/runs/{run_id}/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Output
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_output_api_v1_account_plotting_runs__run_id__files__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account List Project Tables
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_list_project_tables_api_v1_account_tables_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/backfill-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Backfill Conversation Tables
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_backfill_conversation_tables_api_v1_account_tables_backfill_conversation_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/from-gaia": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Import From Gaia
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_import_from_gaia_api_v1_account_tables_from_gaia_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/from-vizier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Import From Vizier
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_import_from_vizier_api_v1_account_tables_from_vizier_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Inspect Upload
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_inspect_upload_api_v1_account_tables_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/runs/{operator}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Run Operator
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_run_operator_api_v1_account_tables_runs__operator__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Get Table Run
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_get_table_run_api_v1_account_tables_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/runs/{run_id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Export Run Bundle
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_export_run_bundle_api_v1_account_tables_runs__run_id__bundle_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Upload Table
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_upload_table_api_v1_account_tables_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/{dataset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Get Dataset
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_get_dataset_api_v1_account_tables__dataset_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Account Delete Dataset
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        delete: operations["account_delete_dataset_api_v1_account_tables__dataset_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/{dataset_id}/explore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Explore Dataset
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_explore_dataset_api_v1_account_tables__dataset_id__explore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/{dataset_id}/explore/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Export Explore Dataset
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_export_explore_dataset_api_v1_account_tables__dataset_id__explore_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/{dataset_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Export Dataset
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_export_dataset_api_v1_account_tables__dataset_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/{dataset_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Account Preview Dataset
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        get: operations["account_preview_dataset_api_v1_account_tables__dataset_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/{dataset_id}/retain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Retain Dataset
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_retain_dataset_api_v1_account_tables__dataset_id__retain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/tables/{dataset_id}/send-to-plot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Send To Plot
+         * @description partial(func, *args, **keywords) - new function with partial application
+         *     of the given arguments and keywords.
+         */
+        post: operations["account_send_to_plot_api_v1_account_tables__dataset_id__send_to_plot_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1014,6 +1785,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalogs/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog Index */
+        get: operations["catalog_index_api_v1_catalogs_index_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalogs/inspect": {
         parameters: {
             query?: never;
@@ -1607,23 +2395,6 @@ export interface paths {
         get: operations["spectrum_preview_api_v1_catalogs__catalog_id__spectrum_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/catalogs/{catalog_id}/statistics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Run Catalog Statistics */
-        post: operations["run_catalog_statistics_api_v1_catalogs__catalog_id__statistics_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2719,6 +3490,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/memories/{memory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Memory */
+        delete: operations["delete_memory_api_v1_memories__memory_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/model-providers": {
         parameters: {
             query?: never;
@@ -3487,18 +4275,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/default": {
+    "/api/v1/projects/archived": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Default Project */
-        get: operations["default_project_api_v1_projects_default_get"];
+        /** List Archived Projects */
+        get: operations["list_archived_projects_api_v1_projects_archived_get"];
         put?: never;
-        /** Ensure Default Project */
-        post: operations["ensure_default_project_api_v1_projects_default_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3558,6 +4345,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/archive-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Project */
+        post: operations["archive_project_api_v1_projects__project_id__archive_project_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/comparisons": {
         parameters: {
             query?: never;
@@ -3593,7 +4397,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/compute-tasks/describe": {
+    "/api/v1/projects/{project_id}/compute-tasks/compare": {
         parameters: {
             query?: never;
             header?: never;
@@ -3602,25 +4406,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Describe */
-        post: operations["describe_api_v1_projects__project_id__compute_tasks_describe_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/compute-tasks/templates/binary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Template */
-        get: operations["template_api_v1_projects__project_id__compute_tasks_templates_binary_get"];
-        put?: never;
-        post?: never;
+        /** Compare Tasks */
+        post: operations["compare_tasks_api_v1_projects__project_id__compute_tasks_compare_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3642,8 +4429,7 @@ export interface paths {
         delete: operations["delete_api_v1_projects__project_id__compute_tasks__task_id__delete"];
         options?: never;
         head?: never;
-        /** Edit */
-        patch: operations["edit_api_v1_projects__project_id__compute_tasks__task_id__patch"];
+        patch?: never;
         trace?: never;
     };
     "/api/v1/projects/{project_id}/compute-tasks/{task_id}/archive": {
@@ -3748,6 +4534,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/compute-tasks/{task_id}/save-to-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Task To Project */
+        post: operations["save_task_to_project_api_v1_projects__project_id__compute_tasks__task_id__save_to_project_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/compute-tasks/{task_id}/snapshots": {
         parameters: {
             query?: never;
@@ -3757,23 +4560,6 @@ export interface paths {
         };
         /** Snapshots */
         get: operations["snapshots_api_v1_projects__project_id__compute_tasks__task_id__snapshots_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/conversation-results": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Conversation Results */
-        get: operations["conversation_results_api_v1_projects__project_id__conversation_results_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3795,6 +4581,40 @@ export interface paths {
         post?: never;
         /** Unassign */
         delete: operations["unassign_api_v1_projects__project_id__conversations__conversation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/conversations/{conversation_id}/move-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move Preview */
+        post: operations["move_preview_api_v1_projects__project_id__conversations__conversation_id__move_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/delete-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delete Preview */
+        get: operations["delete_preview_api_v1_projects__project_id__delete_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3836,40 +4656,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/documents/{document_id}/reindex": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reindex */
-        post: operations["reindex_api_v1_projects__project_id__documents__document_id__reindex_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/documents/{document_id}/versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Upload Version */
-        post: operations["upload_version_api_v1_projects__project_id__documents__document_id__versions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project_id}/documents/{document_id}/versions/{version_id}/content": {
         parameters: {
             query?: never;
@@ -3887,15 +4673,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/documents/{document_id}/versions/{version_id}/text": {
+    "/api/v1/projects/{project_id}/experiments": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Extraction Text */
-        get: operations["extraction_text_api_v1_projects__project_id__documents__document_id__versions__version_id__text_get"];
+        /** List Experiments */
+        get: operations["list_experiments_api_v1_projects__project_id__experiments_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3904,49 +4690,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/knowledge/answers": {
+    "/api/v1/projects/{project_id}/export-manifest": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** Answer */
-        post: operations["answer_api_v1_projects__project_id__knowledge_answers_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/knowledge/evidence": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** References */
-        get: operations["references_api_v1_projects__project_id__knowledge_evidence_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/knowledge/evidence/{evidence_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Evidence */
-        get: operations["evidence_api_v1_projects__project_id__knowledge_evidence__evidence_id__get"];
+        /** Export Manifest */
+        get: operations["export_manifest_api_v1_projects__project_id__export_manifest_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3972,77 +4724,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/knowledge/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Search */
-        post: operations["search_api_v1_projects__project_id__knowledge_search_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/links": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Links */
-        get: operations["list_links_api_v1_projects__project_id__links_get"];
-        put?: never;
-        /** Create */
-        post: operations["create_api_v1_projects__project_id__links_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/links/{link_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Detail */
-        get: operations["detail_api_v1_projects__project_id__links__link_id__get"];
-        put?: never;
-        post?: never;
-        /** Remove */
-        delete: operations["remove_api_v1_projects__project_id__links__link_id__delete"];
-        options?: never;
-        head?: never;
-        /** Update */
-        patch: operations["update_api_v1_projects__project_id__links__link_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Overview */
-        get: operations["overview_api_v1_projects__project_id__overview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project_id}/plotting": {
         parameters: {
             query?: never;
@@ -4060,41 +4741,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/plotting/datasets/{dataset_id}/data.csv": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Data File */
-        get: operations["data_file_api_v1_projects__project_id__plotting_datasets__dataset_id__data_csv_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/plotting/datasets/{dataset_id}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Preview */
-        get: operations["preview_api_v1_projects__project_id__plotting_datasets__dataset_id__preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/plotting/datasets/{dataset_id}/snapshot": {
+    "/api/v1/projects/{project_id}/plotting/datasets/{dataset_id}/retain": {
         parameters: {
             query?: never;
             header?: never;
@@ -4102,9 +4749,9 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Snapshot */
-        put: operations["snapshot_api_v1_projects__project_id__plotting_datasets__dataset_id__snapshot_put"];
-        post?: never;
+        put?: never;
+        /** Retain Plot Dataset */
+        post: operations["retain_plot_dataset_api_v1_projects__project_id__plotting_datasets__dataset_id__retain_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4155,23 +4802,6 @@ export interface paths {
         /** Operation */
         get: operations["operation_api_v1_projects__project_id__plotting_operations__operation_id__get"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/plotting/plans/{plan_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Plan */
-        put: operations["plan_api_v1_projects__project_id__plotting_plans__plan_id__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4247,119 +4877,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/rag/answers": {
+    "/api/v1/projects/{project_id}/reruns": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** History */
-        get: operations["history_api_v1_projects__project_id__rag_answers_get"];
-        put?: never;
-        /** Generate */
-        post: operations["generate_api_v1_projects__project_id__rag_answers_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/rag/answers/{answer_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Detail */
-        get: operations["detail_api_v1_projects__project_id__rag_answers__answer_id__get"];
-        put?: never;
-        post?: never;
-        /** Delete */
-        delete: operations["delete_api_v1_projects__project_id__rag_answers__answer_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/rag/indexes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Build */
-        post: operations["build_api_v1_projects__project_id__rag_indexes_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/rag/indexes/{index_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Index */
-        delete: operations["delete_index_api_v1_projects__project_id__rag_indexes__index_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/rag/previews": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Preview */
-        post: operations["preview_api_v1_projects__project_id__rag_previews_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/rag/previews/{preview_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Discard */
-        delete: operations["discard_api_v1_projects__project_id__rag_previews__preview_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/rag/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Status */
-        get: operations["status_api_v1_projects__project_id__rag_status_get"];
+        /** List Reruns */
+        get: operations["list_reruns_api_v1_projects__project_id__reruns_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4456,6 +4982,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Summary View */
+        get: operations["summary_view_api_v1_projects__project_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/tables": {
         parameters: {
             query?: never;
@@ -4467,6 +5010,23 @@ export interface paths {
         get: operations["list_project_tables_api_v1_projects__project_id__tables_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/tables/backfill-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Backfill Conversation Tables */
+        post: operations["backfill_conversation_tables_api_v1_projects__project_id__tables_backfill_conversation_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4535,6 +5095,23 @@ export interface paths {
         put?: never;
         /** Run Operator */
         post: operations["run_operator_api_v1_projects__project_id__tables_runs__operator__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/tables/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Table Run */
+        get: operations["get_table_run_api_v1_projects__project_id__tables_runs__run_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4661,6 +5238,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/tables/{dataset_id}/retain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retain Dataset */
+        post: operations["retain_dataset_api_v1_projects__project_id__tables__dataset_id__retain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/tables/{dataset_id}/send-to-plot": {
         parameters: {
             query?: never;
@@ -4678,43 +5272,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/workflows": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Runs */
-        get: operations["list_runs_api_v1_projects__project_id__workflows_get"];
-        put?: never;
-        /** Create */
-        post: operations["create_api_v1_projects__project_id__workflows_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/workflows/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Detail */
-        get: operations["detail_api_v1_projects__project_id__workflows__run_id__get"];
-        put?: never;
-        post?: never;
-        /** Delete */
-        delete: operations["delete_api_v1_projects__project_id__workflows__run_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/workflows/{run_id}/execute": {
+    "/api/v1/projects/{project_id}/unarchive-project": {
         parameters: {
             query?: never;
             header?: never;
@@ -4723,8 +5281,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Execute */
-        post: operations["execute_api_v1_projects__project_id__workflows__run_id__execute_post"];
+        /** Unarchive Project */
+        post: operations["unarchive_project_api_v1_projects__project_id__unarchive_project_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4759,23 +5317,6 @@ export interface paths {
         /** Update Astronomy Transport */
         put: operations["update_astronomy_transport_api_v1_setup_astronomy_transport_put"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/setup/initialize": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Initialize */
-        post: operations["initialize_api_v1_setup_initialize_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4902,23 +5443,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workflow-templates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Catalog */
-        get: operations["catalog_api_v1_workflow_templates_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/health": {
         parameters: {
             query?: never;
@@ -4991,38 +5515,10 @@ export interface components {
             /** Servers */
             servers?: components["schemas"]["ExternalMcpServerStatus"][];
         };
-        /**
-         * AdsEvidenceParameters
-         * @description 年份等条件由用户写在实际检索式中，服务端不静默改写。
-         */
-        AdsEvidenceParameters: {
-            /**
-             * Query
-             * @description ADS 检索式（URL 编码后至多 1000 字符，固定限定 database:astronomy）
-             */
-            query: string;
-            /**
-             * Rows
-             * @description 单页返回文献数量，范围 1–10，默认 5；须满足 start + rows <= 100
-             * @default 5
-             */
-            rows: number;
-            /**
-             * Sort
-             * @description 排序方式：relevance（相关性，默认）、date_desc（发表日期降序）、citation_count_desc（被引次数降序）
-             * @default relevance
-             * @enum {string}
-             */
-            sort: "relevance" | "date_desc" | "citation_count_desc";
-            /**
-             * Start
-             * @description 分页起始偏移（0 起），范围 0–90，默认 0；须满足 start + rows <= 100
-             * @default 0
-             */
-            start: number;
-        };
         /** AnalysisDataset */
         AnalysisDataset: {
+            /** Cleanup Conversation Id */
+            cleanup_conversation_id?: string | null;
             /** Column Count */
             column_count: number;
             /** Columns */
@@ -5044,11 +5540,17 @@ export interface components {
             };
             /** Id */
             id: string;
+            /**
+             * Lifecycle
+             * @default ephemeral
+             * @enum {string}
+             */
+            lifecycle: "ephemeral" | "saved";
             lineage: components["schemas"]["TableLineage"];
             /** Name */
             name: string;
             /** Project Id */
-            project_id: string;
+            project_id: string | null;
             /** Ref Epoch */
             ref_epoch?: string | null;
             /** Row Count */
@@ -5058,10 +5560,21 @@ export interface components {
              * @enum {string}
              */
             source: "upload" | "gaia_turn" | "gaia_snapshot" | "vizier" | "derived";
+            /** Source Conversation Id */
+            source_conversation_id?: string | null;
+            /**
+             * Source Deleted
+             * @default false
+             */
+            source_deleted: boolean;
             /** Source Sha256 */
             source_sha256: string;
+            /** Truncated */
+            truncated?: boolean | null;
             /** Updated At */
             updated_at: string;
+            /** Version Label */
+            version_label?: string | null;
             /** Warnings */
             warnings?: string[];
         };
@@ -5087,7 +5600,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Project Id */
-            project_id: string;
+            project_id: string | null;
             /** Request Sha256 */
             request_sha256: string;
             /** Software */
@@ -5433,11 +5946,8 @@ export interface components {
         CatalogCopy: {
             /** Conversation Id */
             conversation_id?: string | null;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
+            /** Project Id */
+            project_id?: string | null;
             query?: components["schemas"]["CatalogQueryInput"] | null;
         };
         /** CatalogDetail */
@@ -5553,11 +6063,8 @@ export interface components {
             key?: string | null;
             /** Name */
             name?: string | null;
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
+            /** Project Id */
+            project_id?: string | null;
             /** Ra Column */
             ra_column?: string | null;
             /** Source Id Column */
@@ -5624,6 +6131,68 @@ export interface components {
             slices?: number[];
             /** Width */
             width: number;
+        };
+        /** CatalogIndexEntry */
+        CatalogIndexEntry: {
+            /**
+             * Asset Type
+             * @default catalog
+             * @enum {string}
+             */
+            asset_type: "catalog" | "spectrum" | "image";
+            /**
+             * Band
+             * @default
+             */
+            band: string;
+            /** Can Manage */
+            can_manage: boolean;
+            /** Display Order */
+            display_order?: number | null;
+            /**
+             * Facility
+             * @default
+             */
+            facility: string;
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+            /** Group Name */
+            group_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Latest Version */
+            latest_version: number;
+            /** Name */
+            name: string;
+            /**
+             * Target Name
+             * @default
+             */
+            target_name: string;
+        };
+        /** CatalogIndexResponse */
+        CatalogIndexResponse: {
+            /** Counts By Type */
+            counts_by_type?: {
+                [key: string]: number;
+            };
+            /** Groups */
+            groups: components["schemas"]["CatalogGroup"][];
+            /** Items */
+            items: components["schemas"]["CatalogIndexEntry"][];
+            /**
+             * Total Items
+             * @default 0
+             */
+            total_items: number;
         };
         /** CatalogInspectResponse */
         CatalogInspectResponse: {
@@ -5701,11 +6270,8 @@ export interface components {
             /** Conversation Id */
             conversation_id?: string | null;
             match: components["schemas"]["CatalogMatchRequest"];
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
+            /** Project Id */
+            project_id?: string | null;
         };
         /** CatalogMatchExport */
         CatalogMatchExport: {
@@ -5765,11 +6331,8 @@ export interface components {
         /** CatalogMultiMatchCopy */
         CatalogMultiMatchCopy: {
             match: components["schemas"]["CatalogMultiMatchRequest"];
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
+            /** Project Id */
+            project_id?: string | null;
         };
         /** CatalogMultiMatchExport */
         CatalogMultiMatchExport: {
@@ -5988,23 +6551,6 @@ export interface components {
             x?: string | null;
             /** Y */
             y?: string | null;
-        };
-        /** CatalogPlotResult */
-        CatalogPlotResult: {
-            /** Samples */
-            samples: number;
-            /** Stats */
-            stats?: {
-                [key: string]: {
-                    [key: string]: number | null;
-                };
-            };
-            /** Total Rows */
-            total_rows: number;
-            /** X */
-            x?: number[];
-            /** Y */
-            y?: number[];
         };
         /** CatalogPolicy */
         CatalogPolicy: {
@@ -6770,6 +7316,64 @@ export interface components {
             /** Worker Ready */
             worker_ready: boolean;
         };
+        /** ComputeCompareRequest */
+        ComputeCompareRequest: {
+            /**
+             * Left Task Id
+             * Format: uuid
+             */
+            left_task_id: string;
+            /**
+             * Right Task Id
+             * Format: uuid
+             */
+            right_task_id: string;
+        };
+        /** ComputeCompareResponse */
+        ComputeCompareResponse: {
+            /**
+             * Left Id
+             * Format: uuid
+             */
+            left_id: string;
+            /** Left Name */
+            left_name: string;
+            /** Left Parameter Sha256 */
+            left_parameter_sha256: string;
+            /**
+             * Left State
+             * @enum {string}
+             */
+            left_state: "draft" | "queued" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            /** Limitations */
+            limitations: string[];
+            /** Parameter Differences */
+            parameter_differences: {
+                [key: string]: unknown;
+            }[];
+            /** Particle Differences */
+            particle_differences: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Right Id
+             * Format: uuid
+             */
+            right_id: string;
+            /** Right Name */
+            right_name: string;
+            /** Right Parameter Sha256 */
+            right_parameter_sha256: string;
+            /**
+             * Right State
+             * @enum {string}
+             */
+            right_state: "draft" | "queued" | "running" | "cancelling" | "succeeded" | "failed" | "cancelled" | "interrupted";
+            /** Telemetry Differences */
+            telemetry_differences: {
+                [key: string]: unknown;
+            };
+        };
         /** ComputeConfirm */
         ComputeConfirm: {
             /**
@@ -6787,29 +7391,8 @@ export interface components {
              */
             request_id: string;
         };
-        /** ComputeDescribe */
-        ComputeDescribe: {
-            /** Description */
-            description: string;
-            /** Model Id */
-            model_id?: string | null;
-        };
         /** ComputeDraft */
         ComputeDraft: {
-            /** Name */
-            name: string;
-            parameters: components["schemas"]["SimulationParameters"];
-            /**
-             * Source
-             * @default manual
-             * @enum {string}
-             */
-            source: "manual" | "template" | "conversation";
-        };
-        /** ComputeEdit */
-        ComputeEdit: {
-            /** Expected Revision */
-            expected_revision: number;
             /** Name */
             name: string;
             parameters: components["schemas"]["SimulationParameters"];
@@ -6842,11 +7425,15 @@ export interface components {
             /** Worker Ready */
             worker_ready: boolean;
         };
-        /** ComputeProposal */
-        ComputeProposal: {
-            /** Clarification */
-            clarification?: string | null;
-            parameters?: components["schemas"]["SimulationParameters"] | null;
+        /** ComputeSaveToProjectRequest */
+        ComputeSaveToProjectRequest: {
+            /** Name */
+            name?: string | null;
+            /**
+             * Target Project Id
+             * Format: uuid
+             */
+            target_project_id: string;
         };
         /** ComputeStatus */
         ComputeStatus: {
@@ -6947,11 +7534,6 @@ export interface components {
             /** Total Seconds */
             total_seconds?: number | null;
         };
-        /** Confirm */
-        Confirm: {
-            /** Confirmed */
-            confirmed: boolean;
-        };
         /** ContextRecord */
         ContextRecord: {
             /**
@@ -6966,6 +7548,24 @@ export interface components {
             delivered_characters: number;
             /** Included Turn Ids */
             included_turn_ids?: string[];
+            /**
+             * Knowledge Candidates Count
+             * @default 0
+             */
+            knowledge_candidates_count: number;
+            /** Knowledge Citations */
+            knowledge_citations?: components["schemas"]["KnowledgeCitation"][];
+            /**
+             * Knowledge Delivered Count
+             * @default 0
+             */
+            knowledge_delivered_count: number;
+            /** Knowledge Evidence Status */
+            knowledge_evidence_status?: string | null;
+            /** Knowledge Retrieval Mode */
+            knowledge_retrieval_mode?: string | null;
+            /** Knowledge Scope */
+            knowledge_scope?: string | null;
             memory_context?: components["schemas"]["MemoryContextTrace"] | null;
             /** Omissions */
             omissions?: {
@@ -6975,6 +7575,8 @@ export interface components {
             omitted_turn_ids?: string[];
             /** Referenced Results */
             referenced_results?: components["schemas"]["ResultReference"][];
+            /** Resource Refs */
+            resource_refs?: components["schemas"]["ResourceRef"][];
             /**
              * Strategy Version
              * @default 1
@@ -7004,6 +7606,17 @@ export interface components {
         /** ConversationBundle */
         ConversationBundle: {
             conversation: components["schemas"]["ConversationDetail"];
+            /** Etag */
+            etag?: string | null;
+            /**
+             * Has More Before
+             * @default false
+             */
+            has_more_before: boolean;
+            /** Oldest Ordinal */
+            oldest_ordinal?: number | null;
+            /** Total Turns */
+            total_turns?: number | null;
             /** Turns */
             turns?: components["schemas"]["Turn"][];
         };
@@ -7123,17 +7736,6 @@ export interface components {
             title: string;
             /** Tool Id */
             tool_id: string;
-        };
-        /** DocumentAction */
-        DocumentAction: {
-            /** Client Request Id */
-            client_request_id: string;
-            /** Confirmed */
-            confirmed: boolean;
-            /** Expected Revision */
-            expected_revision: number;
-            /** Version Id */
-            version_id?: string | null;
         };
         /** DocumentDelete */
         DocumentDelete: {
@@ -7316,74 +7918,6 @@ export interface components {
         /** ErrorResponse */
         ErrorResponse: {
             error: components["schemas"]["ErrorInfo"];
-        };
-        /** EvidenceRecord */
-        EvidenceRecord: {
-            /** Char End */
-            char_end: number;
-            /** Char Start */
-            char_start: number;
-            /** Created At */
-            created_at: string;
-            /** Document Id */
-            document_id: string;
-            /** Document Sha256 */
-            document_sha256: string;
-            /** Filename */
-            filename: string;
-            /** Id */
-            id: string;
-            /**
-             * Index Version
-             * @default nfkc-casefold-fts5-v1
-             */
-            index_version: string;
-            /** Line End */
-            line_end?: number | null;
-            /** Line Start */
-            line_start?: number | null;
-            /** Original Id */
-            original_id?: string | null;
-            /** Page */
-            page?: number | null;
-            /** Project Id */
-            project_id: string;
-            /** Query */
-            query: string;
-            /**
-             * Source Label
-             * @default user_document
-             * @constant
-             */
-            source_label: "user_document";
-            /** Text Sha256 */
-            text_sha256: string;
-            /** Title */
-            title?: string | null;
-            /** Unit Id */
-            unit_id: string;
-            /**
-             * Validity
-             * @enum {string}
-             */
-            validity: "available" | "original_unavailable" | "deleted" | "corrupt";
-            /** Version Id */
-            version_id: string;
-        };
-        /** EvidenceView */
-        EvidenceView: {
-            /** Content Url */
-            content_url: string | null;
-            evidence: components["schemas"]["EvidenceRecord"];
-            /** Heading Path */
-            heading_path: string[];
-            /** Historical Version */
-            historical_version: boolean;
-            linked_literature?: components["schemas"]["LinkedLiteratureSummary"] | null;
-            /** Text */
-            text: string | null;
-            /** Warning */
-            warning: string;
         };
         /** ExploreCategoryFacet */
         ExploreCategoryFacet: {
@@ -8331,7 +8865,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "research_focus" | "preference" | "tool_habit" | "background" | "project_goal" | "experiment_condition" | "progress" | "failure_note" | "next_step" | "verified_finding";
+            category: "research_focus" | "preference" | "tool_habit" | "background" | "project_goal" | "long_term_convention" | "experiment_condition" | "hypothesis" | "progress" | "failure_note" | "next_step" | "verified_finding";
             /** Memory Id */
             memory_id: string | null;
             /** Message */
@@ -9131,49 +9665,6 @@ export interface components {
              */
             zero_point_corrected: false;
         };
-        /** GaiaFieldParameters */
-        GaiaFieldParameters: {
-            /** Dec Deg */
-            dec_deg?: number | null;
-            /**
-             * Estimate Distance
-             * @default false
-             */
-            estimate_distance: boolean;
-            /** G Mag Max */
-            g_mag_max?: number | null;
-            /**
-             * Input Mode
-             * @enum {string}
-             */
-            input_mode: "name" | "coordinates";
-            /** Limit */
-            limit: number;
-            /** Object Name */
-            object_name?: string | null;
-            /** Parallax Max */
-            parallax_max?: number | null;
-            /** Parallax Min */
-            parallax_min?: number | null;
-            /** Parallax Snr Min */
-            parallax_snr_min?: number | null;
-            /** Plots */
-            plots?: ("proper_motion" | "parallax_histogram" | "observed_cmd")[];
-            /** Pmdec Max */
-            pmdec_max?: number | null;
-            /** Pmdec Min */
-            pmdec_min?: number | null;
-            /** Pmra Max */
-            pmra_max?: number | null;
-            /** Pmra Min */
-            pmra_min?: number | null;
-            /** Ra Deg */
-            ra_deg?: number | null;
-            /** Radius Arcmin */
-            radius_arcmin: number;
-            /** Ruwe Max */
-            ruwe_max?: number | null;
-        };
         /** GaiaQueryResult */
         GaiaQueryResult: {
             /** Adql */
@@ -9348,83 +9839,10 @@ export interface components {
             /** Valid Count */
             valid_count: number;
         };
-        /** GenerateRequest */
-        GenerateRequest: {
-            /** Client Request Id */
-            client_request_id: string;
-            /** Confirmation Token */
-            confirmation_token: string;
-            /** Confirmed */
-            confirmed: boolean;
-            /** Preview Id */
-            preview_id: string;
-        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
-        };
-        /** HistoryText */
-        HistoryText: {
-            /** Answer */
-            answer: string;
-            /** Id */
-            id: string;
-            /** Question */
-            question: string;
-        };
-        /** IndexRequest */
-        IndexRequest: {
-            /** Client Request Id */
-            client_request_id: string;
-            /** Confirmed */
-            confirmed: boolean;
-            /** Expected Revision */
-            expected_revision: number;
-        };
-        /** IndexStatus */
-        IndexStatus: {
-            /**
-             * Algorithm
-             * @default sentence-transformers-cpu-v1
-             * @constant
-             */
-            algorithm: "sentence-transformers-cpu-v1";
-            /** Client Request Id */
-            client_request_id: string;
-            /** Completed At */
-            completed_at?: string | null;
-            /** Created At */
-            created_at: string;
-            /** Dimension */
-            dimension: number;
-            /** Error */
-            error?: string | null;
-            /** Id */
-            id: string;
-            /** Model Name */
-            model_name: string;
-            /** Model Sha256 */
-            model_sha256: string;
-            /**
-             * Normalized
-             * @default true
-             * @constant
-             */
-            normalized: true;
-            /** Processed */
-            processed: number;
-            /** Project Id */
-            project_id: string;
-            /** Source Sha256 */
-            source_sha256: string;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "pending" | "running" | "ready" | "failed" | "stale" | "interrupted";
-            /** Total */
-            total: number;
         };
         /** InviteCodeItem */
         InviteCodeItem: {
@@ -9472,6 +9890,47 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** KnowledgeCitation */
+        KnowledgeCitation: {
+            /** Document Id */
+            document_id: string;
+            /**
+             * Excerpt
+             * @default
+             */
+            excerpt: string;
+            /** Filename */
+            filename: string;
+            /** Line End */
+            line_end?: number | null;
+            /** Line Start */
+            line_start?: number | null;
+            /**
+             * Locator
+             * @default
+             */
+            locator: string;
+            /** Page */
+            page?: number | null;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Stale
+             * @default false
+             */
+            stale: boolean;
+            /**
+             * Text Sha256
+             * @default
+             */
+            text_sha256: string;
+            /** Title */
+            title: string;
+            /** Unit Id */
+            unit_id: string;
+            /** Version Id */
+            version_id: string;
         };
         /** KnowledgeDocument */
         KnowledgeDocument: {
@@ -9531,164 +9990,6 @@ export interface components {
             state: "parsing" | "completed" | "failed" | "interrupted";
             /** Version Id */
             version_id: string;
-        };
-        /** KnowledgeQuery */
-        KnowledgeQuery: {
-            /** Document Ids */
-            document_ids?: string[];
-            /**
-             * Limit
-             * @default 10
-             */
-            limit: number;
-            /** Query */
-            query: string;
-        };
-        /** KnowledgeResult */
-        KnowledgeResult: {
-            /** Answer */
-            answer: string;
-            /** Hits */
-            hits: components["schemas"]["EvidenceView"][];
-            /** Index Version */
-            index_version: string;
-            /** Matched Units */
-            matched_units: number;
-            /** Mode */
-            mode: string;
-            /** Project Id */
-            project_id: string;
-            /** Query */
-            query: string;
-            /** Ranking */
-            ranking: string;
-            /** Returned Count */
-            returned_count: number;
-            /** Searched At */
-            searched_at: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "evidence_found" | "insufficient_evidence";
-            /** Terms */
-            terms: string[];
-            /** Truncated */
-            truncated: boolean;
-            /** Warnings */
-            warnings: string[];
-        };
-        /** LinkCreate */
-        LinkCreate: {
-            /** Client Request Id */
-            client_request_id: string;
-            /** Confirmed */
-            confirmed: boolean;
-            /** Evidence Id */
-            evidence_id: string;
-            /** Expected Revision */
-            expected_revision: number;
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-            /** Target Id */
-            target_id: string;
-            /**
-             * Target Type
-             * @enum {string}
-             */
-            target_type: "conversation_turn" | "snapshot" | "workflow_run";
-        };
-        /** LinkCreated */
-        LinkCreated: {
-            detail: components["schemas"]["LinkDetail"];
-            /** Duplicate */
-            duplicate: boolean;
-            /** Replayed */
-            replayed: boolean;
-        };
-        /** LinkDelete */
-        LinkDelete: {
-            /** Confirmed */
-            confirmed: boolean;
-            /** Expected Link Revision */
-            expected_link_revision: number;
-            /** Expected Revision */
-            expected_revision: number;
-        };
-        /** LinkDetail */
-        LinkDetail: {
-            evidence: components["schemas"]["EvidenceView"] | null;
-            /** Latest Revision */
-            latest_revision: number | null;
-            link: components["schemas"]["ProjectLink"];
-            /** Present */
-            present: boolean;
-            target: components["schemas"]["LinkTarget"];
-            /** Target Changed Since Link */
-            target_changed_since_link: boolean;
-            /** Warning */
-            warning: string;
-        };
-        /** LinkPage */
-        LinkPage: {
-            /** Items */
-            items: components["schemas"]["LinkDetail"][];
-            /** Limit */
-            limit: number;
-            /** Next Cursor */
-            next_cursor: string | null;
-            /** Project Revision */
-            project_revision: number;
-            /** Total */
-            total: number;
-        };
-        /** LinkPatch */
-        LinkPatch: {
-            /** Expected Link Revision */
-            expected_link_revision: number;
-            /** Expected Revision */
-            expected_revision: number;
-            /** Note */
-            note: string;
-        };
-        /** LinkTarget */
-        LinkTarget: {
-            /** Available */
-            available: boolean;
-            /** Conversation Id */
-            conversation_id?: string | null;
-            /** Created At */
-            created_at?: string | null;
-            /** Fingerprint */
-            fingerprint?: string | null;
-            /** Id */
-            id: string;
-            /** Label */
-            label: string;
-            /** Provenance */
-            provenance: string;
-            /** Response Status */
-            response_status?: string | null;
-            /** Revision */
-            revision?: number | null;
-            /** Software */
-            software?: {
-                [key: string]: string;
-            };
-            /** Sources */
-            sources?: components["schemas"]["SourceSummary"][];
-            /** State */
-            state: string;
-            /** Template Version */
-            template_version?: string | null;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "conversation_turn" | "snapshot" | "workflow_run";
         };
         /** LinkedLiteratureSummary */
         LinkedLiteratureSummary: {
@@ -10232,6 +10533,8 @@ export interface components {
              * @enum {string}
              */
             source_kind: "local_upload" | "arxiv_oa" | "manual_link";
+            /** Version Id */
+            version_id?: string | null;
         };
         /** LiteratureKnowledgeLinksResponse */
         LiteratureKnowledgeLinksResponse: {
@@ -10911,12 +11214,19 @@ export interface components {
             /** Warning */
             warning: boolean;
         };
+        /** ManualMemoryCreateRequest */
+        ManualMemoryCreateRequest: {
+            /** Summary */
+            summary: string;
+        };
         /** Membership */
         Membership: {
             /** Expected Conversation Revision */
             expected_conversation_revision: number;
             /** Expected Metadata Revision */
             expected_metadata_revision: number;
+            /** Expected Preview Digest */
+            expected_preview_digest?: string | null;
             /** Expected Revision */
             expected_revision: number;
             /** Expected Source Project Id */
@@ -10980,33 +11290,6 @@ export interface components {
             /** Summary Last Turn Id */
             summary_last_turn_id?: string | null;
         };
-        /** MemoryCreateRequest */
-        MemoryCreateRequest: {
-            /** Category */
-            category?: ("research_focus" | "preference" | "tool_habit" | "background" | "project_goal" | "experiment_condition" | "progress" | "failure_note" | "next_step" | "verified_finding") | null;
-            /**
-             * Conflict Resolution
-             * @default keep_both
-             * @enum {string}
-             */
-            conflict_resolution: "replace" | "merge" | "keep_both";
-            /** Project Id */
-            project_id?: string | null;
-            /**
-             * Scope
-             * @default global
-             * @enum {string}
-             */
-            scope: "global" | "project";
-            /** Summary */
-            summary: string;
-            /**
-             * Verification Status
-             * @default manual
-             * @enum {string}
-             */
-            verification_status: "manual" | "user_confirmed" | "tool_verified" | "unverified";
-        };
         /**
          * MemoryHistoryRef
          * @description 脱敏历史引用定位，供运行追踪回查原会话轮次，不含原文正文。
@@ -11039,7 +11322,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "research_focus" | "preference" | "tool_habit" | "background" | "project_goal" | "experiment_condition" | "progress" | "failure_note" | "next_step" | "verified_finding";
+            category: "research_focus" | "preference" | "tool_habit" | "background" | "project_goal" | "long_term_convention" | "experiment_condition" | "hypothesis" | "progress" | "failure_note" | "next_step" | "verified_finding";
             /** Created At */
             created_at: string;
             /** Id */
@@ -11127,7 +11410,7 @@ export interface components {
              * @default preference
              * @enum {string}
              */
-            category: "research_focus" | "preference" | "tool_habit" | "background" | "project_goal" | "experiment_condition" | "progress" | "failure_note" | "next_step" | "verified_finding";
+            category: "research_focus" | "preference" | "tool_habit" | "background" | "project_goal" | "long_term_convention" | "experiment_condition" | "hypothesis" | "progress" | "failure_note" | "next_step" | "verified_finding";
             /** Memory Id */
             memory_id?: string | null;
             /** Message */
@@ -11183,6 +11466,15 @@ export interface components {
              */
             verification_status: "manual" | "user_confirmed" | "tool_verified" | "unverified";
         };
+        /** MemorySummaryEntry */
+        MemorySummaryEntry: {
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /** Text */
+            text: string;
+        };
         /** MemorySummaryOverview */
         MemorySummaryOverview: {
             /**
@@ -11210,6 +11502,8 @@ export interface components {
         MemorySummarySection: {
             /** Content */
             content: string;
+            /** Entries */
+            entries?: components["schemas"]["MemorySummaryEntry"][];
             /** Title */
             title: string;
         };
@@ -11290,6 +11584,78 @@ export interface components {
              */
             usage_source: "reported" | "unknown";
         };
+        /** MovePreviewRequest */
+        MovePreviewRequest: {
+            /**
+             * Remove
+             * @default false
+             */
+            remove: boolean;
+        };
+        /** MovePreviewResponse */
+        MovePreviewResponse: {
+            /** Blocking Reasons */
+            blocking_reasons?: string[];
+            /**
+             * Candidates To Remove
+             * @default 0
+             */
+            candidates_to_remove: number;
+            /** Conversation Id */
+            conversation_id: string;
+            /** Conversation Title */
+            conversation_title: string;
+            /**
+             * Ephemeral Runs To Move
+             * @default 0
+             */
+            ephemeral_runs_to_move: number;
+            /**
+             * Ephemeral Tables To Move
+             * @default 0
+             */
+            ephemeral_tables_to_move: number;
+            /** Expected Conversation Revision */
+            expected_conversation_revision: number;
+            /** Expected Metadata Revision */
+            expected_metadata_revision: number;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Expected Source Revision */
+            expected_source_revision?: number | null;
+            /**
+             * Links To Invalidate
+             * @default 0
+             */
+            links_to_invalidate: number;
+            /**
+             * Memories To Pause
+             * @default 0
+             */
+            memories_to_pause: number;
+            /** Preview Digest */
+            preview_digest: string;
+            /** Remove */
+            remove: boolean;
+            /**
+             * Saved Tables Staying
+             * @default 0
+             */
+            saved_tables_staying: number;
+            /** Source Project Id */
+            source_project_id: string | null;
+            /** Source Project Name */
+            source_project_name: string | null;
+            /**
+             * Summary To Remove
+             * @default false
+             */
+            summary_to_remove: boolean;
+            /** Target Project Id */
+            target_project_id: string | null;
+            /** Target Project Name */
+            target_project_name: string | null;
+        };
         /** NBodyParticleInput */
         NBodyParticleInput: {
             /**
@@ -11360,17 +11726,6 @@ export interface components {
             ra_deg?: number | null;
             /** Spectral Type */
             spectral_type?: string | null;
-        };
-        /** OverviewConversation */
-        OverviewConversation: {
-            /** Id */
-            id: string;
-            /** Title */
-            title: string;
-            /** Turns */
-            turns: components["schemas"]["LinkTarget"][];
-            /** Updated At */
-            updated_at: string;
         };
         /** PaperAiAction */
         PaperAiAction: {
@@ -12918,35 +13273,6 @@ export interface components {
             /** Zero Threshold */
             zero_threshold: number;
         };
-        /** PlotAppearance */
-        PlotAppearance: {
-            /**
-             * Font Size
-             * @default 12
-             */
-            font_size: number;
-            /**
-             * Labels
-             * @default none
-             * @enum {string}
-             */
-            labels: "none" | "row_number";
-            /**
-             * Width
-             * @default 1600
-             */
-            width: number;
-            /**
-             * X Label
-             * @default
-             */
-            x_label: string;
-            /**
-             * Y Label
-             * @default
-             */
-            y_label: string;
-        };
         /** PlotCustomPlanRequest */
         PlotCustomPlanRequest: {
             /** Dataset Id */
@@ -12963,25 +13289,6 @@ export interface components {
              */
             question: string;
         };
-        /** PlotDataPreview */
-        PlotDataPreview: {
-            /** Columns */
-            columns: components["schemas"]["DatasetColumn"][];
-            /** Dataset Id */
-            dataset_id: string;
-            /** Rows */
-            rows: number;
-            /** Sample */
-            sample: string[][];
-            /** Sample Cell Max Chars */
-            sample_cell_max_chars: number;
-            /** Sample Cells Truncated */
-            sample_cells_truncated: boolean;
-            /** Sample Rows */
-            sample_rows: number;
-            /** Warnings */
-            warnings: string[];
-        };
         /** PlotDataset */
         PlotDataset: {
             /** Columns */
@@ -12995,7 +13302,7 @@ export interface components {
             /** Name */
             name: string;
             /** Project Id */
-            project_id: string;
+            project_id: string | null;
             /** Provenance */
             provenance: {
                 [key: string]: unknown;
@@ -13049,7 +13356,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Project Id */
-            project_id: string;
+            project_id: string | null;
             proposal?: components["schemas"]["PlotProposal"] | null;
             /** Request */
             request: {
@@ -13075,27 +13382,6 @@ export interface components {
             datasets: components["schemas"]["PlotDataset"][];
             /** Operations */
             operations: components["schemas"]["PlotOperation"][];
-        };
-        /** PlotPlanRequest */
-        PlotPlanRequest: {
-            appearance?: components["schemas"]["PlotAppearance"];
-            /**
-             * Confirm External Data
-             * @constant
-             */
-            confirm_external_data: true;
-            /** Dataset Id */
-            dataset_id: string;
-            /**
-             * Engine
-             * @default auto
-             * @enum {string}
-             */
-            engine: "auto" | "python" | "gnuplot";
-            /** Model Id */
-            model_id: string;
-            /** Question */
-            question: string;
         };
         /** PlotProposal */
         PlotProposal: {
@@ -13178,6 +13464,13 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /** PlotRetainRequest */
+        PlotRetainRequest: {
+            /** Name */
+            name?: string | null;
+            /** Target Project Id */
+            target_project_id?: string | null;
+        };
         /** PlotRunRequest */
         PlotRunRequest: {
             /**
@@ -13211,53 +13504,6 @@ export interface components {
             message: string;
             /** Storage Ready */
             storage_ready: boolean;
-        };
-        /** Preview */
-        Preview: {
-            /** Confirmation Token */
-            confirmation_token: string;
-            /** Created At */
-            created_at: string;
-            /** Document Ids */
-            document_ids: string[];
-            /** Evidence */
-            evidence: components["schemas"]["RagEvidence"][];
-            /** Expires At */
-            expires_at: string;
-            /** History */
-            history: components["schemas"]["HistoryText"][];
-            /** Id */
-            id: string;
-            /** Index Id */
-            index_id: string | null;
-            /** Lexical Candidates */
-            lexical_candidates: number;
-            /** Lexical Status */
-            lexical_status: string;
-            /** Model */
-            model: string;
-            /** Model Fingerprint */
-            model_fingerprint: string;
-            /** Project Id */
-            project_id: string;
-            /** Provider */
-            provider: string;
-            /** Question */
-            question: string;
-            retrieval: components["schemas"]["RetrievalTrace"];
-            /** Semantic Candidates */
-            semantic_candidates: number;
-            /** Semantic Status */
-            semantic_status: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "evidence_found" | "no_results";
-            /** Version Ids */
-            version_ids: string[];
-            /** Warnings */
-            warnings: string[];
         };
         /** ProfileAccountInfo */
         ProfileAccountInfo: {
@@ -13304,6 +13550,8 @@ export interface components {
         Project: {
             /** Archive Sha256 */
             archive_sha256?: string | null;
+            /** Archived At */
+            archived_at?: string | null;
             /** Created At */
             created_at: string;
             /**
@@ -13319,6 +13567,22 @@ export interface components {
                     [key: string]: string;
                 };
             } | null;
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            /**
+             * Instructions Needs Review
+             * @default false
+             */
+            instructions_needs_review: boolean;
+            /**
+             * Memory Scope
+             * @default project_and_global
+             * @enum {string}
+             */
+            memory_scope: "project_and_global" | "project_only";
             /** Name */
             name: string;
             /** Original Id */
@@ -13355,15 +13619,6 @@ export interface components {
              */
             knowledge_mode: "full" | "metadata";
         };
-        /** ProjectChatResults */
-        ProjectChatResults: {
-            /** Conversation Id */
-            conversation_id: string;
-            /** Items */
-            items?: components["schemas"]["ProjectResultItem"][];
-            /** Title */
-            title: string;
-        };
         /** ProjectCreate */
         ProjectCreate: {
             /**
@@ -13371,6 +13626,14 @@ export interface components {
              * @default
              */
             description: string;
+            /** Instructions */
+            instructions?: string | null;
+            /**
+             * Memory Scope
+             * @default project_and_global
+             * @enum {string}
+             */
+            memory_scope: "project_and_global" | "project_only";
             /** Name */
             name: string;
         };
@@ -13378,13 +13641,42 @@ export interface components {
         ProjectDelete: {
             /** Confirm */
             confirm: boolean;
+            /** Expected Preview Digest */
+            expected_preview_digest?: string | null;
             /** Expected Revision */
             expected_revision: number;
+        };
+        /** ProjectDeletePreview */
+        ProjectDeletePreview: {
+            /** Blocking Active Tasks */
+            blocking_active_tasks?: string[];
+            /** Deleted */
+            deleted: {
+                [key: string]: number;
+            };
+            /** Export Separately */
+            export_separately: {
+                [key: string]: number;
+            };
+            /** Preserved */
+            preserved: {
+                [key: string]: number;
+            };
+            /** Preview Digest */
+            preview_digest: string;
+            /** Project Id */
+            project_id: string;
+            /** Project Name */
+            project_name: string;
+            /** Revision */
+            revision: number;
         };
         /** ProjectDetail */
         ProjectDetail: {
             /** Archive Sha256 */
             archive_sha256?: string | null;
+            /** Archived At */
+            archived_at?: string | null;
             /** Conversation Ids */
             conversation_ids: string[];
             /** Created At */
@@ -13418,6 +13710,16 @@ export interface components {
                 };
             } | null;
             /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            /**
+             * Instructions Needs Review
+             * @default false
+             */
+            instructions_needs_review: boolean;
+            /**
              * Knowledge Evidence Count
              * @default 0
              */
@@ -13432,6 +13734,12 @@ export interface components {
              * @default 0
              */
             link_request_count: number;
+            /**
+             * Memory Scope
+             * @default project_and_global
+             * @enum {string}
+             */
+            memory_scope: "project_and_global" | "project_only";
             /** Name */
             name: string;
             /** Original Id */
@@ -13471,150 +13779,102 @@ export interface components {
              */
             workflow_count: number;
         };
-        /** ProjectLink */
-        ProjectLink: {
-            /** Archive Sha256 */
-            archive_sha256?: string | null;
-            /** Created At */
-            created_at: string;
-            /** Evidence Document Sha256 */
-            evidence_document_sha256: string;
-            /** Evidence Id */
-            evidence_id: string;
+        /** ProjectExperimentsResponse */
+        ProjectExperimentsResponse: {
+            /** Items */
+            items?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** ProjectExportManifest */
+        ProjectExportManifest: {
             /**
-             * Evidence Invalidated
+             * Can Restore
              * @default false
+             * @constant
              */
-            evidence_invalidated: boolean;
-            /** Evidence Text Sha256 */
-            evidence_text_sha256: string;
-            /** Evidence Version Id */
-            evidence_version_id: string;
-            /** Id */
-            id: string;
-            /** Invalidation Reason */
-            invalidation_reason?: string | null;
-            /** Note */
-            note: string;
-            /** Original Evidence Id */
-            original_evidence_id?: string | null;
-            /** Original Id */
-            original_id?: string | null;
-            /** Original Target Id */
-            original_target_id?: string | null;
+            can_restore: false;
+            /**
+             * Document Bytes
+             * @default 0
+             */
+            document_bytes: number;
+            /** Format Version */
+            format_version: number;
+            /** Included Files */
+            included_files: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Knowledge Mode
+             * @enum {string}
+             */
+            knowledge_mode: "full" | "metadata";
+            /** Omitted Items */
+            omitted_items: {
+                [key: string]: unknown;
+            }[];
             /** Project Id */
             project_id: string;
             /**
-             * Provenance
-             * @default local
-             * @enum {string}
-             */
-            provenance: "local" | "imported_unverified";
-            /**
-             * Record Version
-             * @default 1
-             * @constant
-             */
-            record_version: "1";
-            /**
-             * Relationship
-             * @default user_reference
-             * @constant
-             */
-            relationship: "user_reference";
-            /** Revision */
-            revision: number;
-            /**
-             * State
-             * @default active
-             * @enum {string}
-             */
-            state: "active" | "target_unavailable" | "evidence_unavailable";
-            /** Target Conversation Id */
-            target_conversation_id?: string | null;
-            /** Target Fingerprint */
-            target_fingerprint: string;
-            /** Target Id */
-            target_id: string;
-            /**
-             * Target Invalidated
+             * Requires Originals Confirmation
              * @default false
              */
-            target_invalidated: boolean;
-            /** Target Revision At Link */
-            target_revision_at_link?: number | null;
-            /**
-             * Target Type
-             * @enum {string}
-             */
-            target_type: "conversation_turn" | "snapshot" | "workflow_run";
-            /** Updated At */
-            updated_at: string;
+            requires_originals_confirmation: boolean;
         };
-        /** ProjectOverview */
-        ProjectOverview: {
-            /** Conversations */
-            conversations: components["schemas"]["OverviewConversation"][];
-            /** Documents */
-            documents: components["schemas"]["KnowledgeDocument"][];
-            /** Evidence Count */
-            evidence_count: number;
-            first_links: components["schemas"]["LinkPage"];
-            /** Link Count */
-            link_count: number;
-            /** Link Request Count */
-            link_request_count: number;
-            project: components["schemas"]["Project"];
-            /** Snapshots */
-            snapshots: components["schemas"]["LinkTarget"][];
-            /** Warning */
-            warning: string;
-            /** Workflows */
-            workflows: components["schemas"]["LinkTarget"][];
-        };
-        /** ProjectResultItem */
-        ProjectResultItem: {
-            /** Count */
-            count?: number | null;
+        /** ProjectSummary */
+        ProjectSummary: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Last Progress */
+            last_progress?: string | null;
+            /** Next Step */
+            next_step?: string | null;
             /**
-             * Index
+             * Pending Memory Candidates
              * @default 0
              */
-            index: number;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "gaia" | "vizier" | "ads" | "simbad" | "files" | "compute" | "plot" | "tables" | "export";
-            /**
-             * Project Id
-             * @default
-             */
-            project_id: string;
-            /**
-             * Resource Id
-             * @default
-             */
-            resource_id: string;
-            /**
-             * Status
-             * @default
-             */
-            status: string;
-            /** Title */
-            title: string;
-            /** Turn Id */
-            turn_id: string;
+            pending_memory_candidates: number;
+            project: components["schemas"]["Project"];
+            /** Recent Conversations */
+            recent_conversations?: {
+                [key: string]: unknown;
+            }[];
+            /** Recent Outputs */
+            recent_outputs?: {
+                [key: string]: unknown;
+            }[];
         };
         /** ProjectTablesPage */
         ProjectTablesPage: {
             /** Datasets */
             datasets?: components["schemas"]["AnalysisDataset"][];
+            /**
+             * Has More Datasets
+             * @default false
+             */
+            has_more_datasets: boolean;
+            /**
+             * Has More Runs
+             * @default false
+             */
+            has_more_runs: boolean;
             /** Runs */
             runs?: components["schemas"]["AnalysisRunRecord"][];
+            /** Total Datasets */
+            total_datasets?: number | null;
+            /** Total Runs */
+            total_runs?: number | null;
         };
         /** ProjectUpdate */
         ProjectUpdate: {
+            /**
+             * Clear Instructions Review
+             * @default false
+             */
+            clear_instructions_review: boolean;
             /**
              * Description
              * @default
@@ -13622,6 +13882,14 @@ export interface components {
             description: string;
             /** Expected Revision */
             expected_revision: number;
+            /** Instructions */
+            instructions?: string | null;
+            /**
+             * Memory Scope
+             * @default project_and_global
+             * @enum {string}
+             */
+            memory_scope: "project_and_global" | "project_only";
             /** Name */
             name: string;
         };
@@ -13691,133 +13959,6 @@ export interface components {
              * @enum {string}
              */
             status: "success" | "not_found" | "error";
-        };
-        /** RagAnswer */
-        RagAnswer: {
-            /**
-             * Answer
-             * @default
-             */
-            answer: string;
-            /** Archive Sha256 */
-            archive_sha256?: string | null;
-            /** Citation Labels */
-            citation_labels?: string[];
-            /** Client Request Id */
-            client_request_id: string;
-            /** Completed At */
-            completed_at?: string | null;
-            /** Confirmation Sha256 */
-            confirmation_sha256: string;
-            /** Created At */
-            created_at: string;
-            /** Document Ids */
-            document_ids?: string[];
-            /** Error */
-            error?: string | null;
-            /** Evidence */
-            evidence: components["schemas"]["RagEvidence"][];
-            /** History Ids */
-            history_ids: string[];
-            /** Id */
-            id: string;
-            /** Index Id */
-            index_id: string | null;
-            /** Model */
-            model: string;
-            /** Model Usage */
-            model_usage?: {
-                [key: string]: number | null;
-            };
-            /** Model Version */
-            model_version?: string | null;
-            /** Original Id */
-            original_id?: string | null;
-            /** Preview Id */
-            preview_id: string;
-            /** Project Id */
-            project_id: string;
-            /**
-             * Provenance
-             * @default local
-             * @enum {string}
-             */
-            provenance: "local" | "imported_unverified";
-            /** Provider */
-            provider: string;
-            /** Question */
-            question: string;
-            retrieval: components["schemas"]["RetrievalTrace"];
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "running" | "completed" | "insufficient_evidence" | "failed" | "interrupted";
-            /** User Confirmed */
-            user_confirmed: boolean;
-            /** Version Ids */
-            version_ids?: string[];
-        };
-        /** RagAnswerView */
-        RagAnswerView: {
-            /** Current Evidence */
-            current_evidence: components["schemas"]["RagEvidence"][];
-            record: components["schemas"]["RagAnswer"];
-            /** Warning */
-            warning: string;
-        };
-        /** RagEvidence */
-        RagEvidence: {
-            /** Label */
-            label: string;
-            /** Lexical Rank */
-            lexical_rank?: number | null;
-            /** Rrf Score */
-            rrf_score: number;
-            /** Semantic Rank */
-            semantic_rank?: number | null;
-            view: components["schemas"]["EvidenceView"];
-        };
-        /** RagPage */
-        RagPage: {
-            /** Items */
-            items: components["schemas"]["RagAnswerView"][];
-            /** Next Cursor */
-            next_cursor: string | null;
-            /** Total */
-            total: number;
-        };
-        /** RagQuery */
-        RagQuery: {
-            /** Document Ids */
-            document_ids?: string[];
-            /** History Ids */
-            history_ids?: string[];
-            /** Model */
-            model?: string | null;
-            /** Question */
-            question: string;
-            /** Version Ids */
-            version_ids?: string[];
-        };
-        /** RagStatus */
-        RagStatus: {
-            /** Active Index Id */
-            active_index_id: string | null;
-            /** Answer Count */
-            answer_count: number;
-            /** Indexes */
-            indexes: components["schemas"]["IndexStatus"][];
-            /** Model Configured */
-            model_configured: boolean;
-            /** Project Id */
-            project_id: string;
-            /** Semantic Enabled */
-            semantic_enabled: boolean;
-            /** Vector Budget Bytes */
-            vector_budget_bytes: number;
-            /** Vector Used Bytes */
-            vector_used_bytes: number;
         };
         /** ReboundResult */
         ReboundResult: {
@@ -13969,7 +14110,7 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "simbad" | "ads" | "gaia";
+            family: "simbad" | "ads" | "gaia" | "vizier";
             /** Id */
             id: string;
             /** Parameters */
@@ -14012,9 +14153,25 @@ export interface components {
              * Family
              * @enum {string}
              */
-            family: "simbad" | "ads" | "gaia";
+            family: "simbad" | "ads" | "gaia" | "vizier";
             /** Result Index */
             result_index: number;
+        };
+        /** ResourceRef */
+        ResourceRef: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "table" | "snapshot" | "document";
+            /** Name */
+            name?: string | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** Version Label */
+            version_label?: string | null;
         };
         /** ResultReference */
         ResultReference: {
@@ -14027,51 +14184,6 @@ export interface components {
             result_index: number;
             /** Turn Id */
             turn_id: string;
-        };
-        /** RetrievalTrace */
-        RetrievalTrace: {
-            /** Embedding Cache Hit */
-            embedding_cache_hit?: boolean | null;
-            /** Embedding Dimension */
-            embedding_dimension?: number | null;
-            /** Embedding Model Name */
-            embedding_model_name?: string | null;
-            /** Embedding Model Sha256 */
-            embedding_model_sha256?: string | null;
-            /** Index Source Sha256 */
-            index_source_sha256?: string | null;
-            /**
-             * Lexical Algorithm
-             * @default nfkc-pg-simple-cjk-substring-v1
-             * @constant
-             */
-            lexical_algorithm: "nfkc-pg-simple-cjk-substring-v1";
-            /** Max Cosine Distance */
-            max_cosine_distance: number;
-            /**
-             * Per Route Limit
-             * @default 20
-             * @constant
-             */
-            per_route_limit: 20;
-            /**
-             * Rrf K
-             * @default 60
-             * @constant
-             */
-            rrf_k: 60;
-            /**
-             * Selected Limit
-             * @default 8
-             * @constant
-             */
-            selected_limit: 8;
-            /**
-             * Version
-             * @default pg-rrf-v1
-             * @enum {string}
-             */
-            version: "pg-rrf-v1" | "pg-rrf-v2";
         };
         /** Revision */
         Revision: {
@@ -14194,7 +14306,7 @@ export interface components {
             /** Plot Url */
             plot_url: string;
             /** Project Id */
-            project_id: string;
+            project_id: string | null;
             /** Source Dataset Id */
             source_dataset_id: string;
         };
@@ -14376,6 +14488,8 @@ export interface components {
             engine: "rebound" | "petar";
             /** Particles */
             particles: components["schemas"]["Particle"][];
+            /** Random Seed */
+            random_seed?: number | null;
             /** Samples */
             samples: number;
         };
@@ -14540,20 +14654,12 @@ export interface components {
             conversation_id: string;
             /** Expected Revision */
             expected_revision: number;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
             /** Name */
             name: string;
             /** Turn Id */
             turn_id: string;
-        };
-        /** SnapshotDatasetRequest */
-        SnapshotDatasetRequest: {
-            /**
-             * Query Index
-             * @default 0
-             */
-            query_index: number;
-            /** Snapshot Id */
-            snapshot_id: string;
         };
         /** SnapshotOrigin */
         SnapshotOrigin: {
@@ -14606,22 +14712,6 @@ export interface components {
             /** Url */
             url: string;
         };
-        /** SourceSummary */
-        SourceSummary: {
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "database_measurement" | "ads_abstract" | "user_document" | "saved_answer" | "program_output" | "user_note";
-            /** Provider */
-            provider: string;
-            /** Retrieved At */
-            retrieved_at?: string | null;
-            /** Status */
-            status: string;
-            /** Url */
-            url?: string | null;
-        };
         /** SpectralLineRef */
         SpectralLineRef: {
             /** Kind */
@@ -14658,66 +14748,6 @@ export interface components {
              * @default Angstrom
              */
             wavelength_unit: string;
-        };
-        /** StepAttempt */
-        StepAttempt: {
-            /** Client Request Id */
-            client_request_id: string;
-            /** Completed At */
-            completed_at?: string | null;
-            /** Dependencies */
-            dependencies: components["schemas"]["StepDependency"][];
-            /** Elapsed Seconds */
-            elapsed_seconds?: number | null;
-            error?: components["schemas"]["ErrorInfo"] | null;
-            /** Export Status */
-            export_status?: ("success" | "partial") | null;
-            /** Id */
-            id: string;
-            /** Input */
-            input: {
-                [key: string]: unknown;
-            };
-            /** Input Sha256 */
-            input_sha256: string;
-            /** Operation Id */
-            operation_id: string;
-            /** Output */
-            output?: {
-                [key: string]: unknown;
-            } | null;
-            /** Output Ids */
-            output_ids?: string[];
-            /** Output Sha256 */
-            output_sha256?: string | null;
-            /** Query Status */
-            query_status?: ("success" | "not_found" | "error") | null;
-            /** Sequence */
-            sequence: number;
-            /** Snapshot Id */
-            snapshot_id?: string | null;
-            /** Software */
-            software: {
-                [key: string]: string;
-            };
-            /** Started At */
-            started_at: string;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "pending" | "running" | "succeeded" | "failed" | "skipped" | "interrupted";
-            /** Warnings */
-            warnings?: string[];
-        };
-        /** StepDependency */
-        StepDependency: {
-            /** Attempt Id */
-            attempt_id: string;
-            /** Sha256 */
-            sha256: string;
-            /** Step Id */
-            step_id: string;
         };
         /** TableAnalysisProposalResult */
         TableAnalysisProposalResult: {
@@ -14779,6 +14809,31 @@ export interface components {
             title: string;
             /** Warnings */
             warnings?: string[];
+        };
+        /** TableBackfillRequest */
+        TableBackfillRequest: {
+            /** Conversation Id */
+            conversation_id: string;
+        };
+        /** TableBackfillResponse */
+        TableBackfillResponse: {
+            /** Datasets */
+            datasets?: components["schemas"]["AnalysisDataset"][];
+            /**
+             * Existing Count
+             * @default 0
+             */
+            existing_count: number;
+            /**
+             * Failed Count
+             * @default 0
+             */
+            failed_count: number;
+            /**
+             * Synced Count
+             * @default 0
+             */
+            synced_count: number;
         };
         /** TableColumnMeta */
         TableColumnMeta: {
@@ -14918,6 +14973,8 @@ export interface components {
         TableImportGaiaRequest: {
             /** Conversation Id */
             conversation_id?: string | null;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
             /** Name */
             name?: string | null;
             /**
@@ -14925,6 +14982,11 @@ export interface components {
              * @default 0
              */
             query_index: number;
+            /**
+             * Save As Durable
+             * @default true
+             */
+            save_as_durable: boolean;
             /** Snapshot Id */
             snapshot_id?: string | null;
             /**
@@ -14939,6 +15001,8 @@ export interface components {
         TableImportVizierTurnRequest: {
             /** Conversation Id */
             conversation_id: string;
+            /** Idempotency Key */
+            idempotency_key?: string | null;
             /** Name */
             name?: string | null;
             /**
@@ -14946,6 +15010,11 @@ export interface components {
              * @default 0
              */
             query_index: number;
+            /**
+             * Save As Durable
+             * @default true
+             */
+            save_as_durable: boolean;
             /** Turn Id */
             turn_id: string;
         };
@@ -15010,6 +15079,15 @@ export interface components {
             /** Total Rows */
             total_rows: number;
         };
+        /** TableRetainRequest */
+        TableRetainRequest: {
+            /** Idempotency Key */
+            idempotency_key?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Target Project Id */
+            target_project_id?: string | null;
+        };
         /** TargetResolveInput */
         TargetResolveInput: {
             /** Target Name */
@@ -15034,27 +15112,6 @@ export interface components {
             sp_type?: string | null;
             /** Target Name */
             target_name: string;
-        };
-        /** TextPreview */
-        TextPreview: {
-            /** Error */
-            error: string | null;
-            /** Original Characters */
-            original_characters: number;
-            /** Page */
-            page: number | null;
-            /** Sha256 */
-            sha256: string;
-            /** Source Position */
-            source_position: number;
-            /** State */
-            state: string;
-            /** Text */
-            text: string;
-            /** Truncated */
-            truncated: boolean;
-            /** Version Id */
-            version_id: string;
         };
         /** TokenInput */
         TokenInput: {
@@ -15197,10 +15254,24 @@ export interface components {
             client_request_id: string;
             /** Expected Revision */
             expected_revision: number;
+            /** Knowledge Document Ids */
+            knowledge_document_ids?: string[];
+            /**
+             * Knowledge Scope
+             * @default auto
+             * @enum {string}
+             */
+            knowledge_scope: "none" | "auto" | "selected";
+            /** Knowledge Version Ids */
+            knowledge_version_ids?: string[];
+            /** Memory Scope */
+            memory_scope?: ("default" | "project_only") | null;
             /** Message */
             message: string;
             /** Model */
             model?: string | null;
+            /** Resource Refs */
+            resource_refs?: components["schemas"]["ResourceRef"][];
             /** Skill Id */
             skill_id?: string | null;
             /** Skill Ids */
@@ -15426,219 +15497,6 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
-        /** WorkflowCreate */
-        WorkflowCreate: {
-            /** Expected Revision */
-            expected_revision: number;
-            /** Name */
-            name: string;
-            /** Parameters */
-            parameters: components["schemas"]["GaiaFieldParameters"] | components["schemas"]["AdsEvidenceParameters"];
-            /**
-             * Template Id
-             * @enum {string}
-             */
-            template_id: "gaia_field" | "ads_evidence";
-        };
-        /** WorkflowDelete */
-        WorkflowDelete: {
-            /** Confirmed */
-            confirmed: boolean;
-            /** Expected Revision */
-            expected_revision: number;
-        };
-        /** WorkflowDetail */
-        WorkflowDetail: {
-            /** Archive Sha256 */
-            archive_sha256?: string | null;
-            /** Created At */
-            created_at: string;
-            /** Current Step Id */
-            current_step_id?: string | null;
-            error?: components["schemas"]["ErrorInfo"] | null;
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Operations */
-            operations: components["schemas"]["WorkflowOperation"][];
-            /** Original Id */
-            original_id?: string | null;
-            /** Outputs */
-            outputs: components["schemas"]["WorkflowOutput"][];
-            /** Parameters */
-            parameters: {
-                [key: string]: unknown;
-            };
-            /** Project Id */
-            project_id: string;
-            /**
-             * Provenance
-             * @default local
-             * @enum {string}
-             */
-            provenance: "local" | "imported_unverified";
-            /** Requested Parameters */
-            requested_parameters: {
-                [key: string]: unknown;
-            };
-            /** Revision */
-            revision: number;
-            /** Software */
-            software: {
-                [key: string]: string;
-            };
-            /**
-             * State
-             * @default pending
-             * @enum {string}
-             */
-            state: "pending" | "running" | "succeeded" | "failed" | "skipped" | "interrupted";
-            /** Steps */
-            steps: components["schemas"]["WorkflowStep"][];
-            /**
-             * Template Id
-             * @enum {string}
-             */
-            template_id: "gaia_field" | "ads_evidence";
-            /** Template Version */
-            template_version: string;
-            /** Updated At */
-            updated_at: string;
-        };
-        /** WorkflowExecute */
-        WorkflowExecute: {
-            /** Client Request Id */
-            client_request_id: string;
-            /** Confirmed */
-            confirmed: boolean;
-            /** Expected Revision */
-            expected_revision: number;
-        };
-        /** WorkflowExecution */
-        WorkflowExecution: {
-            operation: components["schemas"]["WorkflowOperation"];
-            run: components["schemas"]["WorkflowDetail"];
-        };
-        /** WorkflowOperation */
-        WorkflowOperation: {
-            /** Client Request Id */
-            client_request_id: string;
-            /** Completed At */
-            completed_at?: string | null;
-            /** Created At */
-            created_at: string;
-            error?: components["schemas"]["ErrorInfo"] | null;
-            /** Id */
-            id: string;
-            /** Run Id */
-            run_id: string;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "pending" | "running" | "succeeded" | "failed" | "skipped" | "interrupted";
-        };
-        /** WorkflowOutput */
-        WorkflowOutput: {
-            /** Attempt Id */
-            attempt_id: string;
-            /** Bytes */
-            bytes: number;
-            /** Created At */
-            created_at: string;
-            /** Filename */
-            filename: string;
-            /** Id */
-            id: string;
-            /**
-             * Media Type
-             * @enum {string}
-             */
-            media_type: "application/zip" | "application/json" | "image/png" | "text/csv";
-            /** Original Id */
-            original_id?: string | null;
-            /** Project Id */
-            project_id: string;
-            /**
-             * Provenance
-             * @default local
-             * @enum {string}
-             */
-            provenance: "local" | "imported_unverified";
-            /** Run Id */
-            run_id: string;
-            /** Sha256 */
-            sha256: string;
-        };
-        /** WorkflowStep */
-        WorkflowStep: {
-            /** Attempts */
-            attempts?: components["schemas"]["StepAttempt"][];
-            error?: components["schemas"]["ErrorInfo"] | null;
-            /** Id */
-            id: string;
-            /** Skip Reason */
-            skip_reason?: string | null;
-            /**
-             * State
-             * @default pending
-             * @enum {string}
-             */
-            state: "pending" | "running" | "succeeded" | "failed" | "skipped" | "interrupted";
-            /** Title */
-            title: string;
-            /**
-             * Version
-             * @default 1
-             */
-            version: string;
-        };
-        /** WorkflowSummary */
-        WorkflowSummary: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Project Id */
-            project_id: string;
-            /** Provenance */
-            provenance: string;
-            /** Revision */
-            revision: number;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "pending" | "running" | "succeeded" | "failed" | "skipped" | "interrupted";
-            /** Template Id */
-            template_id: string;
-            /** Template Version */
-            template_version: string;
-            /** Updated At */
-            updated_at: string;
-        };
-        /** WorkflowTemplate */
-        WorkflowTemplate: {
-            /** Description */
-            description: string;
-            /** Id */
-            id: string;
-            /** Input Schema */
-            input_schema: {
-                [key: string]: unknown;
-            };
-            /** Steps */
-            steps: {
-                [key: string]: string;
-            }[];
-            /** Title */
-            title: string;
-            /** Version */
-            version: string;
-            /** Warnings */
-            warnings: string[];
-        };
         /** WorkspaceUsageStats */
         WorkspaceUsageStats: {
             /** Ads Queries */
@@ -15821,6 +15679,1004 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    account_list_tasks_api_v1_account_compute_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeList"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_create_api_v1_account_compute_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeTask"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_compare_tasks_api_v1_account_compute_tasks_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeCompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeCompareResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_detail_api_v1_account_compute_tasks__task_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeTask"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_delete_api_v1_account_compute_tasks__task_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_archive_api_v1_account_compute_tasks__task_id__archive_get: {
+        parameters: {
+            query?: {
+                plots?: ("snapshot" | "trajectory" | "energy")[] | null;
+                sample?: number | null;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_cancel_api_v1_account_compute_tasks__task_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeTask"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_confirm_api_v1_account_compute_tasks__task_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeConfirm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeTask"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_copy_api_v1_account_compute_tasks__task_id__copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeTask"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_plot_api_v1_account_compute_tasks__task_id__plots__kind__get: {
+        parameters: {
+            query?: {
+                sample?: number | null;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+                kind: "snapshot" | "trajectory" | "energy";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_result_api_v1_account_compute_tasks__task_id__result_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReboundResult"] | components["schemas"]["PeTarResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_save_task_to_project_api_v1_account_compute_tasks__task_id__save_to_project_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeSaveToProjectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeTask"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_snapshots_api_v1_account_compute_tasks__task_id__snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     export_account_data_api_v1_account_export_get: {
         parameters: {
             query?: never;
@@ -15859,6 +16715,2132 @@ export interface operations {
             };
             /** @description Request Entity Too Large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_page_api_v1_account_plotting_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotPage"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_retain_plot_dataset_api_v1_account_plotting_datasets__dataset_id__retain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PlotRetainRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotDataset"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_turn_api_v1_account_plotting_datasets__dataset_id__turn_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TurnDatasetRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotDataset"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_upload_api_v1_account_plotting_datasets__dataset_id__upload_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotDataset"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_operation_api_v1_account_plotting_operations__operation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotOperation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_custom_plan_api_v1_account_plotting_plans__plan_id__custom_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlotCustomPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotOperation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_run_api_v1_account_plotting_runs__run_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlotRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotOperation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_bundle_api_v1_account_plotting_runs__run_id__bundle_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlotSelection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_output_api_v1_account_plotting_runs__run_id__files__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_list_project_tables_api_v1_account_tables_get: {
+        parameters: {
+            query?: {
+                conversation_id?: string | null;
+                saved_only?: boolean;
+                limit?: number | null;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectTablesPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_backfill_conversation_tables_api_v1_account_tables_backfill_conversation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableBackfillRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableBackfillResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_import_from_gaia_api_v1_account_tables_from_gaia_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableImportGaiaRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_import_from_vizier_api_v1_account_tables_from_vizier_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableImportVizierTurnRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_inspect_upload_api_v1_account_tables_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableInspectResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_run_operator_api_v1_account_tables_runs__operator__post: {
+        parameters: {
+            query?: {
+                conversation_id?: string | null;
+            };
+            header?: never;
+            path: {
+                operator: "stats" | "filter_derive" | "coordinates" | "crossmatch" | "fit";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_get_table_run_api_v1_account_tables_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunRecord"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_export_run_bundle_api_v1_account_tables_runs__run_id__bundle_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_upload_table_api_v1_account_tables_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    client_request_id?: string;
+                    /** Format: uuid */
+                    conversation_id?: string;
+                    /** Format: binary */
+                    file: string;
+                    hdu_index?: number;
+                    name?: string;
+                    selected_columns?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_get_dataset_api_v1_account_tables__dataset_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_delete_dataset_api_v1_account_tables__dataset_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_explore_dataset_api_v1_account_tables__dataset_id__explore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableExploreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableExploreResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_export_explore_dataset_api_v1_account_tables__dataset_id__explore_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableExploreExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_export_dataset_api_v1_account_tables__dataset_id__export_get: {
+        parameters: {
+            query?: {
+                format?: string;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_preview_dataset_api_v1_account_tables__dataset_id__preview_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TablePreviewResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_retain_dataset_api_v1_account_tables__dataset_id__retain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TableRetainRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    account_send_to_plot_api_v1_account_tables__dataset_id__send_to_plot_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SendToPlotRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendToPlotResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18252,6 +21234,37 @@ export interface operations {
             };
         };
     };
+    catalog_index_api_v1_catalogs_index_get: {
+        parameters: {
+            query?: {
+                group_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogIndexResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     inspect_api_v1_catalogs_inspect_post: {
         parameters: {
             query?: {
@@ -19521,43 +22534,6 @@ export interface operations {
             };
         };
     };
-    run_catalog_statistics_api_v1_catalogs__catalog_id__statistics_post: {
-        parameters: {
-            query: {
-                version: number;
-            };
-            header?: never;
-            path: {
-                catalog_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CatalogPlotRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogPlotResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     chat_api_v1_chat_post: {
         parameters: {
             query?: never;
@@ -20277,7 +23253,11 @@ export interface operations {
     };
     bundle_api_v1_conversations__conversation_id__bundle_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number | null;
+                before_ordinal?: number | null;
+                around_turn_id?: string | null;
+            };
             header?: never;
             path: {
                 conversation_id: string;
@@ -25304,7 +28284,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MemoryCreateRequest"];
+                "application/json": components["schemas"]["ManualMemoryCreateRequest"];
             };
         };
         responses: {
@@ -25542,6 +28522,82 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MemorySummaryOverview"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_memory_api_v1_memories__memory_id__delete: {
+        parameters: {
+            query?: {
+                expected_revision?: number | null;
+            };
+            header?: never;
+            path: {
+                memory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {
@@ -29693,7 +32749,9 @@ export interface operations {
     };
     list_projects_api_v1_projects_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_archived?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -29843,7 +32901,7 @@ export interface operations {
             };
         };
     };
-    default_project_api_v1_projects_default_get: {
+    list_archived_projects_api_v1_projects_archived_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -29858,81 +32916,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Project"] | null;
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    ensure_default_project_api_v1_projects_default_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Project"];
+                    "application/json": components["schemas"]["Project"][];
                 };
             };
             /** @description Not Found */
@@ -30381,6 +33365,86 @@ export interface operations {
             };
         };
     };
+    archive_project_api_v1_projects__project_id__archive_project_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Revision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     compare_api_v1_projects__project_id__comparisons_post: {
         parameters: {
             query?: never;
@@ -30617,7 +33681,7 @@ export interface operations {
             };
         };
     };
-    describe_api_v1_projects__project_id__compute_tasks_describe_post: {
+    compare_tasks_api_v1_projects__project_id__compute_tasks_compare_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -30628,7 +33692,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ComputeDescribe"];
+                "application/json": components["schemas"]["ComputeCompareRequest"];
             };
         };
         responses: {
@@ -30638,83 +33702,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ComputeProposal"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    template_api_v1_projects__project_id__compute_tasks_templates_binary_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SimulationParameters"];
+                    "application/json": components["schemas"]["ComputeCompareResponse"];
                 };
             };
             /** @description Not Found */
@@ -30868,87 +33856,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    edit_api_v1_projects__project_id__compute_tasks__task_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                task_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ComputeEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ComputeTask"];
-                };
             };
             /** @description Not Found */
             404: {
@@ -31474,7 +34381,7 @@ export interface operations {
             };
         };
     };
-    snapshots_api_v1_projects__project_id__compute_tasks__task_id__snapshots_get: {
+    save_task_to_project_api_v1_projects__project_id__compute_tasks__task_id__save_to_project_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -31484,15 +34391,19 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputeSaveToProjectRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/csv": string;
+                    "application/json": components["schemas"]["ComputeTask"];
                 };
             };
             /** @description Not Found */
@@ -31551,12 +34462,13 @@ export interface operations {
             };
         };
     };
-    conversation_results_api_v1_projects__project_id__conversation_results_get: {
+    snapshots_api_v1_projects__project_id__compute_tasks__task_id__snapshots_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 project_id: string;
+                task_id: string;
             };
             cookie?: never;
         };
@@ -31568,7 +34480,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectChatResults"][];
+                    "text/csv": string;
                 };
             };
             /** @description Not Found */
@@ -31730,6 +34642,163 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    move_preview_api_v1_projects__project_id__conversations__conversation_id__move_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovePreviewResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_preview_api_v1_projects__project_id__delete_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDeletePreview"];
+                };
             };
             /** @description Not Found */
             404: {
@@ -32122,209 +35191,6 @@ export interface operations {
             };
         };
     };
-    reindex_api_v1_projects__project_id__documents__document_id__reindex_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                document_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DocumentAction"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"];
-                };
-            };
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"];
-                };
-            };
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"] | components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"] | components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"] | components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"] | components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    upload_version_api_v1_projects__project_id__documents__document_id__versions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                document_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": {
-                    /** Format: binary */
-                    file: string;
-                    /** @description JSON DocumentUpload：expected_revision、client_request_id、metadata、allow_duplicate、restore_version_id */
-                    options: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"];
-                };
-            };
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"];
-                };
-            };
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"] | components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"] | components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"] | components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DocumentResult"] | components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     content_api_v1_projects__project_id__documents__document_id__versions__version_id__content_get: {
         parameters: {
             query?: never;
@@ -32401,169 +35267,88 @@ export interface operations {
             };
         };
     };
-    extraction_text_api_v1_projects__project_id__documents__document_id__versions__version_id__text_get: {
+    list_experiments_api_v1_projects__project_id__experiments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectExperimentsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    export_manifest_api_v1_projects__project_id__export_manifest_get: {
         parameters: {
             query?: {
-                source_position?: number;
+                format_version?: number;
+                knowledge_mode?: string;
             };
-            header?: never;
-            path: {
-                project_id: string;
-                document_id: string;
-                version_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TextPreview"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    answer_api_v1_projects__project_id__knowledge_answers_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KnowledgeQuery"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnowledgeResult"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    references_api_v1_projects__project_id__knowledge_evidence_get: {
-        parameters: {
-            query?: never;
             header?: never;
             path: {
                 project_id: string;
@@ -32578,84 +35363,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvidenceRecord"][];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    evidence_api_v1_projects__project_id__knowledge_evidence__evidence_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                evidence_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EvidenceView"];
+                    "application/json": components["schemas"]["ProjectExportManifest"];
                 };
             };
             /** @description Not Found */
@@ -32791,516 +35499,6 @@ export interface operations {
             };
         };
     };
-    search_api_v1_projects__project_id__knowledge_search_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KnowledgeQuery"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KnowledgeResult"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    list_links_api_v1_projects__project_id__links_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string | null;
-                target_type?: ("conversation_turn" | "snapshot" | "workflow_run") | null;
-                target_id?: string | null;
-                evidence_id?: string | null;
-            };
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LinkPage"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    create_api_v1_projects__project_id__links_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LinkCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LinkCreated"];
-                };
-            };
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LinkCreated"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    detail_api_v1_projects__project_id__links__link_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LinkDetail"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    remove_api_v1_projects__project_id__links__link_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LinkDelete"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    update_api_v1_projects__project_id__links__link_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                link_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LinkPatch"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LinkDetail"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    overview_api_v1_projects__project_id__overview_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectOverview"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     page_api_v1_projects__project_id__plotting_get: {
         parameters: {
             query?: never;
@@ -33368,7 +35566,7 @@ export interface operations {
             };
         };
     };
-    data_file_api_v1_projects__project_id__plotting_datasets__dataset_id__data_csv_get: {
+    retain_plot_dataset_api_v1_projects__project_id__plotting_datasets__dataset_id__retain_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -33378,145 +35576,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    preview_api_v1_projects__project_id__plotting_datasets__dataset_id__preview_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlotDataPreview"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    snapshot_api_v1_projects__project_id__plotting_datasets__dataset_id__snapshot_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                dataset_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
+        requestBody?: {
             content: {
-                "application/json": components["schemas"]["SnapshotDatasetRequest"];
+                "application/json": components["schemas"]["PlotRetainRequest"] | null;
             };
         };
         responses: {
@@ -33734,78 +35796,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlotOperation"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    plan_api_v1_projects__project_id__plotting_plans__plan_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                plan_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PlotPlanRequest"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -34148,10 +36138,11 @@ export interface operations {
             };
         };
     };
-    history_api_v1_projects__project_id__rag_answers_get: {
+    list_reruns_api_v1_projects__project_id__reruns_get: {
         parameters: {
             query?: {
-                after?: string | null;
+                limit?: number | null;
+                offset?: number;
             };
             header?: never;
             path: {
@@ -34167,7 +36158,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RagPage"];
+                    "application/json": components["schemas"]["Rerun"][];
                 };
             };
             /** @description Not Found */
@@ -34197,553 +36188,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    generate_api_v1_projects__project_id__rag_answers_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GenerateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RagAnswerView"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    detail_api_v1_projects__project_id__rag_answers__answer_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                answer_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RagAnswerView"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    delete_api_v1_projects__project_id__rag_answers__answer_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                answer_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Confirm"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    build_api_v1_projects__project_id__rag_indexes_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["IndexRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IndexStatus"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    delete_index_api_v1_projects__project_id__rag_indexes__index_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                index_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Confirm"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    preview_api_v1_projects__project_id__rag_previews_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RagQuery"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Preview"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    discard_api_v1_projects__project_id__rag_previews__preview_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                preview_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    status_api_v1_projects__project_id__rag_status_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RagStatus"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
+            /** @description Unsupported Media Type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -34850,7 +36296,10 @@ export interface operations {
     };
     list_snapshots_api_v1_projects__project_id__snapshots_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number | null;
+                offset?: number;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -35412,7 +36861,7 @@ export interface operations {
             };
         };
     };
-    list_project_tables_api_v1_projects__project_id__tables_get: {
+    summary_view_api_v1_projects__project_id__summary_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -35429,7 +36878,177 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["ProjectSummary"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_project_tables_api_v1_projects__project_id__tables_get: {
+        parameters: {
+            query?: {
+                conversation_id?: string | null;
+                saved_only?: boolean;
+                limit?: number | null;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["ProjectTablesPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    backfill_conversation_tables_api_v1_projects__project_id__tables_backfill_conversation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TableBackfillRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableBackfillResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -35861,6 +37480,92 @@ export interface operations {
             };
         };
     };
+    get_table_run_api_v1_projects__project_id__tables_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunRecord"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     export_run_bundle_api_v1_projects__project_id__tables_runs__run_id__bundle_get: {
         parameters: {
             query?: never;
@@ -35959,6 +37664,7 @@ export interface operations {
         requestBody: {
             content: {
                 "multipart/form-data": {
+                    client_request_id?: string;
                     /** Format: uuid */
                     conversation_id?: string;
                     /** Format: binary */
@@ -36571,6 +38277,96 @@ export interface operations {
             };
         };
     };
+    retain_dataset_api_v1_projects__project_id__tables__dataset_id__retain_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TableRetainRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisDataset"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     send_to_plot_api_v1_projects__project_id__tables__dataset_id__send_to_plot_post: {
         parameters: {
             query?: never;
@@ -36661,74 +38457,7 @@ export interface operations {
             };
         };
     };
-    list_runs_api_v1_projects__project_id__workflows_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowSummary"][];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    create_api_v1_projects__project_id__workflows_post: {
+    unarchive_project_api_v1_projects__project_id__unarchive_project_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -36739,217 +38468,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkflowCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowDetail"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    detail_api_v1_projects__project_id__workflows__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowDetail"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    delete_api_v1_projects__project_id__workflows__run_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkflowDelete"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    execute_api_v1_projects__project_id__workflows__run_id__execute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkflowExecute"];
+                "application/json": components["schemas"]["Revision"];
             };
         };
         responses: {
@@ -36959,16 +38478,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkflowExecution"];
-                };
-            };
-            /** @description Accepted */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowExecution"];
+                    "application/json": components["schemas"]["Project"];
                 };
             };
             /** @description Not Found */
@@ -36991,6 +38501,15 @@ export interface operations {
             };
             /** @description Request Entity Too Large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -37100,39 +38619,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AstronomyTransportUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SetupStatus"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    initialize_api_v1_setup_initialize_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Confirm"];
             };
         };
         responses: {
@@ -37625,71 +39111,6 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    catalog_api_v1_workflow_templates_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowTemplate"][];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
                 headers: {
                     [name: string]: unknown;
                 };

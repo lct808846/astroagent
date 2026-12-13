@@ -154,47 +154,48 @@
     animation: sf-emerge 500ms var(--sf-ease-emerge) 115ms backwards;
   }
 
+  :root:not([data-motion='reduced']) .project-view .overview-mast {
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 75ms backwards;
+  }
+  :root:not([data-motion='reduced']) .project-view :is(.overview-column > section, .project-sections) {
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) var(--project-delay, 135ms) backwards;
+  }
+  .project-view .overview-resources { --project-delay: 185ms; }
+  .project-view .overview-baseline-card { --project-delay: 230ms; }
+  .project-view .overview-outputs { --project-delay: 265ms; }
+
   :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .sidebar-projects {
     animation: sf-emerge 520ms var(--sf-ease-emerge) 175ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row {
-    animation: sf-emerge 480ms var(--sf-ease-emerge) 395ms backwards;
-  }
-  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(1) { animation-delay: 195ms; }
-  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(2) { animation-delay: 235ms; }
-  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(3) { animation-delay: 275ms; }
-  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(4) { animation-delay: 315ms; }
-  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(5) { animation-delay: 355ms; }
-  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(6) { animation-delay: 385ms; }
-
-  /* Welcome composition: capability pills -> title -> subtitle -> launch cards -> catalog strip */
-  :root:not([data-motion='reduced']) .workbench .welcome-copy .ui-pill-list {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 150ms backwards;
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .sidebar-recent-heading {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 215ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .workbench .welcome-copy h2 {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 225ms backwards;
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) :is(.conversation-row, .sidebar-recent-empty) {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 435ms backwards;
   }
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) :is(.conversation-row:first-child, .sidebar-recent-empty) { animation-delay: 255ms; }
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(2) { animation-delay: 285ms; }
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(3) { animation-delay: 315ms; }
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(4) { animation-delay: 345ms; }
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(5) { animation-delay: 375ms; }
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) .conversation-row:nth-child(6) { animation-delay: 405ms; }
 
-  :root:not([data-motion='reduced']) .workbench .welcome-copy p {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 300ms backwards;
+  /* New conversation: heading, composer (340ms), then quick actions. */
+  :root:not([data-motion='reduced']) .workbench .is-starting :is(
+    .starter-heading > h2, .starter-heading > p, .task-grid > button, .more-toggle
+  ) {
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 160ms backwards;
   }
-
-  :root:not([data-motion='reduced']) .workbench .welcome-launch-grid > .welcome-launch-card {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 590ms backwards;
-  }
-  :root:not([data-motion='reduced']) .workbench .welcome-launch-grid > .welcome-launch-card:nth-child(1) { animation-delay: 355ms; }
-  :root:not([data-motion='reduced']) .workbench .welcome-launch-grid > .welcome-launch-card:nth-child(2) { animation-delay: 425ms; }
-  :root:not([data-motion='reduced']) .workbench .welcome-launch-grid > .welcome-launch-card:nth-child(3) { animation-delay: 495ms; }
-  :root:not([data-motion='reduced']) .workbench .welcome-launch-grid > .welcome-launch-card:nth-child(4) { animation-delay: 565ms; }
-
-  :root:not([data-motion='reduced']) .workbench .welcome-catalog-strip {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 600ms backwards;
-  }
-  :root:not([data-motion='reduced']) .workbench .welcome-catalog-strip.is-paper-strip {
-    animation-delay: 675ms;
-  }
+  :root:not([data-motion='reduced']) .workbench .is-starting .starter-heading > p { animation-delay: 245ms; }
+  :root:not([data-motion='reduced']) .workbench .is-starting .task-grid > button:nth-child(1) { animation-delay: 410ms; }
+  :root:not([data-motion='reduced']) .workbench .is-starting .task-grid > button:nth-child(2) { animation-delay: 455ms; }
+  :root:not([data-motion='reduced']) .workbench .is-starting .task-grid > button:nth-child(3) { animation-delay: 500ms; }
+  :root:not([data-motion='reduced']) .workbench .is-starting .task-grid > button:nth-child(4) { animation-delay: 545ms; }
+  :root:not([data-motion='reduced']) .workbench .is-starting .task-grid > button:nth-child(5) { animation-delay: 590ms; }
+  :root:not([data-motion='reduced']) .workbench .is-starting .task-grid > button:nth-child(6) { animation-delay: 635ms; }
+  :root:not([data-motion='reduced']) .workbench .is-starting button.more-toggle { animation-delay: 700ms; }
 
   /* Conversation turns cascade cleanly without delaying appended turns */
   :root:not([data-motion='reduced']) .workbench .chat-scroll > .turn {
@@ -500,29 +501,16 @@
   :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(7) { animation-delay: 425ms; }
 
   /* Literature empty onboarding hero */
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-welcome-pills {
+  :root:not([data-motion='reduced']) .literature-workspace .lit-welcome > :is(svg, h2, form, a),
+  :root:not([data-motion='reduced']) .literature-workspace .library-actions > button {
     animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 150ms backwards;
   }
-
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-welcome-copy h2 {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 225ms backwards;
-  }
-
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-welcome-copy p {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 300ms backwards;
-  }
-
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-guide-grid > .lit-guide-card {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 575ms backwards;
-  }
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-guide-grid > .lit-guide-card:nth-child(1) { animation-delay: 350ms; }
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-guide-grid > .lit-guide-card:nth-child(2) { animation-delay: 420ms; }
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-guide-grid > .lit-guide-card:nth-child(3) { animation-delay: 490ms; }
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-guide-grid > .lit-guide-card:nth-child(4) { animation-delay: 560ms; }
-
-  :root:not([data-motion='reduced']) .lit-detail-pane .lit-welcome-cta-wrap {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 590ms backwards;
-  }
+  :root:not([data-motion='reduced']) .literature-workspace .lit-welcome > h2 { animation-delay: 220ms; }
+  :root:not([data-motion='reduced']) .literature-workspace .lit-welcome > form { animation-delay: 290ms; }
+  :root:not([data-motion='reduced']) .literature-workspace .library-actions > button:nth-child(1) { animation-delay: 360ms; }
+  :root:not([data-motion='reduced']) .literature-workspace .library-actions > button:nth-child(2) { animation-delay: 420ms; }
+  :root:not([data-motion='reduced']) .literature-workspace .library-actions > button:nth-child(3) { animation-delay: 480ms; }
+  :root:not([data-motion='reduced']) .literature-workspace .lit-welcome > a { animation-delay: 540ms; }
 
   :root:not([data-motion='reduced']) .lit-detail-pane .lit-detail-state {
     animation: sf-emerge 540ms var(--sf-ease-emerge) 170ms backwards;
@@ -640,10 +628,18 @@
   :root:not([data-motion='reduced']) .settings-detail-reading .account-preferences-group:only-of-type > .settings-row:nth-of-type(4) { animation-delay: 380ms; }
 
   /* Model Providers (ModelProvidersSettings.vue) */
-  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .model-providers-settings > .settings-footnote:first-of-type {
+  @keyframes provider-scope-appear {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  :root:not([data-motion='reduced']) .model-providers-settings .provider-scope-content.is-scope-switch {
+    animation: provider-scope-appear 240ms var(--ease-out) backwards;
+  }
+
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .model-providers-settings .provider-scope-bar {
     animation: sf-emerge 500ms var(--sf-ease-emerge) 105ms backwards;
   }
-  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .model-providers-settings > .settings-footnote:first-of-type {
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .model-providers-settings .provider-scope-bar {
     animation: sf-emerge-b 500ms var(--sf-ease-emerge) 105ms backwards;
   }
 
@@ -654,30 +650,30 @@
     animation: sf-emerge-b 520ms var(--sf-ease-emerge) 160ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .model-providers-settings .provider-card {
-    animation: sf-emerge 560ms var(--sf-ease-emerge) 540ms backwards;
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-card {
+    animation: sf-emerge 560ms var(--sf-ease-emerge) 320ms backwards;
   }
-  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .model-providers-settings .provider-card {
-    animation: sf-emerge-b 560ms var(--sf-ease-emerge) 540ms backwards;
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-card {
+    animation: sf-emerge-b 560ms var(--sf-ease-emerge) 320ms backwards;
   }
-  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-card:nth-of-type(1) { animation-delay: 215ms; }
-  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-card:nth-of-type(2) { animation-delay: 295ms; }
-  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-card:nth-of-type(3) { animation-delay: 375ms; }
-  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-card:nth-of-type(4) { animation-delay: 455ms; }
-  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-card:nth-of-type(5) { animation-delay: 525ms; }
+  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-card:nth-of-type(1) { animation-delay: 125ms; }
+  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-card:nth-of-type(2) { animation-delay: 170ms; }
+  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-card:nth-of-type(3) { animation-delay: 215ms; }
+  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-card:nth-of-type(4) { animation-delay: 260ms; }
+  :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-card:nth-of-type(5) { animation-delay: 305ms; }
 
-  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .model-providers-settings .provider-add-button {
-    animation: sf-emerge 540ms var(--sf-ease-emerge) 355ms backwards;
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-add-button {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 260ms backwards;
   }
-  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .model-providers-settings .provider-add-button {
-    animation: sf-emerge-b 540ms var(--sf-ease-emerge) 355ms backwards;
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .model-providers-settings .provider-scope-content:not(.is-scope-switch) > .provider-add-button {
+    animation: sf-emerge-b 540ms var(--sf-ease-emerge) 260ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .model-providers-settings > .settings-footnote:last-of-type {
-    animation: sf-emerge 520ms var(--sf-ease-emerge) 405ms backwards;
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .model-providers-settings :is(.provider-loading, .provider-scope-content:not(.is-scope-switch) > .provider-empty) {
+    animation: sf-emerge 520ms var(--sf-ease-emerge) 120ms backwards;
   }
-  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .model-providers-settings > .settings-footnote:last-of-type {
-    animation: sf-emerge-b 520ms var(--sf-ease-emerge) 405ms backwards;
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .model-providers-settings :is(.provider-loading, .provider-scope-content:not(.is-scope-switch) > .provider-empty) {
+    animation: sf-emerge-b 520ms var(--sf-ease-emerge) 120ms backwards;
   }
 
   :root:not([data-motion='reduced']) .settings-detail-reading .model-providers-settings + .settings-group {
@@ -901,28 +897,15 @@
     animation: sf-emerge var(--sf-dur-chrome) var(--sf-ease-emerge) 90ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-pills {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 130ms backwards;
+  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-copy > :is(h2, p),
+  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-grid > .ov-launch-card,
+  :root:not([data-motion='reduced']) .papers-workspace .ov-import-zip {
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 150ms backwards;
   }
-
-  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-copy h2 {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 195ms backwards;
-  }
-
-  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-copy p {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 260ms backwards;
-  }
-
-  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-grid > .ov-launch-card {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 470ms backwards;
-  }
-  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-grid > .ov-launch-card:nth-child(1) { animation-delay: 300ms; }
-  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-grid > .ov-launch-card:nth-child(2) { animation-delay: 370ms; }
-  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-grid > .ov-launch-card:nth-child(3) { animation-delay: 440ms; }
-
-  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-cta-wrap {
-    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 490ms backwards;
-  }
+  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-copy > p { animation-delay: 220ms; }
+  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-card:nth-child(1) { animation-delay: 300ms; }
+  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-card:nth-child(2) { animation-delay: 390ms; }
+  :root:not([data-motion='reduced']) .papers-workspace .ov-import-zip { animation-delay: 470ms; }
 
   :root:not([data-motion='reduced']) .papers-workspace .ov-invites-banner {
     animation: sf-emerge 520ms var(--sf-ease-emerge) 140ms backwards;
@@ -1032,7 +1015,7 @@
 /* The touch drawer is already revealed by its trigger; don't replay route entry. */
 @media (max-width: 980px) {
   :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']),
-  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) :is(.history-top, .sidebar-projects, .conversation-row) {
+  :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) :is(.history-top, .sidebar-projects, .sidebar-recent-heading, .sidebar-recent-empty, .conversation-row) {
     animation: none;
   }
 }

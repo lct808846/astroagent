@@ -1,14 +1,15 @@
-"""V2.2 长期记忆接口：记忆开关、合成摘要与添加记忆（不提供逐条原始记忆查询）。"""
+"""Memory preferences, summary, manual creation and forgetting."""
 
 from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from astroagent.api.conversations import get_service
 from astroagent.errors import ServiceError
 from astroagent.memory_schemas import (
+    ManualMemoryCreateRequest,
     MemoryCreateRequest,
     MemoryItem,
     MemoryPreferences,
@@ -53,5 +54,11 @@ def update_memory_preferences(body: MemoryPreferencesUpdate, memory: Memory):
 
 
 @router.post("", status_code=201, response_model=MemoryItem)
-def create_memory(body: MemoryCreateRequest, memory: Memory):
-    return memory.create_memory(body)
+def create_memory(body: ManualMemoryCreateRequest, memory: Memory):
+    return memory.create_memory(MemoryCreateRequest(summary=body.summary))
+
+
+@router.delete("/{memory_id}", status_code=204)
+def delete_memory(memory_id: str, memory: Memory, expected_revision: int | None = None):
+    memory.delete_memory(memory_id, expected_revision=expected_revision)
+    return Response(status_code=204)

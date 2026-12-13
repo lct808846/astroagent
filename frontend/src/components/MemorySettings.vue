@@ -3,44 +3,17 @@ import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from '../stores/locale'
 import { useMemory } from '../stores/memory'
-import { useProjects } from '../stores/projects'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
-import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 
 const memoryStore = useMemory()
-const projectsStore = useProjects()
 const { bi, intlLocale } = useI18n()
 
 const notice = ref('')
 const addDialog = ref<HTMLDialogElement | null>(null)
-const formScope = ref<'global' | 'project'>('global')
-const formProjectId = ref('')
 const formSummary = ref('')
 const formValidation = ref('')
-
-const hasProjects = computed(() => projectsStore.customProjects.length > 0)
-
-const scopeOptions = computed<UiSelectOption<string>[]>(() => [
-  { value: 'global', label: bi('全局个人（适用于所有会话）', 'Global Personal (All Conversations)') },
-  ...projectsStore.customProjects.map(p => ({
-    value: `project:${p.id}`,
-    label: bi(`项目 · ${p.name}`, `Project · ${p.name}`),
-  })),
-])
-
-const selectedScopeKey = computed({
-  get: () => (formScope.value === 'project' && formProjectId.value ? `project:${formProjectId.value}` : 'global'),
-  set: (value: string) => {
-    if (value.startsWith('project:')) {
-      formScope.value = 'project'
-      formProjectId.value = value.slice('project:'.length)
-    } else {
-      formScope.value = 'global'
-      formProjectId.value = ''
-    }
-  },
-})
+const forgettingId = ref('')
 
 const updatedLabel = computed(() => {
   const raw = memoryStore.overview?.updated_at
@@ -64,8 +37,6 @@ async function toggleMemory(event: Event) {
 }
 
 async function openAddDialog() {
-  formScope.value = 'global'
-  formProjectId.value = ''
   formSummary.value = ''
   formValidation.value = ''
   await nextTick()
@@ -79,21 +50,21 @@ async function submitAdd() {
     return
   }
   formValidation.value = ''
-  const created = await memoryStore.addMemory({
-    scope: formScope.value,
-    project_id: formScope.value === 'project' ? formProjectId.value : null,
-    summary: text,
-    verification_status: 'manual',
-    conflict_resolution: 'keep_both',
-  })
+  const created = await memoryStore.addMemory(text)
   if (created) {
     addDialog.value?.close()
     notice.value = bi('已添加记忆，记忆摘要已自动更新。', 'Memory added and summary updated.')
   }
 }
 
+async function forgetMemory(item: { id: string; revision: number }) {
+  if (await memoryStore.removeMemory(item.id, item.revision)) {
+    forgettingId.value = ''
+    notice.value = bi('已删除这条记忆。', 'Memory deleted.')
+  }
+}
+
 onMounted(() => {
-  void projectsStore.load().catch(() => undefined)
   void memoryStore.loadSummary()
 })
 </script>
@@ -119,7 +90,7 @@ onMounted(() => {
       <label class="settings-row settings-switch-row">
         <div>
           <h4>{{ bi('开启记忆', 'Enable Memory') }}</h4>
-          <p>{{ bi('在跨会话对话中自动延续你的研究背景、常用工具与偏好，并按需参考历史上下文', 'Carry your research background, preferred tools, and context across conversations.') }}</p>
+          <p>{{ bi('开启后，模型会把值得长期保留的偏好和研究习惯记下来，供以后对话参考。', 'When enabled, the model saves lasting preferences and research habits to use in future chats.') }}</p>
         </div>
         <input
           class="settings-switch"
@@ -139,14 +110,16 @@ onMounted(() => {
           <h3 id="memory-summary-title">{{ bi('记忆摘要', 'Memory Summary') }}</h3>
           <p v-if="updatedLabel" class="small muted">{{ updatedLabel }}</p>
         </div>
-        <button
-          type="button"
-          class="button-primary"
-          :disabled="memoryStore.saving"
-          @click="openAddDialog"
-        >
-          {{ bi('添加记忆', 'Add Memory') }}
-        </button>
+        <div class="memory-summary-actions">
+          <button
+            type="button"
+            class="button-primary"
+            :disabled="memoryStore.saving"
+            @click="openAddDialog"
+          >
+            {{ bi('添加记忆', 'Add Memory') }}
+          </button>
+        </div>
       </div>
 
       <p v-if="memoryStore.loading && !memoryStore.overview" class="settings-loading" role="status">
@@ -160,12 +133,23 @@ onMounted(() => {
           class="memory-summary-block"
         >
           <h4>{{ section.title }}</h4>
-          <p>{{ section.content }}</p>
+          <ul v-if="section.entries?.length" class="memory-summary-list">
+            <li v-for="entry in section.entries" :key="entry.id">
+              <span>{{ entry.text }}</span>
+              <span v-if="forgettingId === entry.id" class="memory-forget-actions">
+                <button type="button" :disabled="memoryStore.saving" @click="forgettingId = ''">{{ bi('取消', 'Cancel') }}</button>
+                <button type="button" class="button-danger" :disabled="memoryStore.saving" @click="forgetMemory(entry)">{{ bi('删除', 'Delete') }}</button>
+              </span>
+              <button v-else type="button" class="memory-forget" :disabled="memoryStore.saving"
+                :aria-label="bi('删除这条记忆', 'Delete this memory')" @click="forgettingId = entry.id">×</button>
+            </li>
+          </ul>
+          <p v-else>{{ section.content }}</p>
         </div>
       </div>
 
-      <p v-else class="memory-summary-empty">
-        {{ bi('暂无记忆摘要。开启记忆功能后，苍穹系统 会在对话中自动整理你的研究方向与常用工具，你也可以点击右上角「添加记忆」直接补充。', 'No memory summary yet. Once enabled, Firmament synthesizes your research interests automatically, or you can add a note manually.') }}
+      <p v-else class="ui-empty-inline">
+        {{ bi('还没有保存的记忆。你可以手动添加，也可以等模型在聊天中记下有用的信息。', 'No saved memories yet. Add one yourself or let the model remember useful details from chats.') }}
       </p>
     </section>
 
@@ -173,7 +157,6 @@ onMounted(() => {
       <div class="dialog-header">
         <div class="dialog-header-copy">
           <h2 id="memory-add-title">{{ bi('添加记忆', 'Add Memory') }}</h2>
-          <p class="dialog-subtitle">{{ bi('补充希望 苍穹系统 在后续对话中记住的研究背景、工具习惯或偏好。', 'Add research context, tool habits, or preferences for future conversations.') }}</p>
         </div>
         <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" @click="closeDialogWithMotion(addDialog)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
@@ -181,23 +164,13 @@ onMounted(() => {
       </div>
 
       <form class="project-form" @submit.prevent="submitAdd">
-        <template v-if="hasProjects">
-          <label for="memory-add-scope">{{ bi('适用范围', 'Scope') }}</label>
-          <UiSelect
-            id="memory-add-scope"
-            v-model="selectedScopeKey"
-            :aria-label="bi('适用范围', 'Scope')"
-            :options="scopeOptions"
-          />
-        </template>
-
         <label for="memory-add-content">{{ bi('记忆内容', 'Memory Content') }}</label>
         <textarea
           id="memory-add-content"
           v-model="formSummary"
           rows="4"
           maxlength="600"
-          :placeholder="bi('例如：我主要研究不同外部环境下的双星团动力学演化，常用 Python、Matplotlib 与 PeTar。', 'e.g., I study binary star cluster dynamics using Python, Matplotlib, and PeTar.')"
+          :placeholder="bi('例如：解释计算步骤时，先给直观例子，再给公式。', 'For example: Explain calculations with an example before showing the formula.')"
           required
         />
 
@@ -220,6 +193,36 @@ onMounted(() => {
 .memory-settings {
   display: grid;
   gap: 16px;
+}
+
+.memory-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.memory-summary-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.memory-summary-list li, .memory-forget-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.memory-summary-list li > span:first-child {
+  overflow-wrap: anywhere;
+}
+.memory-forget {
+  flex: none;
+  border: 0;
+  padding: 2px 6px;
+  color: var(--muted);
+  background: none;
+  box-shadow: none;
 }
 
 .memory-summary-body {
@@ -246,12 +249,5 @@ onMounted(() => {
   line-height: 1.75;
   color: var(--muted);
   word-break: break-word;
-}
-
-.memory-summary-empty {
-  margin: 12px 0 4px;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--muted);
 }
 </style>

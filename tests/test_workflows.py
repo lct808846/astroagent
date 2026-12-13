@@ -74,7 +74,9 @@ def test_schema2_migration_backup_and_failure_rollback(tmp_path, monkeypatch):
     ],
 )
 def test_flow_archive_and_idempotency(client, monkeypatch, template, parameters, family):
-    from astroagent.api import projects, workflows
+    import legacy_workflows_http as workflows
+
+    from astroagent.api import projects
 
     monkeypatch.setattr(workflows, "get_executor", projects.get_executor)
     p = project(client)
@@ -232,7 +234,8 @@ def test_attempt_and_operation_limits_preserve_failed_history(client, monkeypatc
 
 
 def test_failed_name_resolution_never_queries_gaia(client, monkeypatch):
-    from astroagent.api import workflows
+    import legacy_workflows_http as workflows
+
     from astroagent.schemas import ErrorInfo
     from scripts.synthetic_services import SyntheticSimbad
 
@@ -282,7 +285,9 @@ def test_failed_name_resolution_never_queries_gaia(client, monkeypatch):
 
 
 def test_resume_reuses_successful_query_after_export_failure(client, monkeypatch):
-    from astroagent.api import projects, workflows
+    import legacy_workflows_http as workflows
+
+    from astroagent.api import projects
     from astroagent.schemas import ErrorInfo
     from astroagent.workflow_service import StepProduct, WorkflowService
 
@@ -337,7 +342,9 @@ def test_resume_reuses_successful_query_after_export_failure(client, monkeypatch
 
 
 def test_corrupt_checkpoint_blocks_resume(client, monkeypatch):
-    from astroagent.api import projects, workflows
+    import legacy_workflows_http as workflows
+
+    from astroagent.api import projects
     from astroagent.schemas import ErrorInfo
     from astroagent.workflow_service import StepProduct, WorkflowService
 
@@ -389,7 +396,9 @@ def test_corrupt_checkpoint_blocks_resume(client, monkeypatch):
 
 
 def test_running_request_replay_and_conflict_do_not_repeat_query(client, monkeypatch):
-    from astroagent.api import projects, workflows
+    import legacy_workflows_http as workflows
+
+    from astroagent.api import projects
 
     ready, release = threading.Event(), threading.Event()
     synthetic = projects.get_executor
@@ -455,7 +464,9 @@ def test_running_request_replay_and_conflict_do_not_repeat_query(client, monkeyp
 def test_each_failed_step_can_resume_and_archive(
     client, monkeypatch, template, parameters, failed_step
 ):
-    from astroagent.api import projects, workflows
+    import legacy_workflows_http as workflows
+
+    from astroagent.api import projects
     from astroagent.schemas import ErrorInfo
     from astroagent.workflow_service import StepProduct, WorkflowService
 
@@ -539,7 +550,9 @@ def test_each_failed_step_can_resume_and_archive(
 def test_failure_between_step_execution_and_commit(
     client, monkeypatch, template, parameters, interrupted_step
 ):
-    from astroagent.api import projects, workflows
+    import legacy_workflows_http as workflows
+
+    from astroagent.api import projects
     from astroagent.workflows import WorkflowRepository
 
     monkeypatch.setattr(workflows, "get_executor", projects.get_executor)

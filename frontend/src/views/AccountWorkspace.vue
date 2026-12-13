@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../identity.css'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { clearPrivateBrowserData, identityRequest, identityUser, logout, refreshIdentity } from '../identity-state'

@@ -5,11 +5,9 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from langchain_core.messages import AIMessage
 from test_identity_postgres import account, post
 from test_identity_postgres import identity_client as identity_client
 
-from astroagent.api import compute
 from astroagent.compute_io import write
 from astroagent.compute_schemas import binary_template
 from astroagent.compute_tasks import Dispatcher
@@ -122,30 +120,16 @@ def test_worker_lease_expiration_fences_late_attempt(laboratory):
     assert detail(client, base, entry)["state"] == "interrupted"
 
 
-def test_compute_proposal_is_a_preview_and_project_delete_removes_records(laboratory, monkeypatch):
+def test_retired_compute_editor_is_not_registered(laboratory):
+    client, _, _ = laboratory
+    base, _ = project(client)
+    assert post(client, base + "/describe", {"description": "synthetic"}).status_code == 405
+    assert client.get(f"/api/v1/{base}").json()["tasks"] == []
+
+
+def test_project_delete_removes_compute_records(laboratory):
     client, _, _ = laboratory
     base, owner_project = project(client)
-    body = {"description": "仅包含本次提交的合成描述"}
-    outputs = iter(
-        (
-            AIMessage(content='{"clarification":"请补充三维速度。"}'),
-            AIMessage(content='{"parameters":' + binary_template().model_dump_json() + "}"),
-            AIMessage(content='{"parameters":{"samples":1}}'),
-        )
-    )
-
-    class Model:
-        def invoke(self, messages):
-            assert len(messages) == 2 and messages[-1].content == body["description"]
-            return next(outputs)
-
-    monkeypatch.setattr(compute, "chat_model", lambda *args, **kwargs: Model())
-    for expected in ("clarification", "parameters"):
-        response = post(client, base + "/describe", body)
-        assert response.status_code == 200
-        assert response.json()[expected]
-    assert post(client, base + "/describe", body).status_code == 502
-    assert client.get(f"/api/v1/{base}").json()["tasks"] == []
     entry = draft(client, base)
     response = post(
         client,

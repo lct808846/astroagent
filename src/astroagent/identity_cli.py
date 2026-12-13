@@ -13,6 +13,12 @@ from astroagent.auth_security import email_address
 from astroagent.auth_store import AUTH_LOCK, AuthStore
 from astroagent.catalog_store import CatalogStore, install_catalog_schema
 from astroagent.config import LocalSettings
+from astroagent.default_project_migration import (
+    inventory_default_projects,
+    migrate_resource_scope_ddl,
+    migrate_tenant_default_project,
+    rollback_tenant_default_project,
+)
 from astroagent.digest_schedule_store import install_digest_schedule_schema
 from astroagent.errors import ServiceError
 from astroagent.feedback import install_feedback_schema
@@ -79,8 +85,25 @@ def main():
     sub.add_parser("generate-key")
     sub.add_parser("initialize")
     sub.add_parser("install-feedback")
-    for operation in ("install-catalogs", "catalog-manifest", "install-papers", "install-v26"):
+    for operation in (
+        "install-catalogs",
+        "catalog-manifest",
+        "install-papers",
+        "install-v26",
+        "migrate-resource-scope",
+        "inventory-default-projects",
+    ):
         sub.add_parser(operation).add_argument("--expect-database", required=True)
+    mig_default = sub.add_parser("migrate-default-projects")
+    mig_default.add_argument("--expect-database", required=True)
+    mig_default.add_argument("--namespace", required=True)
+    mig_default.add_argument("--target-project-id", default=None)
+    mig_default.add_argument("--manifest-file", type=Path, default=None)
+    mig_default.add_argument("--apply", action="store_true")
+    rb_default = sub.add_parser("rollback-default-projects")
+    rb_default.add_argument("--expect-database", required=True)
+    rb_default.add_argument("--manifest-file", type=Path, required=True)
+    rb_default.add_argument("--apply", action="store_true")
     for name in ("bootstrap-admin", "recover-admin-totp", "claim-legacy"):
         entry = sub.add_parser(name)
         entry.add_argument("--email", required=True)
@@ -100,7 +123,16 @@ def main():
         return
     local = LocalSettings()
     store = AuthStore(local, AuthSettings())
-    if args.action in {"install-catalogs", "catalog-manifest", "install-papers", "install-v26"}:
+    if args.action in {
+        "install-catalogs",
+        "catalog-manifest",
+        "install-papers",
+        "install-v26",
+        "migrate-resource-scope",
+        "inventory-default-projects",
+        "migrate-default-projects",
+        "rollback-default-projects",
+    }:
         store.check()
         with store.connect() as db:
             if (
@@ -108,6 +140,46 @@ def main():
                 != args.expect_database
             ):
                 raise ValueError("Connected database does not match --expect-database")
+            if args.action == "migrate-resource-scope":
+                db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+                result = migrate_resource_scope_ddl(db)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return
+            if args.action == "inventory-default-projects":
+                report = [item.as_dict() for item in inventory_default_projects(db)]
+                print(json.dumps(report, ensure_ascii=False, indent=2))
+                return
+            if args.action == "migrate-default-projects":
+                db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+                result = migrate_tenant_default_project(
+                    db,
+                    args.namespace,
+                    dry_run=not args.apply,
+                    target_project_id=args.target_project_id,
+                    manifest_path=args.manifest_file,
+                )
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return
+            if args.action == "rollback-default-projects":
+                manifest = json.loads(args.manifest_file.read_text(encoding="utf-8"))
+                if not args.apply:
+                    print(
+                        json.dumps(
+                            {
+                                "action": "rollback-default-projects",
+                                "dry_run": True,
+                                "namespace": manifest.get("namespace"),
+                                "default_project_id": manifest.get("default_project_id"),
+                            },
+                            ensure_ascii=False,
+                            indent=2,
+                        )
+                    )
+                    return
+                db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+                result = rollback_tenant_default_project(db, manifest)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return
             if args.action == "install-catalogs":
                 db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
                 install_catalog_schema(db)

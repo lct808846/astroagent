@@ -14,7 +14,6 @@ const SPOTLIGHT_SELECTOR = [
   '.catalog-project-card',
   '.image-card',
   '.ov-launch-card',
-  '.lit-guide-card',
   '.profile-stat-cell',
   '.admin-kpi-card',
 ].join(', ')
@@ -154,16 +153,11 @@ function measureActivePillRect(
   }
 }
 
-function syncTrack(track: HTMLElement) {
-  if (!track.isConnected) return
-  if (isMotionReduced()) {
-    delete track.dataset.pillReady
-    delete track.dataset.pillAnimated
-    return
-  }
+function setPillValue(track: HTMLElement, name: string, value: string) {
+  if (track.style.getPropertyValue(name) !== value) track.style.setProperty(name, value)
+}
 
-  const active = track.querySelector<HTMLElement>(ACTIVE_ITEM_SELECTOR)
-  const measured = active ? measureActivePillRect(track, active) : null
+function syncTrack(track: HTMLElement, measured: ReturnType<typeof measureActivePillRect>) {
   if (!measured) {
     delete track.dataset.pillReady
     delete track.dataset.pillAnimated
@@ -183,10 +177,10 @@ function syncTrack(track: HTMLElement) {
     && (Math.abs(lastGlobalNavPill.x - x) > 2 || Math.abs(lastGlobalNavPill.w - w) > 2)
   ) {
     // Carry the active capsule from the previous route's topbar position so the pill glides across route swaps.
-    track.style.setProperty('--sf-pill-x', `${lastGlobalNavPill.x}px`)
-    track.style.setProperty('--sf-pill-y', `${lastGlobalNavPill.y}px`)
-    track.style.setProperty('--sf-pill-w', `${lastGlobalNavPill.w}px`)
-    track.style.setProperty('--sf-pill-h', `${lastGlobalNavPill.h}px`)
+    setPillValue(track, '--sf-pill-x', `${lastGlobalNavPill.x}px`)
+    setPillValue(track, '--sf-pill-y', `${lastGlobalNavPill.y}px`)
+    setPillValue(track, '--sf-pill-w', `${lastGlobalNavPill.w}px`)
+    setPillValue(track, '--sf-pill-h', `${lastGlobalNavPill.h}px`)
     track.dataset.pillReady = 'true'
     lastGlobalNavPill = { x, y, w, h, ts: Date.now() }
     requestAnimationFrame(() => {
@@ -194,19 +188,19 @@ function syncTrack(track: HTMLElement) {
       track.dataset.pillAnimated = 'true'
       requestAnimationFrame(() => {
         if (!track.isConnected) return
-        track.style.setProperty('--sf-pill-x', `${x}px`)
-        track.style.setProperty('--sf-pill-y', `${y}px`)
-        track.style.setProperty('--sf-pill-w', `${w}px`)
-        track.style.setProperty('--sf-pill-h', `${h}px`)
+        setPillValue(track, '--sf-pill-x', `${x}px`)
+        setPillValue(track, '--sf-pill-y', `${y}px`)
+        setPillValue(track, '--sf-pill-w', `${w}px`)
+        setPillValue(track, '--sf-pill-h', `${h}px`)
       })
     })
     return
   }
 
-  track.style.setProperty('--sf-pill-x', `${x}px`)
-  track.style.setProperty('--sf-pill-y', `${y}px`)
-  track.style.setProperty('--sf-pill-w', `${w}px`)
-  track.style.setProperty('--sf-pill-h', `${h}px`)
+  setPillValue(track, '--sf-pill-x', `${x}px`)
+  setPillValue(track, '--sf-pill-y', `${y}px`)
+  setPillValue(track, '--sf-pill-w', `${w}px`)
+  setPillValue(track, '--sf-pill-h', `${h}px`)
 
   if (isGlobalNav) {
     lastGlobalNavPill = { x, y, w, h, ts: Date.now() }
@@ -224,58 +218,115 @@ function syncTrack(track: HTMLElement) {
   }
 }
 
-export function syncSlidingIndicators() {
-  if (typeof document === 'undefined') return
-  const tracks = document.querySelectorAll<HTMLElement>(SLIDING_TRACK_SELECTOR)
-  for (const track of tracks) {
-    syncTrack(track)
+const dirtyTracks = new Set<HTMLElement>()
+let syncAll = false
+const followUpDirtyTracks = new Set<HTMLElement>()
+let followUpSyncAll = false
+const observedTracks = new WeakSet<HTMLElement>()
+let trackResizeObserver: ResizeObserver | null = null
+
+function observeTrack(track: HTMLElement) {
+  if (!trackResizeObserver || observedTracks.has(track)) return
+  observedTracks.add(track)
+  trackResizeObserver.observe(track)
+}
+
+export function registerSlidingTrack(track: HTMLElement | null): () => void {
+  if (!track) return () => {}
+  observeTrack(track)
+  scheduleTrackSync(false, track)
+  return () => {
+    trackResizeObserver?.unobserve(track)
+    observedTracks.delete(track)
+    dirtyTracks.delete(track)
+    followUpDirtyTracks.delete(track)
   }
 }
 
-function scheduleTrackSync(followUp = false) {
+function updateTracks(tracks: Iterable<HTMLElement>) {
+  const reduced = isMotionReduced()
+  const measurements = []
+  for (const track of tracks) {
+    if (!track.isConnected) continue
+    observeTrack(track)
+    const active = reduced ? null : track.querySelector<HTMLElement>(ACTIVE_ITEM_SELECTOR)
+    measurements.push({ track, rect: active ? measureActivePillRect(track, active) : null })
+  }
+  for (const { track, rect } of measurements) syncTrack(track, rect)
+}
+
+export function syncSlidingIndicators() {
+  if (typeof document === 'undefined') return
+  updateTracks(document.querySelectorAll<HTMLElement>(SLIDING_TRACK_SELECTOR))
+}
+
+function scheduleTrackSync(followUp = false, track?: HTMLElement) {
   if (typeof window === 'undefined') return
+  if (track) {
+    observeTrack(track)
+    dirtyTracks.add(track)
+  } else {
+    syncAll = true
+  }
   if (!trackSyncRaf) {
     trackSyncRaf = requestAnimationFrame(() => {
       trackSyncRaf = 0
-      syncSlidingIndicators()
+      if (syncAll) syncSlidingIndicators()
+      else updateTracks(dirtyTracks)
+      dirtyTracks.clear()
+      syncAll = false
     })
   }
   if (followUp) {
+    if (track) followUpDirtyTracks.add(track)
+    else followUpSyncAll = true
     if (delayedTrackTimer) clearTimeout(delayedTrackTimer)
     delayedTrackTimer = setTimeout(() => {
       delayedTrackTimer = null
-      syncSlidingIndicators()
+      const batchAll = followUpSyncAll
+      const batchTracks = batchAll ? [] : [...followUpDirtyTracks]
+      followUpSyncAll = false
+      followUpDirtyTracks.clear()
+      if (batchAll) {
+        scheduleTrackSync(false)
+      } else {
+        for (const item of batchTracks) {
+          if (item.isConnected) scheduleTrackSync(false, item)
+        }
+      }
     }, 260)
   }
 }
 
-function mutationAffectsTracks(mutations: MutationRecord[]): boolean {
-  for (const m of mutations) {
-    if (m.type === 'attributes') {
-      const target = m.target
-      if (target instanceof Element) {
-        if (target === document.documentElement) return true
-        if (target.matches(SLIDING_TRACK_SELECTOR) || target.closest(SLIDING_TRACK_SELECTOR)) {
-          return true
-        }
-      }
-      continue
+function markChangedTracks(mutations: MutationRecord[]) {
+  for (const mutation of mutations) {
+    if (mutation.target instanceof Element) {
+      const track = mutation.target.closest<HTMLElement>(SLIDING_TRACK_SELECTOR)
+      if (track) scheduleTrackSync(false, track)
     }
-    if (m.type === 'childList') {
-      if (m.target instanceof Element && m.target.closest(SLIDING_TRACK_SELECTOR)) return true
-      for (const node of m.addedNodes) {
-        if (node instanceof Element && (node.matches(SLIDING_TRACK_SELECTOR) || node.querySelector(SLIDING_TRACK_SELECTOR))) {
-          return true
-        }
+    for (const node of mutation.addedNodes) {
+      if (!(node instanceof HTMLElement)) continue
+      if (node.matches(SLIDING_TRACK_SELECTOR)) scheduleTrackSync(false, node)
+      for (const child of node.querySelectorAll<HTMLElement>(SLIDING_TRACK_SELECTOR)) {
+        scheduleTrackSync(false, child)
       }
     }
   }
-  return false
 }
 
 export function initMotionEngine() {
   if (initialized || typeof window === 'undefined' || typeof document === 'undefined') return
   initialized = true
+
+  if (typeof ResizeObserver !== 'undefined') {
+    trackResizeObserver = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target instanceof HTMLElement && entry.target.isConnected) {
+          scheduleTrackSync(false, entry.target)
+        }
+      }
+    })
+  }
 
   document.addEventListener('pointermove', handlePointerMove, { passive: true })
   document.addEventListener('pointerleave', clearSpotlight, { passive: true })
@@ -291,17 +342,12 @@ export function initMotionEngine() {
         lastGlobalNavPill = { ...measured, ts: Date.now() }
       }
     }
-    if (event.target.closest(SLIDING_TRACK_SELECTOR)) {
-      scheduleTrackSync(true)
-    }
+    const track = event.target.closest<HTMLElement>(SLIDING_TRACK_SELECTOR)
+    if (track) scheduleTrackSync(true, track)
   }, { passive: true })
 
   if (typeof MutationObserver !== 'undefined') {
-    const bodyObserver = new MutationObserver(mutations => {
-      if (mutationAffectsTracks(mutations)) {
-        scheduleTrackSync(false)
-      }
-    })
+    const bodyObserver = new MutationObserver(markChangedTracks)
     if (document.body) {
       bodyObserver.observe(document.body, {
         subtree: true,

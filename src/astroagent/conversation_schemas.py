@@ -28,16 +28,46 @@ class ConversationRename(ConversationTitle):
     expected_metadata_revision: StrictInt | None = Field(default=None, ge=0)
 
 
+class ResourceRef(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: Literal["table", "snapshot", "document"]
+    id: str = Field(min_length=1, max_length=128)
+    version_label: str | None = Field(default=None, max_length=32)
+    name: str | None = Field(default=None, max_length=160)
+    sha256: str | None = Field(default=None, max_length=64)
+
+
+class KnowledgeCitation(BaseModel):
+    project_id: str
+    document_id: str
+    version_id: str
+    unit_id: str
+    title: str
+    filename: str
+    page: int | None = None
+    line_start: int | None = None
+    line_end: int | None = None
+    locator: str = ""
+    text_sha256: str = ""
+    excerpt: str = ""
+    stale: bool = False
+
+
 class TurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     message: str = Field(min_length=1, max_length=4000)
     client_request_id: str
     expected_revision: StrictInt = Field(ge=0)
     model: str | None = Field(default=None, min_length=1, max_length=128)
-    attachments: list[ChatAttachment] = Field(default_factory=list, max_length=3)
+    attachments: list[ChatAttachment] = Field(default_factory=list)
     tool_mode: Literal["auto", "plot", "compute"] | None = Field(default=None)
     skill_id: str | None = Field(default=None, min_length=1, max_length=64)
     skill_ids: list[str] = Field(default_factory=list, max_length=8)
+    knowledge_scope: Literal["none", "auto", "selected"] = "auto"
+    knowledge_document_ids: list[str] = Field(default_factory=list, max_length=20)
+    knowledge_version_ids: list[str] = Field(default_factory=list, max_length=20)
+    memory_scope: Literal["default", "project_only"] | None = None
+    resource_refs: list[ResourceRef] = Field(default_factory=list, max_length=12)
 
     @field_validator("client_request_id")
     @classmethod
@@ -61,6 +91,21 @@ class ContextRecord(BaseModel):
     delivered_characters: int = 0
     delivered_bytes: int = 0
     memory_context: MemoryContextTrace | None = None
+    knowledge_scope: str | None = None
+    knowledge_retrieval_mode: str | None = None
+    knowledge_candidates_count: int = 0
+    knowledge_delivered_count: int = 0
+    knowledge_evidence_status: str | None = None
+    knowledge_citations: list[KnowledgeCitation] = Field(default_factory=list)
+    resource_refs: list[ResourceRef] = Field(default_factory=list)
+
+    @field_validator("resource_refs", mode="before")
+    @classmethod
+    def skip_retired_references(cls, refs):
+        # Historical turns can contain references to retired project resource types.
+        if isinstance(refs, list):
+            return [r for r in refs if not isinstance(r, dict) or r.get("kind") != "baseline"]
+        return refs
 
 
 class Conversation(BaseModel):
@@ -84,7 +129,7 @@ class Turn(BaseModel):
     client_request_id: str
     message: str
     model: str | None = None
-    attachments: list[ChatAttachment] = Field(default_factory=list, max_length=3)
+    attachments: list[ChatAttachment] = Field(default_factory=list)
     execution_status: Literal["running", "completed", "failed", "interrupted"]
     received_at: str
     completed_at: str | None = None
@@ -117,6 +162,10 @@ class ConversationDetail(Conversation):
 class ConversationBundle(BaseModel):
     conversation: ConversationDetail
     turns: list[Turn] = Field(default_factory=list)
+    has_more_before: bool = False
+    oldest_ordinal: int | None = None
+    total_turns: int | None = None
+    etag: str | None = None
 
 
 class ArtifactRequest(BaseModel):

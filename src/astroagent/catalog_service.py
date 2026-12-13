@@ -427,23 +427,21 @@ def copy_to_project(tenant, project_id, name, table, metadata, *, conversation_i
     origin_metadata = dict(metadata)
     if conversation_id is not None:
         conv_id = str(conversation_id)
-        proj_id = str(project_id)
+        proj_id = str(project_id) if project_id else None
         with tenant.projects.repository.repo.connection() as proj_db:
-            tenant.projects.repository._project(proj_db, proj_id)
+            if proj_id:
+                tenant.projects.repository._project(proj_db, proj_id)
             conv = tenant.projects.repository.repo._conversation(proj_db, conv_id)
             if conv.get("archived_at"):
                 raise ServiceError(
                     409, "conversation_archived", "所选对话已归档，请先恢复或选择其他对话。"
                 )
-            default_id = tenant.projects.repository._default_id(proj_db)
             row = proj_db.execute(
                 "SELECT project_id FROM project_conversations WHERE conversation_id=?",
                 (conv_id,),
             ).fetchone()
             owner_pid = row[0] if row else None
-            if (owner_pid is None and proj_id != default_id) or (
-                owner_pid is not None and owner_pid != proj_id
-            ):
+            if owner_pid != proj_id:
                 raise ServiceError(
                     409,
                     "conversation_project_mismatch",
@@ -454,7 +452,8 @@ def copy_to_project(tenant, project_id, name, table, metadata, *, conversation_i
     copy_id = uuid5(NAMESPACE_URL, f"siderfolio:catalog-copy:{project_id}:{source}")
     return tenant.tables.store.save_dataset(
         dataset_id=str(copy_id),
-        project_id=str(project_id),
+        project_id=str(project_id) if project_id else None,
+        require_conversation_project=True,
         name=name,
         source="derived",
         source_sha256=source,
@@ -576,8 +575,11 @@ def publish_project_table(store, tenant, user, payload: CatalogFromProjectTable)
     if tenant.tables is None:
         raise ServiceError(503, "table_storage_unavailable", "星表服务暂不可用。")
     ds, parsed, _ = tenant.tables.store.get_dataset_with_data(
-        str(payload.project_id), str(payload.dataset_id)
+        (str(payload.project_id) if payload.project_id else None), str(payload.dataset_id)
     )
+    # copy_to_project marks catalog selections, spectra and crossmatches alike.
+    if ds.source == "derived" and ds.lineage.origin.get("copied_at"):
+        raise _invalid("该表来自天文数据库，无需重复转存。", "catalog_copy_republish")
     table = ParsedTable(
         columns=list(parsed.columns),
         rows=[list(row) for row in parsed.rows],
@@ -738,7 +740,7 @@ def publish_project_table(store, tenant, user, payload: CatalogFromProjectTable)
             or f"由空间数据表「{ds.name}」一键转存（{ds.row_count} 行 × {ds.column_count} 列）"
         )[:2000],
         tags=[],
-        institution=(facility or "个人空间导入")[:128],
+        institution=(facility or "用户导入")[:128],
         source_table=(origin_filename or ds.name)[:128],
         citation=(payload.citation or citation_default)[:1000],
         source_url=None,
@@ -758,7 +760,7 @@ def publish_project_table(store, tenant, user, payload: CatalogFromProjectTable)
         publish_payload, filename, raw, table=table
     )
     metadata["origin_project_dataset"] = {
-        "project_id": str(payload.project_id),
+        "project_id": (str(payload.project_id) if payload.project_id else None),
         "dataset_id": str(payload.dataset_id),
         "source": ds.source,
     }

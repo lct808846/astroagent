@@ -235,15 +235,144 @@ markdown.validateLink = value => answerLink(value) !== null
 const tags = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'strong', 'em', 's', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a'])
 type Frame = { tag: string; attributes: Record<string, unknown>; children: VNodeChild[] }
 
+const MATH_CACHE_LIMIT = 256
+
+function getCachedMath(cache: Map<string, string>, key: string): string | undefined {
+  const hit = cache.get(key)
+  if (hit !== undefined) {
+    cache.delete(key)
+    cache.set(key, hit)
+  }
+  return hit
+}
+
+function setCachedMath(cache: Map<string, string>, key: string, html: string) {
+  if (!html || html.length >= 65536) return
+  if (cache.has(key)) cache.delete(key)
+  else if (cache.size >= MATH_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value
+    if (oldest !== undefined) cache.delete(oldest)
+  }
+  cache.set(key, html)
+}
+
+const REFERENCE_LINK_DEF_RE = /^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S/m
+const LIST_MARKER_RE = /^[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/
+const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})/
+
+/**
+ * Split streaming markdown into finalized top-level blocks and a mutable tail block.
+ * Falls back to a single full block whenever reference-style link definitions are present
+ * or a structural construct (fence, display math, list, blockquote, table) may still continue.
+ */
+function splitStableMarkdownBlocks(text: string): { stable: string[]; tail: string } {
+  if (!text || text.length < 360 || REFERENCE_LINK_DEF_RE.test(text)) {
+    return { stable: [], tail: text }
+  }
+  const lines = text.split('\n')
+  if (lines.length < 4) return { stable: [], tail: text }
+
+  const stable: string[] = []
+  let blockStart = 0
+  let fenceChar = ''
+  let fenceLen = 0
+  let mathClose: '' | '$$' | '\\]' = ''
+  let blockHasList = false
+  let blockHasQuote = false
+  let blockHasTable = false
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!
+    const trimmed = line.trim()
+
+    if (fenceChar) {
+      const closeMatch = line.match(/^[ \t]{0,3}(`{3,}|~{3,})[ \t]*$/)
+      if (closeMatch && closeMatch[1]![0] === fenceChar && closeMatch[1]!.length >= fenceLen) {
+        fenceChar = ''
+        fenceLen = 0
+      }
+      continue
+    }
+
+    if (mathClose) {
+      const closeIdx = line.lastIndexOf(mathClose)
+      if (closeIdx !== -1 && !isEscaped(line, closeIdx) && line.slice(closeIdx + mathClose.length).trim() === '') {
+        mathClose = ''
+      }
+      continue
+    }
+
+    if (trimmed === '') {
+      // Look ahead for the next non-blank line; only freeze when a following block has started.
+      let nextIdx = i + 1
+      while (nextIdx < lines.length && lines[nextIdx]!.trim() === '') nextIdx++
+      if (nextIdx >= lines.length) {
+        // Trailing blank lines stay attached to the tail until the next block arrives.
+        break
+      }
+      const nextLine = lines[nextIdx]!
+      const nextTrimmed = nextLine.trim()
+      const nextIndented = /^(?: {2,}|\t)/.test(nextLine)
+      const continuesList = blockHasList && (nextIndented || LIST_MARKER_RE.test(nextLine))
+      const continuesQuote = blockHasQuote && nextTrimmed.startsWith('>')
+      const continuesTable = blockHasTable && nextTrimmed.startsWith('|')
+      if (!nextIndented && !continuesList && !continuesQuote && !continuesTable) {
+        const chunk = lines.slice(blockStart, i).join('\n')
+        if (chunk.trim()) stable.push(chunk)
+        blockStart = nextIdx
+        blockHasList = false
+        blockHasQuote = false
+        blockHasTable = false
+        i = nextIdx - 1
+      }
+      continue
+    }
+
+    const fenceMatch = line.match(FENCE_OPEN_RE)
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!
+      const ch = marker[0]!
+      if (ch === '~' || !line.slice(line.indexOf(marker) + marker.length).includes('`')) {
+        fenceChar = ch
+        fenceLen = marker.length
+        continue
+      }
+    }
+
+    if (trimmed.startsWith('$$') || trimmed.startsWith('\\[')) {
+      const open = trimmed.startsWith('$$') ? '$$' : '\\['
+      const close = open === '$$' ? '$$' : '\\]'
+      const after = trimmed.slice(open.length)
+      const sameClose = after.indexOf(close)
+      if (!(sameClose !== -1 && after.slice(sameClose + close.length).trim() === '')) {
+        mathClose = close
+      }
+      continue
+    }
+
+    if (LIST_MARKER_RE.test(line)) blockHasList = true
+    if (trimmed.startsWith('>')) blockHasQuote = true
+    if (trimmed.startsWith('|') || trimmed.includes(' | ')) blockHasTable = true
+  }
+
+  const tail = lines.slice(blockStart).join('\n')
+  return { stable, tail }
+}
+
 // Build Vue text nodes and a finite set of elements. Never insert raw model HTML into the DOM.
-function renderTokens(tokens: Token[]): VNodeChild[] {
+function renderTokens(tokens: Token[], math: Map<string, string>): VNodeChild[] {
   const frames: Frame[] = [{ tag: 'div', attributes: {}, children: [] }]
   const append = (value: VNodeChild) => frames[frames.length - 1]!.children.push(value)
   for (const token of tokens) {
-    if (token.type === 'inline') { renderTokens(token.children || []).forEach(append); continue }
+    if (token.type === 'inline') { renderTokens(token.children || [], math).forEach(append); continue }
     if (token.type === 'math_inline' || token.type === 'math_block') {
       const displayMode = token.type === 'math_block'
-      const html = renderMathHtml(token.content, displayMode)
+      const key = (displayMode ? 'block:' : 'inline:') + token.content
+      let html = getCachedMath(math, key)
+      if (html === undefined) {
+        html = renderMathHtml(token.content, displayMode)
+        setCachedMath(math, key, html)
+      }
       if (html) {
         append(
           h(displayMode ? 'div' : 'span', {
@@ -316,8 +445,57 @@ function renderTokens(tokens: Token[]): VNodeChild[] {
 
 export default defineComponent({
   name: 'MarkdownAnswer',
-  props: { text: { type: String, required: true } },
+  props: {
+    text: { type: String, required: true },
+    streaming: { type: Boolean, default: false },
+  },
   setup(props) {
-    return () => h('div', { class: 'markdown-answer' }, renderTokens(markdown.parse(props.text, {})))
+    const math = new Map<string, string>()
+    let cachedStableBlocks: Array<{ raw: string; nodes: VNodeChild[] }> = []
+    let lastFullText = ''
+    let lastFullNodes: VNodeChild[] | null = null
+
+    return () => {
+      const text = props.text
+      if (!props.streaming) {
+        cachedStableBlocks = []
+        if (lastFullNodes !== null && lastFullText === text) {
+          return h('div', { class: 'markdown-answer' }, lastFullNodes)
+        }
+        const nodes = renderTokens(markdown.parse(text, {}), math)
+        lastFullText = text
+        lastFullNodes = nodes
+        return h('div', { class: 'markdown-answer' }, nodes)
+      }
+
+      lastFullNodes = null
+      const { stable, tail } = splitStableMarkdownBlocks(text)
+      if (!stable.length) {
+        cachedStableBlocks = []
+        return h('div', { class: 'markdown-answer' }, renderTokens(markdown.parse(text, {}), math))
+      }
+
+      const nextCache: Array<{ raw: string; nodes: VNodeChild[] }> = []
+      const children: VNodeChild[] = []
+      let prefixIntact = true
+      for (let i = 0; i < stable.length; i++) {
+        const block = stable[i]!
+        const prev = prefixIntact ? cachedStableBlocks[i] : undefined
+        if (prev && prev.raw === block) {
+          nextCache.push(prev)
+          children.push(...prev.nodes)
+        } else {
+          prefixIntact = false
+          const nodes = renderTokens(markdown.parse(block, {}), math)
+          nextCache.push({ raw: block, nodes })
+          children.push(...nodes)
+        }
+      }
+      cachedStableBlocks = nextCache
+      if (tail) {
+        children.push(...renderTokens(markdown.parse(tail, {}), math))
+      }
+      return h('div', { class: 'markdown-answer' }, children)
+    }
   },
 })

@@ -56,6 +56,7 @@ class SimulationParameters(ComputeInput):
     duration: float = Field(ge=1e-6, le=1e4, allow_inf_nan=False)
     samples: int = Field(ge=2, le=512)
     engine: SimulationEngine = "rebound"
+    random_seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
 
     @model_validator(mode="after")
     def validate_particles(self):
@@ -212,6 +213,34 @@ class ComputeStatus(BaseModel):
     enabled: bool
     worker_ready: bool
     engines: list[SimulationEngine]
+
+
+class ComputeCompareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    left_task_id: UUID
+    right_task_id: UUID
+
+
+class ComputeCompareResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    left_id: UUID
+    right_id: UUID
+    left_name: str
+    right_name: str
+    left_state: TaskState
+    right_state: TaskState
+    left_parameter_sha256: str
+    right_parameter_sha256: str
+    parameter_differences: list[dict]
+    particle_differences: list[dict]
+    telemetry_differences: dict
+    limitations: list[str]
+
+
+class ComputeSaveToProjectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    target_project_id: UUID
+    name: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class ComputeList(BaseModel):

@@ -25,6 +25,7 @@ from astropy.table import MaskedColumn, Table
 from defusedxml import ElementTree as SafeET
 from defusedxml.common import DefusedXmlException
 
+from astroagent.attachment_schemas import MAX_FILE_BYTES as MAX_CHAT_FILE_BYTES
 from astroagent.errors import ServiceError
 from astroagent.table_schemas import (
     MAX_CELL_CHARS,
@@ -1022,7 +1023,7 @@ def export_table_bytes(
 
 def summarize_astro_table_attachment(raw: bytes, filename: str) -> tuple[str, list[str]]:
     """Parse FITS/VOTable/ECSV offline and produce a bounded text summary (never raw binary)."""
-    info = inspect_table_bytes(raw, filename)
+    info = inspect_table_bytes(raw, filename, max_bytes=MAX_CHAT_FILE_BYTES)
     lines = [
         f"[天文数据表结构摘要：{info.filename}]",
         f"格式：{info.format.upper()} · 文件大小：{info.size_bytes} 字节 · SHA-256：{info.sha256}",
@@ -1055,6 +1056,7 @@ def summarize_astro_table_attachment(raw: bytes, filename: str) -> tuple[str, li
                 raw,
                 filename,
                 hdu_index=info.default_hdu_index,
+                max_bytes=MAX_CHAT_FILE_BYTES,
                 selected_columns=[c.name for c in target.columns[:12]]
                 if len(target.columns) > MAX_TABLE_COLUMNS
                 else None,

@@ -24,7 +24,9 @@ MemoryCategory = Literal[
     "tool_habit",
     "background",
     "project_goal",
+    "long_term_convention",
     "experiment_condition",
+    "hypothesis",
     "progress",
     "failure_note",
     "next_step",
@@ -60,7 +62,9 @@ GLOBAL_ONLY_DEFAULT_CATEGORIES: frozenset[str] = frozenset(
 PROJECT_ORIENTED_CATEGORIES: frozenset[str] = frozenset(
     {
         "project_goal",
+        "long_term_convention",
         "experiment_condition",
+        "hypothesis",
         "progress",
         "failure_note",
         "next_step",
@@ -143,6 +147,11 @@ class MemoryItem(BaseModel):
         return self
 
 
+class ManualMemoryCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    summary: str = Field(min_length=2, max_length=600)
+
+
 class MemoryCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -165,77 +174,6 @@ class MemoryCreateRequest(BaseModel):
         if self.scope == "project" and self.project_id is None:
             raise ValueError("项目记忆必须指定所属项目 ID。")
         return self
-
-
-class MemoryUpdateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    summary: str | None = Field(default=None, min_length=2, max_length=600)
-    category: MemoryCategory | None = None
-    status: Literal["active", "paused"] | None = None
-    promote_to_global: bool = False
-    expected_revision: StrictInt = Field(ge=1)
-
-    @model_validator(mode="after")
-    def ensure_has_change(self) -> MemoryUpdateRequest:
-        if (
-            self.summary is None
-            and self.category is None
-            and self.status is None
-            and not self.promote_to_global
-        ):
-            raise ValueError("请提供至少一项需要修改的字段。")
-        return self
-
-
-class MemoryCandidate(BaseModel):
-    id: str
-    scope: MemoryScope
-    project_id: str | None = None
-    project_name: str | None = None
-    category: MemoryCategory
-    summary: str = Field(min_length=2, max_length=600)
-    normalized_key: str = Field(min_length=1, max_length=128)
-    status: CandidateStatus = "pending"
-    extraction_method: Literal["local_rule", "local_model"] = "local_rule"
-    conflict_kind: ConflictKind = "none"
-    conflict_memory_id: str | None = None
-    conflict_memory_summary: str | None = None
-    accepted_memory_id: str | None = None
-    source: MemorySource
-    created_at: str
-    reviewed_at: str | None = None
-
-
-class MemoryCandidateReviewRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    action: Literal["accept", "reject", "skip"]
-    resolution: ConflictResolution = "replace"
-    summary: str | None = Field(default=None, min_length=2, max_length=600)
-    category: MemoryCategory | None = None
-    scope: MemoryScope | None = None
-    project_id: str | None = None
-
-    @field_validator("project_id")
-    @classmethod
-    def check_project_id(cls, value: str | None) -> str | None:
-        return _validate_optional_uuid(value)
-
-    @model_validator(mode="after")
-    def validate_scope_override(self) -> MemoryCandidateReviewRequest:
-        if self.scope == "global" and self.project_id is not None:
-            raise ValueError("转为全局个人记忆时不得指定项目 ID。")
-        if self.scope == "project" and self.project_id is None:
-            raise ValueError("指定项目范围时必须提供所属项目 ID。")
-        return self
-
-
-class MemoryCandidateReviewResponse(BaseModel):
-    candidate: MemoryCandidate
-    memory: MemoryItem | None = None
-    replayed: bool = False
-    message: str
 
 
 class MemorySaveReceipt(BaseModel):
@@ -314,17 +252,6 @@ class MemoryContextTrace(BaseModel):
     skill_assisted_by_memory: bool = False
 
 
-class MemoryListResponse(BaseModel):
-    items: list[MemoryItem] = Field(default_factory=list)
-    total: int = Field(default=0, ge=0)
-    preferences: MemoryPreferences = Field(default_factory=MemoryPreferences)
-
-
-class MemoryCandidateListResponse(BaseModel):
-    items: list[MemoryCandidate] = Field(default_factory=list)
-    total: int = Field(default=0, ge=0)
-
-
 class MemoryVectorStatus(BaseModel):
     embedding_configured: bool = False
     semantic_ready: bool = False
@@ -335,9 +262,16 @@ class MemoryVectorStatus(BaseModel):
     degraded_reason: str | None = None
 
 
+class MemorySummaryEntry(BaseModel):
+    id: str
+    revision: int
+    text: str
+
+
 class MemorySummarySection(BaseModel):
     title: str
     content: str
+    entries: list[MemorySummaryEntry] = Field(default_factory=list)
 
 
 class MemorySummaryOverview(BaseModel):
@@ -347,13 +281,3 @@ class MemorySummaryOverview(BaseModel):
     sections: list[MemorySummarySection] = Field(default_factory=list)
     updated_at: str | None = None
     preferences: MemoryPreferences = Field(default_factory=MemoryPreferences)
-
-
-class MemoryStatusResponse(BaseModel):
-    preferences: MemoryPreferences
-    active_global_count: int = Field(default=0, ge=0)
-    active_project_count: int = Field(default=0, ge=0)
-    paused_count: int = Field(default=0, ge=0)
-    pending_candidate_count: int = Field(default=0, ge=0)
-    summary_count: int = Field(default=0, ge=0)
-    vector_status: MemoryVectorStatus

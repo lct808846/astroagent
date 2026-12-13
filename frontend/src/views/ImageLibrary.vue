@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import '../catalog-workspace.css'
+import '../image-library.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import UiSelect from '../components/UiSelect.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
+import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
 import { catalogsApi } from '../api/catalogs'
 import {
-  FACET_GROUPS, defaultQuery, downloadImage, getImage, imageFacets, previewUrl, searchImages, thumbUrl,
+  FACET_GROUPS, toParams, defaultQuery, downloadImage, getImage, imageFacets, previewUrl, searchImages, thumbUrl,
   cutoutUrl, defaultCutout, downloadCutout, type CutoutBounds, type CutoutQuery,
   type ImageDetail, type ImageFacets, type ImageItem, type ImagePage, type ImageQuery,
 } from '../api/images'
@@ -37,6 +40,15 @@ function clearCutPreview() {
   if (cutPreview.value) URL.revokeObjectURL(cutPreview.value)
   cutPreview.value = ''
 }
+let searchAbort: AbortController | null = null
+let facetAbort: AbortController | null = null
+function abortPendingQueries() {
+  searchAbort?.abort()
+  searchAbort = null
+  facetAbort?.abort()
+  facetAbort = null
+}
+onBeforeUnmount(abortPendingQueries)
 const cutError = ref('')
 const cutBusy = ref(false)
 const cutBounds = ref<CutoutBounds | null>(null)
@@ -335,19 +347,52 @@ const activeFilterCount = computed(() =>
   + (query.downloadable_only ? 1 : 0),
 )
 
+let facetKey = ''
+let facetRequest: Promise<ImageFacets> | undefined
+function loadFacets() {
+  const params = toParams(query)
+  // F13: facets ignore pagination, sorting, and cone/position parameters.
+  for (const field of ['sort', 'order', 'page', 'page_size', 'ra', 'dec', 'radius', 'match']) params.delete(field)
+  params.sort()
+  const ownerPrefix = `${identityUser.value?.id || ''}:${identityUser.value?.admin ? '1' : '0'}|`
+  const key = ownerPrefix + params.toString()
+  if (facetKey === key && (facetRequest || facets.value)) return
+  facetKey = key
+  facetAbort?.abort()
+  const controller = new AbortController()
+  facetAbort = controller
+  // Keep previous facets rendered during refresh so sidebar filter pills do not collapse/flicker.
+  const request = imageFacets(query, controller.signal)
+  facetRequest = request
+  void request.then(value => {
+    if (facetRequest === request && !controller.signal.aborted) facets.value = value
+  }).catch(() => {
+    if (facetRequest === request && !controller.signal.aborted && !error.value) {
+      error.value = bi('暂时无法加载筛选统计。', 'Filter counts are temporarily unavailable.')
+    }
+  }).finally(() => {
+    if (facetRequest === request) facetRequest = undefined
+    if (facetAbort === controller) facetAbort = null
+  })
+}
+
 async function load() {
   const mine = ++seq
+  searchAbort?.abort()
+  const controller = new AbortController()
+  searchAbort = controller
   loading.value = true
   error.value = ''
   try {
-    const [p, f] = await Promise.all([searchImages(query), imageFacets(query)])
-    if (mine !== seq) return
+    loadFacets()
+    const p = await searchImages(query, controller.signal)
+    if (mine !== seq || controller.signal.aborted) return
     result.value = p
-    facets.value = f
   } catch (e) {
-    if (mine !== seq) return
+    if (mine !== seq || controller.signal.aborted) return
     error.value = e instanceof Error ? e.message : bi('检索失败。', 'Image search failed.')
   } finally {
+    if (searchAbort === controller) searchAbort = null
     if (mine === seq) loading.value = false
   }
 }
@@ -495,6 +540,8 @@ onMounted(() => {
   void load()
 })
 onBeforeUnmount(() => {
+  seq++
+  facetRequest = undefined
   detailVersion++
   resolveVersion++
   phoneQuery?.removeEventListener('change', updatePhoneLayout)

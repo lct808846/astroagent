@@ -236,7 +236,7 @@ onMounted(() => run(async () => {}))
 
 .resource-field textarea {
   min-block-size: 76px;
-  resize: vertical;
+
 }
 
 .resource-editor-heading,

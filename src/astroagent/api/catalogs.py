@@ -13,7 +13,7 @@ from pydantic import Json
 from astroagent.api.auth import actor, runtime
 from astroagent.api.conversations import Service
 from astroagent.catalog_advanced import MAX_QUERY_ROWS, execute_advanced
-from astroagent.catalog_analysis import catalog_plot, match_positions
+from astroagent.catalog_analysis import match_positions
 from astroagent.catalog_domain import domain_store_for
 from astroagent.catalog_formats import shared_export
 from astroagent.catalog_media import (
@@ -37,6 +37,7 @@ from astroagent.catalog_schemas import (
     CatalogFromProjectTable,
     CatalogGroup,
     CatalogGroupCreate,
+    CatalogIndexResponse,
     CatalogInspectResponse,
     CatalogLocator,
     CatalogMatchCopy,
@@ -49,8 +50,6 @@ from astroagent.catalog_schemas import (
     CatalogMultiMatchResult,
     CatalogPage,
     CatalogPlotDataRequest,
-    CatalogPlotRequest,
-    CatalogPlotResult,
     CatalogPolicy,
     CatalogPositionRequest,
     CatalogPublish,
@@ -287,15 +286,6 @@ def delete_catalog_resource(resource_id: UUID, context: Context):
     return Response(status_code=204)
 
 
-@router.post("/{catalog_id}/statistics", response_model=CatalogPlotResult)
-def run_catalog_statistics(
-    catalog_id: UUID, version: Version, payload: CatalogPlotRequest, context: Context
-):
-    store, user = context
-    with store.access(user, "catalog_statistics", catalog_id, version) as db:
-        return catalog_plot(db, store.detail(db, user, catalog_id, version), payload)
-
-
 @router.post("/{catalog_id}/plot-data")
 def run_catalog_plot_data(
     catalog_id: UUID, version: Version, payload: CatalogPlotDataRequest, context: Context
@@ -370,6 +360,13 @@ def list_catalogs(
             allow_model_summary=allow_model_summary,
             allow_model_rows=allow_model_rows,
         )
+
+
+@router.get("/index", response_model=CatalogIndexResponse)
+def catalog_index(context: Context, group_id: UUID | None = None):
+    store, user = context
+    with store.access(user, "directory") as db:
+        return store.lightweight_index(db, user, group_id=group_id)
 
 
 @router.get("/facets", response_model=CatalogFacets)

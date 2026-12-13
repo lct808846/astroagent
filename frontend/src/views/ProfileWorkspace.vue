@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../identity.css'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'

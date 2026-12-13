@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-MAX_FILE_BYTES = 10 * 1024**2
+MAX_FILE_BYTES = 50 * 1024**2
 MAX_TEXT_BYTES = 16 * 1024
 MAX_IMAGE_DATA_URL_CHARS = 1_100_000
 IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg", "image/webp", "image/gif"})

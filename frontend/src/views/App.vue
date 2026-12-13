@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { ACCOUNT_SCOPE, optionalProject } from '../api/resourceScope'
+import StatusNotice from '../components/StatusNotice.vue'
+import SuccessToast from '../components/SuccessToast.vue'
 import DomainBanner from '../components/DomainBanner.vue'
 import { activeDomain } from '../domains'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
-import ImageLibrary from './ImageLibrary.vue'
+import WorkbenchStarters from '../components/WorkbenchStarters.vue'
 import InteractionHints from '../components/InteractionHints.vue'
 import ModelSelector from '../components/ModelSelector.vue'
 import ModelChangeNotice from '../components/ModelChangeNotice.vue'
@@ -11,47 +14,53 @@ import AttachmentButton from '../components/AttachmentButton.vue'
 import AttachmentTray from '../components/AttachmentTray.vue'
 import ConversationSidebar from '../components/ConversationSidebar.vue'
 import ComposerProjectPicker from '../components/ComposerProjectPicker.vue'
-import CreateProjectDialog from '../components/CreateProjectDialog.vue'
-import ChatNBodyCard, { type ComputeResultPayload } from '../components/ChatNBodyCard.vue'
-import ChatPlotCard, { type PlotResultPayload } from '../components/ChatPlotCard.vue'
-import ChatTableAnalysisCard, { type TableResultPayload } from '../components/ChatTableAnalysisCard.vue'
-import ChatExternalMcpCard from '../components/ChatExternalMcpCard.vue'
-import LiteratureReceiptCard from '../components/LiteratureReceiptCard.vue'
-import MemoryReceiptCard from '../components/MemoryReceiptCard.vue'
-import TurnTracePanel from '../components/TurnTracePanel.vue'
-import ProjectManageDrawer, { type DrawerTab } from '../components/ProjectManageDrawer.vue'
+import ComposerContextControls, { type TableSyncItem } from '../components/ComposerContextControls.vue'
+import SaveToProjectDialog from '../components/SaveToProjectDialog.vue'
+import type { ComputeResultPayload } from '../components/ChatNBodyCard.vue'
+import type { PlotResultPayload } from '../components/ChatPlotCard.vue'
+import type { TableResultPayload } from '../components/ChatTableAnalysisCard.vue'
+import type { ProjectTab } from '../components/ProjectSections.vue'
 import { defineAsyncComponent, onMounted, onBeforeUnmount, provide, ref, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkbench } from '../stores/workbench'
 import { useModels } from '../stores/models'
 import { useAttachments } from '../stores/attachments'
 import { useProjects } from '../stores/projects'
-import ResultPanel from '../components/ResultPanel.vue'
+import { identityUser } from '../identity-state'
 import MarkdownAnswer from '../components/MarkdownAnswer'
 import UserMessage from '../components/UserMessage.vue'
+const ResultPanel = defineAsyncComponent(() => import('../components/ResultPanel.vue'))
+const CreateProjectDialog = defineAsyncComponent(() => import('../components/CreateProjectDialog.vue'))
+const LiteratureReceiptCard = defineAsyncComponent(() => import('../components/LiteratureReceiptCard.vue'))
+const MemoryReceiptCard = defineAsyncComponent(() => import('../components/MemoryReceiptCard.vue'))
+const TurnTracePanel = defineAsyncComponent(() => import('../components/TurnTracePanel.vue'))
+const ImageLibrary = defineAsyncComponent(() => import('./ImageLibrary.vue'))
 const LiteratureWorkspace = defineAsyncComponent(() => import('./LiteratureWorkspace.vue'))
 const CatalogWorkspace = defineAsyncComponent(() => import('./CatalogWorkspace.vue'))
 const PapersWorkspace = defineAsyncComponent(() => import('./PapersWorkspace.vue'))
 const ChatCatalogCard = defineAsyncComponent(() => import('../components/ChatCatalogCard.vue'))
-const ChatPaperCard = defineAsyncComponent(() => import('../components/ChatPaperCard.vue'))
+const NBodyDemoPanel = defineAsyncComponent(() => import('../components/ChatNBodyCard.vue'))
+const ProjectResources = defineAsyncComponent(() => import('./ProjectResources.vue'))
+const ProjectOverview = defineAsyncComponent(() => import('./ProjectOverview.vue'))
 const ProfileWorkspace = defineAsyncComponent(() => import('./ProfileWorkspace.vue'))
 import LocalTitleStatus from '../components/LocalTitleStatus.vue'
-import { api, safeLink } from '../api'
+import { safeLink, type TurnExtraOptions } from '../api'
 import { computeApi, type ComputeStatus } from '../api/compute'
-import { hierarchicalTripleDemo, N_BODY_DEMO } from '../compute-presets'
 import { projectsApi } from '../api/projects'
+import { hierarchicalTripleDemo, N_BODY_DEMO } from '../compute-presets'
 import { tablesApi } from '../api/tables'
 import { deleteConversationResultViews, readResultsPanelStates, saveResultsPanelStates } from '../conversation-panel-state'
 import { useAppearance } from '../stores/appearance'
 import { BRAND } from '../i18n/brand'
 import { useI18n } from '../stores/locale'
-import type { ChatAttachment, ChatToolMode, ExternalMcpResult, LiteratureSaveReceipt, MemorySaveReceipt, Project, SkillResolution, Snapshot, Turn } from '../types'
+import type { ChatAttachment, ChatToolMode, KnowledgeCitation, LiteratureSaveReceipt, MemorySaveReceipt, Project, ResourceRef, SkillResolution, Snapshot, Turn } from '../types'
 
 type Submission = {
   message: string
   files: ChatAttachment[]
   toolMode: ChatToolMode
   projectId: string
+  extra?: TurnExtraOptions
 }
 
 const store = useWorkbench(), route = useRoute(), router = useRouter()
@@ -76,13 +85,47 @@ watch(innerWorkspaceKey, (next, prev) => {
 })
 const unarchiving = ref(false)
 const dragDepth = ref(0)
-const draft = ref(''), composing = ref(false)
+const composing = ref(false)
+const tableWarning = ref('')
+const workbenchToast = ref('')
+const DRAFTS_STORAGE_PREFIX = 'astroagent.composer_drafts.v1:'
+function draftsStorageKey() {
+  return `${DRAFTS_STORAGE_PREFIX}${identityUser.value?.id || 'anon'}`
+}
+function loadStoredDrafts(): Map<string, string> {
+  try {
+    const raw = sessionStorage.getItem(draftsStorageKey())
+    if (!raw) return new Map()
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (parsed && typeof parsed === 'object') {
+      return new Map(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    }
+  } catch { /* Ignore storage unavailability. */ }
+  return new Map()
+}
+function persistStoredDrafts(map: Map<string, string>) {
+  try {
+    const obj: Record<string, string> = {}
+    for (const [k, v] of [...map.entries()].slice(-24)) {
+      if (v) obj[k] = v
+    }
+    sessionStorage.setItem(draftsStorageKey(), JSON.stringify(obj))
+  } catch { /* Ignore quota limits. */ }
+}
+const textDrafts = ref(loadStoredDrafts())
 const chatScroll = ref<HTMLElement | null>(null)
 const toolMode = ref<ChatToolMode>('auto')
+const selectedDocIds = ref<string[]>([])
+const selectedVersionIds = ref<string[]>([])
+const resourceRefs = ref<ResourceRef[]>([])
+const tableSyncItems = ref<TableSyncItem[]>([])
+const lastSyncedFiles = new Map<string, { file: File; filename: string; conversationId: string; projectId: string }>()
 const draftProjectId = ref('')
 const switchingProject = ref(false)
-const composerCreateProjectDialog = ref<InstanceType<typeof CreateProjectDialog> | null>(null)
-const projectManageDrawer = ref<InstanceType<typeof ProjectManageDrawer> | null>(null)
+const composerContext = ref<InstanceType<typeof ComposerContextControls> | null>(null)
+const composerCreateProjectDialog = ref<{ open: () => Promise<void> } | null>(null)
+const saveToProjectDialog = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
+const resultsMounted = ref(false)
 const inspectedSnapshot = ref<Snapshot | null>(null)
 const inspectedSnapshotTurn = computed<Turn | null>(() => inspectedSnapshot.value ? {
   conversation_id: inspectedSnapshot.value.project_id,
@@ -95,7 +138,7 @@ const inspectedSnapshotTurn = computed<Turn | null>(() => inspectedSnapshot.valu
   trace_status: 'not_recorded',
   response: inspectedSnapshot.value.response,
 } : null)
-let pendingDrawerRequest: { projectId: string; tab: DrawerTab; snapshotId?: string; promptDelete?: boolean } | null = null
+const overviewId = computed(() => typeof route.params.projectId === 'string' ? route.params.projectId : '')
 const profileMode = computed(() => route.path === '/profile')
 const computeStatus = ref<ComputeStatus | null>(null)
 const showNBodyDemo = ref(false)
@@ -104,15 +147,6 @@ const nbodyDemo = computed(() => hierarchicalTripleDemo(
   bi('层级三体演示：近双星与远伴星', 'Hierarchical triple demo: inner binary and outer companion'),
   bi('已载入固定的三颗恒星初始条件。请核对或编辑参数，只有点击「确认运行模拟」才会提交任务。', 'Fixed initial conditions for three stars are loaded. Review or edit them; the job is submitted only when you select Confirm & Run.'),
 ))
-function handleInlineRefine(mode: 'auto' | 'plot' | 'compute', promptText: string) {
-  toolMode.value = mode
-  draft.value = promptText
-  void nextTick(() => {
-    resizeComposer()
-    input.value?.focus()
-    input.value?.setSelectionRange(promptText.length, promptText.length)
-  })
-}
 const composerPlaceholder = computed(() => {
   if (toolMode.value === 'plot') return bi(
     '描述想绘制的科研图形（可直接基于项目数据表、上文 Gaia/VizieR 数据、附带 FITS/CSV/TSV，或先查天体再出图）…',
@@ -123,8 +157,8 @@ const composerPlaceholder = computed(() => {
     'Describe the N-body experiment, e.g., Sun-Earth-Jupiter 12-yr evolution; initial conditions will be prepared for review…',
   )
   return bi(
-    '输入一个天文问题，或拖入 FITS / VOTable / CSV 数据表继续分析…',
-    'Ask an astronomy question, or drop FITS / VOTable / CSV tables to analyze…',
+    '输入天文问题，或拖入 FITS、VOTable、CSV 数据表…',
+    'Ask an astronomy question or drop a FITS, VOTable or CSV table…',
   )
 })
 const composerHint = computed(() => {
@@ -309,38 +343,30 @@ function resetResize(side: 'left' | 'right') {
 function syncViewportWidth() {
   viewportWidth.value = window.innerWidth
 }
-const effectiveResultProjectId = computed(() => resultProjectId.value || activeSpaceProjectId.value || projectsStore.defaultProjectId || '')
-const defaultSpaceSources = computed(() => projectsStore.defaultProjectId ? projectsStore.sourceCounts[projectsStore.defaultProjectId] : undefined)
-const currentProjectSources = computed(() => effectiveProject.value ? projectsStore.sourceCounts[effectiveProject.value.id] : defaultSpaceSources.value)
-const currentProjectHasInstructions = computed(() => !!(effectiveProject.value?.description || '').trim())
+const resourceScope = computed(() => conversationId.value
+  ? projectsStore.memberships[conversationId.value] || ACCOUNT_SCOPE
+  : activeSpaceProjectId.value || ACCOUNT_SCOPE)
+const effectiveResultProjectId = computed(() => inspectedSnapshot.value?.project_id || resultProjectId.value || resourceScope.value)
+const currentProjectSources = computed(() => effectiveProject.value ? projectsStore.sourceCounts[effectiveProject.value.id] : undefined)
+const currentProjectHasInstructions = computed(() => !!(effectiveProject.value?.instructions || effectiveProject.value?.description || '').trim())
 const currentProjectTooltip = computed(() => {
   const name = effectiveProject.value?.name
-  if (!name) return bi('管理个人空间的指令与知识库', 'Manage Personal Space instructions and knowledge')
-  return bi(`管理${name}的指令、知识库与快照`, `Manage instructions, knowledge and snapshots for ${name}`)
+  if (!name) return ''
+  return bi(`打开「${name}」项目概览`, `Open project overview for ${name}`)
 })
-function openProjectManager(projectId: string, tab: DrawerTab = 'context', promptDelete = false, snapshotId?: string) {
+function openProjectManager(projectId: string, tab: ProjectTab = 'overview', snapshotId?: string) {
   if (!projectId) return
-  if (projectManageDrawer.value) {
-    void projectManageDrawer.value.open(projectId, tab, { snapshotId, promptDelete })
-  } else {
-    pendingDrawerRequest = { projectId, tab, snapshotId, promptDelete }
-  }
-}
-async function openActiveSpaceManager(tab: DrawerTab = 'context') {
-  if (effectiveProject.value) {
-    openProjectManager(effectiveProject.value.id, tab)
-    return
-  }
-  try {
-    const fallback = await projectsStore.ensureDefault()
-    openProjectManager(fallback.id, tab)
-  } catch (reason) {
-    store.report(reason)
-  }
+  void router.push({
+    path: `/projects/${projectId}`,
+    query: {
+      manage: tab === 'overview' ? undefined : tab,
+      snapshot: snapshotId,
+    },
+  })
 }
 async function selectSidebarProject(projectId: string) {
-  draftProjectId.value = projectId === projectsStore.defaultProjectId ? '' : projectId
-  if (projectId) projectsStore.setActiveProject(projectId)
+  draftProjectId.value = projectId
+  projectsStore.setActiveProject(projectId)
   if (compactLayout.value && store.panel === 'history') store.panel = 'chat'
   if (route.path !== '/workbench') {
     await router.push('/workbench')
@@ -356,11 +382,12 @@ async function handleInspectSnapshot(item: Snapshot) {
   document.getElementById('workbench-results')?.querySelector<HTMLButtonElement>('.result-close')?.focus({ preventScroll: true })
 }
 function onProjectDeleted(deletedId: string) {
+  if (overviewId.value === deletedId) void router.replace('/workbench')
   if (draftProjectId.value === deletedId) draftProjectId.value = ''
   if (inspectedSnapshot.value?.project_id === deletedId) inspectedSnapshot.value = null
   void projectsStore.load(true).catch(() => undefined)
 }
-watch(() => effectiveProject.value?.id || projectsStore.defaultProjectId, projectId => {
+watch(() => effectiveProject.value?.id, projectId => {
   if (effectiveProject.value?.id) {
     projectsStore.setActiveProject(effectiveProject.value.id)
   }
@@ -370,40 +397,10 @@ watch(() => effectiveProject.value?.id || projectsStore.defaultProjectId, projec
 }, { immediate: true })
 async function selectComposerProject(nextProjectId: string) {
   if (switchingProject.value) return
-  if (!conversationId.value) {
-    draftProjectId.value = nextProjectId
-    return
-  }
-  const cid = conversationId.value
-  const sourceId = projectsStore.memberships[cid] || null
-  const destinationId = nextProjectId || null
-  if (sourceId === destinationId) return
+  if (nextProjectId === activeSpaceProjectId.value) return
   switchingProject.value = true
   try {
-    const latestConversation = await api.detail(cid)
-    if (!destinationId && sourceId) {
-      const sourceProject = await projectsApi.detail(sourceId)
-      await projectsApi.move(sourceId, cid, {
-        expected_revision: sourceProject.revision,
-        expected_conversation_revision: latestConversation.revision,
-        expected_metadata_revision: latestConversation.metadata_revision,
-        expected_source_project_id: sourceId,
-        expected_source_revision: sourceProject.revision,
-      }, true)
-    } else if (destinationId) {
-      const [destProject, sourceProject] = await Promise.all([
-        projectsApi.detail(destinationId),
-        sourceId && sourceId !== destinationId ? projectsApi.detail(sourceId) : Promise.resolve(null),
-      ])
-      await projectsApi.move(destinationId, cid, {
-        expected_revision: destProject.revision,
-        expected_conversation_revision: latestConversation.revision,
-        expected_metadata_revision: latestConversation.metadata_revision,
-        expected_source_project_id: sourceId,
-        expected_source_revision: sourceProject?.revision ?? null,
-      }, false)
-    }
-    await projectsStore.load(true)
+    await selectSidebarProject(nextProjectId)
   } catch (reason) {
     store.report(reason)
   } finally {
@@ -411,6 +408,10 @@ async function selectComposerProject(nextProjectId: string) {
   }
 }
 async function onComposerProjectCreated(payload: { project: Project; uploadedCount: number; startChat: boolean }) {
+  if (!payload.startChat) {
+    await router.push(`/projects/${payload.project.id}`)
+    return
+  }
   await selectComposerProject(payload.project.id)
 }
 const currentArchived = computed(() => !!conversationId.value && store.archived.some(item => item.id === conversationId.value))
@@ -422,7 +423,30 @@ async function restoreCurrentConversation() {
   finally { unarchiving.value = false }
 }
 const conversationReady = computed(() => !conversationId.value || store.current?.id === conversationId.value)
-const modelScope = computed(() => conversationId.value || 'draft')
+const modelScope = computed(() => conversationId.value || (draftProjectId.value ? `draft:${draftProjectId.value}` : 'draft'))
+const draft = computed({
+  get: () => textDrafts.value.get(modelScope.value) ?? '',
+  set: (text: string) => {
+    if (text) textDrafts.value.set(modelScope.value, text)
+    else textDrafts.value.delete(modelScope.value)
+    persistStoredDrafts(textDrafts.value)
+  },
+})
+watch(modelScope, () => {
+  failedSubmission.value = null
+  tableWarning.value = ''
+  tableSyncItems.value = []
+})
+watch(() => activeSpaceProjectId.value, (next, prev) => {
+  if (prev && next !== prev) {
+    selectedDocIds.value = []
+    selectedVersionIds.value = []
+    resourceRefs.value = []
+  }
+})
+watch(() => store.panel, panel => {
+  if (panel === 'results') resultsMounted.value = true
+}, { immediate: true })
 const currentModel = computed(() => models.modelFor(modelScope.value, conversationReady.value ? store.turns.at(-1)?.model : undefined))
 // Only a completed reply establishes a model change in the timeline.
 const conversationTimeline = computed(() => {
@@ -484,7 +508,7 @@ function onComposerPaste(event: ClipboardEvent) {
     void attachments.add(modelScope.value, pastedImages)
   }
 }
-const conversationTitle = computed(() => conversationId.value
+const conversationTitle = computed(() => route.name === 'project-resources' ? bi('项目资源', 'Project resources') : overviewId.value ? bi('项目概览', 'Project overview') : conversationId.value
   ? (store.current?.id === conversationId.value ? store.current.title : store.conversations.find(item => item.id === conversationId.value)?.title) || bi('会话', 'Chat')
   : bi('新会话', 'New Chat'))
 const showWelcome = computed(() => conversationReady.value && !store.loading && !store.turns.length && !store.pending
@@ -587,7 +611,12 @@ async function closeResults() {
   inspectedSnapshot.value = null
   rememberResults(false); store.panel = 'chat'
   await nextTick()
-  if (route.params.id === id && store.panel === 'chat') resultsToggle.value?.focus({ preventScroll: true })
+  if (route.params.id !== id || store.panel !== 'chat') return
+  if (overviewId.value) {
+    document.querySelector<HTMLButtonElement>('.project-view [aria-controls="workbench-results"]')?.focus({ preventScroll: true })
+  } else {
+    resultsToggle.value?.focus({ preventScroll: true })
+  }
 }
 async function reopenResults() {
   const id = route.params.id
@@ -615,7 +644,7 @@ function turnMemoryReceipts(turn: Turn): MemorySaveReceipt[] {
   const merged: MemorySaveReceipt[] = []
   const seen = new Set<string>()
   for (const item of [...(turn.memory_receipts || []), ...(turn.response?.memory_receipts || [])]) {
-    if (!seen.has(item.receipt_id)) {
+    if (item.action !== 'conflict_candidate' && !seen.has(item.receipt_id)) {
       seen.add(item.receipt_id)
       merged.push(item)
     }
@@ -633,17 +662,6 @@ function scrollChatToBottom() {
   el.style.scrollBehavior = 'auto'
   el.scrollTop = el.scrollHeight
   el.style.scrollBehavior = prev
-}
-function externalMcpResultFor(turn: Turn, confirmationId: string): ExternalMcpResult | null {
-  return turn.response?.external_mcp_results?.find(item => item.confirmation_id === confirmationId) || null
-}
-async function handleExternalMcpUpdated(targetConversationId: string) {
-  if (!targetConversationId) return
-  try {
-    await store.load(targetConversationId, true)
-  } catch (reason) {
-    store.report(reason)
-  }
 }
 interface TurnSourceItem {
   url: string
@@ -752,7 +770,7 @@ function handleTraceJump(turnId: string, target: { type: string; batchIndex?: nu
     return
   }
   if (target.type === 'tables') {
-    resultProjectId.value = target.projectId || activeSpaceProjectId.value || projectsStore.defaultProjectId || ''
+    resultProjectId.value = target.projectId || resourceScope.value
     resultProjectScoped.value = true
     resultFocusKind.value = 'tables'
     resultFocusNonce.value++
@@ -850,57 +868,27 @@ watch([() => route.fullPath, () => store.turns, restoringResults], async () => {
   await router.replace({ path: route.path, query })
 })
 const newest = computed(() => store.turns.at(-1)?.turn_id)
-const welcomeToolExpanded = ref<'catalogs' | 'papers' | null>(null)
-const welcomeSources = computed(() => [
-  { tone: 'ui-pill-simbad', label: bi('SIMBAD · 天体目标', 'SIMBAD · Objects') },
-  { tone: 'ui-pill-gaia', label: bi('Gaia DR3 · 天体测量', 'Gaia DR3 · Astrometry') },
-  { tone: 'ui-pill-accent', label: bi('天文数据库 · SQL / 交叉匹配', 'Catalogs · SQL / Cross-Match') },
-  { tone: 'ui-pill-ads', label: bi('ADS · 学术文献', 'NASA ADS · Literature') },
-  { tone: 'ui-pill-neutral', label: bi('VizieR · 多波段星表', 'VizieR · Multi-band') },
-  { tone: 'ui-pill-compute', label: bi('绘图 · N 体模拟', 'Plotting · N-Body') },
-  { tone: 'ui-pill-gaia', label: bi('论文协作 · LaTeX 入稿', 'Paper Studio · LaTeX Sync') },
-])
-const examples = computed(() => [
-  {
-    badge: 'Gaia DR3',
-    badgeClass: 'ui-pill-gaia',
-    label: bi('坐标圆锥查询', 'Cone Search'),
-    summary: bi(
-      '以 ICRS 坐标为中心检索 5 角分内 Gaia DR3 位置候选源与基础统计。',
-      'Query Gaia DR3 positional candidates and summary stats within 5 arcmin of ICRS coordinates.',
-    ),
-    text: bi(
-      '以 ICRS 赤经56.75度、赤纬24.12度为中心，查5角分内最近100个Gaia DR3位置候选源，不估算距离。',
-      'Query the nearest 100 Gaia DR3 sources within 5 arcmin of ICRS RA 56.75 deg, Dec 24.12 deg without distance estimation.',
-    ),
-  },
-  {
-    badge: bi('VizieR 星表', 'VizieR Catalog'),
-    badgeClass: 'ui-pill-simbad',
-    label: bi('2MASS 近红外星表检索', '2MASS NIR Catalog Search'),
-    summary: bi(
-      '通过 CDS VizieR TAP 检索 2MASS / AllWISE 等星表并一键转存至项目数据分析。',
-      'Search 2MASS / AllWISE tables via CDS VizieR TAP and copy results directly to project table analysis.',
-    ),
-    text: bi(
-      '以 M45 为中心，在 VizieR 2MASS 点源星表（II/246/out）检索 5 角分内前 50 颗候选源，给出 J/H/K 星等与参考历元说明。',
-      'Search the top 50 sources within 5 arcmin of M45 in VizieR 2MASS PSC (II/246/out), reporting J/H/K magnitudes and epoch.',
-    ),
-  },
-  {
-    badge: bi('ADS 文献', 'NASA ADS'),
-    badgeClass: 'ui-pill-ads',
-    label: bi('近期论文与来源检索', 'Recent Literature & Bibcodes'),
-    summary: bi(
-      '按年份与发表日期降序检索 ADS 天文文献摘要，保留可追溯 bibcode。',
-      'Search NASA ADS abstracts sorted by publication date descending with traceable bibcodes.',
-    ),
-    text: bi(
-      '检索2020—2026年双星团相关论文，取3篇，按发表日期降序，给出来源。',
-      'Find 3 papers on Double Cluster photometry (2020–2026), sorted by date descending, with bibcode sources.',
-    ),
-  },
-])
+const showStarters = computed(() => showWelcome.value && !showNBodyDemo.value && !sending.value
+  && !currentArchived.value && !store.disconnectedRequest)
+let insertedExample: { before: string; after: string } | null = null
+watch(modelScope, () => { insertedExample = null })
+
+// Keep the same composer mounted so file attachments and focus survive the move.
+watch(showStarters, async (visible, previous) => {
+  if (visible || !previous || !sending.value) return
+  const form = input.value?.form
+  if (!form || document.documentElement.dataset.motion === 'reduced'
+    || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const top = form.getBoundingClientRect().top
+  await nextTick()
+  if (!form.isConnected || !form.animate) return
+  const offset = top - form.getBoundingClientRect().top
+  if (offset < 0) form.animate(
+    [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }],
+    { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+  )
+})
+
 let preparingConversation = false
 async function create() {
   // Share the guard across the sidebar and brand, including router navigation.
@@ -909,21 +897,19 @@ async function create() {
   preparingConversation = true
   try {
     const origin = route.fullPath
+    draftProjectId.value = ''
+    projectsStore.setActiveProject('')
     const id = await store.create(false)
-    if (id !== undefined && route.fullPath === origin) {
-      if (id && id === route.params.id) rememberResults(false)
-      const destination = id ? `/conversations/${id}` : '/workbench'
-      if (route.fullPath !== destination) await router.push(destination)
+    if (id !== undefined && route.fullPath === origin && route.fullPath !== '/workbench') {
+      await router.push('/workbench')
     }
-    return id ?? undefined
   } finally {
-    store.preparedConversation = null
     preparingConversation = false
   }
 }
 provide('astroagent.create-conversation', create)
 async function afterRemoval(ids: string[]) {
-  for (const id of ids) attachments.clear(id)
+  for (const id of ids) { attachments.clear(id); textDrafts.value.delete(id) }
   models.forget(ids)
   for (const id of ids) resultsPanelStates.delete(id)
   saveResultsPanelStates(resultsPanelStates)
@@ -936,11 +922,24 @@ function send() {
     attachedFiles.value.length > 0 && attachedFiles.value.every(item => item.media_type.startsWith('image/'))
       ? '请查看并分析这张图片。'
       : '请阅读附件并概括要点。'
+  const extra: TurnExtraOptions = {}
+  if (activeSpaceProjectId.value) {
+    // Unpinned project conversations use automatic retrieval.
+    extra.knowledge_scope = selectedDocIds.value.length ? 'selected' : 'auto'
+    if (selectedDocIds.value.length) {
+      extra.knowledge_document_ids = [...selectedDocIds.value]
+      if (selectedVersionIds.value.length) extra.knowledge_version_ids = [...selectedVersionIds.value]
+    }
+  }
+  if (resourceRefs.value.length) {
+    extra.resource_refs = resourceRefs.value.map(item => ({ ...item }))
+  }
   return submit({
     message: draft.value.trim() || defaultAttachmentPrompt,
     files: attachedFiles.value,
     toolMode: toolMode.value,
-    projectId: draftProjectId.value,
+    projectId: activeSpaceProjectId.value,
+    extra: Object.keys(extra).length ? extra : undefined,
   }, true)
 }
 function retry() {
@@ -957,37 +956,172 @@ function clearSubmittedDraft(scope: string) {
 }
 const syncedTableAttachments = new Set<string>()
 const TABLE_ATTACHMENT_RE = /\.(fits|fit|vot|xml|ecsv|csv|tsv)$/i
+// The analysis-table API has a separate limit from chat attachments.
+const TABLE_IMPORT_BYTES = 10 * 1024 ** 2
 
 async function syncChatTableAttachments(conversationIdValue: string, files: ChatAttachment[]) {
   const tableFiles = files.filter(f => TABLE_ATTACHMENT_RE.test(f.filename))
   if (!tableFiles.length) return
-  let pid = projectsStore.memberships[conversationIdValue] || activeSpaceProjectId.value || projectsStore.defaultProjectId || ''
-  if (!pid) {
-    try {
-      pid = (await projectsStore.ensureDefault()).id
-    } catch {
-      return
-    }
+  const failed: string[] = []
+  const warn = (names: string[]) => {
+    if (conversationId.value !== conversationIdValue) return
+    tableWarning.value = bi(
+      `附件已解析，以下文件未保存为分析表：${names.join('、')}`,
+      `Attachments parsed. These files were not saved as tables: ${names.join(', ')}`,
+    )
   }
+  const pid = projectsStore.memberships[conversationIdValue] || ACCOUNT_SCOPE
   for (const att of tableFiles) {
     const dedupeKey = `${conversationIdValue}:${pid}:${att.sha256}`
     if (syncedTableAttachments.has(dedupeKey)) continue
+    if (att.size > TABLE_IMPORT_BYTES) {
+      failed.push(`${att.filename}（${bi('超出分析表 10 MiB 限制', 'exceeds the 10 MiB table limit')}）`)
+      continue
+    }
     const raw = attachments.rawFile(att.sha256)
     let fileToUpload: File | null = raw ?? null
     if (!fileToUpload && !att.truncated && /\.(csv|tsv)$/i.test(att.filename)) {
       fileToUpload = new File([att.text], att.filename, { type: att.media_type })
     }
-    if (!fileToUpload) continue
+    const upsertSyncItem = (next: TableSyncItem) => {
+      const idx = tableSyncItems.value.findIndex(item => item.sha256 === next.sha256)
+      if (idx >= 0) tableSyncItems.value = tableSyncItems.value.map((item, i) => (i === idx ? next : item))
+      else tableSyncItems.value = [...tableSyncItems.value, next]
+    }
+    if (!fileToUpload) {
+      failed.push(att.filename)
+      upsertSyncItem({
+        sha256: att.sha256,
+        filename: att.filename,
+        status: 'failed',
+        error: bi('源文件已不在当前页面缓存，请重新上传', 'Original file unavailable; re-upload to convert'),
+      })
+      continue
+    }
+    lastSyncedFiles.set(att.sha256, { file: fileToUpload, filename: att.filename, conversationId: conversationIdValue, projectId: pid })
+    upsertSyncItem({ sha256: att.sha256, filename: att.filename, status: 'uploading' })
     try {
-      await tablesApi.upload(pid, fileToUpload, {
+      const ds = await tablesApi.upload(pid, fileToUpload, {
         name: att.filename.replace(/\.[^.]+$/, ''),
         conversationId: conversationIdValue,
+        clientRequestId: `att-table:${conversationIdValue}:${att.sha256}`,
       })
       syncedTableAttachments.add(dedupeKey)
-    } catch {
-      // Non-blocking: chat message still proceeds with parsed attachment summary.
+      upsertSyncItem({
+        sha256: att.sha256,
+        filename: att.filename,
+        status: ds.lifecycle === 'saved' ? 'saved' : 'converted',
+        datasetId: ds.id,
+      })
+    } catch (err) {
+      failed.push(att.filename)
+      upsertSyncItem({
+        sha256: att.sha256,
+        filename: att.filename,
+        status: 'failed',
+        error: err instanceof Error ? err.message : bi('转表失败', 'Conversion failed'),
+      })
     }
   }
+  if (failed.length) warn(failed)
+}
+
+async function retryTableSync(sha256: string) {
+  const cached = lastSyncedFiles.get(sha256)
+  if (!cached) return
+  tableSyncItems.value = tableSyncItems.value.map(item => (item.sha256 === sha256 ? { ...item, status: 'uploading', error: undefined } : item))
+  try {
+    const ds = await tablesApi.upload(cached.projectId, cached.file, {
+      name: cached.filename.replace(/\.[^.]+$/, ''),
+      conversationId: cached.conversationId,
+      clientRequestId: `att-table:${cached.conversationId}:${sha256}`,
+    })
+    syncedTableAttachments.add(`${cached.conversationId}:${cached.projectId}:${sha256}`)
+    tableSyncItems.value = tableSyncItems.value.map(item => (item.sha256 === sha256 ? { ...item, status: ds.lifecycle === 'saved' ? 'saved' : 'converted', datasetId: ds.id } : item))
+    tableWarning.value = ''
+    workbenchToast.value = bi(`已转为分析表：${ds.name}`, `Converted to table: ${ds.name}`)
+  } catch (err) {
+    tableSyncItems.value = tableSyncItems.value.map(item => (item.sha256 === sha256 ? { ...item, status: 'failed', error: err instanceof Error ? err.message : bi('转表失败', 'Conversion failed') } : item))
+  }
+}
+
+function saveSyncedTableToProject(item: TableSyncItem) {
+  if (!item.datasetId) return
+  const sourceScope = resourceScope.value
+  void saveToProjectDialog.value?.open({
+    title: bi('将附件数据表保存到项目', 'Save Attachment Table to Project'),
+    defaultName: item.filename.replace(/\.[^.]+$/, ''),
+    defaultProjectId: activeSpaceProjectId.value,
+    onSave: async (targetProjectId, name) => {
+      const saved = await tablesApi.retain(sourceScope, item.datasetId!, {
+        target_project_id: targetProjectId,
+        name: name || undefined,
+      })
+      tableSyncItems.value = tableSyncItems.value.map(entry => (entry.sha256 === item.sha256 ? { ...entry, status: 'saved', datasetId: saved.id } : entry))
+      workbenchToast.value = bi(`已保存到项目：${saved.name}`, `Saved to project: ${saved.name}`)
+    },
+  })
+}
+
+async function handleLoadOlderTurns() {
+  const el = chatScroll.value
+  const prevHeight = el?.scrollHeight ?? 0
+  const added = await store.loadOlder()
+  if (added > 0 && el) {
+    await nextTick()
+    el.scrollTop += Math.max(0, el.scrollHeight - prevHeight)
+  }
+}
+
+function handleChatScroll() {
+  const el = chatScroll.value
+  if (!el || !store.hasMoreBefore || store.loadingOlder || store.loading) return
+  if (el.scrollTop < 120) {
+    void handleLoadOlderTurns()
+  }
+}
+
+function saveTurnAsProjectSnapshot(turn: Turn) {
+  if (!turn.conversation_id) return
+  void saveToProjectDialog.value?.open({
+    title: bi('保存本轮结论到项目快照', 'Save Turn to Project Snapshot'),
+    defaultName: (turn.message || '').slice(0, 64),
+    defaultProjectId: activeSpaceProjectId.value,
+    confirmLabel: bi('保存为项目快照', 'Save Snapshot'),
+    onSave: async (targetProjectId, name) => {
+      const targetProject = await projectsStore.loadDetail(targetProjectId, true)
+      const snap = await projectsApi.save(
+        targetProject,
+        turn.conversation_id,
+        turn.turn_id,
+        name || (turn.message || bi('研究快照', 'Research Snapshot')).slice(0, 80),
+        `snap:${targetProjectId}:${turn.conversation_id}:${turn.turn_id}`,
+      )
+      workbenchToast.value = bi(`已保存到项目快照：${snap.name}`, `Saved to project snapshot: ${snap.name}`)
+    },
+  })
+}
+
+function turnCitations(turn: Turn): KnowledgeCitation[] {
+  return turn.context?.knowledge_citations || []
+}
+
+function openCitationReader(citation: KnowledgeCitation) {
+  const pid = activeSpaceProjectId.value || (conversationId.value ? projectsStore.memberships[conversationId.value] : '')
+  if (!pid || !citation.document_id || !citation.version_id) return
+  const href = router.resolve({
+    name: 'pdf-reader',
+    query: {
+      project: pid,
+      document: citation.document_id,
+      version: citation.version_id,
+      ...(citation.page ? { page: String(citation.page) } : {}),
+      ...(citation.line_start ? { lineStart: String(citation.line_start) } : {}),
+      ...(citation.line_end ? { lineEnd: String(citation.line_end) } : {}),
+      ...(citation.stale ? { stale: '1' } : {}),
+    },
+  }).href
+  window.open(href, '_blank', 'noopener,noreferrer')
 }
 
 async function submit(submission: Submission, fromComposer: boolean) {
@@ -1008,10 +1142,14 @@ async function submit(submission: Submission, fromComposer: boolean) {
         }
         return
       }
-      draftProjectId.value = ''
+      if (fromComposer) {
+        textDrafts.value.delete(sourceScope)
+        persistStoredDrafts(textDrafts.value)
+      }
       models.select(id, selectedModel)
       attachments.move(sourceScope, id)
       await router.push(`/conversations/${id}`)
+      if (conversationId.value === id) draftProjectId.value = ''
     }
     const destination = `/conversations/${id}`
     if (route.path !== destination || store.current?.id !== id) return
@@ -1020,14 +1158,26 @@ async function submit(submission: Submission, fromComposer: boolean) {
     }
     if (fromComposer) clearSubmittedDraft(id)
     models.select(id, selectedModel)
-    const result = await store.send(submission.message, id, selectedModel, submission.files, submission.toolMode)
+    const result = await store.send(submission.message, id, selectedModel, submission.files, submission.toolMode, null, submission.extra)
     if (route.path !== destination || store.current?.id !== id) return
     if (result === 'rejected') failedSubmission.value = submission
     void nextTick(() => input.value?.focus())
   } finally { sending.value = false }
 }
 function keydown(event: KeyboardEvent) { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !composing.value) { event.preventDefault(); void send() } }
-function useExample(text: string) { draft.value = text; input.value?.focus() }
+async function useExample(text: string) {
+  const before = insertedExample?.after === draft.value ? insertedExample.before : draft.value
+  const after = before ? `${before}\n${text}` : text
+  if (after.length > (input.value?.maxLength ?? 4000)) {
+    tableWarning.value = bi('剩余字数不足，请缩短草稿后再插入示例。', 'Shorten the draft before inserting this example.')
+    return
+  }
+  insertedExample = { before, after }
+  draft.value = after
+  await nextTick()
+  input.value?.focus()
+  input.value?.setSelectionRange(draft.value.length, draft.value.length)
+}
 async function editQuestion(text: string, revision: number, conversationId: string) {
   if (store.running || store.creating || store.loading || sending.value || store.disconnectedRequest) return
   if (store.current?.id !== conversationId || route.params.id !== conversationId) return
@@ -1064,10 +1214,6 @@ watch(() => route.params.id, async id => {
   const isCompactNow = typeof window !== 'undefined' && window.matchMedia('(max-width: 980px)').matches
   store.panel = !isCompactNow && typeof id === 'string' && resultsPanelStates.get(id) === true ? 'results' : 'chat'
   if (typeof id === 'string') {
-    if (store.preparedConversation?.id === id) {
-      store.$patch({ current: store.preparedConversation, preparedConversation: null, turns: [], selectedTurnId: '', loading: false })
-      store.clearError()
-    }
     if (id !== store.current?.id) await store.load(id)
     if (revision !== restoreRevision) return
     if (store.current?.id === id) {
@@ -1081,7 +1227,7 @@ watch(() => route.params.id, async id => {
       knownResults = new Set(completedResults.value.map(turn => turn.turn_id))
     }
   } else {
-    store.$patch({ loadToken: store.loadToken + 1, current: null, preparedConversation: null, turns: [], selectedTurnId: '', loading: false })
+    store.$patch({ loadToken: store.loadToken + 1, current: null, turns: [], selectedTurnId: '', loading: false })
     store.clearError()
   }
   await nextTick()
@@ -1116,17 +1262,28 @@ async function applyWorkbenchHandoff() {
   const requestedTableDataset = typeof q.table_dataset === 'string' ? q.table_dataset : ''
   const requestedTableRun = typeof q.table_run === 'string' ? q.table_run : ''
   const requestedProject = typeof q.project === 'string' ? q.project : typeof q.plot_project === 'string' ? q.plot_project : ''
-  const requestedManage = q.manage === 'context' || q.manage === 'snapshots' || q.manage === 'manage' ? q.manage : null
+  const requestedDocument = typeof q.document === 'string' ? q.document : ''
+  const requestedVersion = typeof q.version === 'string' ? q.version : ''
+  const requestedManage = q.manage === 'context' || q.manage === 'snapshots' || q.manage === 'manage' || q.manage === 'data' || q.manage === 'experiments' || q.manage === 'settings' ? q.manage : null
   const requestedSnapshotId = typeof q.snapshot === 'string' ? q.snapshot : ''
   const requestedTurn = typeof q.plot_turn === 'string' ? q.plot_turn : ''
   const requestedPlotSnapshot = typeof q.plot_snapshot === 'string' ? q.plot_snapshot : ''
   const requestedPlotDataset = typeof q.plot_dataset === 'string' ? q.plot_dataset : ''
-  const hasToolQuery = !!requestedTool || !!requestedResult || !!requestedComputeTask || !!requestedPlotRun || !!requestedTableDataset || !!requestedTableRun || !!requestedProject || !!requestedManage || !!requestedSnapshotId || !!requestedTurn || !!requestedPlotSnapshot || typeof q.plot_query === 'string' || !!requestedPlotDataset
+  const hasToolQuery = !!requestedTool || !!requestedResult || !!requestedComputeTask || !!requestedPlotRun || !!requestedTableDataset || !!requestedTableRun || !!requestedProject || !!requestedDocument || !!requestedVersion || !!requestedManage || !!requestedSnapshotId || !!requestedTurn || !!requestedPlotSnapshot || typeof q.plot_query === 'string' || !!requestedPlotDataset
   if (requestedTool) {
     toolMode.value = requestedTool
   }
-  if (requestedProject && !conversationId.value) {
-    draftProjectId.value = requestedProject === projectsStore.defaultProjectId ? '' : requestedProject
+  if ((requestedProject || requestedResult) && !conversationId.value) {
+    if (requestedProject && requestedProject !== ACCOUNT_SCOPE) {
+      await projectsStore.load().catch(() => undefined)
+      draftProjectId.value = projectsStore.customProjects.some(item => item.id === requestedProject) ? requestedProject : ''
+    } else {
+      draftProjectId.value = ''
+    }
+  }
+  if (requestedDocument) {
+    selectedDocIds.value = [requestedDocument]
+    selectedVersionIds.value = requestedVersion ? [requestedVersion] : []
   }
   if (requestedPlotDataset && !draft.value.trim()) {
     draft.value = `请基于项目绘图数据集 ${requestedPlotDataset} 生成科研绘图脚本（data_source_kind="project_dataset", dataset_id="${requestedPlotDataset}"）：`
@@ -1152,6 +1309,8 @@ async function applyWorkbenchHandoff() {
     delete cleanQuery.table_dataset
     delete cleanQuery.table_run
     delete cleanQuery.project
+    delete cleanQuery.document
+    delete cleanQuery.version
     delete cleanQuery.manage
     delete cleanQuery.snapshot
     delete cleanQuery.plot_project
@@ -1162,13 +1321,7 @@ async function applyWorkbenchHandoff() {
     await router.replace({ path: route.path, query: cleanQuery })
   }
   if (requestedResult) {
-    let targetProject = requestedProject || activeSpaceProjectId.value || projectsStore.defaultProjectId || ''
-    if (!targetProject) {
-      try {
-        const def = await projectsStore.ensureDefault()
-        targetProject = def.id
-      } catch { /* Fallback to empty if unavailable. */ }
-    }
+    const targetProject = requestedProject || resourceScope.value
     inspectedSnapshot.value = null
     resultProjectId.value = targetProject
     resultProjectScoped.value = !conversationId.value
@@ -1184,10 +1337,10 @@ async function applyWorkbenchHandoff() {
     store.panel = 'results'
     return
   }
-  const drawerProjectId = requestedProject || effectiveProject.value?.id || ''
-  if (drawerProjectId && (requestedManage || requestedSnapshotId)) {
-    const tab: DrawerTab = requestedSnapshotId ? 'snapshots' : (requestedManage || 'context')
-    openProjectManager(drawerProjectId, tab, false, requestedSnapshotId || undefined)
+  const targetProjectId = requestedProject || effectiveProject.value?.id
+  if (targetProjectId && (requestedManage || requestedSnapshotId)) {
+    const tab = requestedSnapshotId ? 'snapshots' : (requestedManage || 'context')
+    openProjectManager(targetProjectId, tab, requestedSnapshotId || undefined)
     return
   }
   if (hasToolQuery) {
@@ -1218,29 +1371,38 @@ watch(() => store.pendingTurn?.streamedText, value => {
   })
 })
 watch(() => route.fullPath, () => {
+  if (overviewId.value) draftProjectId.value = ''
+  if (overviewId.value || inspectedSnapshot.value) {
+    store.panel = 'chat'
+    inspectedSnapshot.value = null
+  }
   if (compactLayout.value && store.panel === 'history') store.panel = 'chat'
   void applyWorkbenchHandoff()
 }, { immediate: true })
-onMounted(async () => {
+onMounted(() => {
   layoutQuery = window.matchMedia('(max-width: 980px)')
   updateLayout(); layoutQuery.addEventListener('change', updateLayout)
   window.addEventListener('resize', scheduleResizeComposer, { passive: true })
   window.addEventListener('resize', syncViewportWidth, { passive: true })
   window.addEventListener('keydown', onWorkbenchKeydown)
   resizeComposer()
-  void applyWorkbenchHandoff()
-  if (pendingDrawerRequest && projectManageDrawer.value) {
-    const req = pendingDrawerRequest
-    pendingDrawerRequest = null
-    void projectManageDrawer.value.open(req.projectId, req.tab, { snapshotId: req.snapshotId, promptDelete: req.promptDelete })
-  }
+})
+const needsSidebarData = computed(() => !!overviewId.value || route.path === '/workbench' || route.path === '/profile' || route.path.startsWith('/conversations/'))
+const needsChatRuntime = computed(() => route.path === '/workbench' || route.path.startsWith('/conversations/'))
+watch(needsSidebarData, async active => {
+  if (!active) return
+  try {
+    await Promise.all([store.refreshList(), projectsStore.load()])
+    void store.refreshArchived().catch(() => undefined)
+  } catch (error) { store.report(error) }
+}, { immediate: true })
+watch(needsChatRuntime, async active => {
+  if (!active) return
   void computeApi.status().then(status => { computeStatus.value = status }).catch(() => undefined)
   try {
-    await Promise.all([store.refreshList(), models.load()])
-    void store.refreshArchived().catch(() => undefined)
-    void projectsStore.load().catch(() => undefined)
+    await models.load()
   } catch (error) { store.report(error) }
-})
+}, { immediate: true })
 onBeforeUnmount(() => {
   restoreRevision++
   cancelAnimationFrame(restoreFrame)
@@ -1257,6 +1419,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="workbench-shell-root">
     <InteractionHints />
+    <StatusNotice v-model:message="tableWarning" tone="warning" />
+    <SuccessToast v-model:message="workbenchToast" />
     <DomainBanner v-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" @installed="catalogRevision++" />
     <Transition :name="innerTransitionName" mode="out-in">
       <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" key="literature" />
@@ -1276,14 +1440,15 @@ onBeforeUnmount(() => {
     />
     <ConversationSidebar
       id="conversation-history"
-      :active-project-id="activeSpaceProjectId"
+      :active-project-id="overviewId || activeSpaceProjectId"
       :inert="!historyVisible"
       :aria-hidden="!historyVisible"
       @create="create"
       @close="closeMobileHistory"
       @removed="afterRemoval"
       @select-project="selectSidebarProject"
-      @manage-project="(id, tab, del) => openProjectManager(id, tab, del)"
+      @manage-project="(id, tab) => openProjectManager(id, tab)"
+      @project-deleted="onProjectDeleted"
     />
     <div
       v-if="!compactLayout && !sidebarCollapsed"
@@ -1304,19 +1469,18 @@ onBeforeUnmount(() => {
         <button ref="historyToggle" type="button" class="chat-toolbar-button history-toggle" :aria-expanded="historyVisible" aria-controls="conversation-history" :aria-label="historyVisible ? bi('收起会话列表', 'Collapse sidebar') : bi('展开会话列表', 'Expand sidebar')" :title="historyVisible ? bi('收起会话列表', 'Collapse sidebar') : bi('展开会话列表', 'Expand sidebar')" @click="toggleHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /><path class="history-toggle-chevron" d="m16 10-2 2 2 2" /></svg></button>
         <h1 :title="profileMode ? bi('个人资料', 'Profile') : conversationTitle">{{ profileMode ? bi('个人资料', 'Profile') : conversationTitle }}</h1>
         <button
-          v-if="!profileMode"
+          v-if="!profileMode && !overviewId && effectiveProject"
           type="button"
           class="chat-project-pill"
-          :class="{ 'is-default': !effectiveProject }"
           :data-tooltip="currentProjectTooltip"
-          @click="openActiveSpaceManager('context')"
+          @click="openProjectManager(effectiveProject.id)"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>
-          <span class="chat-project-pill-name">{{ effectiveProject ? effectiveProject.name : bi('个人空间', 'Personal Space') }}</span>
+          <span class="chat-project-pill-name">{{ effectiveProject.name }}</span>
           <span v-if="currentProjectSources" class="chat-project-pill-sources">{{ currentProjectSources }} {{ bi('份知识', 'sources') }}</span>
           <span v-else-if="effectiveProject && currentProjectHasInstructions" class="chat-project-pill-sources">{{ bi('已设指令', 'Instructed') }}</span>
         </button>
-        <LocalTitleStatus v-if="!profileMode" silent :conversation-id="conversationId" :has-message="!!store.turns.length || store.pending" :submitting="store.pending" />
+        <LocalTitleStatus v-if="!profileMode && !overviewId" silent :conversation-id="conversationId" :has-message="!!store.turns.length || store.pending" :submitting="store.pending" />
         <button
           v-if="!profileMode"
           type="button"
@@ -1329,7 +1493,7 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         </button>
         <button
-          v-show="!profileMode && store.panel !== 'results'"
+          v-show="!profileMode && !overviewId && store.panel !== 'results'"
           ref="resultsToggle"
           type="button"
           class="chat-toolbar-button results-toggle"
@@ -1345,133 +1509,48 @@ onBeforeUnmount(() => {
       </header>
       <Transition :name="innerTransitionName" mode="out-in">
         <ProfileWorkspace v-if="profileMode" key="profile" />
-        <div v-else key="chat-body" class="chat-panel-body">
+        <ProjectResources
+          v-else-if="route.name === 'project-resources'"
+          :key="'resources-' + overviewId"
+          :project-id="overviewId"
+        />
+        <ProjectOverview
+          v-else-if="overviewId"
+          :key="overviewId"
+          :project-id="overviewId"
+          @start="selectSidebarProject(overviewId)"
+          @deleted="onProjectDeleted"
+          @inspect-snapshot="handleInspectSnapshot"
+        />
+        <div v-else key="chat-body" class="chat-panel-body" :class="{ 'is-starting': showStarters }">
         <div v-if="currentArchived" class="archived-banner" role="status">
           <span>{{ bi('此会话已归档，当前处于收纳状态。继续发送消息或取消归档将恢复至左侧会话列表。', 'This conversation is archived. Send a message or unarchive to restore it to the sidebar.') }}</span>
           <button type="button" :disabled="unarchiving" @click="restoreCurrentConversation">{{ unarchiving ? bi('正在恢复…', 'Restoring…') : bi('取消归档', 'Unarchive') }}</button>
         </div>
-      <div ref="chatScroll" class="chat-scroll" :class="{'chat-scroll-empty':showWelcome && !showNBodyDemo}" :aria-busy="store.loading" aria-live="polite">
+      <div v-if="showStarters" class="starter-heading">
+        <h2>{{ bi('今天想研究什么？', 'What would you like to explore?') }}</h2>
+        <p>{{ bi('查询天体、分析数据，或开始一次数值实验', 'Look up an object, analyze data or start a simulation.') }}</p>
+      </div>
+      <div v-show="!showStarters" ref="chatScroll" class="chat-scroll" :aria-busy="store.loading" aria-live="polite" @scroll.passive="handleChatScroll">
+        <div v-if="store.hasMoreBefore && store.turns.length" class="load-older-bar">
+          <button type="button" class="load-older-btn" :disabled="store.loadingOlder" @click="handleLoadOlderTurns">
+            {{ store.loadingOlder ? bi('正在加载更早记录…', 'Loading earlier turns…') : bi(`加载更早记录（已显示 ${store.turns.length} / ${store.totalTurns} 轮）`, `Load earlier turns (${store.turns.length} / ${store.totalTurns})`) }}
+          </button>
+        </div>
         <div v-if="store.loading && !store.turns.length" class="conversation-loading" role="status">
           <p class="small muted">{{ bi('正在读取会话…', 'Loading conversation…') }}</p>
           <div class="conversation-loading-question" aria-hidden="true"></div>
           <div class="conversation-loading-answer" aria-hidden="true"><span></span><span></span><span></span></div>
         </div>
         <section v-else-if="showNBodyDemo && !conversationId" ref="nbodyDemoReview" class="turn" tabindex="-1" :aria-label="bi('层级三体参数审阅', 'Hierarchical triple parameter review')">
-          <ChatNBodyCard
+          <NBodyDemoPanel
             :proposal="nbodyDemo"
-            :project-id="activeSpaceProjectId"
+            :project-id="resourceScope"
             :compute-status="computeStatus"
             @dismiss="showNBodyDemo = false"
             @open-result="handleOpenToolResult"
           />
         </section>
-        <div v-else-if="showWelcome" class="welcome">
-          <div class="welcome-intro">
-            <div class="welcome-copy">
-              <div class="ui-pill-list welcome-desktop-sources" style="justify-content: center; margin-bottom: 14px;">
-                <span v-for="source in welcomeSources" :key="source.label" class="ui-pill" :class="source.tone">{{ source.label }}</span>
-              </div>
-              <h2>{{ bi('天文数据、星表分析与数值实验工作台', 'Astronomy Data, Catalog Analysis & Numerical Workbench') }}</h2>
-              <p>{{ bi('在一个工作台内完成天体、VizieR 多波段星表与天文数据库检索（支持只读 SQL / ADQL 与跨库交叉匹配），以及文献查询、科研绘图、N 体模拟与协作论文同步入稿，自动保留来源与可复现产物。', 'Query SIMBAD, Gaia DR3, VizieR & local astronomy catalogs (read-only SQL/ADQL & cross-matching), search NASA ADS literature, run isolated plotting & N-body simulations, and sync results straight into collaborative LaTeX papers.') }}</p>
-            </div>
-          </div>
-          <details class="welcome-source-disclosure">
-            <summary>
-              {{ bi('支持的数据源与工具', 'Data sources & tools') }}
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke-linecap="round" stroke-linejoin="round" /></svg>
-            </summary>
-            <div class="welcome-source-content">
-              <span v-for="source in welcomeSources" :key="source.label" class="ui-pill" :class="source.tone">{{ source.label }}</span>
-            </div>
-          </details>
-          <div class="welcome-mobile-shortcut-heading">
-            <strong>{{ bi('试试这些示例', 'Try an example') }}</strong>
-            <span>{{ bi('点按填入，不会发送', 'Tap to fill, not send') }}</span>
-          </div>
-          <div class="welcome-launch-grid">
-            <button v-for="example in examples" :key="example.label" type="button" class="welcome-launch-card" @click="useExample(example.text)">
-              <div class="welcome-launch-head">
-                <span class="ui-pill" :class="example.badgeClass">{{ example.badge }}</span>
-                <span class="welcome-launch-arrow" aria-hidden="true">↗</span>
-              </div>
-              <b>{{ example.label }}</b>
-              <p>{{ example.summary }}</p>
-            </button>
-          </div>
-          <section class="welcome-catalog-strip" :class="{ 'is-mobile-open': welcomeToolExpanded === 'catalogs' }" :aria-label="bi('天文数据库入口', 'Catalog Database Entry')">
-            <div class="welcome-catalog-top">
-              <div class="welcome-catalog-head">
-                <span class="ui-pill ui-pill-accent">{{ bi('天文数据库', 'Astronomy Catalogs') }}</span>
-                <b>{{ bi('星表检索 · 只读 SQL / ADQL · 跨库匹配', 'Catalog Search · Read-Only SQL / ADQL · Cross-Match') }}</b>
-              </div>
-              <div class="welcome-catalog-actions">
-                <div id="welcome-catalogs-secondary" class="welcome-tool-secondary">
-                  <button
-                    type="button"
-                    class="welcome-catalog-action"
-                    @click="useExample(bi('查询天文数据库中 M67 星表在赤经 132.83 度、赤纬 11.82 度附近 3 角分内的源，并准备 2MASS 与 Gaia DR3 交叉匹配。', 'Query sources in the M67 catalog within 3 arcmin of RA 132.83 deg, Dec 11.82 deg and prepare a 2MASS × Gaia DR3 cross-match.'))"
-                  >
-                    {{ bi('填入示例', 'Insert Prompt') }}
-                  </button>
-                  <RouterLink class="welcome-catalog-action" :to="{ path: '/catalogs', query: { mode: 'sql' } }">{{ bi('SQL 查询', 'SQL Workbench') }}</RouterLink>
-                </div>
-                <RouterLink class="welcome-catalog-action is-primary welcome-tool-primary" to="/catalogs">
-                  <span>{{ bi('打开数据库', 'Open Catalogs') }}</span>
-                  <span class="welcome-catalog-arrow" aria-hidden="true">→</span>
-                </RouterLink>
-                <button
-                  class="welcome-tool-more" type="button" data-tooltip=""
-                  :aria-label="bi('天文数据库更多操作', 'More catalog actions')" :aria-expanded="welcomeToolExpanded === 'catalogs'"
-                  aria-controls="welcome-catalogs-secondary welcome-catalogs-description"
-                  @click="welcomeToolExpanded = welcomeToolExpanded === 'catalogs' ? null : 'catalogs'"
-                >
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                </button>
-              </div>
-            </div>
-            <p id="welcome-catalogs-description" class="welcome-catalog-desc">{{ bi('支持按天体名或天区圆锥检索 CSV / ECSV / FITS 多版本星表，并提供跨库交叉匹配与一键送入项目对话分析。', 'Search CSV / ECSV / FITS catalog releases by object or cone, cross-match across archives, and send tables straight into project conversations.') }}</p>
-          </section>
-          <section class="welcome-catalog-strip is-paper-strip" :class="{ 'is-mobile-open': welcomeToolExpanded === 'papers' }" :aria-label="bi('论文协作联动入口', 'Collaborative Paper Studio Entry')">
-            <div class="welcome-catalog-top">
-              <div class="welcome-catalog-head">
-                <span class="ui-pill ui-pill-gaia">{{ bi('论文协作', 'Paper Studio') }}</span>
-                <b>{{ bi('协作论文追踪 · BibTeX 与科研图表一键入稿', 'Manuscript Tracking · One-Click BibTeX & Figure Sync') }}</b>
-              </div>
-              <div class="welcome-catalog-actions">
-                <div id="welcome-papers-secondary" class="welcome-tool-secondary">
-                  <button
-                    type="button"
-                    class="welcome-catalog-action"
-                    @click="useExample(bi('帮我查看我最新的协作论文目前写了什么，以及谁在什么时候对哪些文件做了哪些修改。', 'Summarize my latest collaborative paper and show chronologically who modified which files and when.'))"
-                  >
-                    {{ bi('查论文进展', 'Check Progress') }}
-                  </button>
-                  <button
-                    type="button"
-                    class="welcome-catalog-action"
-                    @click="useExample(bi('请对我的协作论文做一次投稿前确定性体检，检查未定义引文、未定义标签、缺失插图与残留占位符。', 'Run a pre-submission audit on my collaborative paper for undefined citations, broken labels, missing figures, and placeholders.'))"
-                  >
-                    {{ bi('投稿前体检', 'Audit Paper') }}
-                  </button>
-                </div>
-                <RouterLink class="welcome-catalog-action is-primary welcome-tool-primary" to="/papers">
-                  <span>{{ bi('打开论文协作', 'Open Papers') }}</span>
-                  <span class="welcome-catalog-arrow" aria-hidden="true">→</span>
-                </RouterLink>
-                <button
-                  class="welcome-tool-more" type="button" data-tooltip=""
-                  :aria-label="bi('论文协作更多操作', 'More paper actions')" :aria-expanded="welcomeToolExpanded === 'papers'"
-                  aria-controls="welcome-papers-secondary welcome-papers-description"
-                  @click="welcomeToolExpanded = welcomeToolExpanded === 'papers' ? null : 'papers'"
-                >
-                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                </button>
-              </div>
-            </div>
-            <p id="welcome-papers-description" class="welcome-catalog-desc">{{ bi('直连我的协作 LaTeX 论文：在对话中追踪协作者修改记录与版本差异、用 SIMBAD / Gaia / ADS 交叉核查文稿，并将文献 BibTeX、三线表及科研 PDF 图表一键同步入稿。', 'Connect directly to your collaborative LaTeX papers: trace co-author edits and diffs, cross-verify claims with SIMBAD / Gaia / ADS, and sync BibTeX, booktabs tables, or vector PDF plots in one click.') }}</p>
-          </section>
-          <p class="welcome-hint">{{ bi('点击上方任务卡片仅将示例填入输入框，由你核对后确认发送。', 'Clicking any card inserts the sample prompt into the input box without auto-sending.') }}</p>
-        </div>
         <template v-for="{ turn, modelChange } in conversationTimeline" :key="turn.turn_id">
           <ModelChangeNotice v-if="modelChange" :from="models.labelFor(modelChange.from)" :to="models.labelFor(modelChange.to)" />
           <article class="turn" :class="{ 'selected-turn':store.selectedTurnId===turn.turn_id }">
@@ -1498,60 +1577,41 @@ onBeforeUnmount(() => {
                 @retry="retry"
               />
               <MarkdownAnswer v-if="turn.response" class="answer-text" :text="turn.response.answer" />
-              <ChatNBodyCard
-                v-for="(proposal, idx) in turn.response?.nbody_proposals || []"
-                :key="`${turn.turn_id}-nbody-${idx}`"
-                :proposal="proposal"
-                :turn-id="turn.turn_id"
-                :proposal-index="idx"
-                :project-id="activeSpaceProjectId"
-                :compute-status="computeStatus"
-                @refine="handleInlineRefine('compute', $event)"
-                @open-result="handleOpenToolResult"
-              />
-              <ChatPlotCard
-                v-for="(proposal, idx) in turn.response?.plot_proposals || []"
-                :key="`${turn.turn_id}-plot-${idx}`"
-                :proposal="proposal"
-                :turn="turn"
-                :all-turns="store.turns"
-                :proposal-index="idx"
-                :project-id="activeSpaceProjectId"
-                @refine="handleInlineRefine('plot', $event)"
-                @open-result="handleOpenToolResult"
-              />
-              <ChatTableAnalysisCard
-                v-for="(proposal, idx) in turn.response?.table_analysis_proposals || []"
-                :key="`${turn.turn_id}-table-${idx}`"
-                :proposal="proposal"
-                :turn-id="turn.turn_id"
-                :conversation-id="turn.conversation_id"
-                :proposal-index="idx"
-                :project-id="activeSpaceProjectId"
-                @refine="handleInlineRefine('auto', $event)"
-                @open-result="handleOpenToolResult"
-              />
+              <div v-if="turn.context?.knowledge_evidence_status === 'insufficient_evidence'" class="turn-evidence-banner" role="status">
+                {{ bi('所选项目资料中未检索到足够直接证据，回答未用文档概览冒充依据。', 'Insufficient direct evidence found in the selected project sources.') }}
+              </div>
+              <div v-if="turnCitations(turn).length" class="turn-citations-strip">
+                <button
+                  v-for="(cite, cidx) in turnCitations(turn)"
+                  :key="`${cite.document_id}:${cite.unit_id || cidx}`"
+                  type="button"
+                  class="turn-citation-chip"
+                  :class="{ 'is-stale': cite.stale }"
+                  :title="cite.excerpt || cite.locator"
+                  @click="openCitationReader(cite)"
+                >
+                  <span>{{ cite.filename || cite.document_id.slice(0, 8) }}</span>
+                  <small v-if="cite.page">p.{{ cite.page }}</small>
+                  <small v-else-if="cite.line_start">L{{ cite.line_start }}<template v-if="cite.line_end && cite.line_end > cite.line_start">-{{ cite.line_end }}</template></small>
+                  <small v-else-if="cite.locator">{{ cite.locator }}</small>
+                  <em v-if="cite.stale">{{ bi('旧版', 'Stale') }}</em>
+                </button>
+              </div>
               <ChatCatalogCard
-                v-for="(card, index) in (turn.response?.catalog_actions || []).filter(item => item.action !== 'directory')"
+                v-for="(card, index) in (turn.response?.catalog_actions || []).filter(item => !['directory', 'import', 'manage'].includes(item.action))"
                 :key="`${turn.turn_id}-catalog-${index}`"
                 :card="card"
                 :initial-open="turn.turn_id === store.turns.at(-1)?.turn_id"
-                :project-id="activeSpaceProjectId || projectsStore.defaultProjectId"
+                :project-id="resourceScope"
                 :conversation-id="conversationId"
                 :turn-attachments="turn.attachments"
                 @copied="payload => {
                   if (payload.conversationId && payload.conversationId !== conversationId) {
-                    void router.push({ path: `/conversations/${payload.conversationId}`, query: { project: payload.projectId, result: 'tables', table_dataset: payload.datasetId } })
+                    void router.push({ path: `/conversations/${payload.conversationId}`, query: { project: optionalProject(payload.projectId) || undefined, result: 'tables', table_dataset: payload.datasetId } })
                   } else {
                     handleOpenToolResult({ kind: 'tables', projectId: payload.projectId, datasetId: payload.datasetId })
                   }
                 }"
-              />
-              <ChatPaperCard
-                v-for="(card, index) in turn.response?.paper_actions || []"
-                :key="`${turn.turn_id}-paper-${index}`"
-                :card="card"
-                :project-id="activeSpaceProjectId || projectsStore.defaultProjectId"
               />
               <LiteratureReceiptCard
                 v-for="receipt in turnReceipts(turn)"
@@ -1563,16 +1623,9 @@ onBeforeUnmount(() => {
                 :key="receipt.receipt_id"
                 :receipt="receipt"
               />
-              <ChatExternalMcpCard
-                v-for="proposal in turn.response?.external_mcp_proposals || []"
-                :key="proposal.confirmation_id"
-                :proposal="proposal"
-                :initial-result="externalMcpResultFor(turn, proposal.confirmation_id)"
-                @updated="handleExternalMcpUpdated(turn.conversation_id)"
-              />
               <ConversationErrorNotice v-for="warning in turn.response?.warnings || []" :key="`${warning.code}:${warning.message}`" inline :message="warning.message" :code="warning.code" advisory />
               <div
-                v-if="turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length || turn.attachments?.length || turn.response?.sources?.length"
+                v-if="turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length || turn.attachments?.length || turn.response?.sources?.length || (turn.execution_status === 'completed' && turn.response)"
                 class="turn-footer-group"
               >
                 <div class="turn-footer-actions">
@@ -1584,6 +1637,14 @@ onBeforeUnmount(() => {
                   >
                     {{ (turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length) ? bi('核查与导出查询结果', 'Inspect & Export Results') : bi('预览附件', 'Preview Attachments') }}
                     <span aria-hidden="true">→</span>
+                  </button>
+                  <button
+                    v-if="turn.execution_status === 'completed' && turn.response"
+                    type="button"
+                    class="turn-source-toggle"
+                    @click="saveTurnAsProjectSnapshot(turn)"
+                  >
+                    {{ bi('保存到项目', 'Save to Project') }}
                   </button>
                   <template v-if="turnSourceItems(turn).length === 1">
                     <a
@@ -1655,7 +1716,7 @@ onBeforeUnmount(() => {
               <b>{{ BRAND.productNameEn }}</b>
             </div>
             <div v-if="store.pendingTurn.streamedText" class="streaming-answer-wrap">
-              <MarkdownAnswer class="answer-text" :text="store.pendingTurn.streamedText" />
+              <MarkdownAnswer class="answer-text" :text="store.pendingTurn.streamedText" streaming />
               <span class="streaming-caret" aria-hidden="true" />
             </div>
             <p v-else class="thinking-status">
@@ -1666,6 +1727,21 @@ onBeforeUnmount(() => {
         <p v-if="store.loading && store.turns.length" class="small muted">{{ bi('正在读取本地记录…', 'Loading local history…') }}</p>
       </div>
       <form class="composer" :class="{ 'composer-dragging': dragDepth > 0, 'composer-plot-mode': toolMode !== 'auto' }" @submit.prevent="send" @dragenter="dragEnter" @dragover="dragOver" @dragleave="dragDepth = Math.max(0, dragDepth - 1)" @drop="dropFiles">
+        <ComposerContextControls
+          ref="composerContext"
+          :project-id="activeSpaceProjectId"
+          :disabled="attachmentDisabled"
+          :selected-doc-ids="selectedDocIds"
+          :selected-version-ids="selectedVersionIds"
+          :resource-refs="resourceRefs"
+          :table-sync-items="tableSyncItems"
+          @update:selected-doc-ids="selectedDocIds = $event"
+          @update:selected-version-ids="selectedVersionIds = $event"
+          @update:resource-refs="resourceRefs = $event"
+          @retry-table-sync="retryTableSync"
+          @inspect-table="dsid => handleOpenToolResult({ kind: 'tables', projectId: resourceScope, datasetId: dsid })"
+          @save-table-to-project="saveSyncedTableToProject"
+        />
         <AttachmentTray :scope="modelScope" :disabled="attachmentDisabled" />
         <p v-if="dragDepth > 0" class="attachment-drop-hint">{{ bi('松开添加附件（支持 FITS / VOTable / ECSV / CSV / TSV、图片及 PDF / Markdown 等）', 'Drop to attach (FITS / VOTable / ECSV / CSV / TSV, images, PDF / Markdown)') }}</p>
         <div v-if="editingTurn!==null" class="composer-editing"><p>{{ bi('正在编辑问题，发送后将追加一条消息。', 'Editing question. Sending appends a new turn.') }}{{ draftBeforeEdit ? bi('取消编辑可恢复原草稿。', ' Cancel to restore your draft.') : '' }}</p><button type="button" :disabled="sending || store.running" @click="cancelEdit">{{ bi('取消编辑', 'Cancel Edit') }}</button></div>
@@ -1703,7 +1779,12 @@ onBeforeUnmount(() => {
               @update:model-value="selectModel"
             />
           </div>
-          <AttachmentButton :scope="modelScope" :disabled="attachmentDisabled" />
+          <AttachmentButton
+            :scope="modelScope"
+            :disabled="attachmentDisabled || switchingProject"
+            :has-project="!!activeSpaceProjectId"
+            @sources="composerContext?.openSources()"
+          />
           <button class="button-primary composer-send" :disabled="!canSend" type="submit" :aria-label="store.running || sending ? bi('正在处理问题', 'Processing question') : bi('发送问题', 'Send question')" :data-tooltip="store.running || sending ? bi('正在处理，请稍候', 'Processing, please wait') : bi('发送问题及附件；Enter 发送，Shift + Enter 换行', 'Send question & attachments (Enter to send, Shift+Enter newline)')">
             <svg v-if="store.running || sending" class="composer-send-spinner" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
             <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5.5 5.5L12 5l5.5 5.5" /></svg>
@@ -1711,11 +1792,14 @@ onBeforeUnmount(() => {
         </div>
         <p>{{ composerHint }}</p>
       </form>
+      <WorkbenchStarters v-if="showStarters && toolMode === 'auto'" @choose="useExample" />
         </div>
       </Transition>
     </main>
     <ResultPanel
+      v-if="resultsMounted"
       id="workbench-results"
+      :visible="!profileMode && store.panel === 'results'"
       :inert="profileMode || store.panel !== 'results'"
       :aria-hidden="profileMode || store.panel !== 'results'"
       :pending="inspectedSnapshot ? false : store.pending"
@@ -1749,13 +1833,8 @@ onBeforeUnmount(() => {
       @select-table-run="resultTableRunId = $event"
       @close="closeResults"
     />
-    <CreateProjectDialog ref="composerCreateProjectDialog" :default-start-chat="false" @created="onComposerProjectCreated" />
-    <ProjectManageDrawer
-      ref="projectManageDrawer"
-      can-inspect-in-workbench
-      @deleted="onProjectDeleted"
-      @inspect-snapshot="handleInspectSnapshot"
-    />
+    <CreateProjectDialog ref="composerCreateProjectDialog" @created="onComposerProjectCreated" />
+    <SaveToProjectDialog ref="saveToProjectDialog" />
       </div>
     </Transition>
   </div>
@@ -1819,221 +1898,100 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.55;
 }
-.welcome-source-disclosure,
-.welcome-mobile-shortcut-heading {
-  display: none;
+.load-older-bar {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 14px;
 }
-
-@media (max-width: 680px) {
-  .welcome .welcome-copy > .welcome-desktop-sources {
-    display: none;
-  }
-
-  .welcome-source-disclosure {
-    display: block;
-    width: fit-content;
-    max-width: 100%;
-    margin: 0 auto 3px;
-  }
-
-  .welcome-source-disclosure summary {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    min-height: 44px;
-    padding: 4px 12px;
-    color: var(--accent);
-    font-size: 12px;
-    font-weight: 650;
-    list-style: none;
-    cursor: pointer;
-  }
-
-  .welcome-source-disclosure summary::-webkit-details-marker { display: none; }
-  .welcome-source-disclosure summary svg { width: 14px; height: 14px; }
-  .welcome-source-disclosure[open] summary svg { transform: rotate(180deg); }
-
-  .welcome-source-content {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
-    padding: 4px 0 10px;
-  }
-
-  .welcome-source-content .ui-pill {
-    max-width: 100%;
-    white-space: normal;
-    text-align: start;
-    overflow-wrap: anywhere;
-  }
-
-  .welcome-mobile-shortcut-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 2px 10px;
-    margin: 2px 0 7px;
-    color: var(--muted);
-    font-size: 11px;
-  }
-
-  .welcome-mobile-shortcut-heading strong { color: var(--ink); font-size: 13px; }
-
-  .welcome .welcome-launch-grid {
-    gap: 0;
-    margin-top: 0;
-    overflow: hidden;
-    border: 1px solid var(--line);
-    border-radius: 13px;
-    background: var(--surface-card);
-  }
-
-  .welcome .welcome-launch-card,
-  .welcome .welcome-launch-card:hover:not(:disabled),
-  .welcome .welcome-launch-card:active:not(:disabled) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto 14px;
-    grid-template-rows: auto;
-    align-items: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 8px 10px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    transform: none;
-    text-align: start;
-  }
-
-  .welcome .welcome-launch-card + .welcome-launch-card { border-top: 1px solid var(--line); }
-  .welcome .welcome-launch-card::before,
-  .welcome .welcome-launch-card::after { display: none; }
-  .welcome .welcome-launch-card .welcome-launch-head { display: contents; }
-
-  .welcome .welcome-launch-card b {
-    grid-column: 1;
-    grid-row: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    line-height: 1.3;
-  }
-
-  .welcome .welcome-launch-card .ui-pill {
-    grid-column: 2;
-    grid-row: 1;
-    min-height: 20px;
-    padding: 1px 6px;
-    font-size: 10px;
-  }
-
-  .welcome .welcome-launch-arrow {
-    grid-column: 3;
-    grid-row: 1;
-    color: var(--accent);
-    text-align: end;
-  }
-
-  .welcome .welcome-launch-card p,
-  .welcome .welcome-hint { display: none; }
+.load-older-btn {
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  cursor: pointer;
 }
-.welcome-tool-more { display: none; }
-.welcome-tool-secondary { display: contents; }
-
-@media (max-width: 680px) {
-  .welcome .welcome-catalog-strip {
-    gap: 0;
-    margin: 8px auto 0;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--surface-card);
-    box-shadow: none;
-    transform: none;
-  }
-
-  .welcome .welcome-catalog-strip::before { display: none; }
-
-  .welcome .welcome-catalog-top {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 0 5px;
-    width: 100%;
-    align-items: center;
-    min-height: 48px;
-  }
-
-  .welcome .welcome-catalog-head {
-    min-width: 0;
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .welcome .welcome-catalog-head .ui-pill {
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    white-space: normal;
-    font-size: 13px;
-    font-weight: 700;
-  }
-
-  .welcome .welcome-catalog-head b { display: none; }
-  .welcome .welcome-catalog-actions { display: contents; }
-
-  .welcome .welcome-catalog-action.welcome-tool-primary {
-    grid-column: 2;
-    grid-row: 1;
-    gap: 3px;
-    min-height: 44px;
-    padding: 4px 7px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    box-shadow: none;
-    color: var(--accent);
-    font-size: 12px;
-  }
-
-  .welcome .welcome-tool-more {
-    display: grid;
-    place-items: center;
-    grid-column: 3;
-    grid-row: 1;
-    width: 44px;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--muted);
-  }
-
-  .welcome-tool-more svg { width: 16px; height: 16px; }
-  .welcome-tool-more[aria-expanded='true'] svg { transform: rotate(180deg); }
-
-  .welcome .welcome-tool-secondary,
-  .welcome .welcome-catalog-desc { display: none; }
-
-  .welcome .welcome-catalog-strip.is-mobile-open .welcome-tool-secondary {
-    display: flex;
-    grid-column: 1 / -1;
-    flex-wrap: wrap;
-    gap: 5px;
-    padding-top: 5px;
-    border-top: 1px solid var(--line);
-  }
-
-  .welcome .welcome-tool-secondary .welcome-catalog-action { min-height: 44px; }
-  .welcome .welcome-catalog-strip.is-mobile-open .welcome-catalog-desc {
-    display: block;
-    padding: 3px 0 10px;
-    font-size: 12px;
-    line-height: 1.55;
-  }
+.load-older-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+  color: var(--accent);
+}
+.turn-evidence-banner {
+  margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warning, #d97706) 38%, var(--line));
+  background: color-mix(in srgb, var(--warning, #d97706) 10%, var(--surface-subtle));
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.turn-citations-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.turn-citation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-card));
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.turn-citation-chip small {
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+.turn-citation-chip.is-stale {
+  border-color: color-mix(in srgb, var(--warning, #d97706) 45%, var(--line));
+}
+.turn-citation-chip em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--warning, #d97706);
+}
+.chat-panel-body.is-starting {
+  container: starter / inline-size;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: clamp(18px, 4dvh, 48px) clamp(12px, 3vw, 36px);
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--bg) 74%, transparent), transparent 76%);
+}
+.starter-heading {
+  margin: auto auto 24px;
+  text-align: center;
+  flex: none;
+}
+.starter-heading h2 {
+  margin: 0;
+  font-family: var(--font-editorial, Georgia, "Noto Serif SC", serif);
+  font-size: clamp(26px, 4cqi, 36px);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.starter-heading p {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--muted);
+  text-wrap: balance;
+}
+.chat-panel-body.is-starting > .composer {
+  width: 100%;
+  max-width: min(820px, var(--reading-max-width, 880px));
+  margin: 0 auto;
+}
+.chat-panel-body.is-starting > .composer:last-child { margin-bottom: auto; }
+@container starter (max-width: 540px) {
+  .starter-heading { margin-bottom: 16px; }
+  .starter-heading p { font-size: 13px; }
 }
 </style>

@@ -102,10 +102,29 @@ class PlotService:
         turn = self.conversations.repository.turn(request.conversation_id, request.turn_id)
         if turn.execution_status != "completed" or turn.response is None:
             raise ServiceError(422, "plot_turn_unavailable", "请等待查询结果完整返回后再绘图。")
-        frozen = self.store.projects.make_snapshot(project_id, "Gaia DR3 查询数据", turn)
+        if project_id is None:
+            # Freeze the complete stored turn without creating a project snapshot.
+            frozen = {
+                "project_id": None,
+                "name": "Gaia DR3 查询数据",
+                "conversation_id": turn.conversation_id,
+                "turn_id": turn.turn_id,
+                "response": turn.response.model_dump(mode="json"),
+                "provenance": "local",
+            }
+        else:
+            frozen = self.store.projects.make_snapshot(project_id, "Gaia DR3 查询数据", turn)
         frozen["id"] = identifier
         frozen["created_at"] = turn.completed_at or turn.received_at
         with self.store.repo.connection() as db:
+            membership = db.execute(
+                "SELECT project_id FROM project_conversations WHERE conversation_id=?",
+                (request.conversation_id,),
+            ).fetchone()
+            if (membership[0] if membership else None) != project_id:
+                raise ServiceError(
+                    409, "conversation_project_mismatch", "绘图来源与当前对话范围不一致。"
+                )
             imported = db.execute(
                 "SELECT record FROM imported_turn_origins WHERE turn_id=?", (turn.turn_id,)
             ).fetchone()

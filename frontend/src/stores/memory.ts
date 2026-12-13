@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { memoryApi } from '../api/memory'
 import { identityUser } from '../identity-state'
 import type {
-  MemoryCreateRequest,
   MemoryPreferences,
   MemorySummaryOverview,
 } from '../types'
@@ -57,6 +56,21 @@ export const useMemory = defineStore('memory', {
         this.loading = false
       }
     },
+    async removeMemory(id: string, revision: number) {
+      this.ensureOwner()
+      this.saving = true
+      this.error = ''
+      try {
+        await memoryApi.remove(id, revision)
+        await this.loadSummary()
+        return true
+      } catch (e) {
+        this.error = e instanceof Error ? e.message : '删除记忆失败。'
+        return false
+      } finally {
+        this.saving = false
+      }
+    },
     async setEnabled(enabled: boolean) {
       this.ensureOwner()
       this.saving = true
@@ -80,12 +94,12 @@ export const useMemory = defineStore('memory', {
         this.saving = false
       }
     },
-    async addMemory(payload: MemoryCreateRequest) {
+    async addMemory(summary: string) {
       this.ensureOwner()
       this.saving = true
       this.error = ''
       try {
-        const created = await memoryApi.create(payload)
+        const created = await memoryApi.create({ summary })
         await this.loadSummary()
         return created
       } catch (e) {

@@ -11,7 +11,6 @@ from astroagent.memory_extractor import normalize_memory_text
 from astroagent.memory_schemas import (
     MEMORY_SCHEMA_VERSION,
     ConversationSummaryRecord,
-    MemoryCandidate,
     MemoryItem,
     MemoryPreferences,
 )
@@ -199,25 +198,11 @@ class MemoryStore:
             )
             return updated
 
-    def project_exists(self, db, project_id: str) -> tuple[bool, str | None, bool]:
-        """Return (exists, project_name, is_default_personal_space)."""
+    def project_exists(self, db, project_id: str) -> tuple[bool, str | None]:
         row = db.execute("SELECT record FROM projects WHERE id=?", (project_id,)).fetchone()
         if row is None:
-            return False, None, False
-        data = json.loads(row[0])
-        default_row = db.execute(
-            "SELECT value FROM astroagent_meta WHERE key='default_workspace_project_id'"
-        ).fetchone()
-        is_default = bool(default_row and default_row[0] == project_id)
-        return True, str(data.get("name") or ""), is_default
-
-    def default_project_id(self, db) -> str | None:
-        if not db.execute("SELECT to_regclass('astroagent_meta')").fetchone()[0]:
-            return None
-        row = db.execute(
-            "SELECT value FROM astroagent_meta WHERE key='default_workspace_project_id'"
-        ).fetchone()
-        return row[0] if row else None
+            return False, None
+        return True, str(json.loads(row[0]).get("name") or "")
 
     def project_names_map(self, db) -> dict[str, str]:
         rows = db.execute("SELECT id, record FROM projects").fetchall()
@@ -270,20 +255,38 @@ class MemoryStore:
                 items.append(item)
             return items
 
-    def list_active_for_turn(self, *, custom_project_id: str | None) -> list[MemoryItem]:
+    def list_active_for_turn(
+        self,
+        *,
+        custom_project_id: str | None,
+        project_only: bool = False,
+    ) -> list[MemoryItem]:
         with self.repo.connection() as db:
             if not ready(db):
                 return []
             if custom_project_id:
-                rows = db.execute(
-                    "SELECT record FROM memories WHERE status='active' "
-                    "AND (scope='global' OR (scope='project' AND project_id=?)) "
-                    "ORDER BY updated_at DESC, id DESC",
-                    (custom_project_id,),
-                ).fetchall()
+                if project_only:
+                    # P13: Strictly exclude global & other-project memories when project_only is
+                    # set.
+                    rows = db.execute(
+                        "SELECT record FROM memories WHERE status='active' "
+                        "AND scope='project' AND project_id=? "
+                        "ORDER BY updated_at DESC, id DESC",
+                        (custom_project_id,),
+                    ).fetchall()
+                else:
+                    rows = db.execute(
+                        "SELECT record FROM memories WHERE status='active' "
+                        "AND (scope='global' OR (scope='project' AND project_id=?)) "
+                        "ORDER BY updated_at DESC, id DESC",
+                        (custom_project_id,),
+                    ).fetchall()
             else:
+                # P13: Independent chats only use personal preferences/habits, never research
+                # params.
                 rows = db.execute(
                     "SELECT record FROM memories WHERE status='active' AND scope='global' "
+                    "AND category IN ('preference', 'tool_habit', 'background') "
                     "ORDER BY updated_at DESC, id DESC"
                 ).fetchall()
             return [MemoryItem.model_validate_json(row[0]) for row in rows]
@@ -352,78 +355,6 @@ class MemoryStore:
                 )
             db.execute("DELETE FROM memory_vectors WHERE memory_id=?", (memory_id,))
             db.execute("DELETE FROM memories WHERE id=?", (memory_id,))
-
-    def list_candidates(
-        self,
-        *,
-        scope: str | None = None,
-        project_id: str | None = None,
-        status: str | None = "pending",
-    ) -> list[MemoryCandidate]:
-        with self.repo.connection() as db:
-            if not ready(db):
-                return []
-            where: list[str] = []
-            params: list[object] = []
-            if status:
-                where.append("status=?")
-                params.append(status)
-            if scope:
-                where.append("scope=?")
-                params.append(scope)
-            if project_id:
-                where.append("project_id=?")
-                params.append(project_id)
-            sql = "SELECT record FROM memory_candidates"
-            if where:
-                sql += " WHERE " + " AND ".join(where)
-            sql += " ORDER BY created_at DESC, id DESC"
-            names = self.project_names_map(db)
-            items: list[MemoryCandidate] = []
-            for row in db.execute(sql, params).fetchall():
-                item = MemoryCandidate.model_validate_json(row[0])
-                if item.project_id:
-                    item.project_name = names.get(item.project_id) or item.project_name
-                items.append(item)
-            return items
-
-    def save_candidate_with_db(self, db, candidate: MemoryCandidate) -> MemoryCandidate:
-        self._ensure_ready(db)
-        db.execute(
-            "INSERT INTO memory_candidates "
-            "(id, scope, project_id, category, status, normalized_key, "
-            "source_conversation_id, source_turn_id, record, created_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT (id) DO UPDATE SET "
-            "scope=EXCLUDED.scope, project_id=EXCLUDED.project_id, category=EXCLUDED.category, "
-            "status=EXCLUDED.status, normalized_key=EXCLUDED.normalized_key, "
-            "record=EXCLUDED.record",
-            (
-                candidate.id,
-                candidate.scope,
-                candidate.project_id,
-                candidate.category,
-                candidate.status,
-                candidate.normalized_key,
-                candidate.source.conversation_id,
-                candidate.source.turn_id,
-                _encode(candidate),
-                candidate.created_at,
-            ),
-        )
-        return candidate
-
-    def candidate_exists_for_turn_with_db(
-        self, db, conversation_id: str, turn_id: str, normalized_key: str
-    ) -> bool:
-        if not ready(db):
-            return False
-        row = db.execute(
-            "SELECT 1 FROM memory_candidates "
-            "WHERE source_conversation_id=? AND source_turn_id=? AND normalized_key=?",
-            (conversation_id, turn_id, normalized_key),
-        ).fetchone()
-        return row is not None
 
     def upsert_vector(
         self,

@@ -48,7 +48,7 @@
 .plot-facts dt{color:var(--muted)}.plot-facts dd{margin:0;overflow-wrap:anywhere;color:var(--ink)}
 .plot-compose{margin-top:28px;padding:22px;background:var(--surface-subtle);border:1px solid var(--line);border-radius:18px}
 .plot-compose>label:first-child{display:block;font-size:13px;color:var(--muted);margin-bottom:12px}
-.plot-compose textarea{width:100%;resize:vertical;min-height:100px;max-height:300px;background:transparent;border:0;box-shadow:none;font:inherit;color:var(--ink);padding:0;line-height:1.8;outline-offset:6px}
+.plot-compose textarea{width:100%;min-height:100px;max-height:300px;background:transparent;border:0;box-shadow:none;font:inherit;color:var(--ink);padding:0;line-height:1.8;outline-offset:6px}
 .plot-compose-controls{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0 22px}
 .plot-compose-controls>label{font-size:12px;color:var(--muted)}
 .plot-compose-controls select{margin-left:8px;border:1px solid var(--line);background:var(--paper);font:inherit;color:var(--ink)}

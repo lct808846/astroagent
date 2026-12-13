@@ -26,6 +26,7 @@ const props = defineProps<{
   items: ArtifactPreviewItem[]
   initialId?: string
   compact?: boolean
+  downloadBusy?: boolean
 }>()
 
 const { bi } = useI18n()
@@ -222,6 +223,10 @@ async function openReader() {
   }
 }
 
+function selectFile(id: string) {
+  activeId.value = id
+}
+
 async function triggerDownload() {
   const item = activeItem.value
   if (!item) return
@@ -273,7 +278,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="afv-shell" :class="{ 'is-compact': compact }">
-    <div v-if="items.length > 1" class="afv-tabs" role="tablist" :aria-label="bi('产物与文件列表', 'Artifact & file list')">
+    <div v-if="items.length > 1 && !$slots.picker" class="afv-tabs" role="tablist" :aria-label="bi('产物与文件列表', 'Artifact & file list')">
       <button
         v-for="item in items"
         :key="item.id"
@@ -291,7 +296,8 @@ onBeforeUnmount(() => {
 
     <div v-if="activeItem" class="afv-stage">
       <header class="afv-bar">
-        <div class="afv-meta">
+        <slot v-if="$slots.picker" name="picker" :active="activeItem" :select="selectFile" />
+        <div v-else class="afv-meta">
           <span class="ui-file-badge" :class="badgeClass(activeItem)">{{ fileBadge(activeItem) }}</span>
           <div class="afv-meta-copy">
             <strong>{{ activeItem.name }}</strong>
@@ -302,7 +308,7 @@ onBeforeUnmount(() => {
           <button v-if="effectiveImageSrc" type="button" class="afv-action-btn" @click="zoomDialog?.showModal()">{{ bi('放大', 'Zoom') }}</button>
           <button v-if="activeCategory === 'pdf' && pdfBlob" type="button" class="afv-action-btn" @click="openReader">{{ bi('在 PDF 阅读器中打开', 'Open in PDF reader') }}</button>
           <button v-if="formattedText" type="button" class="afv-action-btn" @click="copyText">{{ copied ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}</button>
-          <button type="button" class="afv-action-btn afv-download-btn" @click="triggerDownload">{{ bi('下载', 'Download') }}</button>
+          <button type="button" class="afv-action-btn afv-download-btn" :title="activeItem.name" :disabled="downloadBusy" @click="triggerDownload">{{ bi('下载', 'Download') }}</button>
         </div>
       </header>
 

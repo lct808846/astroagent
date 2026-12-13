@@ -6,6 +6,7 @@ import { useI18n } from '../stores/locale'
 export interface UiSelectOption<V extends string | number = string | number> {
   value: V
   label: string
+  description?: string
   disabled?: boolean
 }
 
@@ -260,12 +261,16 @@ onBeforeUnmount(() => {
           type="button"
           role="option"
           class="ui-select-option"
+          :class="{ 'has-description': opt.description }"
           :disabled="opt.disabled"
           :aria-selected="opt.value === modelValue"
           :title="opt.label"
           @click.stop="choose(opt)"
         >
-          <span class="ui-select-option-label">{{ opt.label }}</span>
+          <span class="ui-select-option-label">
+            {{ opt.label }}
+            <span v-if="opt.description" class="ui-select-option-description">{{ opt.description }}</span>
+          </span>
           <span v-if="opt.value === modelValue" class="ui-select-check" aria-hidden="true">✓</span>
         </button>
         <p v-if="!options.length" class="ui-select-empty">{{ bi('暂无可选项', 'No options available') }}</p>
@@ -507,6 +512,22 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ui-select-option.has-description {
+  padding-block: 8px;
+}
+.ui-select-option.has-description .ui-select-option-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ui-select-option-description {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
 }
 
 .ui-select-check {

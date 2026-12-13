@@ -188,10 +188,24 @@ _RULE_EXTRACTORS: tuple[tuple[MemoryCategory, MemoryScope, re.Pattern[str]], ...
         ),
     ),
     (
+        "long_term_convention",
+        "project",
+        re.compile(
+            r"(?:长期(?:约定|规范|条件|采用)|统一(?:采用|使用|口径)|固定(?:口径|规范|条件))(?:为|是)?[：:\s]*([^。！？\n;；]{4,200})"
+        ),
+    ),
+    (
         "experiment_condition",
         "project",
         re.compile(
-            r"(?:本实验|当前模拟|本次实验|该实验)(?:的)?(?:条件|参数|配置|初始条件|假设)(?:为|是)[：:\s]*([^。！？\n;；]{4,200})"
+            r"(?:本实验|当前模拟|该实验)(?:的)?(?:条件|参数|配置|初始条件|假设)(?:为|是)[：:\s]*([^。！？\n;；]{4,200})"
+        ),
+    ),
+    (
+        "hypothesis",
+        "project",
+        re.compile(
+            r"(?:初步假设|待验证假设|工作假设|猜想)(?:为|是)[：:\s]*([^。！？\n;；]{4,200})"
         ),
     ),
     (
@@ -511,6 +525,24 @@ def parse_explicit_remember(
     )
 
 
+_EPHEMERAL_TRIAL_RE = re.compile(
+    r"(?:这次先?试|先试一下|先试试|临时试|试一下|仅本次|只看这次|这一轮试|"
+    r"\btry\b.{0,24}\bthis time\b|\bfor this run\b|\bjust test\b)",
+    re.IGNORECASE,
+)
+
+
+def automatic_memory_input_allowed(text: str) -> bool:
+    """Privacy guard shared by the model input and accepted excerpts."""
+    return (
+        6 <= len(text) <= 1600
+        and not _NEGATED_REMEMBER_RE.search(text)
+        and not _EPHEMERAL_TRIAL_RE.search(text)
+        and not contains_sensitive_data(text)
+        and not contains_policy_override(text)
+    )
+
+
 def extract_rule_candidates(
     message: str, *, project_id: str | None = None
 ) -> list[ExtractedCandidate]:
@@ -518,9 +550,11 @@ def extract_rule_candidates(
     stripped = (message or "").strip()
     if not stripped or len(stripped) < 6:
         return []
-    # Never auto-extract from text containing credentials, contact info, or injection attempts.
+    # Never auto-extract from text containing credentials, contact info, injection attempts,
+    # or one-off trial phrasing ("这次试 0.2" only affects the current turn, P16).
     if (
         _NEGATED_REMEMBER_RE.search(stripped)
+        or _EPHEMERAL_TRIAL_RE.search(stripped)
         or contains_sensitive_data(stripped)
         or contains_policy_override(stripped)
     ):

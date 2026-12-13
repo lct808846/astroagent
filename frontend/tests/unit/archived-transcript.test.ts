@@ -11,6 +11,7 @@ function bundle(id: string, turns: Turn[] = []): ConversationBundle {
   return {
     conversation: { id, title: 'Synthetic Archive', metadata_revision: 0, revision: 0, created_at: '', updated_at: '', turns: [] },
     turns,
+    has_more_before: false,
   }
 }
 

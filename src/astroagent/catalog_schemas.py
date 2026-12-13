@@ -202,6 +202,28 @@ class CatalogDetail(BaseModel):
     versions: list[int]
 
 
+class CatalogIndexEntry(BaseModel):
+    id: UUID
+    group_id: UUID
+    group_name: str
+    key: str
+    name: str
+    asset_type: AssetType = "catalog"
+    display_order: int | None = None
+    latest_version: int
+    can_manage: bool
+    band: str = ""
+    facility: str = ""
+    target_name: str = ""
+
+
+class CatalogIndexResponse(BaseModel):
+    items: list[CatalogIndexEntry]
+    groups: list[CatalogGroup]
+    counts_by_type: dict[str, int] = Field(default_factory=dict)
+    total_items: int = 0
+
+
 class CatalogPage(BaseModel):
     items: list[CatalogEntry]
     groups: list[CatalogGroup]
@@ -407,13 +429,13 @@ class CatalogRegionItem(BaseModel):
 
 
 class CatalogCopy(StrictRequestModel):
-    project_id: UUID
+    project_id: UUID | None = None
     conversation_id: UUID | None = None
     query: CatalogQueryInput | None = None
 
 
 class CatalogFromProjectTable(StrictRequestModel):
-    project_id: UUID
+    project_id: UUID | None = None
     dataset_id: UUID
     group_id: UUID | None = None
     name: CatalogName | None = None
@@ -472,7 +494,7 @@ class CatalogMatchExport(StrictRequestModel):
 
 class CatalogMatchCopy(StrictRequestModel):
     match: CatalogMatchRequest
-    project_id: UUID
+    project_id: UUID | None = None
     conversation_id: UUID | None = None
 
 
@@ -655,7 +677,7 @@ class CatalogMultiMatchExport(StrictRequestModel):
 
 class CatalogMultiMatchCopy(StrictRequestModel):
     match: CatalogMultiMatchRequest
-    project_id: UUID
+    project_id: UUID | None = None
 
 
 class CatalogSearchCompile(StrictRequestModel):

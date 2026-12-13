@@ -4,7 +4,7 @@ import { AnnotationMode, GlobalWorkerOptions, getDocument, type PDFDocumentProxy
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { useI18n } from '../stores/locale'
 
-const props = defineProps<{ file: Blob; standalone?: boolean }>()
+const props = defineProps<{ file: Blob; standalone?: boolean; initialPage?: number }>()
 const { bi } = useI18n()
 GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -31,8 +31,9 @@ watch(() => props.file, async (file, _, onCleanup) => {
     if (current) void current.destroy().catch(() => undefined)
   })
   pdf.value = undefined
-  pageNumber.value = 1
-  pageInput.value = 1
+  const startPage = props.initialPage && props.initialPage >= 1 ? Math.floor(props.initialPage) : 1
+  pageNumber.value = startPage
+  pageInput.value = startPage
   manualZoom.value = 1
   pageCount.value = 0
   error.value = false

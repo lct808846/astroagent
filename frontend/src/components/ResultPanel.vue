@@ -1,22 +1,25 @@
 <script setup lang="ts">
+import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { api, apiUrl, download, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
 import { tablesApi } from '../api/tables'
 import { useAttachments } from '../stores/attachments'
 import { useDirectPlots } from '../stores/directPlots'
 import { useI18n } from '../stores/locale'
-import { useProjects } from '../stores/projects'
 import { getConversationResultView, readStoredTool, setConversationResultView, type SavedResultViewState } from '../conversation-panel-state'
 import type { AnalysisDataset, ArtifactInfo, ChatAttachment, Manifest, PlotSpec, Turn } from '../types'
-import ArtifactFileViewer, { type ArtifactPreviewItem } from './ArtifactFileViewer.vue'
-import ComputeResultPanel from './ComputeResultPanel.vue'
-import PlotResultPanel from './PlotResultPanel.vue'
+import type { ArtifactPreviewItem } from './ArtifactFileViewer.vue'
+import SaveToProjectDialog from './SaveToProjectDialog.vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
-import TableResultPanel from './TableResultPanel.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
+
+const ArtifactFileViewer = defineAsyncComponent(() => import('./ArtifactFileViewer.vue'))
+const ComputeResultPanel = defineAsyncComponent(() => import('./ComputeResultPanel.vue'))
+const PlotResultPanel = defineAsyncComponent(() => import('./PlotResultPanel.vue'))
+const TableResultPanel = defineAsyncComponent(() => import('./TableResultPanel.vue'))
 
 export type ResultViewKey = 'overview' | 'compute' | 'plot' | 'tables' | 'gaia' | 'vizier' | 'ads' | 'simbad' | 'files' | 'export'
 
@@ -60,7 +63,7 @@ interface ScopedQueryEntry {
   subtitle: string
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   turn: Turn | null
   turns?: Turn[]
   conversationId?: string
@@ -70,6 +73,7 @@ const props = defineProps<{
   disableExport?: boolean
   dismissible?: boolean
   pending?: boolean
+  visible?: boolean
   projectId?: string
   projectScopedBrowse?: boolean
   focusKind?: 'turn' | 'compute' | 'plot' | 'tables' | 'files' | 'gaia' | 'vizier' | 'ads' | 'simbad'
@@ -83,7 +87,9 @@ const props = defineProps<{
   tableDatasetId?: string
   tableRunId?: string
   resizable?: boolean
-}>()
+}>(), {
+  visible: true,
+})
 
 const emit = defineEmits<{
   close: []
@@ -99,9 +105,9 @@ const emit = defineEmits<{
 
 const attachmentsStore = useAttachments()
 const directPlotsStore = useDirectPlots()
-const projectsStore = useProjects()
 const { bi, intlLocale } = useI18n()
 const directPlotToast = ref('')
+const saveDialog = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
 
 const view = ref<ResultViewKey>('overview')
 const vizierIndex = ref(0)
@@ -255,8 +261,9 @@ async function saveAdsPaper(batchIndex: number, paperIndex: number, bibcode: str
   }
 }
 
-watch([allAdsBibcodes, turnLiteratureReceiptKey], () => {
+watch([allAdsBibcodes, turnLiteratureReceiptKey, () => props.visible], ([, , isVisible]) => {
   literatureNotice.value = {}
+  if (!isVisible) return
   void refreshLiteratureStatus()
 }, { immediate: true })
 
@@ -595,11 +602,11 @@ const canShowBackToOverview = computed(() =>
   !isStandaloneSnapshot.value && !props.projectScopedBrowse && view.value !== 'overview',
 )
 
-const effectiveComputeProjectId = computed(() => activeComputeProjectId.value || props.projectId || '')
+const effectiveComputeProjectId = computed(() => activeComputeProjectId.value || props.projectId || ACCOUNT_SCOPE)
 const effectiveComputeTaskId = computed(() => activeComputeTaskId.value || props.computeTaskId || executedComputeTaskIds.value[0] || '')
-const effectivePlotProjectId = computed(() => activePlotProjectId.value || props.projectId || '')
+const effectivePlotProjectId = computed(() => activePlotProjectId.value || props.projectId || ACCOUNT_SCOPE)
 const effectivePlotRunId = computed(() => activePlotRunId.value || props.plotRunId || executedPlotRunIds.value[0] || '')
-const effectiveTableProjectId = computed(() => activeTableProjectId.value || props.projectId || projectsStore.activeProjectId || projectsStore.defaultProjectId || '')
+const effectiveTableProjectId = computed(() => activeTableProjectId.value || props.projectId || ACCOUNT_SCOPE)
 const effectiveTableDatasetId = computed(() => activeTableDatasetId.value || props.tableDatasetId || '')
 const effectiveTableRunId = computed(() => activeTableRunId.value || props.tableRunId || '')
 
@@ -618,14 +625,16 @@ const conversationDatasets = computed(() => {
 })
 
 async function refreshProjectDatasets() {
+  if (!props.visible) return
   const pid = effectiveTableProjectId.value
   const seq = ++projectDatasetsSeq
-  if (isStandaloneSnapshot.value || activeConversationScope.value === 'draft' || !pid) {
+  const cid = activeConversationScope.value
+  if (isStandaloneSnapshot.value || cid === 'draft' || !pid) {
     projectDatasets.value = []
     return
   }
   try {
-    const page = await tablesApi.list(pid)
+    const page = await tablesApi.list(pid, { conversationId: cid, limit: 40 })
     if (seq === projectDatasetsSeq) {
       projectDatasets.value = page.datasets || []
     }
@@ -637,12 +646,64 @@ async function refreshProjectDatasets() {
 }
 
 watch(
-  [effectiveTableProjectId, activeConversationScope, isStandaloneSnapshot, () => props.focusNonce, () => props.tableDatasetId],
+  [effectiveTableProjectId, activeConversationScope, isStandaloneSnapshot, () => props.focusNonce, () => props.tableDatasetId, () => props.visible],
   () => {
     void refreshProjectDatasets()
   },
   { immediate: true },
 )
+
+function saveCurrentGaiaToProject() {
+  if (!props.turn || !gaia.value) return
+  const currentTurn = props.turn
+  const queryIdx = index.value
+  void saveDialog.value?.open({
+    title: bi('将 Gaia 查询结果保存到项目', 'Save Gaia Result to Project'),
+    defaultName: `Gaia ${gaia.value.release || 'DR3'} (${gaia.value.returned_count} rows)`,
+    defaultProjectId: props.projectId && props.projectId !== ACCOUNT_SCOPE ? props.projectId : '',
+    onSave: async (targetProjectId, name) => {
+      const saved = await tablesApi.importFromGaia(targetProjectId, {
+        source_kind: 'turn',
+        conversation_id: currentTurn.conversation_id,
+        turn_id: currentTurn.turn_id,
+        query_index: queryIdx,
+        name: name || undefined,
+        save_as_durable: true,
+        idempotency_key: `gaia:${currentTurn.conversation_id}:${currentTurn.turn_id}:${queryIdx}:${targetProjectId}`,
+      })
+      directPlotToast.value = bi(
+        `已保存到项目数据表：${saved.name}${saved.version_label ? ` (${saved.version_label})` : ''}`,
+        `Saved to project tables: ${saved.name}${saved.version_label ? ` (${saved.version_label})` : ''}`,
+      )
+    },
+  })
+}
+
+function saveCurrentVizierToProject() {
+  if (!props.turn || !activeVizier.value) return
+  const currentTurn = props.turn
+  const queryIdx = vizierIndex.value
+  const catId = activeVizier.value.catalog_id
+  void saveDialog.value?.open({
+    title: bi('将 VizieR 星表保存到项目', 'Save VizieR Result to Project'),
+    defaultName: `VizieR ${catId} (${activeVizier.value.returned_count} rows)`,
+    defaultProjectId: props.projectId && props.projectId !== ACCOUNT_SCOPE ? props.projectId : '',
+    onSave: async (targetProjectId, name) => {
+      const saved = await tablesApi.importFromVizierTurn(targetProjectId, {
+        conversation_id: currentTurn.conversation_id,
+        turn_id: currentTurn.turn_id,
+        query_index: queryIdx,
+        name: name || undefined,
+        save_as_durable: true,
+        idempotency_key: `vizier:${currentTurn.conversation_id}:${currentTurn.turn_id}:${queryIdx}:${targetProjectId}`,
+      })
+      directPlotToast.value = bi(
+        `已保存到项目数据表：${saved.name}${saved.version_label ? ` (${saved.version_label})` : ''}`,
+        `Saved to project tables: ${saved.name}${saved.version_label ? ` (${saved.version_label})` : ''}`,
+      )
+    },
+  })
+}
 
 const dynamicHeading = computed(() => {
   if (props.heading) return props.heading
@@ -713,15 +774,7 @@ watch(
 )
 
 async function openTablesView(projectId?: string, datasetId?: string, runId?: string) {
-  let targetProject = projectId || props.projectId || projectsStore.activeProjectId || projectsStore.defaultProjectId || ''
-  if (!targetProject) {
-    try {
-      const def = await projectsStore.ensureDefault()
-      targetProject = def.id
-    } catch {
-      return
-    }
-  }
+  const targetProject = projectId || props.projectId || ACCOUNT_SCOPE
   activeTableProjectId.value = targetProject
   activeTableDatasetId.value = datasetId || ''
   activeTableRunId.value = runId || ''
@@ -882,7 +935,7 @@ function applySavedView(cid: string, saved: SavedResultViewState): 'applied' | '
     return 'applied'
   }
   if (saved.view === 'tables') {
-    activeTableProjectId.value = saved.tableProjectId || props.projectId || projectsStore.activeProjectId || projectsStore.defaultProjectId || ''
+    activeTableProjectId.value = saved.tableProjectId || props.projectId || ACCOUNT_SCOPE
     activeTableDatasetId.value = saved.tableDatasetId || ''
     activeTableRunId.value = saved.tableRunId || ''
     view.value = 'tables'
@@ -985,7 +1038,7 @@ function syncDefaultView() {
     return
   }
   if (props.focusKind === 'tables') {
-    activeTableProjectId.value = props.projectId || projectsStore.activeProjectId || projectsStore.defaultProjectId || ''
+    activeTableProjectId.value = props.projectId || ACCOUNT_SCOPE
     activeTableDatasetId.value = props.tableDatasetId || ''
     activeTableRunId.value = props.tableRunId || ''
     view.value = 'tables'
@@ -1268,6 +1321,7 @@ async function save() {
 
     <div class="workspace-pane-body results-body">
       <SuccessToast v-model:message="directPlotToast" />
+      <SaveToProjectDialog ref="saveDialog" />
       <StatusNotice
         v-if="activeDirectPlotError"
         :title="bi(`后台绘图失败：${activeDirectPlotError.title}`, `Background Plot Failed: ${activeDirectPlotError.title}`)"
@@ -1447,7 +1501,7 @@ async function save() {
                 :key="ds.id"
                 type="button"
                 class="overview-row"
-                @click="openTablesView(ds.project_id, ds.id)"
+                @click="openTablesView(ds.project_id ?? ACCOUNT_SCOPE, ds.id)"
               >
                 <span class="overview-row-badge is-gaia">{{ bi('表', 'TBL') }}</span>
                 <span class="overview-row-copy">
@@ -1692,6 +1746,15 @@ async function save() {
                   <small>{{ bi('写入对话生成脚本图', 'Draft plot script in chat') }}</small>
                 </span>
               </RouterLink>
+              <button type="button" class="catalog-action-card" @click="saveCurrentGaiaToProject">
+                <span class="catalog-action-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
+                </span>
+                <span class="catalog-action-copy">
+                  <strong>{{ bi('保存到项目', 'Save to Project') }}</strong>
+                  <small>{{ bi('作为项目数据表版本保存', 'Save as versioned project table') }}</small>
+                </span>
+              </button>
               <button type="button" class="catalog-action-card" @click="openExportDialog">
                 <span class="catalog-action-icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg>
@@ -1812,6 +1875,18 @@ async function save() {
                   <pre>{{ text(activeVizier.units) }}</pre>
                 </div>
               </details>
+            </div>
+
+            <div v-if="activeVizier.status === 'success' && activeVizier.rows?.length && !isStandaloneSnapshot" class="catalog-action-grid">
+              <button type="button" class="catalog-action-card is-accent" @click="saveCurrentVizierToProject">
+                <span class="catalog-action-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" /><path d="M17 21v-8H7v8M7 3v5h8" /></svg>
+                </span>
+                <span class="catalog-action-copy">
+                  <strong>{{ bi('保存到项目', 'Save to Project') }}</strong>
+                  <small>{{ bi('作为项目数据表版本保存', 'Save as versioned project table') }}</small>
+                </span>
+              </button>
             </div>
 
             <footer class="catalog-footer-card">

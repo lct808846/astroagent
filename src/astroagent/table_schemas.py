@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from astroagent.attachment_schemas import MAX_FILE_BYTES as MAX_CHAT_FILE_BYTES
 from astroagent.source_schemas import ErrorInfo, Source
 
 Identifier = Annotated[
@@ -91,7 +92,7 @@ class TableInspectResponse(BaseModel):
 
     filename: str
     format: TableFormat
-    size_bytes: int = Field(ge=1, le=MAX_TABLE_UPLOAD_BYTES)
+    size_bytes: int = Field(ge=1, le=max(MAX_TABLE_UPLOAD_BYTES, MAX_CHAT_FILE_BYTES))
     sha256: Digest
     hdus: list[TableHduInfo]
     default_hdu_index: int | None = None
@@ -115,7 +116,7 @@ class AnalysisDataset(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     id: Identifier
-    project_id: Identifier
+    project_id: Identifier | None
     name: str = Field(min_length=1, max_length=128)
     source: TableSourceKind
     format: TableFormat
@@ -129,8 +130,33 @@ class AnalysisDataset(BaseModel):
     header_meta: dict[str, str] = Field(default_factory=dict)
     lineage: TableLineage
     warnings: list[str] = Field(default_factory=list)
+    lifecycle: Literal["ephemeral", "saved"] = "ephemeral"
+    cleanup_conversation_id: Identifier | None = None
+    source_conversation_id: Identifier | None = None
+    source_deleted: bool = False
+    version_label: str | None = None
+    truncated: bool | None = None
     created_at: str
     updated_at: str
+
+
+class TableRetainRequest(StrictRequestModel):
+    target_project_id: Identifier | None = None
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class TableBackfillRequest(StrictRequestModel):
+    conversation_id: Identifier
+
+
+class TableBackfillResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    synced_count: int = 0
+    existing_count: int = 0
+    failed_count: int = 0
+    datasets: list[AnalysisDataset] = Field(default_factory=list)
 
 
 class TablePreviewResponse(BaseModel):
@@ -151,6 +177,8 @@ class TableImportGaiaRequest(StrictRequestModel):
     snapshot_id: Identifier | None = None
     query_index: StrictInt = Field(default=0, ge=0, le=11)
     name: str | None = Field(default=None, min_length=1, max_length=128)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+    save_as_durable: StrictBool = True
 
     @model_validator(mode="after")
     def check_source(self):
@@ -167,6 +195,8 @@ class TableImportVizierTurnRequest(StrictRequestModel):
     turn_id: Identifier
     query_index: StrictInt = Field(default=0, ge=0, le=11)
     name: str | None = Field(default=None, min_length=1, max_length=128)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+    save_as_durable: StrictBool = True
 
 
 class VizierPreset(BaseModel):
@@ -254,12 +284,6 @@ class VizierQueryHttpRequest(VizierQuery):
     project_id: Identifier | None = None
     save_to_project: StrictBool = False
     dataset_name: str | None = Field(default=None, min_length=1, max_length=128)
-
-    @model_validator(mode="after")
-    def check_save_target(self):
-        if self.save_to_project and self.project_id is None:
-            raise ValueError("同步保存到项目数据时必须指定 project_id。")
-        return self
 
 
 class VizierQueryResult(BaseModel):
@@ -515,7 +539,7 @@ class AnalysisRunRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     id: Identifier
-    project_id: Identifier
+    project_id: Identifier | None
     operator: OperatorName
     state: Literal["completed", "failed"]
     request_sha256: Digest
@@ -543,6 +567,10 @@ class ProjectTablesPage(BaseModel):
 
     datasets: list[AnalysisDataset] = Field(default_factory=list)
     runs: list[AnalysisRunRecord] = Field(default_factory=list)
+    total_datasets: int | None = None
+    total_runs: int | None = None
+    has_more_datasets: bool = False
+    has_more_runs: bool = False
 
 
 class SendToPlotRequest(StrictRequestModel):
@@ -552,7 +580,7 @@ class SendToPlotRequest(StrictRequestModel):
 class ProjectTablesListQuery(StrictRequestModel):
     project_id: Identifier | None = Field(
         default=None,
-        description="可选项目 UUID；省略时使用当前会话所属项目（或默认个人空间）。",
+        description="可选项目 UUID。省略时按当前对话归属读取，独立对话无需项目。",
     )
 
 

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { apiUrl } from '../api'
 import { papersApi, triggerBlobDownload } from '../api/papers'
+import { sessionFetch } from '../session-http'
 import { useI18n } from '../stores/locale'
 import { takePdfReaderPreview } from '../utils/pdfReaderHandoff'
 
@@ -10,6 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const { bi } = useI18n()
 const blob = shallowRef<Blob>()
+const textLines = ref<string[]>([])
 const filename = ref('')
 const canDownload = ref(false)
 const loading = ref(false)
@@ -23,24 +26,77 @@ const previewKey = computed(() => typeof route.query.preview === 'string' ? rout
 const id = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const paperId = computed(() => typeof route.query.paper === 'string' && id.test(route.query.paper) ? route.query.paper : '')
 const jobId = computed(() => typeof route.query.job === 'string' && id.test(route.query.job) ? route.query.job : '')
-const hasSource = computed(() => 'paper' in route.query || 'job' in route.query)
+const kbProjectId = computed(() => typeof route.query.project === 'string' && id.test(route.query.project) ? route.query.project : '')
+const kbDocumentId = computed(() => typeof route.query.document === 'string' && id.test(route.query.document) ? route.query.document : '')
+const kbVersionId = computed(() => typeof route.query.version === 'string' && id.test(route.query.version) ? route.query.version : '')
+const targetPage = computed(() => {
+  const n = Number(route.query.page)
+  return Number.isSafeInteger(n) && n >= 1 ? n : undefined
+})
+const targetLineStart = computed(() => {
+  const n = Number(route.query.lineStart)
+  return Number.isSafeInteger(n) && n >= 1 ? n : 0
+})
+const targetLineEnd = computed(() => {
+  const n = Number(route.query.lineEnd)
+  return Number.isSafeInteger(n) && n >= 1 ? n : targetLineStart.value
+})
+const isStaleVersion = computed(() => route.query.stale === '1' || route.query.stale === 'true')
+const hasKnowledgeSource = computed(() => Boolean(kbProjectId.value && kbDocumentId.value && kbVersionId.value))
+const hasSource = computed(() => 'paper' in route.query || 'job' in route.query || hasKnowledgeSource.value)
 
-watch([paperId, jobId, hasSource, previewKey, retry], async ([paper, job, fromPaper, key], _, onCleanup) => {
+watch([paperId, jobId, kbProjectId, kbDocumentId, kbVersionId, hasSource, previewKey, retry], async ([paper, job, pid, did, vid, fromSource, key], _, onCleanup) => {
   let current = true
   onCleanup(() => { current = false })
   blob.value = undefined
+  textLines.value = []
   filename.value = ''
   canDownload.value = false
   failed.value = false
   downloadFailed.value = false
   loading.value = false
   artifactReturn.value = ''
-  if (!fromPaper) {
+  if (!fromSource) {
     const localPreview = key ? takePdfReaderPreview(key) : undefined
     if (localPreview) {
       blob.value = localPreview.blob
       filename.value = localPreview.filename
       artifactReturn.value = localPreview.returnTo
+    }
+    return
+  }
+  if (pid && did && vid) {
+    loading.value = true
+    artifactReturn.value = `/projects/${pid}`
+    try {
+      const resp = await sessionFetch(
+        apiUrl(`/api/v1/projects/${encodeURIComponent(pid)}/documents/${encodeURIComponent(did)}/versions/${encodeURIComponent(vid)}/content`),
+        { cache: 'no-store' },
+      )
+      if (!resp.ok) throw new Error(String(resp.status))
+      const ct = (resp.headers.get('content-type') || '').toLowerCase()
+      const disp = resp.headers.get('content-disposition') || ''
+      const match = disp.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)
+      const fetchedName = match ? decodeURIComponent(match[1]!) : 'document'
+      if (!current) return
+      filename.value = fetchedName
+      canDownload.value = true
+      if (ct.includes('pdf')) {
+        blob.value = await resp.blob()
+      } else {
+        const text = await resp.text()
+        if (!current) return
+        textLines.value = text.split(/\r?\n/)
+        blob.value = new Blob([text], { type: ct || 'text/plain;charset=utf-8' })
+        if (targetLineStart.value > 0) {
+          await nextTick()
+          document.getElementById(`kb-line-${targetLineStart.value}`)?.scrollIntoView({ block: 'center' })
+        }
+      }
+    } catch {
+      if (current) failed.value = true
+    } finally {
+      if (current) loading.value = false
     }
     return
   }
@@ -70,6 +126,7 @@ async function chooseFile(event: Event) {
   if (hasSource.value || previewKey.value) await router.replace({ name: 'pdf-reader' })
   failed.value = false
   downloadFailed.value = false
+  textLines.value = []
   filename.value = file.name
   blob.value = file
   canDownload.value = true
@@ -77,7 +134,7 @@ async function chooseFile(event: Event) {
 
 async function download() {
   if (!blob.value || !canDownload.value || downloading.value) return
-  if (!hasSource.value) { triggerBlobDownload(blob.value, filename.value); return }
+  if (!hasSource.value || hasKnowledgeSource.value) { triggerBlobDownload(blob.value, filename.value || 'document'); return }
   downloading.value = true
   downloadFailed.value = false
   try {
@@ -99,8 +156,8 @@ async function download() {
         <span>{{ artifactReturn ? bi('返回', 'Back') : bi('论文', 'Papers') }}</span>
       </RouterLink>
       <div class="pdf-reader-title">
-        <h1>{{ bi('PDF 阅读器', 'PDF Reader') }}</h1>
-        <p v-if="filename" :title="filename">{{ filename }}</p>
+        <h1>{{ textLines.length ? bi('资料定位阅读器', 'Document Evidence Reader') : bi('PDF 阅读器', 'PDF Reader') }}</h1>
+        <p v-if="filename" :title="filename">{{ filename }}<template v-if="targetPage"> · p.{{ targetPage }}</template><template v-else-if="targetLineStart"> · L{{ targetLineStart }}<template v-if="targetLineEnd > targetLineStart">-{{ targetLineEnd }}</template></template></p>
       </div>
       <div class="pdf-reader-actions">
         <input ref="picker" type="file" accept="application/pdf,.pdf" hidden @change="chooseFile" />
@@ -108,12 +165,27 @@ async function download() {
         <button v-if="canDownload" type="button" :disabled="downloading" @click="download">{{ bi('下载', 'Download') }}</button>
       </div>
     </header>
+    <p v-if="isStaleVersion" class="pdf-reader-stale-banner" role="status">
+      {{ bi('提示：此引用指向历史文档版本，项目中已存在更新版本。', 'Note: This citation points to a previous document version; a newer version exists in the project.') }}
+    </p>
     <p v-if="downloadFailed" class="pdf-reader-download-error" role="alert">{{ bi('无法下载原文件。请检查下载权限后再试。', 'Could not download the original. Check your download permission and retry.') }}</p>
-    <PdfCanvas v-if="blob" :file="blob" standalone />
+    <div v-if="textLines.length" class="pdf-reader-text-view" tabindex="0">
+      <div
+        v-for="(line, idx) in textLines"
+        :id="`kb-line-${idx + 1}`"
+        :key="idx"
+        class="pdf-reader-text-line"
+        :class="{ 'is-highlighted': targetLineStart > 0 && idx + 1 >= targetLineStart && idx + 1 <= targetLineEnd }"
+      >
+        <span class="pdf-reader-line-no">{{ idx + 1 }}</span>
+        <span class="pdf-reader-line-text">{{ line || ' ' }}</span>
+      </div>
+    </div>
+    <PdfCanvas v-else-if="blob" :file="blob" :initial-page="targetPage" standalone />
     <div v-else class="pdf-reader-empty" :aria-busy="loading">
-      <p v-if="loading" role="status">{{ bi('正在加载 PDF…', 'Loading PDF…') }}</p>
+      <p v-if="loading" role="status">{{ bi('正在加载文档…', 'Loading document…') }}</p>
       <template v-else-if="failed">
-        <p role="alert">{{ bi('无法打开这份 PDF。链接可能已失效，或当前账号无权查看。', 'Could not open this PDF. The link may have expired or your account may not have access.') }}</p>
+        <p role="alert">{{ bi('无法打开这份文档。链接可能已失效，或当前账号无权查看。', 'Could not open this document. The link may have expired or your account may not have access.') }}</p>
         <button type="button" @click="retry++">{{ bi('重试', 'Retry') }}</button>
       </template>
       <template v-else>
@@ -137,6 +209,12 @@ async function download() {
 .pdf-reader-actions { display: flex; align-items: center; flex: none; gap: 6px; }
 .pdf-reader button { min-height: 44px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--surface-card); cursor: pointer; white-space: nowrap; }
 .pdf-reader button:disabled { cursor: wait; opacity: .6; }
+.pdf-reader-stale-banner { margin: 0; padding: 8px 16px; background: color-mix(in srgb, var(--warning, #d97706) 14%, var(--surface-card)); border-bottom: 1px solid var(--line); font-size: 13px; }
+.pdf-reader-text-view { flex: 1; overflow: auto; padding: 14px 18px; font-family: var(--font-mono); font-size: 13px; line-height: 1.65; background: var(--surface-card); }
+.pdf-reader-text-line { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; padding: 1px 8px; border-radius: 4px; }
+.pdf-reader-text-line.is-highlighted { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.pdf-reader-line-no { color: var(--muted); text-align: right; user-select: none; }
+.pdf-reader-line-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pdf-reader-empty { display: grid; flex: 1; place-content: center; justify-items: center; gap: 12px; padding: 16px; text-align: center; }
 .pdf-reader-empty svg { width: 36px; height: 36px; color: var(--accent); }
 .pdf-reader-empty :is(h2,p) { margin: 0; }

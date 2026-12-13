@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { closeDialogWithMotion } from '../utils/dialogMotion'
+import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { isDefaultCollection } from '../domains'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { catalogsApi, type CatalogDetail, type CatalogGroup } from '../api/catalogs'
-import { tablesApi } from '../api/tables'
+import { isCatalogCopy, tablesApi } from '../api/tables'
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
 import type { AnalysisDataset, AnalysisRunRecord, TablePreviewResponse } from '../types'
-import DirectPlotDialog from './DirectPlotDialog.vue'
+import DirectPlotDialog, { type PlotPreset } from './DirectPlotDialog.vue'
+import ProjectIcon from './ProjectIcon.vue'
 import ProjectExplorePanel from './ProjectExplorePanel.vue'
+import SaveToProjectDialog from './SaveToProjectDialog.vue'
 import type { DirectPlotJob } from '../stores/directPlots'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -17,18 +20,24 @@ import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 
 const props = defineProps<{
   projectId: string
+  projectPage?: boolean
   conversationId?: string
   datasetId?: string
   runId?: string
 }>()
 
 const emit = defineEmits<{
+  changed: []
   'select-dataset': [datasetId: string]
   'select-run': [runId: string]
 }>()
 
 const { bi } = useI18n()
 const directPlotDialog = ref<InstanceType<typeof DirectPlotDialog> | null>(null)
+const saveDialog = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
+const backfilling = ref(false)
+const hasMoreDatasets = ref(false)
+const datasetLimit = ref(40)
 
 const loading = ref(false)
 const busy = ref(false)
@@ -54,6 +63,7 @@ const activeSubView = ref<'preview' | 'explore' | 'runs'>('preview')
 const preview = ref<TablePreviewResponse | null>(null)
 const previewOffset = ref(0)
 const previewLimit = ref(50)
+const exportFormats = ['csv', 'ecsv', 'fits'] as const
 
 const deleteDialog = ref<HTMLDialogElement | null>(null)
 const deleteTarget = ref<AnalysisDataset | null>(null)
@@ -61,6 +71,31 @@ const deleteTarget = ref<AnalysisDataset | null>(null)
 const selectedDataset = computed(
   () => datasets.value.find(d => d.id === selectedDatasetId.value) || null,
 )
+const catalogCopy = computed(() => !!selectedDataset.value && isCatalogCopy(selectedDataset.value))
+const canPublish = computed(() => isAdmin.value && !!selectedDataset.value && !catalogCopy.value)
+const pageCount = computed(() => Math.max(1, Math.ceil((selectedDataset.value?.row_count || 0) / previewLimit.value)))
+const currentPage = computed(() => Math.floor(previewOffset.value / previewLimit.value) + 1)
+const previewGrid = ref<HTMLElement>()
+const previewLoading = ref(false)
+const highlightedColumn = ref(-1)
+
+function jumpToPage(event: Event) {
+  const input = event.target as HTMLInputElement
+  const page = Math.min(pageCount.value, Math.max(1, Math.trunc(input.valueAsNumber) || currentPage.value))
+  previewOffset.value = (page - 1) * previewLimit.value
+  input.value = String(page)
+}
+
+function locateColumn(index: number) {
+  const grid = previewGrid.value
+  const column = grid?.querySelectorAll('thead th')[index + 1]
+  if (!grid || !column) return
+  highlightedColumn.value = highlightedColumn.value === index ? -1 : index
+  if (highlightedColumn.value === -1) return
+  grid.focus({ preventScroll: true })
+  column.scrollIntoView({ block: 'nearest', inline: 'center' })
+}
+
 const publishedCatalog = computed(() =>
   selectedDatasetId.value ? publishedByDataset.value[selectedDatasetId.value] || null : null,
 )
@@ -116,6 +151,15 @@ function isRunSuccess(state?: string | null): boolean {
   return state === 'completed' || state === 'succeeded'
 }
 
+watch(canPublish, async allowed => {
+  if (!allowed || catalogGroups.value.length) return
+  try {
+    catalogGroups.value = (await catalogsApi.index(undefined, 'catalog')).groups
+  } catch (reason) {
+    if (canPublish.value) error.value = reason instanceof Error ? reason.message : bi('无法读取分类。', 'Could not load groups.')
+  }
+})
+
 let loadSeq = 0
 async function refresh() {
   const pid = props.projectId
@@ -125,25 +169,37 @@ async function refresh() {
     selectedDatasetId.value = ''
     activeRunId.value = ''
     preview.value = null
+    hasMoreDatasets.value = false
     return
   }
   const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
-    const page = await tablesApi.list(pid)
-    if (seq !== loadSeq) return
-    const allDatasets = page.datasets || []
     const scopedCid = props.conversationId && props.conversationId !== 'draft' ? props.conversationId : ''
-    datasets.value = scopedCid
-      ? allDatasets.filter(ds => {
-          if (props.datasetId && ds.id === props.datasetId) return true
-          const origin = ds.lineage?.origin as Record<string, unknown> | undefined
-          const dsCid = typeof origin?.conversation_id === 'string' ? origin.conversation_id : ''
-          return !dsCid || dsCid === scopedCid
-        })
-      : allDatasets
-    runs.value = page.runs || []
+    const page = await tablesApi.list(pid, {
+      conversationId: scopedCid || undefined,
+      limit: datasetLimit.value,
+    })
+    if (seq !== loadSeq) return
+    let nextDatasets = page.datasets || []
+    let nextRuns = page.runs || []
+    hasMoreDatasets.value = Boolean(page.has_more_datasets)
+
+    // F19: direct detail fallback when requested dataset/run falls outside the first page.
+    if (props.datasetId && !nextDatasets.some(d => d.id === props.datasetId)) {
+      const direct = await tablesApi.detail(pid, props.datasetId).catch(() => null)
+      if (seq !== loadSeq) return
+      if (direct) nextDatasets = [direct, ...nextDatasets]
+    }
+    if (props.runId && !nextRuns.some(r => r.id === props.runId)) {
+      const directRun = await tablesApi.runDetail(pid, props.runId).catch(() => null)
+      if (seq !== loadSeq) return
+      if (directRun) nextRuns = [directRun, ...nextRuns]
+    }
+
+    datasets.value = nextDatasets
+    runs.value = nextRuns
     if (props.runId && runs.value.some(r => r.id === props.runId)) {
       activeRunId.value = props.runId
       activeSubView.value = 'runs'
@@ -155,12 +211,6 @@ async function refresh() {
     } else if (!datasets.value.some(d => d.id === selectedDatasetId.value)) {
       selectedDatasetId.value = datasets.value[0]?.id || ''
     }
-    if (isAdmin.value && datasets.value.length > 0 && !catalogGroups.value.length) {
-      void catalogsApi
-        .list({ asset_type: 'catalog', page: 1 })
-        .then(res => { catalogGroups.value = res.groups })
-        .catch(() => undefined)
-    }
   } catch (e) {
     if (seq === loadSeq) {
       error.value = e instanceof Error ? e.message : bi('读取项目数据表失败。', 'Failed to load project tables.')
@@ -168,6 +218,51 @@ async function refresh() {
   } finally {
     if (seq === loadSeq) loading.value = false
   }
+}
+
+async function loadMoreTables() {
+  datasetLimit.value += 40
+  await refresh()
+}
+
+async function backfillHistoryTables() {
+  const cid = props.conversationId && props.conversationId !== 'draft' ? props.conversationId : ''
+  if (!props.projectId || !cid || backfilling.value) return
+  backfilling.value = true
+  error.value = ''
+  try {
+    const res = await tablesApi.backfillConversation(props.projectId, cid)
+    toastMessage.value = res.synced_count > 0
+      ? bi(`已补录 ${res.synced_count} 张历史查询表`, `Backfilled ${res.synced_count} historical query table(s)`)
+      : bi('当前对话没有需要补录的历史查询表', 'No missing historical query tables to backfill')
+    await refresh()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : bi('补录历史查询表失败。', 'Failed to backfill historical tables.')
+  } finally {
+    backfilling.value = false
+  }
+}
+
+function openSaveDatasetToProject(ds: AnalysisDataset) {
+  if (!props.projectId) return
+  void saveDialog.value?.open({
+    title: bi('将数据表保存到项目', 'Save Table to Project'),
+    defaultName: ds.name,
+    defaultProjectId: props.projectId === ACCOUNT_SCOPE ? '' : props.projectId,
+    confirmLabel: bi('保存到项目', 'Save to Project'),
+    onSave: async (targetProjectId, name) => {
+      const saved = await tablesApi.retain(props.projectId, ds.id, {
+        target_project_id: targetProjectId,
+        name: name || undefined,
+      })
+      toastMessage.value = bi(
+        `已保存到项目：${saved.name}${saved.version_label ? ` (${saved.version_label})` : ''}`,
+        `Saved to project: ${saved.name}${saved.version_label ? ` (${saved.version_label})` : ''}`,
+      )
+      emit('changed')
+      await refresh()
+    },
+  })
 }
 
 let previewSeq = 0
@@ -179,17 +274,21 @@ async function loadPreview() {
     return
   }
   const seq = ++previewSeq
+  previewLoading.value = true
   if (preview.value?.dataset_id !== dsid) preview.value = null
   try {
     const res = await tablesApi.preview(pid, dsid, previewOffset.value, previewLimit.value)
     if (seq === previewSeq) {
       preview.value = res
+      if (previewGrid.value) previewGrid.value.scrollTop = 0
     }
   } catch (e) {
     if (seq === previewSeq) {
       preview.value = null
       error.value = e instanceof Error ? e.message : bi('读取数据表预览失败。', 'Failed to load table preview.')
     }
+  } finally {
+    if (seq === previewSeq) previewLoading.value = false
   }
 }
 
@@ -229,10 +328,17 @@ watch(
   },
 )
 
+watch(selectedDatasetId, () => {
+  previewOffset.value = 0
+  highlightedColumn.value = -1
+})
+
 watch(
   [selectedDatasetId, previewOffset, previewLimit],
   ([dsid]) => {
     if (!dsid) {
+      previewSeq++
+      previewLoading.value = false
       preview.value = null
       return
     }
@@ -260,6 +366,7 @@ async function confirmDeleteDataset() {
   error.value = ''
   try {
     await tablesApi.remove(props.projectId, deleteTarget.value.id)
+    emit('changed')
     const deletedName = deleteTarget.value.name
     deleteDialog.value?.close()
     deleteTarget.value = null
@@ -272,15 +379,15 @@ async function confirmDeleteDataset() {
   }
 }
 
-async function openDirectPlot() {
+async function openDirectPlot(preset: PlotPreset) {
   if (!props.projectId || busy.value) return
   const target = selectedDataset.value
   if (!target) return
-  await directPlotDialog.value?.open(props.projectId, target)
+  await directPlotDialog.value?.open(props.projectId, target, preset)
 }
 
 function onDirectPlotSubmitted(job: DirectPlotJob) {
-  toastMessage.value = bi(`已提交绘图「${job.title}」，完成后将自动显示在结果栏`, `Plot "${job.title}" submitted; outputs appear automatically in Results`)
+  toastMessage.value = bi(`已提交绘图「${job.title}」，完成后可在绘图中查看`, `Plot "${job.title}" submitted; view the outputs in Plots when ready`)
 }
 
 async function exportTable(fmt: 'csv' | 'ecsv' | 'fits', targetId?: string) {
@@ -298,18 +405,19 @@ async function exportTable(fmt: 'csv' | 'ecsv' | 'fits', targetId?: string) {
 }
 
 async function publishToCatalog() {
-  if (!props.projectId || !selectedDataset.value || publishingCatalog.value || busy.value) return
+  const dataset = selectedDataset.value
+  if (!props.projectId || !dataset || !canPublish.value || publishingCatalog.value || busy.value) return
   publishingCatalog.value = true
   error.value = ''
   try {
     const detail = await catalogsApi.publishFromProjectTable({
       project_id: props.projectId,
-      dataset_id: selectedDataset.value.id,
+      dataset_id: dataset.id,
       group_id: publishGroupId.value || null,
     })
     publishedByDataset.value = {
       ...publishedByDataset.value,
-      [selectedDataset.value.id]: detail,
+      [dataset.id]: detail,
     }
     toastMessage.value = bi(`已转存到天文数据库「${detail.entry.name}」· 第 ${detail.data.version} 版`, `Published to catalog "${detail.entry.name}" · v${detail.data.version}`)
   } catch (e) {
@@ -334,9 +442,10 @@ async function downloadBundle(runId: string) {
 </script>
 
 <template>
-  <div class="table-result-panel">
+  <div class="table-result-panel" :class="{ 'project-table': projectPage }">
     <StatusNotice v-if="error" :title="bi('数据表操作未完成', 'Table Operation Failed')" :message="error" @dismiss="error = ''" />
     <SuccessToast v-model:message="toastMessage" />
+    <SaveToProjectDialog ref="saveDialog" />
 
     <p v-if="loading && !datasets.length && !runs.length" class="small muted" role="status">
       {{ bi('正在读取当前空间数据表与分析记录…', 'Loading space tables and analysis runs…') }}
@@ -348,6 +457,15 @@ async function downloadBundle(runId: string) {
       </div>
       <h3>{{ bi('当前空间尚无数据表记录', 'No tables in this space yet') }}</h3>
       <p>{{ bi('在对话中上传 FITS / VOTable / ECSV / CSV / TSV 表格，或让助手检索 Gaia / VizieR 星表后，数据预览与分析产物会自动同步到这里。', 'Upload FITS / VOTable / ECSV / CSV / TSV files in chat or ask the assistant to query Gaia / VizieR catalogs; previews and outputs sync here automatically.') }}</p>
+      <button
+        v-if="conversationId && conversationId !== 'draft'"
+        type="button"
+        class="button-secondary"
+        :disabled="backfilling"
+        @click="backfillHistoryTables"
+      >
+        {{ backfilling ? bi('正在补录…', 'Backfilling…') : bi('补录历史查询表', 'Backfill Historical Query Tables') }}
+      </button>
     </div>
 
     <template v-else>
@@ -363,6 +481,14 @@ async function downloadBundle(runId: string) {
             @update:model-value="chooseDataset(String($event))"
           />
           <h3 v-else class="table-single-title">{{ selectedDataset.name }}</h3>
+          <div v-if="projectPage" class="table-quick-export">
+            <ProjectIcon name="download" />
+            <span>{{ bi('导出', 'Export') }}</span>
+            <button v-for="fmt in exportFormats" :key="fmt" type="button" :disabled="busy"
+              :aria-label="bi('导出为 ', 'Export as ') + fmt.toUpperCase()" @click="exportTable(fmt)">
+              {{ fmt.toUpperCase() }}
+            </button>
+          </div>
           <button
             type="button"
             class="table-icon-danger"
@@ -377,13 +503,52 @@ async function downloadBundle(runId: string) {
 
         <div class="table-meta-strip">
           <span class="ui-pill" :class="sourcePillClass[selectedDataset.source] || 'ui-pill-neutral'">
-            {{ sourceLabels[selectedDataset.source] || selectedDataset.source }}
+            {{ catalogCopy ? bi('天文数据库', 'Catalog archive') : sourceLabels[selectedDataset.source] || selectedDataset.source }}
+          </span>
+          <span
+            v-if="selectedDataset.lifecycle === 'saved'"
+            class="ui-pill ui-pill-success"
+          >
+            {{ selectedDataset.version_label ? `${bi('已保存', 'Saved')} · ${selectedDataset.version_label}` : bi('已保存到项目', 'Saved to Project') }}
+          </span>
+          <span v-else class="ui-pill ui-pill-neutral">
+            {{ bi('对话临时表', 'Chat Temp') }}
+          </span>
+          <span v-if="selectedDataset.source_deleted" class="ui-pill ui-pill-warning">
+            {{ bi('源对话已删', 'Source chat deleted') }}
           </span>
           <span class="table-meta-text">
             {{ bi(`${selectedDataset.row_count} 行 × ${selectedDataset.column_count} 列`, `${selectedDataset.row_count} rows × ${selectedDataset.column_count} cols`) }}
             <template v-if="selectedDataset.coordinate_frame"> · {{ selectedDataset.coordinate_frame }}</template>
             <template v-if="selectedDataset.ref_epoch"> · {{ selectedDataset.ref_epoch }}</template>
           </span>
+          <button
+            v-if="!projectPage || selectedDataset.lifecycle !== 'saved'"
+            type="button"
+            class="table-inline-action"
+            :disabled="busy"
+            @click="openSaveDatasetToProject(selectedDataset)"
+          >
+            {{ selectedDataset.lifecycle === 'saved' && projectId !== ACCOUNT_SCOPE ? bi('另存到项目', 'Copy to Project') : bi('保存到项目', 'Save to Project') }}
+          </button>
+          <button
+            v-if="conversationId && conversationId !== 'draft'"
+            type="button"
+            class="table-inline-action"
+            :disabled="backfilling"
+            @click="backfillHistoryTables"
+          >
+            {{ backfilling ? bi('补录中…', 'Backfilling…') : bi('补录历史查询表', 'Backfill History') }}
+          </button>
+          <button
+            v-if="hasMoreDatasets"
+            type="button"
+            class="table-inline-action"
+            :disabled="loading"
+            @click="loadMoreTables"
+          >
+            {{ bi('加载更多表', 'Load More') }}
+          </button>
         </div>
       </header>
 
@@ -395,6 +560,7 @@ async function downloadBundle(runId: string) {
           :aria-selected="activeSubView === 'preview'"
           @click="activeSubView = 'preview'"
         >
+          <ProjectIcon v-if="projectPage" name="table" />
           {{ bi('数据预览', 'Preview') }}
         </button>
         <button
@@ -404,6 +570,7 @@ async function downloadBundle(runId: string) {
           :aria-selected="activeSubView === 'explore'"
           @click="activeSubView = 'explore'"
         >
+          <ProjectIcon v-if="projectPage" name="plot" />
           {{ bi('绘图与统计', 'Plot & Stats') }}
         </button>
         <button
@@ -413,6 +580,7 @@ async function downloadBundle(runId: string) {
           :aria-selected="activeSubView === 'runs'"
           @click="activeSubView = 'runs'"
         >
+          <ProjectIcon v-if="projectPage" name="clock" />
           {{ bi('分析记录', 'Runs') }}
           <em v-if="runs.length">{{ runs.length }}</em>
         </button>
@@ -423,7 +591,8 @@ async function downloadBundle(runId: string) {
         <template v-if="selectedDataset">
           <div class="table-data-card">
             <div class="table-data-head">
-              <span class="table-data-range">
+              <span v-if="previewLoading" class="table-data-range" role="status">{{ bi('正在加载…', 'Loading…') }}</span>
+              <span v-else class="table-data-range">
                 {{ bi(`第 ${previewOffset + 1}–${Math.min(previewOffset + previewLimit, selectedDataset.row_count)} / ${selectedDataset.row_count} 行`, `Rows ${previewOffset + 1}–${Math.min(previewOffset + previewLimit, selectedDataset.row_count)} / ${selectedDataset.row_count}`) }}
               </span>
               <UiSelect
@@ -435,11 +604,13 @@ async function downloadBundle(runId: string) {
               />
             </div>
 
-            <div v-if="preview" class="table-data-scroll" tabindex="0" :aria-label="bi('数据表分页预览', 'Paginated table preview')">
+            <div v-if="preview" ref="previewGrid" class="table-data-scroll" :aria-busy="previewLoading" tabindex="0" :aria-label="bi('数据表分页预览', 'Paginated table preview')">
               <table class="table-compact">
                 <thead>
                   <tr>
-                    <th v-for="col in preview.columns" :key="col.name">
+                    <th v-if="projectPage" class="row-number" scope="col">{{ bi('行号', 'Row') }}</th>
+                    <th v-for="(col, index) in preview.columns" :key="col.name" scope="col" :title="col.description || col.dtype"
+                      :class="{ 'selected-column': highlightedColumn === index }">
                       <span>{{ col.name }}</span>
                       <small v-if="col.unit">{{ col.unit }}</small>
                     </th>
@@ -447,14 +618,15 @@ async function downloadBundle(runId: string) {
                 </thead>
                 <tbody>
                   <tr v-for="(row, rIdx) in preview.rows" :key="rIdx">
-                    <td v-for="(cell, cIdx) in row" :key="cIdx" class="num">
+                    <th v-if="projectPage" class="row-number" scope="row">{{ preview.offset + rIdx + 1 }}</th>
+                    <td v-for="(cell, cIdx) in row" :key="cIdx" class="num"
+                      :class="{ 'selected-column': highlightedColumn === cIdx }">
                       {{ cell === null || cell === '' ? '—' : cell }}
                     </td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <p v-else class="table-data-loading">{{ bi('正在加载数据表内容…', 'Loading table rows…') }}</p>
 
             <div v-if="selectedDataset.row_count > previewLimit" class="table-pagination">
               <button
@@ -465,8 +637,11 @@ async function downloadBundle(runId: string) {
               >
                 {{ bi('上一页', 'Prev') }}
               </button>
-              <span class="table-page-info">
-                {{ Math.floor(previewOffset / previewLimit) + 1 }} / {{ Math.max(1, Math.ceil(selectedDataset.row_count / previewLimit)) }}
+              <span class="table-page-info" aria-live="polite">
+                <input v-if="projectPage" type="number" min="1" :max="pageCount" :value="currentPage"
+                  :aria-label="bi('跳转页码', 'Jump to page')" @change="jumpToPage" @keydown.enter.prevent="jumpToPage">
+                <template v-else>{{ currentPage }}</template>
+                / {{ pageCount }}
               </span>
               <button
                 type="button"
@@ -487,8 +662,13 @@ async function downloadBundle(runId: string) {
               </summary>
               <div class="table-disclosure-body">
                 <div class="table-col-grid">
-                  <div
-                    v-for="col in selectedDataset.columns"
+                  <component
+                    :is="projectPage ? 'button' : 'div'"
+                    v-for="(col, index) in selectedDataset.columns"
+                    :type="projectPage ? 'button' : undefined"
+                    :disabled="projectPage && !preview"
+                    @click="projectPage && locateColumn(index)"
+                    :aria-pressed="projectPage ? highlightedColumn === index : undefined"
                     :key="col.name"
                     class="table-col-item"
                     :title="col.description || col.dtype"
@@ -499,25 +679,22 @@ async function downloadBundle(runId: string) {
                       {{ col.kind }}
                       <template v-if="col.missing"> · {{ bi(`缺 ${col.missing}`, `${col.missing} missing`) }}</template>
                     </span>
-                  </div>
+                  </component>
                 </div>
               </div>
             </details>
           </div>
 
-          <div class="table-export-card">
+          <div v-if="!projectPage" class="table-export-card">
             <span class="table-export-title">{{ bi('导出数据表', 'Export Table') }}</span>
             <div class="table-export-pills">
               <button type="button" :disabled="busy" @click="exportTable('csv')">CSV</button>
               <button type="button" :disabled="busy" @click="exportTable('ecsv')">ECSV</button>
               <button type="button" :disabled="busy" @click="exportTable('fits')">FITS</button>
-              <button type="button" class="button-primary" @click="activeSubView = 'explore'">
-                {{ bi('绘图与统计 →', 'Plot & Stats →') }}
-              </button>
             </div>
           </div>
 
-          <div v-if="isAdmin" class="table-export-card table-publish-card">
+          <div v-if="canPublish" class="table-export-card table-publish-card">
             <span class="table-export-title">{{ bi('转存到天文数据库', 'Publish to Catalog Archive') }}</span>
             <div class="table-publish-controls">
               <UiSelect
@@ -569,6 +746,7 @@ async function downloadBundle(runId: string) {
           v-if="selectedDataset"
           :project-id="projectId"
           :dataset="selectedDataset"
+          :busy="busy"
           @open-direct-plot="openDirectPlot"
         />
         <div v-else class="ui-empty-inline">
@@ -716,21 +894,6 @@ async function downloadBundle(runId: string) {
           </article>
         </template>
 
-        <button
-          v-if="selectedDataset"
-          type="button"
-          class="table-action-card"
-          :disabled="busy"
-          @click="openDirectPlot"
-        >
-          <span class="table-action-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M4 19h16M7 15l3.5-4.5 3.5 2.5 4.5-6" /></svg>
-          </span>
-          <span class="table-action-copy">
-            <strong>{{ bi('科研绘图', 'Scientific Plot') }}</strong>
-            <small>{{ bi('使用当前选中的数据表', 'Use currently selected table') }}</small>
-          </span>
-        </button>
       </section>
     </template>
 
@@ -842,7 +1005,7 @@ async function downloadBundle(runId: string) {
 
 .table-segmented {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
@@ -851,8 +1014,10 @@ async function downloadBundle(runId: string) {
 }
 
 .table-segmented button {
+  min-width: 0;
+  white-space: normal;
   min-height: 30px;
-  padding: 0 10px;
+  padding: 4px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -919,14 +1084,6 @@ async function downloadBundle(runId: string) {
   max-height: 340px;
   border-radius: 9px;
   border: 1px solid var(--line);
-}
-
-.table-data-loading {
-  margin: 0;
-  padding: 20px 12px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 .table-compact {
@@ -1086,76 +1243,6 @@ async function downloadBundle(runId: string) {
 }
 
 .table-col-item span {
-  font-size: 10.5px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.table-action-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  border: 1px solid var(--line);
-  background: var(--surface-card);
-  color: var(--ink);
-  text-align: left;
-  box-shadow: var(--shadow-card);
-  cursor: pointer;
-  min-width: 0;
-  transition: border-color 150ms ease, background-color 150ms ease, transform 120ms ease;
-}
-
-.table-action-card:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
-  background: color-mix(in srgb, var(--accent) 5%, var(--surface-card));
-}
-
-.table-action-card:active:not(:disabled) {
-  transform: scale(0.985);
-}
-
-.table-action-icon {
-  width: 30px;
-  height: 30px;
-  flex: none;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
-  background: color-mix(in srgb, var(--accent) 11%, var(--surface-card));
-  color: var(--accent);
-}
-
-.table-action-icon svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.85;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.table-action-copy {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.table-action-copy strong {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.table-action-copy small {
   font-size: 10.5px;
   color: var(--muted);
   overflow: hidden;
@@ -1374,7 +1461,172 @@ async function downloadBundle(runId: string) {
   text-decoration: none;
 }
 
+.table-inline-action {
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-card));
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+}
+
+.table-inline-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-card));
+}
+
 .table-publish-link:hover {
   text-decoration: underline;
+}
+.project-table {
+  container: dataset / inline-size;
+  --sheet-pad: clamp(10px, 1.5cqi, 18px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 0;
+}
+.project-table :is(.table-header-card, .table-section-stack, .table-data-card) {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.project-table .table-header-card {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  gap: 10px;
+}
+.project-table .table-selector-row { gap: 10px; }
+.project-table .table-single-title { font-size: 16px; }
+.project-table .table-meta-text { font-size: 12px; }
+.table-quick-export {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.table-quick-export .project-icon { width: 16px; color: var(--accent); }
+.table-quick-export span { margin-right: 4px; }
+.table-quick-export button, .project-table .table-page-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface-card);
+  box-shadow: none;
+}
+.table-quick-export button { font-family: var(--font-mono); }
+.project-table .table-segmented {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  padding: 0;
+  gap: 0;
+}
+.project-table .table-segmented button {
+  position: relative;
+  min-height: 42px;
+  border: 0;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  box-shadow: none;
+  transform: none;
+  font-size: 14px;
+}
+.project-table .table-segmented button::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0);
+}
+.project-table .table-segmented .is-active::after { transform: scaleX(1); }
+.project-table .table-segmented :is(button:hover, .is-active),
+.project-table :is(.table-quick-export button, .table-page-btn, .table-col-item):enabled:hover,
+.project-table .table-col-item[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.project-table .table-data-card {
+  gap: 10px;
+  padding: 12px var(--sheet-pad);
+  box-shadow: var(--specular-top);
+}
+.project-table .table-data-scroll {
+  max-height: clamp(300px, 54dvh, 780px);
+  scroll-padding: 46px 0 0 58px;
+}
+.project-table .table-data-scroll[aria-busy="true"] { opacity: .5; }
+.project-table .table-compact {
+  border-collapse: separate;
+  border-spacing: 0;
+  font: 12px/1.5 var(--font-mono);
+}
+.project-table .table-compact thead th { z-index: 2; }
+.project-table .table-compact .row-number {
+  left: 0;
+  text-align: right;
+  width: 1%;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.project-table .table-compact thead .row-number { z-index: 3; }
+.project-table .table-compact tbody .row-number { top: auto; z-index: 1; font-weight: 400; }
+.project-table .table-compact tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-subtle) 48%, transparent); }
+.project-table .table-compact tbody tr:hover { background: var(--accent-soft); }
+.project-table .table-compact .selected-column {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-card));
+  color: var(--accent);
+}
+.project-table .table-page-info { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.project-table .table-page-info input {
+  width: 6ch;
+  min-height: 30px;
+  padding: 3px;
+  text-align: center;
+  font: inherit;
+  appearance: textfield;
+}
+.table-page-info input::-webkit-inner-spin-button { appearance: none; }
+.project-table .table-col-item { text-align: left; box-shadow: none; }
+.project-table :is(.table-disclosure-group, .table-publish-card, .table-footer-card) {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  box-shadow: none;
+}
+.project-table .table-publish-card {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.project-table .table-publish-link { grid-column: 1 / -1; }
+.project-table .table-publish-controls { justify-self: end; width: min(100%, 420px); }
+.project-table :is(.table-export-title, .table-disclosure > summary) { font-size: 13px; color: var(--ink); }
+@container dataset (max-width: 680px) {
+  .project-table .table-selector-row { flex-wrap: wrap; }
+  .project-table .table-quick-export { order: 1; flex-basis: 100%; }
+  .project-table .table-quick-export button { flex: 1; padding-inline: 4px; }
+  .project-table .table-publish-card { grid-template-columns: minmax(0, 1fr); }
+  .project-table .table-publish-controls { width: 100%; }
+  .project-table .table-segmented button { font-size: 12px; gap: 3px; }
+}
+@container dataset (max-width: 430px) {
+  .project-table .table-segmented .project-icon { display: none; }
+  .project-table .table-page-btn { padding-inline: 6px; }
+  .project-table .table-data-head { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .project-table .table-segmented button::after {
+    transition: transform 210ms ease-out;
+  }
 }
 </style>

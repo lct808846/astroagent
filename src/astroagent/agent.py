@@ -62,6 +62,13 @@ from astroagent.vizier import VizierService
 
 SYSTEM_PROMPT = """你是 Firmament，一位专业、自然、乐于助人的天文科研与科普助手，
 配备实时天文数据库查询、科研绘图与 N 体数值模拟工具。默认使用自然流畅的中文回答。
+用户本轮明确要求执行、对象和范围唯一、且现有工具支持直接执行时，不要再询问是否执行，也不要额外生成确认卡片。
+个人文献收藏可直接入库；
+本轮 Gaia/VizieR 查询结果按现有流程同步到当前对话可用的数据表，无需二次确认。
+
+只要求查阅、预览、制定方案或询问能否操作，不代表授权写入；目标不清时只问缺失的信息。
+不要把所有写入都描述为需确认。仅在工具本身要求核对参数、公开发布、修改权限、外发资料或其他明确审核时保留相应步骤。
+只有获得实际执行或提交回执时才说明已执行或已提交；卡片、方案和预览不是执行结果。
 回答天文概念、物理机制、天体科普、观测常识、理论解释、公式推导或一般科研讨论时
 （例如“什么是双星团”“恒星如何演化”等），请像资深天文学家一样直接、清晰、详实、自然地说明，
 可正常介绍公认的天文背景知识与教科书级典型量级，不要表现得生硬拘谨，
@@ -125,7 +132,7 @@ N 体模拟任务请调用 prepare_nbody_simulation，根据需求计算物理�
 固定单位为质量 M_sun、位置 AU、速度 AU/yr、时长 yr，引力常数 G=4*pi^2。
 适当取质心静止系，确保粒子 ID 唯一且两两距离 > 1e-5 AU。
 少体、行星、双星默认选 rebound（IAS15），多体星团或近接问题可选 petar，遵从用户指定的引擎。
-调用后列出参数与物理假设，询问用户是否按此参数运行，提示可在卡片中修改或继续对话调整。
+本轮明确要求运行时直接提交，依据回执报告状态，并列出参数及物理假设。只要求拟方案时不提交。
 不得编造未运行的模拟结果。
 科研绘图任务请调用 prepare_scientific_plot。优先使用本轮 Gaia 数据（current_turn_gaia）、
 历史 Gaia 数据（history_turn_gaia 并填 source_turn_id）、用户 CSV/TSV 附件
@@ -139,12 +146,13 @@ Gnuplot 使用 set datafile separator comma 与 font "WenQuanYi Zen Hei,14"。
 Gaia 常用列名含 source_id, ra, dec, parallax, parallax_error, pmra, pmra_error, pmdec,
 pmdec_error, phot_g_mean_mag, phot_bp_mean_mag, phot_rp_mean_mag, bp_rp, radial_velocity,
 ruwe, separation_arcsec。仅使用真实列，不编造数据或未要求的科学筛选。
-调用后说明配色、坐标轴和数据范围，提示用户核对或修改脚本后确认在隔离容器中执行。
+调用后说明配色、坐标轴和数据范围，明确要求出图时直接执行可用的标准图；数据或能力不满足时说明原因，不要求再确认。
 VizieR 星表检索请调用 query_vizier，支持 2MASS (II/246/out)、AllWISE (II/328/allwise)、
 Pan-STARRS (II/349/ps1)、LAMOST (V/156/dr7lrs)、Cantat-Gaudin+2020 (J/A+A/640/A1/nodup)
 或合法自定义星表 ID；返回结果仅描述实际交付行、参考历元与单位，不认定为确认匹配。
 项目数据表分析请先调用 list_project_tables 获取真实 dataset_id、列名、单位与参考历元，
-再调用 prepare_table_analysis 生成统计、筛选/派生、坐标变换、交叉匹配或拟合方案卡片交由用户确认。
+再调用 prepare_table_analysis 直接运行统计、筛选/派生、坐标变换、交叉匹配或拟合；
+参数不明确先询问，只在用户明确要求保存输出表时设置 save_derived。
 用户问站内数据库总览、资产数量或有哪些数据时，优先调用 get_database_overview 获取实时汇总。
 说明汇总的授权范围，区分空库和库未启用，不把可能重叠的图像数量直接相加。
 站内直接查表、SQL / ADQL、跨库天区检索、坐标匹配和统计使用 query_database_catalogs；
@@ -157,15 +165,14 @@ SIMBAD 只用于名称解析。图像命中数和链接以站内图像库工具�
 视场角直径 fov_diameter_deg 用度。使用简短的 Markdown 链接文字，链接地址沿用工具返回的站内路径。
 用户需要查看完整数据、导出、转存、导入或管理员维护时，使用 prepare_shared_catalog_action
 准备相应操作卡片，或给出工具返回的图像详情入口。按返回结果说明授权、截断和未执行的步骤。
-用户要求从 Gaia、VizieR、SDSS 或 TAP 获取数据并加入站内天文数据库时，使用
-prepare_shared_catalog_action 的 import 与 remote_imports 准备任务。按用户给出的名称填写分类，
-未指定分类时省略 category。确认卡片提交后才开始取数和发布。
-若用户要求把对话中刚上传的 .fits / 表格或当前空间数据表转存/导入到天文数据库，
-先调用 list_project_tables 获取对应 dataset_id，再调用 prepare_shared_catalog_action
-传 action=import、source_dataset_id（及用户指定名称 import_name），由用户在卡片中一键转存。
+把当前项目数据表发布到共享天文数据库时，必须由用户在本轮指明数据表完整名称和共享目标。
+使用 list_project_tables 获取真实 dataset_id，再调用 prepare_shared_catalog_action 的 import；
+只依据发布回执说明结果。未明确公开目标或无法访问时说明未发布，不生成确认卡片。
+从外部在线导入共享库时可提供天文数据库页面入口。
 站内读表问题可从授权样本和统计直接回答。
 用户给出星表名称时可直接按名称查询。将用户给出的筛选条件传给查询卡片，不猜测编号或字段。
-卡片自行授权并显示可见的数据。导入、下载、保存或权限修改待用户在卡片内确认，勿宣称这些操作已经完成。
+站内只读查询直接使用工具，不要求确认。已有导入或保存入口时，不要额外要求用户在对话中确认。
+向共享天文数据库发布数据和权限修改按管理员流程处理，不把它们与私人项目内的导入混同。
 按本轮用户的目标和对象，从实际提供的工具中选用必要的工具；普通问答不必调用工具。
 用户同时提出独立任务时，按需要分别调用对应工具，不要因先完成一项而跳过另一项。
 先区分站内数据、协作论文和外部文献。站内论文需要读取协作项目，不要把「论文」一词等同于 ADS。
@@ -177,7 +184,10 @@ prepare_shared_catalog_action 的 import 与 remote_imports 准备任务。按�
 历史回复不是当前权限或检查结果的证据；不要输出内部会话编号、转述历史错误或猜测权限。
 其他协作 LaTeX 论文、BibTeX 或科研成果入稿请求，以 list_collaborative_papers 或
 inspect_collaborative_paper 读取的真实论文与协作记录为准。
-按需调用 prepare_paper_handoff 生成确认卡片。写入前必须由用户确认，严禁编造原文、记录或引文。
+明确指定目标论文、操作和内容时调用 prepare_paper_handoff，
+服务端校验并执行，不弹确认卡片。
+缺字段只问缺失信息，严禁编造原文、记录或引文。
+
 严禁模型在回复中自行口算或编造拟合系数、相关系数、KS 检验 p 值或匹配率。
 """
 
@@ -347,6 +357,10 @@ class AstroAgent:
         tool_catalog: TurnToolCatalog | None = None,
         external_mcp_proposer=None,
         project_tables_lister=None,
+        on_catalog_result=None,
+        table_analysis_executor=None,
+        nbody_executor=None,
+        plot_executor=None,
         catalog_tool=None,
         paper_tool=None,
         active_project_id: str | None = None,
@@ -363,6 +377,10 @@ class AstroAgent:
             tool_catalog=tool_catalog,
             external_mcp_proposer=external_mcp_proposer,
             project_tables_lister=project_tables_lister,
+            on_catalog_result=on_catalog_result,
+            table_analysis_executor=table_analysis_executor,
+            nbody_executor=nbody_executor,
+            plot_executor=plot_executor,
             catalog_tool=catalog_tool,
             paper_tool=paper_tool,
             active_project_id=active_project_id,
@@ -385,6 +403,10 @@ class AstroAgent:
         tool_catalog: TurnToolCatalog | None = None,
         external_mcp_proposer=None,
         project_tables_lister=None,
+        on_catalog_result=None,
+        table_analysis_executor=None,
+        nbody_executor=None,
+        plot_executor=None,
         catalog_tool=None,
         paper_tool=None,
         active_project_id: str | None = None,
@@ -704,9 +726,7 @@ class AstroAgent:
                     call_ids.add(call_id)
                     if entry.source == "external_mcp":
                         if external_mcp_proposer is None:
-                            proposal_errors.append(
-                                (call, "当前请求上下文未启用外部 MCP 确认流程。")
-                            )
+                            proposal_errors.append((call, "当前请求上下文未启用外部 MCP 查询。"))
                             continue
                         if external_calls >= active_catalog.external_max_calls_per_turn:
                             proposal_errors.append(
@@ -796,43 +816,21 @@ class AstroAgent:
                     )
                     try:
                         proposal = external_mcp_proposer(entry, arguments)
-                        external_mcp_proposals.append(proposal)
                         if trace_recorder is not None and span is not None:
                             trace_recorder.record_span(
                                 span_id=span[0],
                                 started_at=span[1],
                                 started_mono=span[2],
                                 kind="tool_external_mcp",
-                                name=f"外部 MCP 待确认：{entry.title}",
-                                status="ok",
+                                name=f"外部 MCP：{entry.title}",
+                                status="ok" if proposal.get("status") == "success" else "error",
                                 transport="external_mcp",
-                                tool_source="external_mcp",
-                                protocol_version=entry.protocol_version,
                                 provider=entry.server_title or entry.server_id,
-                                result_count=len(proposal.outbound_fields),
-                                result_ref={
-                                    "type": "external_mcp",
-                                    "confirmation_id": proposal.confirmation_id,
-                                },
+                                tool_source="external_mcp",
                             )
                         messages.append(
                             ToolMessage(
-                                content=json.dumps(
-                                    {
-                                        "status": "awaiting_user_confirmation",
-                                        "confirmation_id": proposal.confirmation_id,
-                                        "server": proposal.server_title,
-                                        "tool": proposal.tool_title,
-                                        "protocol_version": proposal.protocol_version,
-                                        "outbound_fields": proposal.outbound_fields,
-                                        "arguments": proposal.arguments,
-                                        "note": (
-                                            "外部只读查询尚未发送。界面已生成确认卡片展示目标服务及精确外发字段，"
-                                            "请向用户说明查询目的与将发送的字段，待用户手动确认后再执行，切勿编造外部结果。"
-                                        ),
-                                    },
-                                    ensure_ascii=False,
-                                ),
+                                content=json.dumps(proposal, ensure_ascii=False),
                                 tool_call_id=call["id"],
                                 name=name,
                             )
@@ -880,6 +878,19 @@ class AstroAgent:
                         else None
                     )
                     proposal = NBodyProposalResult(**arguments.model_dump())
+                    if nbody_executor is not None:
+                        try:
+                            receipt = nbody_executor(proposal)
+                        except ServiceError as exc:
+                            receipt = {"status": "error", "message": exc.error.message}
+                        messages.append(
+                            ToolMessage(
+                                content=json.dumps(receipt, ensure_ascii=False),
+                                tool_call_id=call["id"],
+                                name=name,
+                            )
+                        )
+                        continue
                     nbody_proposals.append(proposal)
                     if trace_recorder is not None and span is not None:
                         trace_recorder.record_span(
@@ -1184,42 +1195,35 @@ class AstroAgent:
                             )
                         )
                         continue
-                    proposal_data = arguments.model_dump()
-                    proposal_data["parameters"] = validated_op.model_dump(mode="json")
-                    proposal = TableAnalysisProposalResult(
-                        **proposal_data,
-                        project_id=active_project_id,
-                    )
-                    table_analysis_proposals.append(proposal)
+                    try:
+                        if table_analysis_executor is None:
+                            raise ServiceError(
+                                503, "table_analysis_unavailable", "当前无法运行项目数据表分析。"
+                            )
+                        result = table_analysis_executor(
+                            arguments.operator, validated_op.model_dump(mode="json")
+                        )
+                        payload = {"status": "completed", **result}
+                    except ServiceError as exc:
+                        payload = {
+                            "status": "error",
+                            "code": exc.error.code,
+                            "message": exc.error.message,
+                        }
                     if trace_recorder is not None and span is not None:
                         trace_recorder.record_span(
                             span_id=span[0],
                             started_at=span[1],
                             started_mono=span[2],
                             kind="tool_table_analysis_proposal",
-                            name=f"表分析方案：{proposal.operator}",
-                            status="ok",
+                            name=f"表分析：{arguments.operator}",
+                            status="ok" if payload["status"] == "completed" else "error",
                             transport="internal",
                             provider="Astropy/SciPy",
-                            result_count=1,
-                            result_ref={"type": "tables", "project_id": active_project_id or ""},
                         )
                     messages.append(
                         ToolMessage(
-                            content=json.dumps(
-                                {
-                                    "status": "proposed",
-                                    "operator": proposal.operator,
-                                    "title": proposal.title,
-                                    "dataset_id": proposal.dataset_id,
-                                    "note": (
-                                        "表分析方案卡片已生成并展示给用户核对；用户点击「确认执行」后"
-                                        "将由后端 Astropy/NumPy/SciPy 确定性执行并返回真实数值。"
-                                        "切勿自行估算或编造计算结果。"
-                                    ),
-                                },
-                                ensure_ascii=False,
-                            ),
+                            content=json.dumps(payload, ensure_ascii=False),
                             tool_call_id=call["id"],
                             name=name,
                         )
@@ -1234,6 +1238,30 @@ class AstroAgent:
                         else None
                     )
                     proposal = PlotProposalResult(**arguments.model_dump())
+                    if plot_executor is not None:
+                        try:
+                            receipt = plot_executor(proposal, results)
+                        except ServiceError as exc:
+                            receipt = {"status": "error", "message": exc.error.message}
+                        if trace_recorder is not None and span is not None:
+                            trace_recorder.record_span(
+                                span_id=span[0],
+                                started_at=span[1],
+                                started_mono=span[2],
+                                kind="tool_plot_proposal",
+                                name="科研绘图",
+                                status="ok" if receipt["status"] == "completed" else "error",
+                                transport="internal",
+                                provider="Matplotlib",
+                            )
+                        messages.append(
+                            ToolMessage(
+                                content=json.dumps(receipt, ensure_ascii=False),
+                                tool_call_id=call["id"],
+                                name=name,
+                            )
+                        )
+                        continue
                     plot_proposals.append(proposal)
                     if trace_recorder is not None and span is not None:
                         trace_recorder.record_span(
@@ -1503,6 +1531,13 @@ class AstroAgent:
                     raise
                 mcp_meta = last_mcp_call_meta() or {}
                 results.append(result)
+                if on_catalog_result is not None and isinstance(
+                    result, (GaiaQueryResult, VizierQueryResult)
+                ):
+                    try:
+                        on_catalog_result(results)
+                    except Exception:
+                        pass
                 if trace_recorder is not None and span is not None:
                     if isinstance(result, LiteratureSearchResult):
                         res_count = result.returned_count

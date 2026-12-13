@@ -1,3 +1,4 @@
+import { optionalProject } from './resourceScope'
 import { activeDomain } from '../domains'
 import { request } from './index'
 import { downloadBinary, multipartRequest } from './tables'
@@ -6,6 +7,8 @@ import type { components, paths } from '../types/generated'
 
 type Schema = components['schemas']
 export type CatalogEntry = Schema['CatalogEntry']
+export type CatalogIndexEntry = Schema['CatalogIndexEntry']
+export type CatalogIndexResponse = Schema['CatalogIndexResponse']
 export type AssetType = CatalogEntry['asset_type']
 export type CatalogGroup = Schema['CatalogGroup']
 export type CatalogVersion = Schema['CatalogVersion']
@@ -43,8 +46,6 @@ export type TargetResolveResult = Schema['TargetResolveResult']
 export type CatalogColumn = Schema['TableColumnMeta']
 export type CatalogFormat = NonNullable<Schema['CatalogExport']['format']>
 export type CatalogRows = Schema['CatalogRows']
-export type CatalogPlotRequest = Schema['CatalogPlotRequest']
-export type CatalogPlotResult = Schema['CatalogPlotResult']
 type PlotSeries = (number | null)[]
 type PlotGrid = { x_edges: number[]; y_edges: number[]; counts: number[][] }
 type PlotHistogram = { edges: number[]; counts: PlotSeries }
@@ -187,8 +188,6 @@ export const catalogsApi = {
   deleteTask: (id: string) => request<void>(`${root()}/tasks/${encodeURIComponent(id)}`, 'DELETE'),
   submitTask: (payload: CatalogTaskRequest) => request<CatalogTask>(`${root()}/tasks`, 'POST', payload),
   taskDownload: (id: string) => downloadBinary(`${root()}/tasks/${encodeURIComponent(id)}/download`, 'catalog-result.zip'),
-  statistics: (id: string, version: number, payload: CatalogPlotRequest) =>
-    request<CatalogPlotResult>(versioned(id, version, 'statistics'), 'POST', payload),
   plotData: (id: string, version: number, payload: unknown) =>
     request<CatalogPlotData>(versioned(id, version, 'plot-data'), 'POST', payload),
   positionMatch: (payload: CatalogPositionRequest) => request<CatalogRows>(`${root()}/position-match`, 'POST', payload),
@@ -224,6 +223,13 @@ export const catalogsApi = {
     if (params.allow_model_rows) qs.set('allow_model_rows', 'true')
     qs.set('page', String(params.page ?? 1))
     return request<CatalogPage>(`${root()}?${qs.toString()}`)
+  },
+  index: (group_id?: string, asset_type: AssetType | '' = 'catalog') => {
+    const qs = new URLSearchParams()
+    if (group_id) qs.set('group_id', group_id)
+    if (asset_type) qs.set('asset_type', asset_type)
+    const suffix = qs.toString()
+    return request<CatalogIndexResponse>(`${root()}/index${suffix ? `?${suffix}` : ''}`)
   },
   facets: () => request<{ tags: string[]; facilities: string[] }>(`${root()}/facets`),
   resolveTarget: (target_name: string) => request<TargetResolveResult>('/api/v1/catalogs/resolve-target', 'POST', { target_name }),
@@ -264,17 +270,17 @@ export const catalogsApi = {
     request<Schema['AnalysisDataset']>(
       `${root()}/match/copy`,
       'POST',
-      conversation_id ? { match, project_id, conversation_id } : { match, project_id },
+      { match, project_id: optionalProject(project_id), conversation_id },
     ),
   publishFromProjectTable: (payload: CatalogFromProjectTable) =>
-    request<CatalogDetail>(`${root()}/from-project-table`, 'POST', payload),
+    request<CatalogDetail>(`${root()}/from-project-table`, 'POST', { ...payload, project_id: optionalProject(payload.project_id) }),
   downloadOriginal: (id: string, version: number) => downloadBinary(versioned(id, version, 'original'), 'original-file'),
   export: (id: string, version: number, query: CatalogQueryInput, format: CatalogFormat) => downloadBinary(versioned(id, version, 'export'), 'catalog-result.zip', { query, format }),
   copy: (id: string, version: number, query: CatalogQueryInput | null, project_id: string, conversation_id?: string) =>
     request<Schema['AnalysisDataset']>(
       versioned(id, version, 'copy'),
       'POST',
-      conversation_id ? { query, project_id, conversation_id } : { query, project_id },
+      { query, project_id: optionalProject(project_id), conversation_id },
     ),
   archive: (id: string) => request<void>(`${item(id)}/archive`, 'POST'),
   policy: (id: string, payload: CatalogPolicy) => request<CatalogDetail>(`${item(id)}/policy`, 'PUT', payload),

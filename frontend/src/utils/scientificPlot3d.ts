@@ -249,13 +249,16 @@ export function drawExploreChart(
   const rectWidth = options.width ?? (canvas.clientWidth || 640)
   const rectHeight = options.height ?? (canvas.clientHeight || 420)
   const dpr = options.dpr ?? (typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1)
-  canvas.width = Math.max(1, Math.round(rectWidth * dpr))
-  canvas.height = Math.max(1, Math.round(rectHeight * dpr))
+  const pixelWidth = Math.max(1, Math.round(rectWidth * dpr))
+  const pixelHeight = Math.max(1, Math.round(rectHeight * dpr))
+  if (canvas.width !== pixelWidth) canvas.width = pixelWidth
+  if (canvas.height !== pixelHeight) canvas.height = pixelHeight
   const ctx = canvas.getContext('2d')
   if (!ctx) return []
 
   ctx.save()
-  ctx.scale(dpr, dpr)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, rectWidth, rectHeight)
   const theme = readThemePalette(canvas, options.forExport)
   ctx.fillStyle = theme.bg
   ctx.fillRect(0, 0, rectWidth, rectHeight)

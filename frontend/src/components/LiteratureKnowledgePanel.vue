@@ -60,10 +60,12 @@ async function loadLinks() {
 
 async function ensureProjects() {
   await projectsStore.load().catch(() => undefined)
-  if (!selectedProjectId.value && projectsStore.customProjects.length) {
-    selectedProjectId.value = projectsStore.customProjects[0]!.id
-  }
+  if (!selectedProjectId.value) selectedProjectId.value = projectsStore.activeCustomProjectId
 }
+
+watch(projectOptions, options => {
+  if (!options.some(item => item.value === selectedProjectId.value)) selectedProjectId.value = ''
+})
 
 async function onLocalPdfSelected(event: Event) {
   const input = event.target as HTMLInputElement
@@ -139,8 +141,15 @@ async function unlink(linkId: string) {
   }
 }
 
-function openProject(projectId: string) {
-  void router.push({ path: '/workbench', query: { project: projectId } })
+function openProject(link: { project_id: string; document_id?: string; version_id?: string | null }) {
+  void router.push({
+    path: '/workbench',
+    query: {
+      project: link.project_id,
+      ...(link.document_id ? { document: link.document_id } : {}),
+      ...(link.version_id ? { version: link.version_id } : {}),
+    },
+  })
 }
 
 watch(
@@ -157,7 +166,7 @@ watch(
   <section class="ui-card lit-subpanel" aria-labelledby="lit-kb-heading">
     <div class="lit-subpanel-head">
       <div class="lit-subpanel-title">
-        <h3 id="lit-kb-heading">{{ bi('全文与项目精读', 'Full Text & Project RAG') }}</h3>
+        <h3 id="lit-kb-heading">{{ bi('全文与项目资料', 'Full Text & Project Documents') }}</h3>
         <span class="ui-pill ui-pill-neutral">{{ links.length }} {{ bi('个关联', 'linked') }}</span>
       </div>
 
@@ -167,6 +176,7 @@ watch(
           variant="pill"
           :prefix="bi('项目', 'Project')"
           :options="projectOptions"
+          :placeholder="bi('选择项目', 'Choose project')"
           :aria-label="bi('选择目标科研项目', 'Select target research project')"
         />
         <input
@@ -228,8 +238,8 @@ watch(
         </div>
 
         <div class="lit-kb-row-actions">
-          <button type="button" class="button-secondary lit-kb-btn" @click="openProject(lnk.project_id)">
-            {{ bi('前往项目精读 →', 'Open Project →') }}
+          <button type="button" class="button-secondary lit-kb-btn" @click="openProject(lnk)">
+            {{ bi('带入项目分析 →', 'Analyze in Project →') }}
           </button>
           <button
             type="button"

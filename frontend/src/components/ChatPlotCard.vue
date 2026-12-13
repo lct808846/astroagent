@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { readResultLink, saveResultLink } from '../conversation-panel-state'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -9,7 +10,9 @@ import { useAttachments } from '../stores/attachments'
 import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import type { ChatAttachment, PlotProposalResult, Turn } from '../types'
+import SaveToProjectDialog from './SaveToProjectDialog.vue'
 import StatusNotice from './StatusNotice.vue'
+import SuccessToast from './SuccessToast.vue'
 
 export interface PlotResultPayload {
   kind: 'plot'
@@ -48,6 +51,8 @@ const runOp = ref<PlotOperation | null>(null)
 const runProjectId = ref('')
 const figureUrl = ref('')
 const zoomDialog = ref<HTMLDialogElement | null>(null)
+const saveDialog = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
+const toastMessage = ref('')
 
 const chartLabels = computed<Record<string, string>>(() => ({
   scatter: bi('散点图', 'Scatter'),
@@ -129,7 +134,7 @@ const sourceSummary = computed(() => {
 
 const spaceLabel = computed(() => {
   const id = runProjectId.value || props.projectId || ''
-  if (!id || id === projectsStore.defaultProjectId) return bi('个人空间（默认）', 'Personal Space (Default)')
+  if (!id || id === ACCOUNT_SCOPE) return bi('独立对话', 'Independent chat')
   return projectsStore.labelFor(id)
 })
 
@@ -200,11 +205,7 @@ async function confirmAndExecute() {
   error.value = ''
   needsStorageInit.value = false
   try {
-    let targetProject = props.projectId || ''
-    if (!targetProject) {
-      const fallback = await projectsStore.ensureDefault()
-      targetProject = fallback.id
-    }
+    const targetProject = props.projectId || ACCOUNT_SCOPE
 
     let datasetId = ''
     if (localCsvFile.value) {
@@ -316,6 +317,24 @@ async function downloadBundle() {
   } catch (e) {
     error.value = e instanceof Error ? e.message : bi('打包下载失败。', 'Failed to download bundle.')
   }
+}
+
+function savePlotToProject() {
+  if (!runOp.value || !runProjectId.value || !runOp.value.dataset_id) return
+  const sourceProject = runProjectId.value
+  const datasetId = runOp.value.dataset_id
+  void saveDialog.value?.open({
+    title: bi('将绘图数据集保存到项目', 'Save Plot Dataset to Project'),
+    defaultName: props.proposal.title,
+    defaultProjectId: sourceProject === ACCOUNT_SCOPE ? '' : sourceProject,
+    onSave: async (targetProjectId, name) => {
+      const saved = await plottingApi.retain(sourceProject, datasetId, {
+        target_project_id: targetProjectId,
+        name: name || undefined,
+      })
+      toastMessage.value = bi(`已保存到项目：${saved.name}`, `Saved to project: ${saved.name}`)
+    },
+  })
 }
 
 function askModelToRefine() {
@@ -449,6 +468,7 @@ onBeforeUnmount(() => {
         </figcaption>
       </figure>
       <div class="plot-download-bar">
+        <button v-if="runOp.dataset_id" type="button" class="tool-card-ghost" @click="savePlotToProject">{{ bi('保存到项目', 'Save to Project') }}</button>
         <button v-if="(runOp.files || []).includes('figure.png')" type="button" class="tool-card-ghost" @click="downloadFile('figure.png')">{{ bi('下载 PNG', 'PNG') }}</button>
         <button v-if="(runOp.files || []).includes('figure.pdf')" type="button" class="tool-card-ghost" @click="downloadFile('figure.pdf')">{{ bi('下载 PDF', 'PDF') }}</button>
         <button v-if="(runOp.files || []).includes('script.py')" type="button" class="tool-card-ghost" @click="downloadFile('script.py')">{{ bi('下载 script.py', 'script.py') }}</button>
@@ -457,6 +477,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <SaveToProjectDialog ref="saveDialog" />
+    <SuccessToast v-model:message="toastMessage" />
     <dialog ref="zoomDialog" class="plot-zoom plot-lightbox" @click.self="closeDialogWithMotion(zoomDialog)">
       <div class="plot-lightbox-head">
         <b>{{ proposal.title }}</b>

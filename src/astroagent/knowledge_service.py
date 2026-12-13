@@ -442,10 +442,26 @@ class KnowledgeService:
                 ],
             }
 
-    def chat_context(self, conversation_id, query, *, max_bytes=20480, max_hits=6):
-        """Read-only bounded project instructions and excerpts from a project's sources."""
+    def chat_context(
+        self,
+        conversation_id,
+        query,
+        *,
+        max_bytes=20480,
+        max_hits=6,
+        knowledge_scope: str = "auto",
+        document_ids: tuple[str, ...] = (),
+        version_ids: tuple[str, ...] = (),
+        embedder=None,
+        settings=None,
+    ):
+        """Read-only bounded project instructions and scoped verifiable excerpts (P13/P14/P15)."""
+        from astroagent.postgres_knowledge import retrieve_candidates
+        from astroagent.projects import normalize_project_record
+
         repo = self.repository.repo
         with repo.connection() as db:
+            db.execute("BEGIN")
             row = db.execute(
                 "SELECT m.project_id, p.record FROM project_conversations m "
                 "JOIN projects p ON p.id=m.project_id WHERE m.conversation_id=?",
@@ -454,16 +470,21 @@ class KnowledgeService:
             if not row:
                 return None
             project_id = row[0]
-            project = json.loads(row[1])
-            project_name = (project.get("name") or "").strip()
-            project_instructions = (project.get("description") or "").strip()[:2000]
+            raw_project = normalize_project_record(json.loads(row[1]))
+            project_name = (raw_project.get("name") or "").strip()
+            # P13: Use long-term instructions ONLY (never research description).
+            project_instructions = (raw_project.get("instructions") or "").strip()[:2000]
+            memory_scope = raw_project.get("memory_scope") or "project_and_global"
+
             doc_rows = db.execute(
                 "SELECT record FROM knowledge_documents WHERE project_id=?",
                 (project_id,),
             ).fetchall()
             ready_docs = {}
+            all_docs = {}
             for doc_row in doc_rows:
                 doc = KnowledgeDocument.model_validate_json(doc_row[0])
+                all_docs[doc.id] = doc
                 if doc.state in ("ready", "partial") and doc.current_version_id:
                     ready_docs[doc.id] = doc
             ordered_docs = sorted(
@@ -471,157 +492,155 @@ class KnowledgeService:
                 key=lambda item: (item.updated_at, item.id),
                 reverse=True,
             )
-            unit_rows = []
-            if ordered_docs:
-                version_ids = [doc.current_version_id for doc in ordered_docs]
-                placeholders = ",".join("?" for _ in version_ids)
-                unit_rows = db.execute(
-                    f"SELECT record, normalized FROM knowledge_units "
-                    f"WHERE project_id=? AND version_id IN ({placeholders}) LIMIT 2000",
-                    (project_id, *version_ids),
-                ).fetchall()
 
-        doc_summaries = [
-            {
-                "title": doc.metadata.title,
-                "filename": doc.filename,
-                "state": doc.state,
-            }
-            for doc in ordered_docs[:20]
-        ]
-        instructions_only = (
-            {
+            scoped_doc_ids = tuple(d for d in document_ids if d in ready_docs)
+            stale_doc_ids = [d for d in document_ids if d not in ready_docs]
+            scoped_version_ids = tuple(v for v in version_ids if v)
+            if knowledge_scope == "selected":
+                target_docs = [ready_docs[d] for d in scoped_doc_ids]
+            else:
+                target_docs = ordered_docs
+
+            doc_summaries = [
+                {
+                    "document_id": doc.id,
+                    "version_id": doc.current_version_id,
+                    "title": doc.metadata.title,
+                    "filename": doc.filename,
+                    "state": doc.state,
+                }
+                for doc in target_docs[:20]
+            ]
+
+            base_payload = {
                 "project_id": project_id,
                 "project_name": project_name,
                 "project_instructions": project_instructions,
-                "document_count": len(ordered_docs),
+                "memory_scope": memory_scope,
+                "knowledge_scope": knowledge_scope,
+                "selected_document_ids": list(scoped_doc_ids),
+                "stale_document_ids": stale_doc_ids,
+                "document_count": len(target_docs),
                 "documents": doc_summaries,
-                "retrieval_mode": "instructions_only",
+                "retrieval_mode": "none" if knowledge_scope == "none" else "lexical",
+                "evidence_status": "not_requested"
+                if knowledge_scope == "none"
+                else "insufficient_evidence",
+                "candidates_count": 0,
+                "scanned_units": 0,
+                "scanned_bytes": 0,
+                "elapsed_ms": 0.0,
+                "timed_out": False,
                 "excerpts": [],
+                "citations": [],
                 "truncated": False,
             }
-            if project_instructions
-            else None
-        )
 
-        if not ordered_docs or not unit_rows:
-            return instructions_only
-
-        normalized_query = normalize(query or "").strip()
-        latin_terms, cjk_terms = _chat_query_tokens(normalized_query)
-        deadline = time.monotonic() + 1.5
-        units_by_doc = {doc.id: [] for doc in ordered_docs}
-        scored = []
-        total_valid = 0
-
-        for unit_row in unit_rows:
-            if time.monotonic() > deadline:
-                break
-            unit = TextUnit.model_validate_json(unit_row[0])
-            if (
-                unit.document_id not in ready_docs
-                or unit.text is None
-                or checksum(unit.text) != unit.sha256
-            ):
-                continue
-            total_valid += 1
-            units_by_doc[unit.document_id].append(unit)
-            haystack = unit_row[1] or normalize(unit.text)
-            score = _score_chat_unit(haystack, normalized_query, latin_terms, cjk_terms)
-            if score > 0:
-                scored.append((score, unit))
-
-        if total_valid == 0:
-            return instructions_only
-
-        for doc_units in units_by_doc.values():
-            doc_units.sort(key=lambda u: (u.source_position, u.ordinal, u.char_start, u.id))
-
-        chosen = []
-        chosen_ids = set()
-        if scored:
-            retrieval_mode = "matched"
-            scored.sort(
-                key=lambda item: (
-                    -item[0],
-                    item[1].document_id,
-                    item[1].source_position,
-                    item[1].ordinal,
-                    item[1].id,
+            if knowledge_scope == "none":
+                return (
+                    base_payload
+                    if (project_instructions or memory_scope == "project_only")
+                    else None
                 )
-            )
-            seen_docs = set()
-            for _, unit in scored:
-                if len(chosen) >= max_hits:
-                    break
-                if unit.document_id not in seen_docs:
-                    seen_docs.add(unit.document_id)
-                    chosen.append(unit)
-                    chosen_ids.add(unit.id)
-            for _, unit in scored:
-                if len(chosen) >= max_hits:
-                    break
-                if unit.id not in chosen_ids:
-                    chosen.append(unit)
-                    chosen_ids.add(unit.id)
-        else:
-            retrieval_mode = "overview_fallback"
-            depth = 0
-            while len(chosen) < max_hits:
-                added = False
-                for doc in ordered_docs:
-                    doc_units = units_by_doc.get(doc.id) or []
-                    if depth < len(doc_units):
-                        unit = doc_units[depth]
-                        if unit.id not in chosen_ids:
-                            chosen.append(unit)
-                            chosen_ids.add(unit.id)
-                            added = True
-                            if len(chosen) >= max_hits:
-                                break
-                if not added:
-                    break
-                depth += 1
 
-        payload = {
-            "project_id": project_id,
-            "project_name": project_name,
-            "project_instructions": project_instructions,
-            "document_count": len(ordered_docs),
-            "documents": doc_summaries,
-            "retrieval_mode": retrieval_mode,
-            "excerpts": [],
-            "truncated": False,
-        }
+            if knowledge_scope == "selected" and not scoped_doc_ids and not scoped_version_ids:
+                base_payload["evidence_status"] = "insufficient_evidence"
+                base_payload["retrieval_mode"] = "selected_empty"
+                return base_payload
+
+            if not target_docs:
+                return (
+                    base_payload
+                    if (project_instructions or knowledge_scope == "selected")
+                    else None
+                )
+
+            effective_doc_ids = scoped_doc_ids if knowledge_scope == "selected" else ()
+            effective_ver_ids = scoped_version_ids if knowledge_scope == "selected" else ()
+            retrieval = retrieve_candidates(
+                db,
+                project_id,
+                query or "",
+                document_ids=effective_doc_ids,
+                version_ids=effective_ver_ids,
+                timeout_seconds=1.5,
+                max_hits=max_hits,
+                embedder=embedder,
+                settings=settings,
+            )
+
+        base_payload["retrieval_mode"] = retrieval["mode"]
+        base_payload["candidates_count"] = retrieval["candidate_count"]
+        base_payload["scanned_units"] = retrieval["scanned_units"]
+        base_payload["scanned_bytes"] = retrieval["scanned_bytes"]
+        base_payload["elapsed_ms"] = retrieval["elapsed_ms"]
+        base_payload["timed_out"] = retrieval["timed_out"]
+
+        chosen = [unit for _, unit in retrieval["hits"] if unit.document_id in ready_docs]
+        if chosen:
+            base_payload["evidence_status"] = "evidence_found"
+        else:
+            # P15: Never let overview material masquerade as verified evidence!
+            base_payload["evidence_status"] = "insufficient_evidence"
 
         for unit in chosen:
             doc = ready_docs[unit.document_id]
+            locator = (
+                f"p.{unit.page}"
+                if unit.page is not None
+                else (
+                    f"L{unit.line_start}-{unit.line_end}"
+                    if unit.line_start is not None
+                    else f"#{unit.ordinal}"
+                )
+            )
             entry = {
+                "document_id": doc.id,
+                "version_id": unit.version_id,
+                "unit_id": unit.id,
+                "text_sha256": unit.sha256,
                 "title": doc.metadata.title,
                 "filename": doc.filename,
                 "page": unit.page,
                 "line_start": unit.line_start,
                 "line_end": unit.line_end,
+                "locator": locator,
                 "heading_path": unit.heading_path[:4],
                 "text": unit.text,
             }
-            payload["excerpts"].append(entry)
+            citation = {
+                "project_id": project_id,
+                "document_id": doc.id,
+                "version_id": unit.version_id,
+                "unit_id": unit.id,
+                "title": doc.metadata.title or doc.filename,
+                "filename": doc.filename,
+                "page": unit.page,
+                "line_start": unit.line_start,
+                "line_end": unit.line_end,
+                "locator": locator,
+                "text_sha256": unit.sha256,
+                "excerpt": (unit.text or "")[:240],
+                "stale": doc.current_version_id != unit.version_id,
+            }
+            base_payload["excerpts"].append(entry)
+            base_payload["citations"].append(citation)
             encoded = json.dumps(
-                payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+                base_payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             ).encode("utf-8")
             if len(encoded) > max_bytes:
-                payload["excerpts"].pop()
-                if not payload["excerpts"]:
+                base_payload["excerpts"].pop()
+                base_payload["citations"].pop()
+                if not base_payload["excerpts"]:
                     entry["text"] = (unit.text or "")[:1200]
-                    payload["excerpts"].append(entry)
-                payload["truncated"] = True
+                    base_payload["excerpts"].append(entry)
+                    base_payload["citations"].append(citation)
+                base_payload["truncated"] = True
                 break
 
-        if not payload["excerpts"]:
-            return instructions_only
-        if total_valid > len(payload["excerpts"]):
-            payload["truncated"] = True
-        return payload
+        if retrieval["candidate_count"] > len(base_payload["excerpts"]):
+            base_payload["truncated"] = True
+        return base_payload
 
 
 _LATIN_STOPWORDS = frozenset(

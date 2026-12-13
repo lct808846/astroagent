@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import Depends, Request, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
@@ -15,15 +15,19 @@ from starlette.exceptions import HTTPException
 from astroagent.api.attachments import UPLOAD_SCHEMA
 from astroagent.api.chat import get_agent
 from astroagent.api.conversations import Service
+from astroagent.api.resource_routes import ResourceRouter, project_key
 from astroagent.errors import ServiceError
 from astroagent.schemas import ErrorResponse
 from astroagent.table_schemas import (
     MAX_TABLE_UPLOAD_BYTES,
     AnalysisDataset,
+    AnalysisRunRecord,
     AnalysisRunResponse,
     OperatorName,
     ProjectTablesPage,
     SendToPlotRequest,
+    TableBackfillRequest,
+    TableBackfillResponse,
     TableExploreExportRequest,
     TableExploreRequest,
     TableExploreResponse,
@@ -31,13 +35,14 @@ from astroagent.table_schemas import (
     TableImportVizierTurnRequest,
     TableInspectResponse,
     TablePreviewResponse,
+    TableRetainRequest,
     VizierPreset,
     VizierQueryHttpRequest,
     VizierQueryHttpResponse,
 )
 from astroagent.table_service import SendToPlotResponse
 
-router = APIRouter(
+router = ResourceRouter(
     tags=["tables"],
     responses={code: {"model": ErrorResponse} for code in (401, 404, 409, 413, 415, 422, 503)},
 )
@@ -64,8 +69,34 @@ def vizier_query(request: VizierQueryHttpRequest, service: Tables):
 
 
 @router.get("/api/v1/projects/{project_id}/tables", response_model=ProjectTablesPage)
-def list_project_tables(project_id: UUID, service: Tables):
-    return service.list_project(str(project_id))
+def list_project_tables(
+    project_id: UUID,
+    service: Tables,
+    conversation_id: UUID | None = None,
+    saved_only: bool = False,
+    limit: int | None = None,
+    offset: int = 0,
+):
+    return service.list_project(
+        project_key(project_id),
+        conversation_id=str(conversation_id) if conversation_id is not None else None,
+        saved_only=saved_only,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/api/v1/projects/{project_id}/tables/runs/{run_id}", response_model=AnalysisRunRecord)
+def get_table_run(project_id: UUID, run_id: UUID, service: Tables):
+    return service.get_run(project_key(project_id), str(run_id))
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/tables/backfill-conversation",
+    response_model=TableBackfillResponse,
+)
+def backfill_conversation_tables(project_id: UUID, request: TableBackfillRequest, service: Tables):
+    return service.backfill_conversation(project_key(project_id), request.conversation_id)
 
 
 @router.post(
@@ -74,8 +105,9 @@ def list_project_tables(project_id: UUID, service: Tables):
     openapi_extra=UPLOAD_SCHEMA,
 )
 async def inspect_upload(project_id: UUID, request: Request, service: Tables):
-    with service.store.repo.connection() as db:
-        service.store.projects._project(db, str(project_id))
+    if project_id is not None:
+        with service.store.repo.connection() as db:
+            service.store.projects._project(db, str(project_id))
     try:
         async with request.form(max_files=1, max_fields=0, max_part_size=32768) as form:
             fields = list(form.multi_items())
@@ -114,6 +146,7 @@ async def inspect_upload(project_id: UUID, request: Request, service: Tables):
                             "hdu_index": {"type": "integer"},
                             "selected_columns": {"type": "string"},
                             "conversation_id": {"type": "string", "format": "uuid"},
+                            "client_request_id": {"type": "string"},
                         },
                     }
                 }
@@ -123,7 +156,7 @@ async def inspect_upload(project_id: UUID, request: Request, service: Tables):
 )
 async def upload_table(project_id: UUID, request: Request, service: Tables):
     try:
-        async with request.form(max_files=1, max_fields=8, max_part_size=65536) as form:
+        async with request.form(max_files=1, max_fields=10, max_part_size=65536) as form:
             file = form.get("file")
             if not isinstance(file, UploadFile):
                 raise ValueError("Missing file")
@@ -137,6 +170,12 @@ async def upload_table(project_id: UUID, request: Request, service: Tables):
             if conversation_val is not None and not isinstance(conversation_val, str):
                 raise ValueError("Conversation must be a UUID string")
             conversation_id = str(UUID(conversation_val)) if conversation_val is not None else None
+            req_id_val = form.get("client_request_id")
+            client_request_id = (
+                str(req_id_val).strip()[:128]
+                if isinstance(req_id_val, str) and req_id_val.strip()
+                else None
+            )
             hdu_raw = form.get("hdu_index")
             hdu_index: int | None = None
             if isinstance(hdu_raw, str) and hdu_raw.strip() != "":
@@ -152,13 +191,14 @@ async def upload_table(project_id: UUID, request: Request, service: Tables):
                 selected_columns = parsed_cols
             return await run_in_threadpool(
                 service.upload_dataset,
-                project_id=str(project_id),
+                project_id=project_key(project_id),
                 filename=filename,
                 raw=raw,
                 name=name,
                 hdu_index=hdu_index,
                 selected_columns=selected_columns,
                 conversation_id=conversation_id,
+                client_request_id=client_request_id,
             )
     except ServiceError:
         raise
@@ -168,17 +208,29 @@ async def upload_table(project_id: UUID, request: Request, service: Tables):
 
 @router.post("/api/v1/projects/{project_id}/tables/from-gaia", response_model=AnalysisDataset)
 def import_from_gaia(project_id: UUID, request: TableImportGaiaRequest, service: Tables):
-    return service.import_from_gaia(str(project_id), request)
+    return service.import_from_gaia(project_key(project_id), request)
 
 
 @router.post("/api/v1/projects/{project_id}/tables/from-vizier", response_model=AnalysisDataset)
 def import_from_vizier(project_id: UUID, request: TableImportVizierTurnRequest, service: Tables):
-    return service.import_from_vizier_turn(str(project_id), request)
+    return service.import_from_vizier_turn(project_key(project_id), request)
 
 
 @router.get("/api/v1/projects/{project_id}/tables/{dataset_id}", response_model=AnalysisDataset)
 def get_dataset(project_id: UUID, dataset_id: UUID, service: Tables):
-    return service.get_dataset(str(project_id), str(dataset_id))
+    return service.get_dataset(project_key(project_id), str(dataset_id))
+
+
+@router.post(
+    "/api/v1/projects/{project_id}/tables/{dataset_id}/retain", response_model=AnalysisDataset
+)
+def retain_dataset(
+    project_id: UUID,
+    dataset_id: UUID,
+    service: Tables,
+    request: TableRetainRequest | None = None,
+):
+    return service.retain_dataset(project_key(project_id), str(dataset_id), request)
 
 
 @router.get(
@@ -192,12 +244,14 @@ def preview_dataset(
     offset: int = 0,
     limit: int = 50,
 ):
-    return service.preview_dataset(str(project_id), str(dataset_id), offset=offset, limit=limit)
+    return service.preview_dataset(
+        project_key(project_id), str(dataset_id), offset=offset, limit=limit
+    )
 
 
 @router.delete("/api/v1/projects/{project_id}/tables/{dataset_id}", status_code=204)
 def delete_dataset(project_id: UUID, dataset_id: UUID, service: Tables):
-    service.delete_dataset(str(project_id), str(dataset_id))
+    service.delete_dataset(project_key(project_id), str(dataset_id))
     return Response(status_code=204)
 
 
@@ -212,7 +266,7 @@ async def explore_dataset(
     service: Tables,
 ):
     return await run_in_threadpool(
-        service.explore_dataset, str(project_id), str(dataset_id), request
+        service.explore_dataset, project_key(project_id), str(dataset_id), request
     )
 
 
@@ -224,7 +278,7 @@ async def export_explore_dataset(
     service: Tables,
 ):
     data, media, filename = await run_in_threadpool(
-        service.export_explore, str(project_id), str(dataset_id), request
+        service.export_explore, project_key(project_id), str(dataset_id), request
     )
     fallback = filename if filename.isascii() else f"explore.{request.format}"
     return Response(
@@ -253,7 +307,7 @@ async def run_operator(
 ):
     return await run_in_threadpool(
         service.run_operator,
-        str(project_id),
+        project_key(project_id),
         operator,
         payload,
         conversation_id=str(conversation_id) if conversation_id is not None else None,
@@ -271,7 +325,7 @@ def send_to_plot(
     request: SendToPlotRequest | None = None,
 ):
     return service.send_to_plot(
-        str(project_id),
+        project_key(project_id),
         str(dataset_id),
         name=request.name if request else None,
     )
@@ -284,7 +338,7 @@ def export_dataset(
     service: Tables,
     format: str = "csv",
 ):
-    data, media, filename = service.export_dataset(str(project_id), str(dataset_id), format)
+    data, media, filename = service.export_dataset(project_key(project_id), str(dataset_id), format)
     fallback = filename if filename.isascii() else f"table.{format}"
     return Response(
         data,
@@ -301,7 +355,7 @@ def export_dataset(
 
 @router.get("/api/v1/projects/{project_id}/tables/runs/{run_id}/bundle")
 def export_run_bundle(project_id: UUID, run_id: UUID, service: Tables):
-    zip_bytes = service.export_run_bundle(str(project_id), str(run_id))
+    zip_bytes = service.export_run_bundle(project_key(project_id), str(run_id))
     return Response(
         zip_bytes,
         media_type="application/zip",

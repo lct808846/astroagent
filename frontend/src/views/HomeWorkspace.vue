@@ -57,7 +57,13 @@ const instituteTopics: ReadonlyArray<{ id: string; sourceUrl?: string }> = [
   { id: 'location' },
 ]
 const motionRestricted = computed(() => appearance.reducedMotion || systemReducedMotion.value)
-const effectiveStagePaused = computed(() => stagePaused.value || stageHover.value || motionRestricted.value)
+const stageVisible = ref(true)
+const pageVisible = ref(true)
+let stageObserver: IntersectionObserver | undefined
+function updateVisibility() {
+  pageVisible.value = !document.hidden
+}
+const effectiveStagePaused = computed(() => !stageVisible.value || !pageVisible.value || stagePaused.value || stageHover.value || motionRestricted.value)
 
 watch(locale, (_next, _previous, onCleanup) => {
   if (motionRestricted.value || !homeRoot.value) return
@@ -226,17 +232,18 @@ function onHeroPointerMove(event: PointerEvent) {
   if (motionRestricted.value || event.pointerType === 'touch') return
   const target = event.currentTarget as HTMLElement | null
   if (!target) return
-  const rect = target.getBoundingClientRect()
-  if (rect.width <= 0 || rect.height <= 0) return
-  const nx = (event.clientX - rect.left) / rect.width - 0.5
-  const ny = (event.clientY - rect.top) / rect.height - 0.5
-  heroParallaxTargetX = Math.round(nx * 14 * 10) / 10
-  heroParallaxTargetY = Math.round(ny * 10 * 10) / 10
+  heroParallaxTargetX = event.clientX
+  heroParallaxTargetY = event.clientY
   if (!heroParallaxRaf) {
     heroParallaxRaf = requestAnimationFrame(() => {
       heroParallaxRaf = 0
-      heroParallaxX.value = heroParallaxTargetX
-      heroParallaxY.value = heroParallaxTargetY
+      if (motionRestricted.value) return
+      const rect = target.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      const nx = (heroParallaxTargetX - rect.left) / rect.width - 0.5
+      const ny = (heroParallaxTargetY - rect.top) / rect.height - 0.5
+      heroParallaxX.value = Math.round(nx * 140) / 10
+      heroParallaxY.value = Math.round(ny * 100) / 10
     })
   }
 }
@@ -263,6 +270,7 @@ function closeMobileMenu() {
   mobileMenuOpen.value = false
 }
 
+const sections = new Map<string, HTMLElement>()
 function updateActiveSection() {
   const root = homeRoot.value
   if (!root || Date.now() < navLockUntil) return
@@ -273,8 +281,12 @@ function updateActiveSection() {
   const probeY = window.innerHeight * 0.34
   let current: SectionHref = '#overview'
   for (const id of sectionIds) {
-    const el = root.querySelector<HTMLElement>(`#${id}`)
-    if (!el) continue
+    let el = sections.get(id)
+    if (!el?.isConnected) {
+      el = root.querySelector<HTMLElement>(`#${id}`) ?? undefined
+      if (!el) continue
+      sections.set(id, el)
+    }
     if (el.getBoundingClientRect().top <= probeY) {
       current = `#${id}`
     }
@@ -282,7 +294,12 @@ function updateActiveSection() {
   activeSection.value = current
 }
 
+let scrollFrame = 0
 function onScroll() {
+  if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll)
+}
+function updateScroll() {
+  scrollFrame = 0
   scrolled.value = window.scrollY > 24
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight)
   scrollProgress.value = Math.min(1, Math.max(0, window.scrollY / maxScroll))
@@ -463,7 +480,17 @@ onMounted(() => {
   updateReducedMotion()
   motionQuery?.addEventListener('change', updateReducedMotion)
   if (motionRestricted.value) stagePaused.value = true
-  onScroll()
+  updateScroll()
+  updateVisibility()
+  document.addEventListener('visibilitychange', updateVisibility)
+  const stage = homeRoot.value?.querySelector('.home-stage-canvas')
+  if (stage && typeof IntersectionObserver !== 'undefined') {
+    stageObserver = new IntersectionObserver(([entry]) => {
+      if (entry) stageVisible.value = entry.isIntersecting
+    })
+    stageObserver.observe(stage)
+  }
+  window.addEventListener('resize', onScroll)
   window.addEventListener('scroll', onScroll, { passive: true })
   setupScrollReveal()
   if (window.location.hash === '#about') navigateSection('#about', undefined, true)
@@ -472,6 +499,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', onScroll)
+  window.removeEventListener('resize', onScroll)
+  document.removeEventListener('visibilitychange', updateVisibility)
+  stageObserver?.disconnect()
+  if (scrollFrame) cancelAnimationFrame(scrollFrame)
   motionQuery?.removeEventListener('change', updateReducedMotion)
   if (stageTimer) clearInterval(stageTimer)
   if (heroParallaxRaf) cancelAnimationFrame(heroParallaxRaf)

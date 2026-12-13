@@ -8,18 +8,22 @@ from fastapi import APIRouter, Depends, Response
 from astroagent.api.conversations import Service
 from astroagent.conversation_schemas import ArtifactInfo, ArtifactRequest
 from astroagent.errors import ServiceError
-from astroagent.project_archives import export_archive
-from astroagent.project_results import project_chat_results
+from astroagent.project_archives import export_archive, export_manifest_preview
 from astroagent.project_schemas import (
     CompareRequest,
     Comparison,
     Membership,
+    MovePreviewRequest,
+    MovePreviewResponse,
     Project,
     ProjectArchiveRequest,
-    ProjectChatResults,
     ProjectCreate,
     ProjectDelete,
+    ProjectDeletePreview,
     ProjectDetail,
+    ProjectExperimentsResponse,
+    ProjectExportManifest,
+    ProjectSummary,
     ProjectUpdate,
     Rerun,
     RerunRequest,
@@ -47,8 +51,13 @@ Projects = Annotated[object, Depends(get_projects)]
 
 
 @router.get("", response_model=list[Project])
-def list_projects(service: Projects):
-    return service.repository.list()
+def list_projects(service: Projects, include_archived: bool = False):
+    return service.repository.list(include_archived=include_archived)
+
+
+@router.get("/archived", response_model=list[Project])
+def list_archived_projects(service: Projects):
+    return service.repository.list_archived()
 
 
 @router.post("", response_model=Project, status_code=201)
@@ -66,20 +75,14 @@ def memberships(service: Projects):
         }
 
 
-@router.get("/default", response_model=Project | None)
-def default_project(service: Projects):
-    return service.repository.default_project()
-
-
-@router.post("/default", response_model=Project)
-def ensure_default_project(service: Projects):
-    with service.conversations.gate:
-        return service.repository.ensure_default()
-
-
 @router.get("/{project_id}", response_model=ProjectDetail)
 def detail(project_id: UUID, service: Projects):
     return service.repository.detail(str(project_id))
+
+
+@router.get("/{project_id}/summary", response_model=ProjectSummary)
+def summary_view(project_id: UUID, service: Projects):
+    return service.repository.summary_view(str(project_id))
 
 
 @router.patch("/{project_id}", response_model=Project)
@@ -88,17 +91,68 @@ def update(project_id: UUID, request: ProjectUpdate, service: Projects):
         return service.repository.update(str(project_id), request)
 
 
-@router.get("/{project_id}/conversation-results", response_model=list[ProjectChatResults])
-def conversation_results(project_id: UUID, service: Service):
-    return project_chat_results(service, str(project_id))
+@router.post("/{project_id}/archive-project", response_model=Project)
+def archive_project(project_id: UUID, request: Revision, service: Projects):
+    with service.conversations.gate:
+        return service.repository.set_archived(
+            str(project_id), request.expected_revision, archived=True
+        )
+
+
+@router.post("/{project_id}/unarchive-project", response_model=Project)
+def unarchive_project(project_id: UUID, request: Revision, service: Projects):
+    with service.conversations.gate:
+        return service.repository.set_archived(
+            str(project_id), request.expected_revision, archived=False
+        )
+
+
+@router.get("/{project_id}/delete-preview", response_model=ProjectDeletePreview)
+def delete_preview(project_id: UUID, service: Projects):
+    return service.repository.delete_preview(str(project_id))
+
+
+@router.get("/{project_id}/export-manifest", response_model=ProjectExportManifest)
+def export_manifest(
+    project_id: UUID,
+    service: Projects,
+    format_version: int = 6,
+    knowledge_mode: str = "metadata",
+):
+    if not 1 <= format_version <= 6:
+        raise ServiceError(422, "invalid_project_request", "导出格式版本需在 1 至 6 之间。")
+    if knowledge_mode not in ("metadata", "full"):
+        raise ServiceError(422, "invalid_project_request", "文献导出模式仅支持 metadata 或 full。")
+    return export_manifest_preview(
+        service.repository, str(project_id), format_version, knowledge_mode
+    )
 
 
 @router.delete("/{project_id}", status_code=204)
 def delete(project_id: UUID, request: ProjectDelete, service: Projects):
     with service.conversations.gate:
-        service.repository.delete(str(project_id), request.expected_revision)
+        service.repository.delete(
+            str(project_id),
+            request.expected_revision,
+            expected_preview_digest=request.expected_preview_digest,
+        )
         service.conversations.artifacts.remove_project(str(project_id))
     return Response(status_code=204)
+
+
+@router.post(
+    "/{project_id}/conversations/{conversation_id}/move-preview",
+    response_model=MovePreviewResponse,
+)
+def move_preview(
+    project_id: UUID,
+    conversation_id: UUID,
+    request: MovePreviewRequest,
+    service: Projects,
+):
+    return service.repository.move_preview(
+        str(project_id), str(conversation_id), remove=request.remove
+    )
 
 
 @router.put("/{project_id}/conversations/{conversation_id}", response_model=ProjectDetail)
@@ -114,9 +168,29 @@ def unassign(project_id: UUID, conversation_id: UUID, request: Membership, servi
     return Response(status_code=204)
 
 
+@router.get("/{project_id}/experiments", response_model=ProjectExperimentsResponse)
+def list_experiments(project_id: UUID, service: Projects):
+    return {"items": service.repository.experiments(str(project_id))}
+
+
 @router.get("/{project_id}/snapshots", response_model=list[SnapshotSummary])
-def list_snapshots(project_id: UUID, service: Projects):
-    return service.repository.detail(str(project_id))["snapshots"]
+def list_snapshots(
+    project_id: UUID,
+    service: Projects,
+    limit: int | None = None,
+    offset: int = 0,
+):
+    return service.repository.list_snapshots(str(project_id), limit=limit, offset=offset)
+
+
+@router.get("/{project_id}/reruns", response_model=list[Rerun])
+def list_reruns(
+    project_id: UUID,
+    service: Projects,
+    limit: int | None = None,
+    offset: int = 0,
+):
+    return service.repository.list_reruns(str(project_id), limit=limit, offset=offset)
 
 
 @router.post("/{project_id}/snapshots", response_model=Snapshot, status_code=201)

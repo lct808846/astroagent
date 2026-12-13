@@ -45,7 +45,7 @@ def read_knowledge(db, project_id, mode, confirmed):
         raise ServiceError(
             422,
             "knowledge_archive_confirmation_required",
-            "完整备份会复制所有文献原文件，请先明确确认。",
+            "含文献原文的导出会复制所有文献原文件，请先明确确认。",
         )
     # Reject before building base64 envelopes that cannot fit the fixed 64 MiB member.
     size = db.execute(
@@ -70,7 +70,7 @@ def read_knowledge(db, project_id, mode, confirmed):
             raise ServiceError(
                 409,
                 "knowledge_archive_original_missing",
-                "存在缺失或损坏原文，不能生成完整备份；可明确选择仅元数据。",
+                "存在缺失或损坏原文，无法打包全部文献原文；可明确选择仅元数据。",
             )
         value["versions"].append(
             {

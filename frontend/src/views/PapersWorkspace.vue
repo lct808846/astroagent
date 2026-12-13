@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../papers-workspace.css'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1227,7 +1228,13 @@ watch(
 )
 
 onMounted(() => {
-  void projectsStore.load().catch(() => undefined)
+  void projectsStore.load()
+    .then(() => {
+      if (projectFilter.value && !projectsStore.customProjects.some(p => p.id === projectFilter.value)) {
+        projectFilter.value = ''
+      }
+    })
+    .catch(() => undefined)
   document.addEventListener('click', onGlobalClick)
 })
 
@@ -1436,83 +1443,51 @@ onBeforeUnmount(() => {
               <div v-for="i in 4" :key="i" class="ov-row-skeleton" />
             </div>
 
-            <!-- Siderfolio Editorial Observatory Empty Stage -->
+            <div v-else-if="navSection === 'shared' && !filteredLobbyPapers.length && !searchQuery" class="ov-quiet-empty">
+              <h3>{{ bi('暂无共享论文', 'No shared papers yet') }}</h3>
+              <button type="button" class="button-secondary" @click="selectNavSection('invites')">
+                {{ bi('查看私密邀请', 'View invitations') }}
+              </button>
+            </div>
+
             <div v-else-if="!filteredLobbyPapers.length && !searchQuery" class="ov-welcome">
               <div class="ov-welcome-copy">
-                <div class="ui-pill-list ov-welcome-pills">
-                  <span class="ui-pill ui-pill-gaia">{{ bi('A&A 期刊模板 · 中文 XeLaTeX', 'A&A · Chinese XeLaTeX') }}</span>
-                  <span class="ui-pill ui-pill-ads">{{ bi('Yjs 多人实时同步', 'Yjs Real-Time Sync') }}</span>
-                  <span class="ui-pill ui-pill-compute">{{ bi('导师私密批注与改写建议', 'Private Advisor Review') }}</span>
-                  <span class="ui-pill ui-pill-simbad">{{ bi('无网络离线隔离编译', 'Offline Sandbox Build') }}</span>
-                </div>
-                <h2>{{ bi('LaTeX 论文协作空间', 'Collaborative LaTeX Paper Studio') }}</h2>
-                <p>
-                  {{ bi('面向天文科研团队的私密在线写作工作台：直接基于 A&A 或中文模板起稿，邀请导师圈选段落批注并提交改写建议，支持多人同步编辑、版本追溯与离线 XeLaTeX 编译预览。', 'A private LaTeX studio for astronomy teams: start from A&A or Chinese XeLaTeX templates, invite advisors for passage-anchored review & rewrite suggestions, co-edit live via Yjs, and compile PDFs in an offline sandbox.') }}
-                </p>
+                <h2>{{ bi('新建论文', 'Start a paper') }}</h2>
+                <p>{{ bi('选择 LaTeX 模板，或导入已有项目。', 'Choose a LaTeX template or import an existing project.') }}</p>
               </div>
-
               <div class="ov-launch-grid">
                 <button
-                  type="button"
-                  class="ov-launch-card"
-                  @click="createDialog?.open('template', projectFilter, 'aa')"
+                  v-for="key in (['aa', 'zh_astro'] as const)" :key="key"
+                  type="button" class="ov-launch-card"
+                  @click="createDialog?.open('template', projectFilter, key)"
                 >
-                  <div class="ov-launch-head">
-                    <span class="ui-pill ui-pill-gaia">{{ bi('期刊模板', 'Journal') }}</span>
-                    <span class="ov-launch-num">01</span>
-                  </div>
-                  <strong>Astronomy &amp; Astrophysics (A&amp;A)</strong>
-                  <p>{{ bi('官方 aa.cls 双栏排版与 aa.bst 参考文献样式，预置示例插图与引文，开箱即可编译。', 'Pre-configured aa.cls two-column class, aa.bst bibliography, sample figure & references ready to compile.') }}</p>
-                  <div class="ov-launch-foot">
-                    <span class="mono">aa.cls · main.tex · Fig1.pdf</span>
-                    <span class="ov-launch-arrow" aria-hidden="true">→</span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  class="ov-launch-card"
-                  @click="createDialog?.open('template', projectFilter, 'zh_astro')"
-                >
-                  <div class="ov-launch-head">
-                    <span class="ui-pill ui-pill-ads">{{ bi('中文科研', 'Chinese') }}</span>
-                    <span class="ov-launch-num">02</span>
-                  </div>
-                  <strong>{{ bi('中文天文论文模板 (XeLaTeX)', 'Chinese Astronomy (XeLaTeX)') }}</strong>
-                  <p>{{ bi('内置 xeCJK 与 Noto 中文字体、ADS 天文期刊宏及参考文献示例，适配开题、汇报与中文稿件。', 'Ships with xeCJK, Noto CJK fonts, ADS journal macros, and BibTeX workflow for Chinese manuscripts.') }}</p>
-                  <div class="ov-launch-foot">
-                    <span class="mono">xeCJK · Noto CJK · BibTeX</span>
-                    <span class="ov-launch-arrow" aria-hidden="true">→</span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  class="ov-launch-card"
-                  @click="createDialog?.open('zip', projectFilter)"
-                >
-                  <div class="ov-launch-head">
-                    <span class="ui-pill ui-pill-compute">{{ bi('本地导入', 'ZIP Import') }}</span>
-                    <span class="ov-launch-num">03</span>
-                  </div>
-                  <strong>{{ bi('导入现有 LaTeX 项目 ZIP', 'Upload LaTeX Project ZIP') }}</strong>
-                  <p>{{ bi('自动安全校验与预览完整目录结构，智能识别候选主 .tex 文件，导入后立即开始多人协作与编译。', 'Safely validates and previews your archive tree, detects candidate main .tex entries, and launches the IDE.') }}</p>
-                  <div class="ov-launch-foot">
-                    <span class="mono">.tex · .bib · .cls · figures</span>
-                    <span class="ov-launch-arrow" aria-hidden="true">→</span>
-                  </div>
+                  <span class="ov-proof" :class="{ 'is-zh': key === 'zh_astro' }" aria-hidden="true">
+                    <svg viewBox="0 0 180 156">
+                      <text x="16" y="24" font-size="12">{{ key === 'aa' ? 'A&A' : '天文学' }}</text>
+                      <path d="M16 30H164" stroke="currentColor" />
+                      <text x="90" y="52" font-size="13" text-anchor="middle">{{ key === 'aa' ? 'Astronomy & Astrophysics' : '中文天文论文' }}</text>
+                      <path d="M68 62H112" stroke="currentColor" stroke-width="3" />
+                      <g stroke="currentColor" stroke-width="2" opacity=".36">
+                        <path v-for="n in 3" :key="n" :d="'M24 ' + (68 + n * 5) + 'h132'" />
+                        <path v-for="n in 12" :key="'line' + n" :d="'M16 ' + (92 + n * 5) + (key === 'aa' ? 'h70m8 0h70' : 'h148')" />
+                      </g>
+                      <g :transform="key === 'aa' ? 'translate(94 93)' : 'translate(55 106)'">
+                        <rect width="70" height="46" fill="var(--surface-card)" />
+                        <path d="M5 4v36h60M5 33l9-3 4-11 6 8 7-2 4-18 5 15 6-4 5 10 13 4" fill="none" stroke="currentColor" stroke-width="1.5" />
+                      </g>
+                    </svg>
+                  </span>
+                  <span class="ov-template-label">
+                    <strong>{{ key === 'aa' ? bi('A&A 期刊论文', 'A&A journal paper') : bi('中文天文论文', 'Chinese astronomy paper') }}</strong>
+                    <small>{{ key === 'aa' ? bi('英文双栏 · aa.cls', 'Two columns · aa.cls') : 'XeLaTeX · xeCJK' }}</small>
+                  </span>
+                  <span class="ov-launch-arrow" aria-hidden="true">→</span>
                 </button>
               </div>
-
-              <div class="ov-welcome-cta-wrap">
-                <button type="button" class="ov-btn-emerald is-pill-lg" @click="createDialog?.open('template', projectFilter, 'aa')">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                  <span>{{ bi('从内置模板新建论文', 'Create from Template') }}</span>
-                </button>
-                <button type="button" class="button-secondary ov-secondary-pill-lg" @click="createDialog?.open('zip', projectFilter)">
-                  <span>{{ bi('导入 LaTeX 项目 ZIP', 'Import LaTeX ZIP') }}</span>
-                </button>
-              </div>
+              <button type="button" class="ov-import-zip" @click="createDialog?.open('zip', projectFilter)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v6h18v-6M12 16V3m-5 5 5-5 5 5" /></svg>
+                {{ bi('导入 LaTeX 项目 ZIP', 'Import LaTeX ZIP') }}
+              </button>
             </div>
 
             <div v-else-if="!filteredLobbyPapers.length" class="ov-quiet-empty">

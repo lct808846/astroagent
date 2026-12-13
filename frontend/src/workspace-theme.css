@@ -2839,7 +2839,7 @@ code { font-size: .9em; }
 }
 .project-dialog textarea, .conversation-dialog textarea {
   min-height: 84px;
-  resize: vertical;
+
 }
 .project-dialog :is(.project-actions, .modal-actions, .dialog-actions),
 .conversation-dialog :is(.project-actions, .modal-actions, .dialog-actions) {
@@ -5970,8 +5970,7 @@ textarea {
   display: none;
 }
 
-:root[data-shadows="off"] .conversation-row.selected,
-:root[data-shadows="off"] .sidebar-project-row.selected {
+:root[data-shadows="off"] .conversation-row.selected {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, var(--line));
 }
 :root[data-shadows="off"] .conversation-row.selected::before {
@@ -6165,33 +6164,6 @@ textarea {
   border-color: color-mix(in srgb, var(--accent-hover) 62%, transparent);
   box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--accent) 42%, transparent), inset 0 1px 0 0 rgb(255 255 255 / 22%);
 }
-:root[data-theme-mode="dark"] .sidebar-projects {
-  background: color-mix(in srgb, var(--surface-card) 48%, transparent);
-  border-color: var(--line);
-}
-:root[data-theme-mode="dark"] .sidebar-project-row:not(.selected):hover {
-  background: rgb(255 255 255 / 5%);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-:root[data-theme-mode="dark"] .sidebar-project-row.selected {
-  background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 22%, var(--surface-card)) 0%, color-mix(in srgb, var(--accent) 10%, var(--surface-subtle)) 100%);
-  box-shadow:
-    0 6px 16px -6px rgb(0 0 0 / 50%),
-    inset 0 1px 0 0 rgb(255 255 255 / 14%),
-    inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, rgb(255 255 255 / 8%));
-}
-:root[data-theme-mode="dark"] .sidebar-project-row.selected:hover {
-  background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 28%, var(--surface-card)) 0%, color-mix(in srgb, var(--accent) 14%, var(--surface-subtle)) 100%);
-}
-:root[data-theme-mode="dark"] .sidebar-project-row.selected .sidebar-project-icon {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
-  color: color-mix(in srgb, var(--accent-hover) 62%, #fff);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
-}
-:root[data-theme-mode="dark"] .sidebar-project-row.selected .sidebar-project-item,
-:root[data-theme-mode="dark"] .sidebar-project-row.selected .sidebar-project-item:hover:not(:disabled) {
-  color: color-mix(in srgb, var(--accent-hover) 40%, #fff);
-}
 :root[data-theme-mode="dark"] .conversation-row:not(.selected):hover,
 :root[data-theme-mode="dark"] .project-item:not(.selected):hover {
   background: rgb(255 255 255 / 5%);
@@ -6381,14 +6353,12 @@ textarea {
 :root[data-shadows="off"] .nbody-progress-card,
 :root[data-shadows="off"] .status-notice.conversation-error,
 :root[data-shadows="off"] .status-notice-toast,
-:root[data-shadows="off"] .lit-glass-card,
-:root[data-shadows="off"] .lit-guide-card {
+:root[data-shadows="off"] .lit-glass-card {
   box-shadow: none;
 }
 :root[data-shadows="off"] .chat-tool-card::before,
 :root[data-shadows="off"] .status-notice.conversation-error::before,
 :root[data-shadows="off"] .lit-glass-card::before,
-:root[data-shadows="off"] .lit-guide-card::before,
 :root[data-shadows="off"] .conversation-layout.workbench > .results-panel > .results-header::before {
   display: none;
 }
@@ -6531,7 +6501,6 @@ textarea {
   .catalog-project-card,
   .image-card,
   .ov-launch-card,
-  .lit-guide-card,
   .profile-stat-cell,
   .admin-kpi-card
 ) {
@@ -6553,7 +6522,6 @@ textarea {
   .catalog-project-card,
   .image-card,
   .ov-launch-card,
-  .lit-guide-card,
   .profile-stat-cell,
   .admin-kpi-card
 )[data-spot-active="true"] {
@@ -6573,7 +6541,7 @@ textarea {
   background-image: var(--sf-pointer-spotlight), linear-gradient(165deg, color-mix(in srgb, var(--accent) 16%, var(--surface-card)) 0%, var(--accent-soft) 100%);
 }
 
-:is(.theme-card, .catalog-project-card, .image-card, .ov-launch-card, .lit-guide-card, .profile-stat-cell, .admin-kpi-card, [data-spotlight]) {
+:is(.theme-card, .catalog-project-card, .image-card, .ov-launch-card, .profile-stat-cell, .admin-kpi-card, [data-spotlight]) {
   background-image: var(--sf-pointer-spotlight);
 }
 
@@ -6739,4 +6707,198 @@ textarea {
     animation: none !important;
   }
   .success-toast svg path { stroke-dashoffset: 0; }
+}
+
+/* Workbench welcome feature strips (Astronomical Catalogs & Collaborative Papers) */
+.welcome-catalog-strip {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: grid;
+  gap: 10px;
+  width: min(100%, 784px);
+  margin: 16px auto 0;
+  padding: 16px 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  background: var(--specular-spot), var(--surface-glass-card);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
+  backdrop-filter: blur(18px) saturate(175%);
+  box-shadow: var(--shadow-card);
+  text-align: start;
+  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.welcome-catalog-strip.is-paper-strip {
+  margin-top: 12px;
+}
+
+.welcome-catalog-strip::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1.5px;
+  background: var(--specular-sheen);
+  pointer-events: none;
+}
+
+.welcome-catalog-strip:hover {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--line-strong));
+  box-shadow: var(--shadow-card-hover);
+}
+
+.welcome-catalog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+
+.welcome-catalog-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.welcome-catalog-head b {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.welcome-catalog-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.welcome-catalog-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+
+.welcome-catalog-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-card) 86%, transparent);
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 540;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
+}
+
+.welcome-catalog-action:hover:not(:disabled) {
+  text-decoration: none;
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line-strong));
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+  transform: translateY(-1px);
+}
+
+.welcome-catalog-action:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.welcome-catalog-action.is-primary {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line-strong));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-card));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.welcome-catalog-action.is-primary:hover:not(:disabled) {
+  border-color: var(--button-primary-border);
+  background: var(--button-primary-bg);
+  color: #fff;
+}
+
+.welcome-catalog-arrow {
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.welcome-catalog-action.is-primary:hover .welcome-catalog-arrow {
+  transform: translateX(2px);
+}
+
+:root[data-theme-mode="dark"] .welcome-catalog-action.is-primary {
+  color: var(--accent-hover);
+}
+
+:root[data-theme-mode="dark"] .welcome-catalog-action.is-primary:hover {
+  color: #fff;
+}
+
+@media (max-width: 680px) {
+  .welcome-catalog-strip {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
+  .welcome-catalog-actions {
+    width: 100%;
+  }
+
+  .welcome-catalog-action {
+    flex: 1 1 auto;
+  }
+}
+
+/* Archived conversation banner & project export panel summary */
+.archived-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin: 12px clamp(16px, 4vw, 64px) 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.archived-banner button {
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.archived-banner button:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.project-export-panel summary {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
 }

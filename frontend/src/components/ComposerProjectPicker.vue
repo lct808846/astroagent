@@ -26,7 +26,7 @@ const top = ref(12)
 const placement = ref<'above' | 'below'>('above')
 
 const selectedProject = computed(() =>
-  props.modelValue && props.modelValue !== projectsStore.defaultProjectId
+  props.modelValue
     ? projectsStore.customProjects.find(item => item.id === props.modelValue) || null
     : null,
 )
@@ -129,7 +129,7 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       :aria-controls="listId"
       :aria-label="selectedProject ? bi(`当前项目空间：${selectedProject.name}`, `Active project: ${selectedProject.name}`) : bi('选择项目或保存空间', 'Select project or space')"
-      :data-tooltip="open ? '' : selectedProject ? bi(`当前空间：${selectedProject.name}（点击切换项目或新建）`, `Project: ${selectedProject.name} (click to switch or create)`) : bi('当前空间：个人空间（默认），点击选择项目或新建', 'Space: Personal Space (Default) — click to select or create a project')"
+      :data-tooltip="open ? '' : selectedProject ? bi(`当前空间：${selectedProject.name}（切换项目会打开新对话）`, `Project: ${selectedProject.name} (switching opens a new chat)`) : bi('选择项目后打开新对话', 'Choose a project for a new chat')"
       @click="open ? close(true) : show()"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
                 <circle cx="12" cy="12" r="8.5" />
                 <path d="M12 7.5v4.5l3 1.8" />
               </svg>
-              <span class="project-picker-name">{{ bi('个人空间（默认）', 'Personal Space (Default)') }}</span>
+              <span class="project-picker-name">{{ bi('独立对话', 'Independent chat') }}</span>
               <svg v-if="!selectedProject" class="project-picker-check" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m5 12 4 4L19 6" />
               </svg>

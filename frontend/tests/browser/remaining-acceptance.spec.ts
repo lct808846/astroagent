@@ -134,8 +134,13 @@ test('project navigation survives direct load and refresh without sending reques
     if (entry.method() === 'POST' && /\/turns$|\/rag\/(answers|indexes)$/.test(new URL(entry.url()).pathname)) writes++
   })
   await page.goto(`/projects/${project.id}?manage=context`)
-  await expect(page.getByRole('dialog', { name: `管理项目：${project.name}` })).toBeVisible()
-  for (const suffix of ['/overview', '/workflows', '/knowledge', '/rag', '/workflows/old-run', '/knowledge/old-doc']) {
+  await expect(page.getByRole('heading', { name: project.name, exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '指令与知识' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('region', { name: '指令与知识' })).toBeVisible()
+  await page.goto(`/projects/${project.id}/overview`)
+  await expect(page.locator('.overview-chats')).toBeVisible()
+  for (const suffix of ['/workflows', '/knowledge', '/rag', '/workflows/old-run', '/knowledge/old-doc']) {
     await page.goto(`/projects/${project.id}${suffix}`)
     await expect(page).toHaveURL(/\/workbench(?:\?|$)/)
     await expect(page.getByRole('textbox', { name: '天文问题' })).toBeVisible()

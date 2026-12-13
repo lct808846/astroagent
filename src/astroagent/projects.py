@@ -1,9 +1,11 @@
 """项目、不可变响应副本与短事务；不在数据库事务内访问外部服务。"""
 
+from __future__ import annotations
+
 import hashlib
 import importlib.metadata
 import json
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from astroagent import __version__
 from astroagent.conversation_schemas import Turn
@@ -11,6 +13,23 @@ from astroagent.conversations import encode, utc_now
 from astroagent.errors import ServiceError
 from astroagent.project_schemas import Project, Rerun, Snapshot
 from astroagent.schemas import ErrorInfo
+
+
+def normalize_project_record(raw: dict, *, keep_internal: bool = False) -> dict:
+    """Normalize legacy project records for P13 (description vs instructions) &
+    P20 (archived_at)."""
+    value = dict(raw)
+    if "instructions" not in value:
+        legacy_desc = str(value.get("description") or "")
+        value["instructions"] = legacy_desc
+        value["instructions_needs_review"] = bool(legacy_desc.strip())
+    else:
+        value.setdefault("instructions_needs_review", False)
+    value["memory_scope"] = value.get("memory_scope") or "project_and_global"
+    value.setdefault("archived_at", None)
+    if not keep_internal:
+        return {k: v for k, v in value.items() if k in Project.model_fields}
+    return value
 
 
 def software_versions():
@@ -101,80 +120,42 @@ class ProjectRepository:
         ).fetchone():
             raise ServiceError(409, "project_busy", "项目中有运行中的会话，请稍后重试。")
 
-    @staticmethod
-    def _has_meta_table(db):
-        if getattr(db, "dialect", None) == "postgresql":
-            return bool(db.execute("SELECT to_regclass('astroagent_meta')").fetchone()[0])
-        return bool(
-            db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='astroagent_meta'"
-            ).fetchone()
-        )
-
-    def _default_id(self, db):
-        if not self._has_meta_table(db):
-            return None
-        row = db.execute(
-            "SELECT value FROM astroagent_meta WHERE key='default_workspace_project_id'"
-        ).fetchone()
-        return row[0] if row else None
-
-    def default_project(self):
+    def list(self, *, include_archived: bool = False):
         with self.repo.connection() as db:
-            default_id = self._default_id(db)
-            if not default_id:
-                return None
-            row = db.execute("SELECT record FROM projects WHERE id=?", (default_id,)).fetchone()
-            return json.loads(row[0]) if row else None
-
-    def ensure_default(self):
-        with self.repo.connection() as db, self.repo.transaction(db):
-            if not self._has_meta_table(db):
-                db.execute(
-                    "CREATE TABLE IF NOT EXISTS astroagent_meta "
-                    "(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
-                )
-            default_id = self._default_id(db)
-            if default_id:
-                row = db.execute("SELECT record FROM projects WHERE id=?", (default_id,)).fetchone()
-                if row:
-                    return json.loads(row[0])
-            value = Project(
-                id=str(uuid4()),
-                name="个人空间",
-                description="默认工作区，用于直接存放未归入具体课题项目的绘图、文献与科研流程。",
-                revision=0,
-                created_at=utc_now(),
-                updated_at=utc_now(),
-            ).model_dump()
-            db.execute("INSERT INTO projects VALUES (?,?)", (value["id"], encode(value)))
-            db.execute(
-                "INSERT INTO astroagent_meta (key,value) "
-                "VALUES ('default_workspace_project_id',?) "
-                "ON CONFLICT (key) DO UPDATE SET value=excluded.value",
-                (value["id"],),
-            )
-            self._budget(db)
-            return value
-
-    def list(self):
-        with self.repo.connection() as db:
-            values = [json.loads(r[0]) for r in db.execute("SELECT record FROM projects")]
+            values = [
+                normalize_project_record(json.loads(r[0]))
+                for r in db.execute("SELECT record FROM projects")
+            ]
+            if not include_archived:
+                values = [item for item in values if not item.get("archived_at")]
             return sorted(values, key=lambda x: (x["updated_at"], x["id"]), reverse=True)
+
+    def list_archived(self):
+        with self.repo.connection() as db:
+            values = [
+                normalize_project_record(json.loads(r[0]))
+                for r in db.execute("SELECT record FROM projects")
+            ]
+            archived = [item for item in values if item.get("archived_at")]
+            return sorted(
+                archived, key=lambda x: (x.get("archived_at") or "", x["id"]), reverse=True
+            )
 
     def create(self, request):
         with self.repo.connection() as db, self.repo.transaction(db):
-            default_id = self._default_id(db)
-            count = (
-                db.execute("SELECT count(*) FROM projects WHERE id!=?", (default_id,)).fetchone()[0]
-                if default_id
-                else db.execute("SELECT count(*) FROM projects").fetchone()[0]
-            )
+            count = db.execute("SELECT count(*) FROM projects").fetchone()[0]
             if count >= 20:
                 raise ServiceError(409, "project_limit", "最多保存20个项目。")
+            payload = request.model_dump()
+            instructions = payload.get("instructions")
+            if instructions is None:
+                instructions = ""
+            payload["instructions"] = instructions
             value = Project(
                 id=str(uuid4()),
-                **request.model_dump(),
+                **payload,
+                instructions_needs_review=False,
+                archived_at=None,
                 revision=0,
                 created_at=utc_now(),
                 updated_at=utc_now(),
@@ -185,9 +166,10 @@ class ProjectRepository:
 
     def detail(self, identifier):
         with self.repo.connection() as db:
-            # One read transaction across all related rows.
+            # One read transaction across all related rows; batch counts in a single SQL query.
             db.execute("BEGIN")
-            value = self._project(db, identifier)
+            raw = self._project(db, identifier)
+            value = normalize_project_record(raw)
             value["conversation_ids"] = [
                 r[0]
                 for r in db.execute(
@@ -208,54 +190,517 @@ class ProjectRepository:
                     "SELECT record FROM reruns WHERE project_id=? ORDER BY rowid", (identifier,)
                 )
             ]
-            if getattr(db, "dialect", None) == "postgresql":
-                value["rag_answer_count"] = db.execute(
-                    "SELECT count(*) FROM rag_answers WHERE project_id=?", (identifier,)
-                ).fetchone()[0]
-                value["rag_request_count"] = db.execute(
-                    "SELECT count(*) FROM rag_answer_requests WHERE project_id=?", (identifier,)
-                ).fetchone()[0]
-            value["link_count"] = db.execute(
-                "SELECT count(*) FROM project_links WHERE project_id=?", (identifier,)
-            ).fetchone()[0]
-            value["link_request_count"] = db.execute(
-                "SELECT count(*) FROM project_link_requests WHERE project_id=?", (identifier,)
-            ).fetchone()[0]
-            value["workflow_count"] = db.execute(
-                "SELECT count(*) FROM workflows WHERE project_id=?", (identifier,)
-            ).fetchone()[0]
-            value["document_count"] = db.execute(
-                "SELECT count(*) FROM knowledge_documents WHERE project_id=?", (identifier,)
-            ).fetchone()[0]
-            value["document_version_count"] = db.execute(
-                "SELECT count(*) FROM knowledge_versions WHERE project_id=?", (identifier,)
-            ).fetchone()[0]
-            value["document_bytes"] = db.execute(
-                "SELECT coalesce(sum(length(content)),0) FROM "
-                "knowledge_versions WHERE project_id=?",
-                (identifier,),
-            ).fetchone()[0]
-            value["knowledge_evidence_count"] = db.execute(
-                "SELECT count(*) FROM knowledge_evidence WHERE project_id=?", (identifier,)
-            ).fetchone()[0]
-            value["running_workflow_count"] = db.execute(
-                "SELECT count(*) FROM workflows WHERE project_id=? AND state='running'",
-                (identifier,),
-            ).fetchone()[0]
+            is_pg = getattr(db, "dialect", None) == "postgresql"
+            if is_pg:
+                counts = db.execute(
+                    "SELECT "
+                    "(SELECT count(*) FROM rag_answers WHERE project_id=?) AS rag_answer_count, "
+                    "(SELECT count(*) FROM rag_answer_requests WHERE project_id=?) AS"
+                    " rag_request_count, "
+                    "(SELECT count(*) FROM project_links WHERE project_id=?) AS link_count, "
+                    "(SELECT count(*) FROM project_link_requests WHERE project_id=?) "
+                    "AS link_request_count, "
+                    "(SELECT count(*) FROM workflows WHERE project_id=?) AS workflow_count, "
+                    "(SELECT count(*) FROM knowledge_documents WHERE project_id=?) AS"
+                    " document_count, "
+                    "(SELECT count(*) FROM knowledge_versions WHERE project_id=?) AS "
+                    "document_version_count, "
+                    "(SELECT coalesce(sum(length(content)),0) FROM knowledge_versions"
+                    " WHERE project_id=?) AS document_bytes, "
+                    "(SELECT count(*) FROM knowledge_evidence WHERE project_id=?) AS "
+                    "knowledge_evidence_count, "
+                    "(SELECT count(*) FROM workflows WHERE project_id=? AND state='running') AS running_workflow_count",  # noqa: E501
+                    (identifier,) * 10,
+                ).fetchone()
+                value["rag_answer_count"] = int(counts[0])
+                value["rag_request_count"] = int(counts[1])
+                value["link_count"] = int(counts[2])
+                value["link_request_count"] = int(counts[3])
+                value["workflow_count"] = int(counts[4])
+                value["document_count"] = int(counts[5])
+                value["document_version_count"] = int(counts[6])
+                value["document_bytes"] = int(counts[7])
+                value["knowledge_evidence_count"] = int(counts[8])
+                value["running_workflow_count"] = int(counts[9])
+            else:
+                counts = db.execute(
+                    "SELECT "
+                    "(SELECT count(*) FROM project_links WHERE project_id=?) AS link_count, "
+                    "(SELECT count(*) FROM project_link_requests WHERE project_id=?) "
+                    "AS link_request_count, "
+                    "(SELECT count(*) FROM workflows WHERE project_id=?) AS workflow_count, "
+                    "(SELECT count(*) FROM knowledge_documents WHERE project_id=?) AS"
+                    " document_count, "
+                    "(SELECT count(*) FROM knowledge_versions WHERE project_id=?) AS "
+                    "document_version_count, "
+                    "(SELECT coalesce(sum(length(content)),0) FROM knowledge_versions"
+                    " WHERE project_id=?) AS document_bytes, "
+                    "(SELECT count(*) FROM knowledge_evidence WHERE project_id=?) AS "
+                    "knowledge_evidence_count, "
+                    "(SELECT count(*) FROM workflows WHERE project_id=? AND state='running') AS running_workflow_count",  # noqa: E501
+                    (identifier,) * 8,
+                ).fetchone()
+                value["link_count"] = int(counts[0])
+                value["link_request_count"] = int(counts[1])
+                value["workflow_count"] = int(counts[2])
+                value["document_count"] = int(counts[3])
+                value["document_version_count"] = int(counts[4])
+                value["document_bytes"] = int(counts[5])
+                value["knowledge_evidence_count"] = int(counts[6])
+                value["running_workflow_count"] = int(counts[7])
+            db.commit()
             return value
+
+    def list_snapshots(self, identifier: str, *, limit: int | None = None, offset: int = 0):
+        with self.repo.connection() as db:
+            self._project(db, identifier)
+            sql_text = "SELECT record FROM snapshots WHERE project_id=? ORDER BY rowid DESC"
+            params: list[object] = [identifier]
+            if limit is not None:
+                bounded = max(1, min(int(limit), 100))
+                sql_text += " LIMIT ? OFFSET ?"
+                params.extend([bounded, max(0, int(offset))])
+            return [self.summary(json.loads(r[0])) for r in db.execute(sql_text, params)]
+
+    def list_reruns(self, identifier: str, *, limit: int | None = None, offset: int = 0):
+        with self.repo.connection() as db:
+            self._project(db, identifier)
+            sql_text = "SELECT record FROM reruns WHERE project_id=? ORDER BY rowid DESC"
+            params: list[object] = [identifier]
+            if limit is not None:
+                bounded = max(1, min(int(limit), 100))
+                sql_text += " LIMIT ? OFFSET ?"
+                params.extend([bounded, max(0, int(offset))])
+            return [json.loads(r[0]) for r in db.execute(sql_text, params)]
+
+    def summary_view(self, identifier: str) -> dict:
+        """Lightweight homepage summary (F16 + P07 + P17): constant SQL count,
+        bounded recent rows."""
+        with self.repo.connection() as db:
+            db.execute("BEGIN")
+            project = normalize_project_record(self._project(db, identifier))
+            is_pg = getattr(db, "dialect", None) == "postgresql"
+            base_counts = db.execute(
+                "SELECT "
+                "(SELECT count(*) FROM project_conversations WHERE project_id=?) "
+                "AS conversations_count, "
+                "(SELECT count(*) FROM snapshots WHERE project_id=?) AS snapshots_count, "
+                "(SELECT count(*) FROM reruns WHERE project_id=?) AS reruns_count, "
+                "(SELECT count(*) FROM knowledge_documents WHERE project_id=?) AS documents_count, "
+                "(SELECT count(*) FROM workflows WHERE project_id=? AND state='running') AS running_workflows_count",  # noqa: E501
+                (identifier,) * 5,
+            ).fetchone()
+            counts = {
+                "conversations": int(base_counts[0]),
+                "snapshots": int(base_counts[1]),
+                "reruns": int(base_counts[2]),
+                "documents": int(base_counts[3]),
+                "running_workflows": int(base_counts[4]),
+                "tables": 0,
+                "saved_tables": 0,
+                "plots": 0,
+                "compute_tasks": 0,
+            }
+            recent_outputs: list[dict] = []
+            # Latest 5 snapshots (no full-table scan).
+            for row in db.execute(
+                "SELECT record FROM snapshots WHERE project_id=? ORDER BY rowid DESC LIMIT 5",
+                (identifier,),
+            ).fetchall():
+                snap = self.summary(json.loads(row[0]))
+                recent_outputs.append(
+                    {
+                        "kind": "snapshot",
+                        "id": snap["id"],
+                        "title": snap["name"],
+                        "status": snap["status"],
+                        "created_at": snap["created_at"],
+                        "sha256": snap["sha256"],
+                    }
+                )
+            # Latest 8 conversations in project.
+            recent_conversations = [
+                {
+                    "id": row[0],
+                    "title": row[1],
+                    "updated_at": row[2],
+                    "revision": int(row[3]),
+                }
+                for row in db.execute(
+                    "SELECT c.id, c.title, c.updated_at, c.revision "
+                    "FROM conversations c JOIN project_conversations pc ON pc.conversation_id=c.id "
+                    "WHERE pc.project_id=? ORDER BY c.updated_at DESC, c.id DESC LIMIT 8",
+                    (identifier,),
+                ).fetchall()
+            ]
+            pending_candidates = 0
+            last_progress = None
+            next_step = None
+            if is_pg:
+                from astroagent.plot_store import ready as plot_ready
+                from astroagent.table_store import _IS_SAVED_EXPR
+                from astroagent.table_store import ready as table_ready
+
+                if table_ready(db):
+                    trow = db.execute(
+                        f"SELECT count(*) AS total_tables, "
+                        f"coalesce(sum(CASE WHEN {_IS_SAVED_EXPR} THEN 1 ELSE 0 END), 0) AS saved_tables "  # noqa: E501
+                        "FROM analysis_datasets WHERE project_id=?",
+                        (identifier,),
+                    ).fetchone()
+                    counts["tables"] = int(trow[0])
+                    counts["saved_tables"] = int(trow[1])
+                    for row in db.execute(
+                        "SELECT record FROM analysis_datasets WHERE project_id=? "
+                        f"ORDER BY CASE WHEN {_IS_SAVED_EXPR} THEN 0 ELSE 1 END, created_at DESC LIMIT 5",  # noqa: E501
+                        (identifier,),
+                    ).fetchall():
+                        ds = json.loads(row[0])
+                        recent_outputs.append(
+                            {
+                                "kind": "table",
+                                "id": ds["id"],
+                                "title": ds["name"],
+                                "status": ds.get("lifecycle", "ephemeral"),
+                                "version_label": ds.get("version_label"),
+                                "row_count": ds.get("row_count"),
+                                "source": ds.get("source"),
+                                "source_deleted": bool(ds.get("source_deleted")),
+                                "data_sha256": ds.get("data_sha256"),
+                                "created_at": ds["created_at"],
+                            }
+                        )
+                if plot_ready(db):
+                    counts["plots"] = int(
+                        db.execute(
+                            (
+                                "SELECT count(*) FROM plot_operations WHERE project_id=? AND "
+                                "kind='run'"
+                            ),
+                            (identifier,),
+                        ).fetchone()[0]
+                    )
+                    for row in db.execute(
+                        "SELECT record FROM plot_operations WHERE project_id=? AND kind='run' "
+                        "ORDER BY record::jsonb->>'created_at' DESC LIMIT 5",
+                        (identifier,),
+                    ).fetchall():
+                        op = json.loads(row[0])
+                        recent_outputs.append(
+                            {
+                                "kind": "plot",
+                                "id": op["id"],
+                                "title": op.get("title") or f"绘图运行 {op['id'][:8]}",
+                                "status": op.get("state", "completed"),
+                                "files": op.get("files", []),
+                                "created_at": op.get("created_at", ""),
+                            }
+                        )
+                if db.execute("SELECT to_regclass('public.compute_tasks')").fetchone()[0]:
+                    ns = getattr(self.repo, "namespace", None)
+                    if ns:
+                        counts["compute_tasks"] = int(
+                            db.execute(
+                                "SELECT count(*) FROM public.compute_tasks "
+                                "WHERE namespace=? AND project_id=?",
+                                (ns, identifier),
+                            ).fetchone()[0]
+                        )
+                        for row in db.execute(
+                            "SELECT id, name, state, created_at FROM public.compute_tasks "
+                            "WHERE namespace=? AND project_id=? ORDER BY created_at DESC LIMIT 5",
+                            (ns, identifier),
+                        ).fetchall():
+                            recent_outputs.append(
+                                {
+                                    "kind": "compute",
+                                    "id": str(row[0]),
+                                    "title": str(row[1]),
+                                    "status": str(row[2]),
+                                    "created_at": row[3].isoformat()
+                                    if hasattr(row[3], "isoformat")
+                                    else str(row[3]),
+                                }
+                            )
+                if db.execute("SELECT to_regclass('memory_candidates')").fetchone()[0]:
+                    pending_candidates = int(
+                        db.execute(
+                            "SELECT count(*) FROM memory_candidates "
+                            "WHERE status='pending' AND project_id=?",
+                            (identifier,),
+                        ).fetchone()[0]
+                    )
+                if db.execute("SELECT to_regclass('memories')").fetchone()[0]:
+                    for row in db.execute(
+                        "SELECT category, record FROM memories "
+                        "WHERE scope='project' AND project_id=? AND status='active' "
+                        "AND category IN ('progress', 'next_step') "
+                        "ORDER BY updated_at DESC LIMIT 10",
+                        (identifier,),
+                    ).fetchall():
+                        cat = str(row[0])
+                        rec = json.loads(row[1])
+                        summary_text = str(rec.get("summary") or rec.get("content") or "").strip()
+                        if not summary_text:
+                            continue
+                        if cat == "progress" and last_progress is None:
+                            last_progress = summary_text
+                        elif cat == "next_step" and next_step is None:
+                            next_step = summary_text
+            db.commit()
+            recent_outputs.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+            return {
+                "project": project,
+                "counts": counts,
+                "recent_outputs": recent_outputs[:10],
+                "recent_conversations": recent_conversations,
+                "last_progress": last_progress,
+                "next_step": next_step,
+                "pending_memory_candidates": pending_candidates,
+            }
 
     def update(self, identifier, request):
         with self.repo.connection() as db, self.repo.transaction(db):
-            value = self._project(db, identifier, request.expected_revision)
-            value.update(name=request.name, description=request.description)
+            value = normalize_project_record(
+                self._project(db, identifier, request.expected_revision), keep_internal=True
+            )
+            value["name"] = request.name
+            value["description"] = request.description
+            if request.instructions is not None:
+                value["instructions"] = request.instructions
+                value["instructions_needs_review"] = False
+            elif getattr(request, "clear_instructions_review", False):
+                value["instructions_needs_review"] = False
+            value["memory_scope"] = request.memory_scope
             self._put(db, "projects", value)
             result = self._touch(db, identifier)
             self._budget(db)
-            return result
+            return normalize_project_record(result)
 
-    def delete(self, identifier, revision):
+    def set_archived(self, identifier: str, revision: int, *, archived: bool):
+        with self.repo.connection() as db, self.repo.transaction(db):
+            value = normalize_project_record(
+                self._project(db, identifier, revision), keep_internal=True
+            )
+            if archived:
+                self._idle(db, identifier)
+            value["archived_at"] = utc_now() if archived else None
+            self._put(db, "projects", value)
+            result = self._touch(db, identifier)
+            self._budget(db)
+            return normalize_project_record(result)
+
+    def _compute_delete_preview(self, db, identifier: str) -> dict:
+        value = normalize_project_record(self._project(db, identifier))
+        conv_count = int(
+            db.execute(
+                "SELECT count(*) FROM project_conversations WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        snap_count = int(
+            db.execute(
+                "SELECT count(*) FROM snapshots WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        rerun_count = int(
+            db.execute("SELECT count(*) FROM reruns WHERE project_id=?", (identifier,)).fetchone()[
+                0
+            ]
+        )
+        wf_count = int(
+            db.execute(
+                "SELECT count(*) FROM workflows WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        doc_count = int(
+            db.execute(
+                "SELECT count(*) FROM knowledge_documents WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        doc_ver_count = int(
+            db.execute(
+                "SELECT count(*) FROM knowledge_versions WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        doc_bytes = int(
+            db.execute(
+                (
+                    "SELECT coalesce(sum(length(content)),0) FROM knowledge_versions "
+                    "WHERE project_id=?"
+                ),
+                (identifier,),
+            ).fetchone()[0]
+        )
+        link_count = int(
+            db.execute(
+                "SELECT count(*) FROM project_links WHERE project_id=?", (identifier,)
+            ).fetchone()[0]
+        )
+        rag_count = 0
+        ds_count = 0
+        run_count = 0
+        plot_ds_count = 0
+        plot_op_count = 0
+        compute_count = 0
+        mem_count = 0
+        cand_count = 0
+        blocking: list[str] = []
+        if db.execute(
+            "SELECT 1 FROM turns t JOIN project_conversations m "
+            "ON t.conversation_id=m.conversation_id WHERE m.project_id=? AND t.state='running'",
+            (identifier,),
+        ).fetchone():
+            blocking.append("项目内存在运行中的对话轮次")
+        if db.execute(
+            "SELECT 1 FROM reruns WHERE project_id=? AND state='running'", (identifier,)
+        ).fetchone():
+            blocking.append("项目正在重跑外部查询")
+        if db.execute(
+            "SELECT 1 FROM workflows WHERE project_id=? AND state='running'", (identifier,)
+        ).fetchone():
+            blocking.append("项目存在运行中的流程")
+        if db.execute(
+            "SELECT 1 FROM knowledge_operations WHERE project_id=? AND state='parsing'",
+            (identifier,),
+        ).fetchone():
+            blocking.append("项目正在解析文献文档")
+        if getattr(db, "dialect", None) == "postgresql":
+            rag_count = int(
+                db.execute(
+                    "SELECT count(*) FROM rag_answers WHERE project_id=?", (identifier,)
+                ).fetchone()[0]
+            )
+            if db.execute(
+                "SELECT 1 FROM rag_answers WHERE project_id=? AND state='running' "
+                "UNION ALL SELECT 1 FROM rag_indexes WHERE project_id=? AND state='running'",
+                (identifier, identifier),
+            ).fetchone():
+                blocking.append("项目正在构建向量索引或生成问答")
+            from astroagent.plot_store import ready as plot_ready
+            from astroagent.table_store import ready as table_ready
+
+            if table_ready(db):
+                ds_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM analysis_datasets WHERE project_id=?", (identifier,)
+                    ).fetchone()[0]
+                )
+                run_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM analysis_runs WHERE project_id=?", (identifier,)
+                    ).fetchone()[0]
+                )
+            if plot_ready(db):
+                plot_ds_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM plot_datasets WHERE project_id=?", (identifier,)
+                    ).fetchone()[0]
+                )
+                plot_op_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM plot_operations WHERE project_id=?", (identifier,)
+                    ).fetchone()[0]
+                )
+                if db.execute(
+                    "SELECT 1 FROM plot_operations WHERE project_id=? AND state='running'",
+                    (identifier,),
+                ).fetchone():
+                    blocking.append("项目存在运行中的科研绘图任务")
+            if db.execute("SELECT to_regclass('public.compute_tasks')").fetchone()[0]:
+                ns = getattr(self.repo, "namespace", None)
+                if ns:
+                    compute_count = int(
+                        db.execute(
+                            "SELECT count(*) FROM public.compute_tasks "
+                            "WHERE namespace=? AND project_id=?",
+                            (ns, identifier),
+                        ).fetchone()[0]
+                    )
+                    if db.execute(
+                        "SELECT 1 FROM public.compute_tasks "
+                        "WHERE namespace=? AND project_id=? AND state IN ('queued','running','cancelling')",  # noqa: E501
+                        (ns, identifier),
+                    ).fetchone():
+                        blocking.append("项目存在排队或运行中的 N 体模拟任务")
+            if db.execute("SELECT to_regclass('memories')").fetchone()[0]:
+                mem_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM memories WHERE scope='project' AND project_id=?",
+                        (identifier,),
+                    ).fetchone()[0]
+                )
+            if db.execute("SELECT to_regclass('memory_candidates')").fetchone()[0]:
+                cand_count = int(
+                    db.execute(
+                        "SELECT count(*) FROM memory_candidates WHERE project_id=?",
+                        (identifier,),
+                    ).fetchone()[0]
+                )
+        preserved = {"conversations_detached": conv_count}
+        deleted = {
+            "snapshots": snap_count,
+            "reruns": rerun_count,
+            "analysis_datasets": ds_count,
+            "analysis_runs": run_count,
+            "plot_datasets": plot_ds_count,
+            "plot_operations": plot_op_count,
+            "compute_tasks": compute_count,
+            "documents": doc_count,
+            "document_versions": doc_ver_count,
+            "memories": mem_count,
+            "memory_candidates": cand_count,
+            "workflows": wf_count,
+            "links": link_count,
+            "rag_answers": rag_count,
+        }
+        export_separately = {
+            "analysis_datasets": ds_count,
+            "compute_tasks": compute_count,
+            "documents": doc_count,
+            "document_bytes": doc_bytes,
+        }
+        digest_payload = {
+            "project_id": identifier,
+            "revision": value["revision"],
+            "preserved": preserved,
+            "deleted": deleted,
+            "blocking_active_tasks": sorted(blocking),
+        }
+        preview_digest = hashlib.sha256(encode(digest_payload).encode("utf-8")).hexdigest()
+        return {
+            "project_id": identifier,
+            "project_name": value["name"],
+            "revision": value["revision"],
+            "preview_digest": preview_digest,
+            "preserved": preserved,
+            "deleted": deleted,
+            "export_separately": export_separately,
+            "blocking_active_tasks": blocking,
+        }
+
+    def delete_preview(self, identifier: str) -> dict:
+        with self.repo.connection() as db:
+            db.execute("BEGIN")
+            return self._compute_delete_preview(db, identifier)
+
+    def delete(self, identifier, revision, *, expected_preview_digest: str | None = None):
         with self.repo.connection() as db, self.repo.transaction(db):
             self._project(db, identifier, revision)
+            if expected_preview_digest is not None:
+                preview = self._compute_delete_preview(db, identifier)
+                if preview["blocking_active_tasks"]:
+                    raise ServiceError(
+                        409,
+                        "project_busy",
+                        "存在未完成的活动任务，请等待完成后重新核对删除影响："
+                        + "；".join(preview["blocking_active_tasks"]),
+                    )
+                if preview["preview_digest"] != expected_preview_digest:
+                    raise ServiceError(
+                        409,
+                        "project_delete_preview_stale",
+                        "预览后项目内容或任务已发生变化，请重新核对删除影响后再确认。",
+                    )
             self._idle(db, identifier)
             if getattr(db, "dialect", None) == "postgresql":
                 from astroagent.compute_tasks import remove_project
@@ -276,8 +721,127 @@ class ProjectRepository:
 
             clear_index(db, project_id=identifier)
             db.execute("DELETE FROM projects WHERE id=?", (identifier,))
-            if self._default_id(db) == identifier:
-                db.execute("DELETE FROM astroagent_meta WHERE key='default_workspace_project_id'")
+            # Clean up stale default_workspace_project_id if this was a legacy default project.
+            if (
+                getattr(db, "dialect", None) == "postgresql"
+                and db.execute("SELECT to_regclass('astroagent_meta')").fetchone()[0]
+            ):
+                db.execute(
+                    (
+                        "DELETE FROM astroagent_meta WHERE "
+                        "key='default_workspace_project_id' AND value=?"
+                    ),
+                    (identifier,),
+                )
+
+    def _compute_move_preview(
+        self, db, identifier: str, conversation_id: str, *, remove: bool = False
+    ) -> dict:
+        target_proj = normalize_project_record(self._project(db, identifier))
+        conversation = self.repo._conversation(db, conversation_id)
+        row = db.execute(
+            "SELECT project_id FROM project_conversations WHERE conversation_id=?",
+            (conversation_id,),
+        ).fetchone()
+        source_id = row[0] if row else None
+        source_proj = normalize_project_record(self._project(db, source_id)) if source_id else None
+        if remove and source_id != identifier:
+            raise conflict("会话已不在该项目中，请刷新后重试。")
+        ephemeral_tables = 0
+        saved_tables = 0
+        ephemeral_runs = 0
+        links_to_invalidate = 0
+        memories_to_pause = 0
+        candidates_to_remove = 0
+        summary_to_remove = False
+        blocking: list[str] = []
+        if db.execute(
+            "SELECT 1 FROM turns WHERE conversation_id=? AND state='running'", (conversation_id,)
+        ).fetchone():
+            blocking.append("当前对话存在正在生成的回答")
+        from astroagent.table_store import count_conversation_tables
+
+        table_counts = count_conversation_tables(db, conversation_id, source_id)
+        ephemeral_tables = table_counts["ephemeral_tables"]
+        saved_tables = table_counts["saved_tables"]
+        ephemeral_runs = table_counts["ephemeral_runs"]
+        if source_id and (remove or source_id != identifier):
+            links_to_invalidate = int(
+                db.execute(
+                    "SELECT count(*) FROM project_links WHERE project_id=? AND record LIKE ?",
+                    (source_id, f"%{conversation_id}%"),
+                ).fetchone()[0]
+            )
+            if getattr(db, "dialect", None) == "postgresql":
+                if db.execute("SELECT to_regclass('memories')").fetchone()[0]:
+                    memories_to_pause = int(
+                        db.execute(
+                            "SELECT count(*) FROM memories "
+                            "WHERE scope='project' AND project_id=? AND status='active' "
+                            "AND source_conversation_id=?",
+                            (source_id, conversation_id),
+                        ).fetchone()[0]
+                    )
+                if db.execute("SELECT to_regclass('memory_candidates')").fetchone()[0]:
+                    candidates_to_remove = int(
+                        db.execute(
+                            "SELECT count(*) FROM memory_candidates "
+                            "WHERE project_id=? AND status='pending' AND source_conversation_id=?",
+                            (source_id, conversation_id),
+                        ).fetchone()[0]
+                    )
+                if db.execute("SELECT to_regclass('conversation_summaries')").fetchone()[0]:
+                    summary_to_remove = (
+                        db.execute(
+                            "SELECT 1 FROM conversation_summaries WHERE conversation_id=?",
+                            (conversation_id,),
+                        ).fetchone()
+                        is not None
+                    )
+        target_id = None if remove else identifier
+        target_name = None if remove else target_proj["name"]
+        digest_input = {
+            "conversation_id": conversation_id,
+            "source_project_id": source_id,
+            "target_project_id": target_id,
+            "expected_revision": target_proj["revision"],
+            "expected_source_revision": source_proj["revision"] if source_proj else None,
+            "expected_conversation_revision": conversation["revision"],
+            "expected_metadata_revision": conversation["metadata_revision"],
+            "ephemeral_tables_to_move": ephemeral_tables,
+            "saved_tables_staying": saved_tables,
+            "links_to_invalidate": links_to_invalidate,
+            "memories_to_pause": memories_to_pause,
+            "blocking_reasons": sorted(blocking),
+        }
+        preview_digest = hashlib.sha256(encode(digest_input).encode("utf-8")).hexdigest()
+        return {
+            "conversation_id": conversation_id,
+            "conversation_title": conversation["title"],
+            "source_project_id": source_id,
+            "source_project_name": source_proj["name"] if source_proj else None,
+            "target_project_id": target_id,
+            "target_project_name": target_name,
+            "remove": remove,
+            "ephemeral_tables_to_move": ephemeral_tables,
+            "saved_tables_staying": saved_tables,
+            "ephemeral_runs_to_move": ephemeral_runs,
+            "links_to_invalidate": links_to_invalidate,
+            "memories_to_pause": memories_to_pause,
+            "candidates_to_remove": candidates_to_remove,
+            "summary_to_remove": summary_to_remove,
+            "blocking_reasons": blocking,
+            "expected_revision": target_proj["revision"],
+            "expected_source_revision": source_proj["revision"] if source_proj else None,
+            "expected_conversation_revision": conversation["revision"],
+            "expected_metadata_revision": conversation["metadata_revision"],
+            "preview_digest": preview_digest,
+        }
+
+    def move_preview(self, identifier: str, conversation_id: str, *, remove: bool = False) -> dict:
+        with self.repo.connection() as db:
+            db.execute("BEGIN")
+            return self._compute_move_preview(db, identifier, conversation_id, remove=remove)
 
     def membership(self, identifier, conversation_id, request, *, remove=False):
         with self.repo.connection() as db, self.repo.transaction(db):
@@ -300,9 +864,18 @@ class ProjectRepository:
                 self._project(db, source, request.expected_source_revision)
                 if request.expected_source_revision is None:
                     raise conflict("移动会话需要原项目修订号。")
+            if getattr(request, "expected_preview_digest", None):
+                fresh = self._compute_move_preview(db, identifier, conversation_id, remove=remove)
+                if fresh["preview_digest"] != request.expected_preview_digest:
+                    raise conflict("预览后会话或项目依赖已变化，请重新核对移动影响。")
             if source:
                 self._idle(db, source)
             self._idle(db, identifier)
+            destination = None if remove else identifier
+            if source != destination:
+                from astroagent.table_store import move_conversation_tables
+
+                move_conversation_tables(db, conversation_id, source, destination)
             if source and (remove or source != identifier):
                 from astroagent.project_links import invalidate_conversation
 
@@ -331,6 +904,129 @@ class ProjectRepository:
             self._touch(db, identifier)
             self._budget(db)
         return self.detail(identifier)
+
+    def experiments(self, identifier: str) -> list[dict]:
+        items: list[dict] = []
+        with self.repo.connection() as db:
+            db.execute("BEGIN")
+            self._project(db, identifier)
+            for row in db.execute(
+                "SELECT record FROM snapshots WHERE project_id=? ORDER BY rowid DESC LIMIT 40",
+                (identifier,),
+            ).fetchall():
+                snap = json.loads(row[0])
+                status = (snap.get("response") or {}).get("status", "unknown")
+                items.append(
+                    {
+                        "kind": "snapshot",
+                        "id": snap["id"],
+                        "title": snap["name"],
+                        "state": status,
+                        "is_deliverable": status in ("success", "partial"),
+                        "created_at": snap["created_at"],
+                        "summary": {"sha256": snap["sha256"], "software": snap.get("software", {})},
+                    }
+                )
+            for row in db.execute(
+                "SELECT record FROM reruns WHERE project_id=? ORDER BY rowid DESC LIMIT 40",
+                (identifier,),
+            ).fetchall():
+                rr = json.loads(row[0])
+                items.append(
+                    {
+                        "kind": "rerun",
+                        "id": rr["id"],
+                        "title": f"重跑 · {rr.get('family', '')}",
+                        "state": rr["state"],
+                        "is_deliverable": rr["state"] == "completed"
+                        and bool(rr.get("snapshot_id")),
+                        "created_at": rr["created_at"],
+                        "summary": {
+                            "family": rr.get("family"),
+                            "parameters": rr.get("parameters"),
+                            "snapshot_id": rr.get("snapshot_id"),
+                            "error": rr.get("error"),
+                        },
+                    }
+                )
+            if getattr(db, "dialect", None) == "postgresql":
+                from astroagent.plot_store import ready as plot_ready
+                from astroagent.table_store import ready as table_ready
+
+                if table_ready(db):
+                    for row in db.execute(
+                        "SELECT record FROM analysis_runs WHERE project_id=? "
+                        "ORDER BY created_at DESC LIMIT 40",
+                        (identifier,),
+                    ).fetchall():
+                        run = json.loads(row[0])
+                        items.append(
+                            {
+                                "kind": "table_run",
+                                "id": run["id"],
+                                "title": f"星表算子 · {run['operator']}",
+                                "state": run["state"],
+                                "is_deliverable": run["state"] == "completed",
+                                "created_at": run["created_at"],
+                                "summary": {
+                                    "operator": run["operator"],
+                                    "input_dataset_ids": run.get("input_dataset_ids", []),
+                                    "output_dataset_id": run.get("output_dataset_id"),
+                                    "software": run.get("software", {}),
+                                },
+                            }
+                        )
+                if plot_ready(db):
+                    for row in db.execute(
+                        "SELECT record FROM plot_operations WHERE project_id=? AND kind='run' "
+                        "ORDER BY record::jsonb->>'created_at' DESC LIMIT 40",
+                        (identifier,),
+                    ).fetchall():
+                        op = json.loads(row[0])
+                        items.append(
+                            {
+                                "kind": "plot_run",
+                                "id": op["id"],
+                                "title": op.get("title") or f"科研绘图 · {op['id'][:8]}",
+                                "state": op["state"],
+                                "is_deliverable": op["state"] == "completed"
+                                and bool(op.get("files")),
+                                "created_at": op.get("created_at", ""),
+                                "summary": {
+                                    "dataset_id": op.get("dataset_id"),
+                                    "files": op.get("files", []),
+                                    "error": op.get("error"),
+                                },
+                            }
+                        )
+                if db.execute("SELECT to_regclass('public.compute_tasks')").fetchone()[0]:
+                    ns = getattr(self.repo, "namespace", None)
+                    if ns:
+                        for row in db.execute(
+                            "SELECT id, name, state, parameter_sha256, created_at, error "
+                            "FROM public.compute_tasks WHERE namespace=? AND project_id=? "
+                            "ORDER BY created_at DESC LIMIT 40",
+                            (ns, identifier),
+                        ).fetchall():
+                            items.append(
+                                {
+                                    "kind": "compute",
+                                    "id": str(row[0]),
+                                    "title": str(row[1]),
+                                    "state": str(row[2]),
+                                    "is_deliverable": str(row[2]) == "succeeded",
+                                    "created_at": row[4].isoformat()
+                                    if hasattr(row[4], "isoformat")
+                                    else str(row[4]),
+                                    "summary": {
+                                        "parameter_sha256": row[3],
+                                        "error": row[5],
+                                    },
+                                }
+                            )
+            db.commit()
+        items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+        return items
 
     @staticmethod
     def summary(value):
@@ -388,16 +1084,47 @@ class ProjectRepository:
                 "SELECT project_id FROM project_conversations WHERE conversation_id=?",
                 (request.conversation_id,),
             ).fetchone()
-            if row is None or row[0] != identifier:
-                raise ServiceError(404, "project_conversation_not_found", "该会话不属于此项目。")
-            row = db.execute(
+            # Allow saving from this project OR from an independent (unassigned) chat without
+            # moving it (P10).
+            if row is not None and row[0] != identifier:
+                raise ServiceError(
+                    404,
+                    "project_conversation_not_found",
+                    "该会话属于其他项目，请先确认跨项目复用。",
+                )
+            turn_row = db.execute(
                 "SELECT record FROM turns WHERE id=? AND conversation_id=?",
                 (request.turn_id, request.conversation_id),
             ).fetchone()
-            turn = Turn.model_validate_json(row[0]) if row else None
+            turn = Turn.model_validate_json(turn_row[0]) if turn_row else None
             if turn is None or turn.response is None:
                 raise ServiceError(422, "snapshot_unavailable", "此记录没有可保存的完整结果。")
+            idem_key = getattr(request, "idempotency_key", None)
+            snap_id = (
+                str(
+                    uuid5(
+                        NAMESPACE_URL,
+                        f"siderfolio:snapshot:{identifier}:{request.conversation_id}:{request.turn_id}:{idem_key}",
+                    )
+                )
+                if idem_key
+                else None
+            )
+            if snap_id:
+                existing = db.execute(
+                    "SELECT record FROM snapshots WHERE id=? AND project_id=?",
+                    (snap_id, identifier),
+                ).fetchone()
+                if existing is not None:
+                    return json.loads(existing[0])
             value = self.make_snapshot(identifier, request.name, turn)
+            if snap_id:
+                value["id"] = snap_id
+            if row is None:
+                # Independent chat remains independent; detach active link while keeping immutable
+                # origin.
+                value["conversation_id"] = None
+                value["turn_id"] = None
             imported = db.execute(
                 "SELECT record FROM imported_turn_origins WHERE turn_id=?", (turn.turn_id,)
             ).fetchone()

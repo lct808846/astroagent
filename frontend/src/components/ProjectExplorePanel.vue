@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { tablesApi } from '../api/tables'
+import type { PlotPreset } from './DirectPlotDialog.vue'
+import ProjectIcon from './ProjectIcon.vue'
+import { useI18n } from '../stores/locale'
 import type {
   AnalysisDataset,
   ExploreChartMode,
@@ -46,10 +49,12 @@ interface MissingRuleDraft {
 const props = defineProps<{
   projectId: string
   dataset: AnalysisDataset
+  busy?: boolean
 }>()
 
+const { bi } = useI18n()
 const emit = defineEmits<{
-  'open-direct-plot': []
+  'open-direct-plot': [preset: PlotPreset]
 }>()
 
 const isMobileViewport = ref(
@@ -77,6 +82,17 @@ const groupCol = ref('')
 const bins = ref(20)
 const invertY = ref<boolean | null>(null)
 
+function openScientificPlot() {
+  emit('open-direct-plot', {
+    mode: effectiveMode.value,
+    x: xCol.value,
+    y: yCol.value,
+    color: groupCol.value ? '' : colorCol.value,
+    bins: bins.value,
+    invertY: invertY.value,
+  })
+}
+
 // Filters (unified across chart, stats, and exports)
 const rangeFilters = ref<RangeFilterDraft[]>([])
 const categoryFilters = ref<CategoryFilterDraft[]>([])
@@ -90,7 +106,9 @@ const lightboxCanvasEl = ref<HTMLCanvasElement | null>(null)
 const lightboxDialog = ref<HTMLDialogElement | null>(null)
 const lightboxOpen = ref(false)
 const camera = ref<Camera3D>({ ...DEFAULT_CAMERA_3D })
-const hitPoints = ref<ProjectedHitPoint[]>([])
+const hitGrid = new Map<string, ProjectedHitPoint[]>()
+let drawFrame: number | undefined
+let disposed = false
 const hoverPoint = ref<ProjectedHitPoint | null>(null)
 
 let dragging = false
@@ -323,21 +341,27 @@ watch(
 )
 
 function redraw() {
-  if (!explore.value) return
-  if (canvasEl.value) {
-    hitPoints.value = drawExploreChart(canvasEl.value, explore.value, {
+  if (disposed || drawFrame !== undefined) return
+  drawFrame = requestAnimationFrame(() => {
+    drawFrame = undefined
+    hitGrid.clear()
+    hoverPoint.value = null
+    const canvas = lightboxOpen.value ? lightboxCanvasEl.value : canvasEl.value
+    if (!canvas || !explore.value) return
+    const points = drawExploreChart(canvas, explore.value, {
       camera: camera.value,
+      ...(lightboxOpen.value ? { title: `${props.dataset.name} · ${effectiveMode.value}` } : {}),
     })
-  }
-  if (lightboxOpen.value && lightboxCanvasEl.value) {
-    drawExploreChart(lightboxCanvasEl.value, explore.value, {
-      camera: camera.value,
-      title: `${props.dataset.name} · ${effectiveMode.value}`,
-    })
-  }
+    for (const point of points) {
+      const key = `${Math.floor(point.x / 24)},${Math.floor(point.y / 24)}`
+      const bucket = hitGrid.get(key)
+      if (bucket) bucket.push(point)
+      else hitGrid.set(key, [point])
+    }
+  })
 }
 
-watch(camera, () => redraw(), { deep: true })
+watch(camera, redraw, { deep: true })
 
 // Filter helpers
 function addRangeFilter() {
@@ -467,11 +491,15 @@ function onPointerMove(ev: PointerEvent) {
   const my = ev.clientY - rect.top
   let best: ProjectedHitPoint | null = null
   let bestDist = 144 // 12px radius
-  for (const pt of hitPoints.value) {
-    const d2 = (pt.x - mx) ** 2 + (pt.y - my) ** 2
-    if (d2 < bestDist) {
-      bestDist = d2
-      best = pt
+  for (let x = Math.floor((mx - 12) / 24); x <= Math.floor((mx + 12) / 24); x++) {
+    for (let y = Math.floor((my - 12) / 24); y <= Math.floor((my + 12) / 24); y++) {
+      for (const pt of hitGrid.get(`${x},${y}`) ?? []) {
+        const d2 = (pt.x - mx) ** 2 + (pt.y - my) ** 2
+        if (d2 < bestDist) {
+          bestDist = d2
+          best = pt
+        }
+      }
     }
   }
   hoverPoint.value = best
@@ -514,7 +542,9 @@ async function openLightbox() {
 }
 
 function closeLightbox() {
+  dragging = false
   lightboxOpen.value = false
+  redraw()
   if (lightboxDialog.value?.open) lightboxDialog.value.close()
 }
 
@@ -579,12 +609,15 @@ onMounted(() => {
   if (typeof ResizeObserver !== 'undefined' && canvasEl.value) {
     resizeObserver = new ResizeObserver(() => redraw())
     resizeObserver.observe(canvasEl.value)
+    if (lightboxCanvasEl.value) resizeObserver.observe(lightboxCanvasEl.value)
   }
 })
 
 onBeforeUnmount(() => {
   clearTimeout(fetchTimer)
   mediaQuery?.removeEventListener('change', onViewportChange)
+  disposed = true
+  if (drawFrame !== undefined) cancelAnimationFrame(drawFrame)
   resizeObserver?.disconnect()
 })
 </script>
@@ -604,6 +637,13 @@ onBeforeUnmount(() => {
 
     <!-- Axis & Mode Configuration -->
     <section class="ui-card explore-controls-card" aria-label="视图与坐标轴映射">
+      <header class="explore-section-head explore-plot-head">
+        <h3>{{ bi('交互预览', 'Interactive preview') }}</h3>
+        <button type="button" class="button-secondary" :disabled="busy || !numericCols.length" @click="openScientificPlot">
+          <ProjectIcon name="plot" />
+          {{ bi('科研绘图', 'Scientific plot') }} · PNG / PDF
+        </button>
+      </header>
       <div class="explore-controls-grid">
         <label class="explore-field">
           <span>视图类型</span>
@@ -743,7 +783,7 @@ onBeforeUnmount(() => {
           @pointerleave="hoverPoint = null; dragging = false"
           @wheel="onWheel"
         />
-        <div v-if="hoverPoint" class="explore-hover-tip" role="status">
+        <div v-if="hoverPoint && !lightboxOpen" class="explore-hover-tip" role="status">
           <strong>行 #{{ hoverPoint.rowIndex }}</strong>
           <span v-if="hoverPoint.groupLabel">分组：{{ hoverPoint.groupLabel }}</span>
           <span>{{ explore?.plot.x_col }}: {{ formatSciValue(hoverPoint.dataX) }}{{ explore?.plot.x_unit ? ` ${explore.plot.x_unit}` : '' }}</span>
@@ -1000,15 +1040,12 @@ onBeforeUnmount(() => {
         <button type="button" class="button-secondary" :disabled="exporting" @click="exportServer('json')">
           统计 JSON
         </button>
-        <button type="button" class="button-secondary" :disabled="exporting" @click="emit('open-direct-plot')">
-          高级隔离绘图…
-        </button>
       </div>
     </section>
 
     <!-- Fullscreen / Enlarged View Dialog -->
     <Teleport to="body">
-      <dialog ref="lightboxDialog" class="project-dialog explore-lightbox" aria-label="放大查看科研图形" @click.self="closeLightbox">
+      <dialog ref="lightboxDialog" class="project-dialog explore-lightbox" aria-label="放大查看科研图形" @cancel.prevent="closeLightbox" @click.self="closeLightbox">
         <div class="dialog-header">
           <div class="dialog-header-copy">
             <h2>{{ dataset.name }} · {{ effectiveMode }}</h2>
@@ -1026,8 +1063,16 @@ onBeforeUnmount(() => {
             @pointerdown="onPointerDown"
             @pointermove="onPointerMove"
             @pointerup="onPointerUp"
+            @pointerleave="hoverPoint = null; dragging = false"
             @wheel="onWheel"
           />
+          <div v-if="hoverPoint && lightboxOpen" class="explore-hover-tip" role="status">
+            <strong>行 #{{ hoverPoint.rowIndex }}</strong>
+            <span v-if="hoverPoint.groupLabel">分组：{{ hoverPoint.groupLabel }}</span>
+            <span>{{ explore?.plot.x_col }}: {{ formatSciValue(hoverPoint.dataX) }}{{ explore?.plot.x_unit ? ` ${explore.plot.x_unit}` : '' }}</span>
+            <span v-if="explore?.plot.y_col">{{ explore.plot.y_col }}: {{ formatSciValue(hoverPoint.dataY) }}{{ explore.plot.y_unit ? ` ${explore.plot.y_unit}` : '' }}</span>
+            <span v-if="hoverPoint.dataZ !== null && explore?.plot.z_col">{{ explore.plot.z_col }}: {{ formatSciValue(hoverPoint.dataZ) }}{{ explore.plot.z_unit ? ` ${explore.plot.z_unit}` : '' }}</span>
+          </div>
         </div>
       </dialog>
     </Teleport>
@@ -1211,6 +1256,17 @@ onBeforeUnmount(() => {
   color: var(--ink);
 }
 
+.explore-plot-head {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.explore-plot-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .explore-clear-btn {
   border: 1px solid var(--line-strong);
   background: var(--surface-subtle);
@@ -1347,7 +1403,7 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
-.explore-lightbox {
+.explore-lightbox[open] {
   width: min(980px, calc(100vw - 24px));
   max-height: 90dvh;
   display: grid;
@@ -1355,6 +1411,7 @@ onBeforeUnmount(() => {
 }
 
 .explore-lightbox-stage {
+  position: relative;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   overflow: hidden;

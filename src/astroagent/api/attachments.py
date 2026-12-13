@@ -35,12 +35,10 @@ async def upload(request: Request):
             if len(pairs) != 1 or pairs[0][0] != "file" or not isinstance(pairs[0][1], UploadFile):
                 raise ServiceError(422, "attachment_upload_invalid", "请选择一个文件作为附件。")
             file = pairs[0][1]
-            data = bytearray()
-            while chunk := await file.read(65536):
-                if len(data) + len(chunk) > MAX_FILE_BYTES:
-                    raise ServiceError(413, "attachment_size_limit", "单个附件最多 10 MiB。")
-                data.extend(chunk)
-            return await run_in_threadpool(parse_attachment, file.filename, bytes(data))
+            if file.size is not None and file.size > MAX_FILE_BYTES:
+                raise ServiceError(413, "attachment_size_limit", "单个附件最多 50 MiB。")
+            data = await file.read(MAX_FILE_BYTES + 1)
+            return await run_in_threadpool(parse_attachment, file.filename, data)
     except (HTTPException, ValueError) as exc:
         raise ServiceError(
             422, "attachment_upload_invalid", "附件上传格式无效，请重新选择文件。"

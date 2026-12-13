@@ -278,8 +278,7 @@ def test_provider_admin_boundary_encryption_revision_and_secret_retention(identi
     assert status.status_code == 200, status.text
     assert status.json()["answering_model"] == chosen
     assert "synthetic-qa-private-key" not in status.text
-    assert post(client, "setup/initialize", {"confirmed": False}).status_code == 422
-    assert post(client, "setup/initialize", {"confirmed": True}).status_code == 200
+    assert post(client, "setup/initialize", {"confirmed": True}).status_code == 404
     removed = post(client, path + "/synthetic", {"revision": response.json()["revision"]}, "DELETE")
     assert removed.status_code == 200, removed.text
     assert chosen not in {m["id"] for m in client.get("/api/v1/models").json()["models"]}
@@ -767,8 +766,10 @@ def test_email_rate_limit_idempotency_and_expiry(identity_client):
         assert db.execute("SELECT count(*) AS n FROM public.auth_outbox").fetchone()["n"] == 1
 
 
-def test_tenant_document_vector_and_archive_export(identity_client):
-    from test_rag_postgres import build, preview, project_with_document
+def test_tenant_document_vector_and_archive_roundtrip(identity_client):
+    from test_rag_postgres import project_with_document
+
+    from astroagent.rag_schemas import IndexRequest, RagQuery
 
     client = identity_client
     account(client)
@@ -786,9 +787,15 @@ def test_tenant_document_vector_and_archive_export(identity_client):
             return [[1 / math.sqrt(384)] * 384 for _ in texts]
 
     service.rag.embedder = Embedder()
-    build(client, root)
-    evidence = preview(client, root)
-    assert evidence["semantic_status"] == "ready"
+    project_id = root.rsplit("/", 1)[-1]
+    revision = client.get(root).json()["revision"]
+    result = service.rag.build(
+        project_id,
+        IndexRequest(client_request_id=str(uuid4()), expected_revision=revision, confirmed=True),
+    )
+    assert result.state == "ready"
+    evidence = service.rag.preview(project_id, RagQuery(question="binary cluster"))
+    assert evidence.semantic_status == "ready"
     document_path = root + "/documents/" + document["id"]
     content_path = document_path + "/versions/" + document["current_version_id"] + "/content"
     original = client.get(content_path)
@@ -803,17 +810,6 @@ def test_tenant_document_vector_and_archive_export(identity_client):
     account(client, "second@example.org")
     assert client.get(document_path).status_code == 404
     assert client.get(content_path).status_code == 404
-    assert (
-        post(
-            client,
-            root.removeprefix("/api/v1/") + "/rag/previews",
-            {
-                "question": "binary cluster",
-            },
-        ).status_code
-        == 404
-    )
-    assert client.get(root + "/rag/answers").status_code == 404
 
 
 def test_smtp_rejection_does_not_activate_account(identity_client, monkeypatch):

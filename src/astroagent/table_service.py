@@ -49,6 +49,7 @@ from astroagent.table_schemas import (
     OperatorName,
     ProjectTablesPage,
     StatsOperatorRequest,
+    TableBackfillResponse,
     TableColumnMeta,
     TableExploreExportRequest,
     TableExploreRequest,
@@ -58,6 +59,7 @@ from astroagent.table_schemas import (
     TableInspectResponse,
     TableLineage,
     TablePreviewResponse,
+    TableRetainRequest,
     VizierPreset,
     VizierQueryHttpRequest,
     VizierQueryHttpResponse,
@@ -71,7 +73,7 @@ class SendToPlotResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     plot_dataset: PlotDataset
-    project_id: Identifier
+    project_id: Identifier | None
     source_dataset_id: Identifier
     plot_url: str
 
@@ -95,12 +97,7 @@ class TableService:
         service = vizier_service or VizierService(timeout=self.settings.vizier_timeout_seconds)
         result = service.query(request)
         saved_dataset: AnalysisDataset | None = None
-        if (
-            request.save_to_project
-            and request.project_id
-            and result.status == "success"
-            and result.rows
-        ):
+        if request.save_to_project and result.status == "success" and result.rows:
             parsed = vizier_result_to_parsed_table(result)
             raw_bytes = encode(result.model_dump(mode="json")).encode("utf-8")
             ds_name = (
@@ -128,35 +125,68 @@ class TableService:
             )
         return VizierQueryHttpResponse(result=result, saved_dataset=saved_dataset)
 
-    def list_project(self, project_id: str) -> ProjectTablesPage:
+    def list_project(
+        self,
+        project_id: str | None,
+        *,
+        conversation_id: str | None = None,
+        saved_only: bool = False,
+        limit: int | None = None,
+        offset: int = 0,
+    ) -> ProjectTablesPage:
+        datasets, total_datasets, has_more_datasets = self.store.list_datasets_page(
+            project_id,
+            conversation_id=conversation_id,
+            saved_only=saved_only,
+            limit=limit,
+            offset=offset,
+        )
+        runs, total_runs, has_more_runs = self.store.list_runs_page(
+            project_id,
+            conversation_id=conversation_id,
+            limit=limit,
+            offset=offset,
+        )
         return ProjectTablesPage(
-            datasets=self.store.list_datasets(project_id),
-            runs=self.store.list_runs(project_id),
+            datasets=datasets,
+            runs=runs,
+            total_datasets=total_datasets,
+            total_runs=total_runs,
+            has_more_datasets=has_more_datasets,
+            has_more_runs=has_more_runs,
         )
 
-    def list_tables_for_agent(self, project_id: str, *, conversation_id: str | None = None) -> dict:
-        datasets = self.store.list_datasets(project_id)
-        if conversation_id:
-            scoped = []
-            for ds in datasets:
-                origin = (
-                    ds.lineage.origin if ds.lineage and isinstance(ds.lineage.origin, dict) else {}
-                )
-                ds_cid = origin.get("conversation_id")
-                if not ds_cid or ds_cid == conversation_id:
-                    scoped.append(ds)
-            scoped.sort(
-                key=lambda ds: (
-                    0
-                    if (
-                        ds.lineage
-                        and isinstance(ds.lineage.origin, dict)
-                        and ds.lineage.origin.get("conversation_id") == conversation_id
-                    )
-                    else 1
-                )
-            )
-            datasets = scoped
+    def get_run(self, project_id: str | None, run_id: str) -> AnalysisRunRecord:
+        return self.store.get_run(project_id, run_id)
+
+    def retain_dataset(
+        self,
+        project_id: str | None,
+        dataset_id: str,
+        request: TableRetainRequest | None = None,
+    ) -> AnalysisDataset:
+        return self.store.retain_dataset(
+            project_id,
+            dataset_id,
+            target_project_id=(
+                request.target_project_id
+                if request is not None and "target_project_id" in request.model_fields_set
+                else ...
+            ),
+            name=request.name if request is not None else None,
+            idempotency_key=request.idempotency_key if request is not None else None,
+        )
+
+    def list_tables_for_agent(
+        self,
+        project_id: str | None,
+        *,
+        conversation_id: str | None = None,
+        include_ids: list[str] | None = None,
+    ) -> dict:
+        datasets = self.store.list_datasets(
+            project_id, conversation_id=conversation_id, include_ids=include_ids
+        )
         return {
             "project_id": project_id,
             "conversation_id": conversation_id,
@@ -167,20 +197,31 @@ class TableService:
                     "name": ds.name,
                     "source": ds.source,
                     "format": ds.format,
+                    "lifecycle": ds.lifecycle,
+                    "version_label": ds.version_label,
+                    "data_sha256": ds.data_sha256,
                     "row_count": ds.row_count,
                     "column_count": ds.column_count,
                     "coordinate_frame": ds.coordinate_frame,
                     "ref_epoch": ds.ref_epoch,
-                    "conversation_id": (
+                    "truncated": ds.truncated,
+                    "source_deleted": ds.source_deleted,
+                    "conversation_id": ds.cleanup_conversation_id
+                    or (
                         ds.lineage.origin.get("conversation_id")
                         if ds.lineage and isinstance(ds.lineage.origin, dict)
                         else None
                     ),
                     "in_current_conversation": bool(
                         conversation_id
-                        and ds.lineage
-                        and isinstance(ds.lineage.origin, dict)
-                        and ds.lineage.origin.get("conversation_id") == conversation_id
+                        and (
+                            ds.cleanup_conversation_id == conversation_id
+                            or (
+                                ds.lineage
+                                and isinstance(ds.lineage.origin, dict)
+                                and ds.lineage.origin.get("conversation_id") == conversation_id
+                            )
+                        )
                     ),
                     "columns": [
                         {
@@ -202,13 +243,14 @@ class TableService:
     def upload_dataset(
         self,
         *,
-        project_id: str,
+        project_id: str | None,
         filename: str,
         raw: bytes,
         name: str | None = None,
         hdu_index: int | None = None,
         selected_columns: list[str] | None = None,
         conversation_id: str | None = None,
+        client_request_id: str | None = None,
     ) -> AnalysisDataset:
         parsed = parse_table_bytes(
             raw,
@@ -216,13 +258,24 @@ class TableService:
             hdu_index=hdu_index,
             selected_columns=selected_columns,
         )
+        source_sha = sha256_hex(raw)
         clean_name = (name or filename).strip()[:128] or "上传数据表"
+        dataset_id = (
+            str(
+                uuid5(
+                    NAMESPACE_URL,
+                    f"siderfolio:upload:{project_id}:{conversation_id}:{client_request_id}:{source_sha}",
+                )
+            )
+            if client_request_id
+            else str(uuid4())
+        )
         return self.store.save_dataset(
-            dataset_id=str(uuid4()),
+            dataset_id=dataset_id,
             project_id=project_id,
             name=clean_name,
             source="upload",
-            source_sha256=sha256_hex(raw),
+            source_sha256=source_sha,
             parsed=parsed,
             lineage=TableLineage(
                 source="upload",
@@ -232,13 +285,21 @@ class TableService:
                     "hdu_index": hdu_index,
                     "selected_columns": selected_columns,
                     **({"conversation_id": conversation_id} if conversation_id else {}),
+                    **({"client_request_id": client_request_id} if client_request_id else {}),
                 },
             ),
             require_conversation_project=True,
+            lifecycle="ephemeral" if conversation_id else "saved",
+            cleanup_conversation_id=conversation_id,
+            source_conversation_id=conversation_id,
         )
 
-    def import_from_gaia(self, project_id: str, req: TableImportGaiaRequest) -> AnalysisDataset:
+    def import_from_gaia(
+        self, project_id: str | None, req: TableImportGaiaRequest
+    ) -> AnalysisDataset:
         if req.source_kind == "snapshot":
+            if not project_id:
+                raise ServiceError(422, "snapshot_project_required", "请选择快照所属项目。")
             assert req.snapshot_id is not None
             snap = self.store.projects.snapshot(project_id, req.snapshot_id)
             results = snap["response"].get("gaia_results") or []
@@ -246,9 +307,18 @@ class TableService:
                 "source_kind": "snapshot",
                 "snapshot_id": req.snapshot_id,
                 "snapshot_name": snap["name"],
+                **(
+                    {"source_conversation_id": snap.get("conversation_id")}
+                    if snap.get("conversation_id")
+                    else {}
+                ),
             }
             raw_bytes = encode(snap).encode("utf-8")
             default_name = f"Gaia · {snap['name']}"
+            source_cid = snap.get("conversation_id")
+            dedupe_seed = (
+                f"siderfolio:gaia:snapshot:{project_id}:{req.snapshot_id}:{req.query_index}"
+            )
         else:
             assert req.conversation_id is not None and req.turn_id is not None
             turn = self.conversations.repository.turn(req.conversation_id, req.turn_id)
@@ -259,11 +329,15 @@ class TableService:
             results = [r.model_dump(mode="json") for r in turn.response.gaia_results]
             origin_meta = {
                 "source_kind": "turn",
-                "conversation_id": req.conversation_id,
+                "source_conversation_id": req.conversation_id,
                 "turn_id": req.turn_id,
+                **({} if req.save_as_durable else {"conversation_id": req.conversation_id}),
+                **({"retained": True} if req.save_as_durable else {}),
             }
             raw_bytes = encode(turn.response.model_dump(mode="json")).encode("utf-8")
             default_name = "Gaia DR3 查询表"
+            source_cid = req.conversation_id
+            dedupe_seed = f"siderfolio:gaia:turn:{project_id}:{req.conversation_id}:{req.turn_id}:{req.query_index}:{req.save_as_durable}"  # noqa: E501
 
         if (
             not 0 <= req.query_index < len(results)
@@ -278,10 +352,25 @@ class TableService:
             raise ServiceError(422, "table_gaia_empty", "该 Gaia 查询结果不包含任何数据行。")
 
         parsed = self._parsed_table_from_gaia_rows(data_rows)
+        is_truncated = bool(result.get("truncated") or result.get("has_more"))
+        if req.idempotency_key:
+            dataset_id = str(uuid5(NAMESPACE_URL, f"{dedupe_seed}:{req.idempotency_key}"))
+        else:
+            dataset_id = str(uuid5(NAMESPACE_URL, dedupe_seed))
+        base_name = (req.name or default_name).strip()[:116]
+        version_label = None
+        if req.save_as_durable:
+            with self.store.repo.connection() as db:
+                version_label = self.store.next_version_label(db, project_id, base_name)
+        display_name = (
+            f"{base_name} {version_label}"[:128]
+            if version_label and not base_name.lower().endswith(f" {version_label}")
+            else base_name[:128]
+        )
         return self.store.save_dataset(
-            dataset_id=str(uuid4()),
+            dataset_id=dataset_id,
             project_id=project_id,
-            name=(req.name or default_name)[:128],
+            name=display_name,
             source="gaia_snapshot" if req.source_kind == "snapshot" else "gaia_turn",
             source_sha256=sha256_hex(raw_bytes),
             parsed=parsed,
@@ -292,8 +381,14 @@ class TableService:
                     **origin_meta,
                     "query_index": req.query_index,
                     "query": result.get("query"),
+                    "truncated": is_truncated,
                 },
             ),
+            lifecycle="saved" if req.save_as_durable else "ephemeral",
+            cleanup_conversation_id=None if req.save_as_durable else source_cid,
+            source_conversation_id=source_cid,
+            version_label=version_label,
+            truncated=is_truncated,
         )
 
     @staticmethod
@@ -323,14 +418,15 @@ class TableService:
 
     def sync_conversation_catalog_results(
         self,
-        project_id: str,
+        project_id: str | None,
         conversation_id: str,
         turns: list,
         *,
         current_turn_id: str | None = None,
         current_results: list | None = None,
-    ) -> None:
-        """Lazily and idempotently materialize Gaia/VizieR turn results for table analysis."""
+    ) -> TableBackfillResponse:
+        """Idempotently materialize Gaia/VizieR turn results on result completion
+        or explicit backfill."""
         from astroagent.schemas import GaiaQueryResult
 
         turn_batches: list[tuple[str, list, list]] = []
@@ -351,6 +447,11 @@ class TableService:
             if gaia_items or vizier_items:
                 turn_batches.append((hist_turn.turn_id, gaia_items, vizier_items))
 
+        synced_count = 0
+        existing_count = 0
+        failed_count = 0
+        out_datasets: list[AnalysisDataset] = []
+        seen_ids: set[str] = set()
         for turn_id, gaia_items, vizier_items in turn_batches:
             for idx, g in enumerate(gaia_items):
                 if getattr(g, "status", None) != "success":
@@ -373,11 +474,25 @@ class TableService:
                     name = f"Gaia DR3 {query['source_id']}"
                 else:
                     name = f"Gaia DR3 ({len(data_rows)}行)"
+                # Deduplicate strictly by (conversation_id, turn_id, family, index).
                 dataset_id = str(
-                    uuid5(NAMESPACE_URL, f"siderfolio:table:{project_id}:{turn_id}:gaia:{idx}")
+                    uuid5(
+                        NAMESPACE_URL,
+                        f"siderfolio:table:{conversation_id}:{turn_id}:gaia:{idx}",
+                    )
                 )
+                if dataset_id in seen_ids:
+                    continue
+                seen_ids.add(dataset_id)
+                is_truncated = bool(g_dict.get("truncated") or g_dict.get("has_more"))
                 try:
-                    self.store.save_dataset(
+                    existed_before = False
+                    try:
+                        self.store.get_dataset(project_id, dataset_id)
+                        existed_before = True
+                    except ServiceError:
+                        existed_before = False
+                    ds = self.store.save_dataset(
                         dataset_id=dataset_id,
                         project_id=project_id,
                         name=name[:128],
@@ -390,14 +505,26 @@ class TableService:
                             origin={
                                 "source_kind": "turn",
                                 "conversation_id": conversation_id,
+                                "source_conversation_id": conversation_id,
                                 "turn_id": turn_id,
                                 "query_index": idx,
                                 "query": query,
+                                "truncated": is_truncated,
                                 "auto_synced": True,
                             },
                         ),
+                        lifecycle="ephemeral",
+                        cleanup_conversation_id=conversation_id,
+                        source_conversation_id=conversation_id,
+                        truncated=is_truncated,
                     )
+                    out_datasets.append(ds)
+                    if existed_before:
+                        existing_count += 1
+                    else:
+                        synced_count += 1
                 except ServiceError:
+                    failed_count += 1
                     continue
 
             for idx, v in enumerate(vizier_items):
@@ -405,10 +532,23 @@ class TableService:
                     continue
                 v_dict = v.model_dump(mode="json")
                 dataset_id = str(
-                    uuid5(NAMESPACE_URL, f"siderfolio:table:{project_id}:{turn_id}:vizier:{idx}")
+                    uuid5(
+                        NAMESPACE_URL,
+                        f"siderfolio:table:{conversation_id}:{turn_id}:vizier:{idx}",
+                    )
                 )
+                if dataset_id in seen_ids:
+                    continue
+                seen_ids.add(dataset_id)
+                is_truncated = bool(v_dict.get("truncated") or v_dict.get("has_more"))
                 try:
-                    self.store.save_dataset(
+                    existed_before = False
+                    try:
+                        self.store.get_dataset(project_id, dataset_id)
+                        existed_before = True
+                    except ServiceError:
+                        existed_before = False
+                    ds = self.store.save_dataset(
                         dataset_id=dataset_id,
                         project_id=project_id,
                         name=f"VizieR {v.catalog_id} ({v.returned_count}行)"[:128],
@@ -420,19 +560,46 @@ class TableService:
                             parent_dataset_ids=[],
                             origin={
                                 "conversation_id": conversation_id,
+                                "source_conversation_id": conversation_id,
                                 "turn_id": turn_id,
                                 "query_index": idx,
                                 "catalog_id": v.catalog_id,
                                 "adql": v.adql,
+                                "truncated": is_truncated,
                                 "auto_synced": True,
                             },
                         ),
+                        lifecycle="ephemeral",
+                        cleanup_conversation_id=conversation_id,
+                        source_conversation_id=conversation_id,
+                        truncated=is_truncated,
                     )
+                    out_datasets.append(ds)
+                    if existed_before:
+                        existing_count += 1
+                    else:
+                        synced_count += 1
                 except ServiceError:
+                    failed_count += 1
                     continue
+        return TableBackfillResponse(
+            synced_count=synced_count,
+            existing_count=existing_count,
+            failed_count=failed_count,
+            datasets=out_datasets,
+        )
+
+    def backfill_conversation(
+        self, project_id: str | None, conversation_id: str
+    ) -> TableBackfillResponse:
+        """Explicit user-triggered backfill for historical Gaia/VizieR turns in a conversation."""
+        with self.store.repo.connection() as db:
+            self.store._require_conversation(db, conversation_id, project_id)
+        turns = self.conversations.repository.history(conversation_id)
+        return self.sync_conversation_catalog_results(project_id, conversation_id, turns)
 
     def import_from_vizier_turn(
-        self, project_id: str, req: TableImportVizierTurnRequest
+        self, project_id: str | None, req: TableImportVizierTurnRequest
     ) -> AnalysisDataset:
         turn = self.conversations.repository.turn(req.conversation_id, req.turn_id)
         if turn.execution_status != "completed" or turn.response is None:
@@ -446,11 +613,30 @@ class TableService:
         if res.status != "success" or not res.rows:
             raise ServiceError(422, "table_vizier_empty", "该 VizieR 查询结果为空或未成功。")
         parsed = vizier_result_to_parsed_table(res)
-        raw_bytes = encode(res.model_dump(mode="json")).encode("utf-8")
+        res_dict = res.model_dump(mode="json")
+        raw_bytes = encode(res_dict).encode("utf-8")
+        is_truncated = bool(res_dict.get("truncated") or res_dict.get("has_more"))
+        dedupe_seed = f"siderfolio:vizier:turn:{project_id}:{req.conversation_id}:{req.turn_id}:{req.query_index}:{req.save_as_durable}"  # noqa: E501
+        dataset_id = str(
+            uuid5(
+                NAMESPACE_URL,
+                f"{dedupe_seed}:{req.idempotency_key}" if req.idempotency_key else dedupe_seed,
+            )
+        )
+        base_name = (req.name or f"VizieR {res.catalog_id} ({res.returned_count}行)").strip()[:116]
+        version_label = None
+        if req.save_as_durable:
+            with self.store.repo.connection() as db:
+                version_label = self.store.next_version_label(db, project_id, base_name)
+        display_name = (
+            f"{base_name} {version_label}"[:128]
+            if version_label and not base_name.lower().endswith(f" {version_label}")
+            else base_name[:128]
+        )
         return self.store.save_dataset(
-            dataset_id=str(uuid4()),
+            dataset_id=dataset_id,
             project_id=project_id,
-            name=(req.name or f"VizieR {res.catalog_id} ({res.returned_count}行)")[:128],
+            name=display_name,
             source="vizier",
             source_sha256=sha256_hex(raw_bytes),
             parsed=parsed,
@@ -458,20 +644,28 @@ class TableService:
                 source="vizier",
                 parent_dataset_ids=[],
                 origin={
-                    "conversation_id": req.conversation_id,
+                    "source_conversation_id": req.conversation_id,
+                    **({} if req.save_as_durable else {"conversation_id": req.conversation_id}),
+                    **({"retained": True} if req.save_as_durable else {}),
                     "turn_id": req.turn_id,
                     "query_index": req.query_index,
                     "catalog_id": res.catalog_id,
                     "adql": res.adql,
+                    "truncated": is_truncated,
                 },
             ),
+            lifecycle="saved" if req.save_as_durable else "ephemeral",
+            cleanup_conversation_id=None if req.save_as_durable else req.conversation_id,
+            source_conversation_id=req.conversation_id,
+            version_label=version_label,
+            truncated=is_truncated,
         )
 
-    def get_dataset(self, project_id: str, dataset_id: str) -> AnalysisDataset:
+    def get_dataset(self, project_id: str | None, dataset_id: str) -> AnalysisDataset:
         return self.store.get_dataset(project_id, dataset_id)
 
     def preview_dataset(
-        self, project_id: str, dataset_id: str, *, offset: int = 0, limit: int = 50
+        self, project_id: str | None, dataset_id: str, *, offset: int = 0, limit: int = 50
     ) -> TablePreviewResponse:
         bounded_limit = max(1, min(limit, 200))
         bounded_offset = max(0, offset)
@@ -485,25 +679,25 @@ class TableService:
             rows=parsed.rows[bounded_offset : bounded_offset + bounded_limit],
         )
 
-    def delete_dataset(self, project_id: str, dataset_id: str) -> None:
+    def delete_dataset(self, project_id: str | None, dataset_id: str) -> None:
         self.store.delete_dataset(project_id, dataset_id)
 
     def explore_dataset(
-        self, project_id: str, dataset_id: str, req: TableExploreRequest
+        self, project_id: str | None, dataset_id: str, req: TableExploreRequest
     ) -> TableExploreResponse:
         ds, parsed, _ = self.store.get_dataset_with_data(project_id, dataset_id)
         response, _ = evaluate_table_explore(ds, parsed, req)
         return response
 
     def export_explore(
-        self, project_id: str, dataset_id: str, req: TableExploreExportRequest
+        self, project_id: str | None, dataset_id: str, req: TableExploreExportRequest
     ) -> tuple[bytes, str, str]:
         ds, parsed, _ = self.store.get_dataset_with_data(project_id, dataset_id)
         return build_explore_export(ds, parsed, req)
 
     def run_operator(
         self,
-        project_id: str,
+        project_id: str | None,
         operator: OperatorName,
         raw_payload: dict,
         *,
@@ -615,7 +809,7 @@ class TableService:
 
     def send_to_plot(
         self,
-        project_id: str,
+        project_id: str | None,
         dataset_id: str,
         *,
         name: str | None = None,
@@ -662,7 +856,8 @@ class TableService:
         if not is_ready:
             self.plot_store.initialize()
         saved = self.plot_store.save_dataset(info, norm_data, csv_bytes)
-        plot_url = f"/?tool=plot&project={project_id}&plot_dataset={saved['id']}"
+        scope = f"&project={project_id}" if project_id else ""
+        plot_url = f"/workbench?tool=plot{scope}&plot_dataset={saved['id']}"
         return SendToPlotResponse(
             plot_dataset=PlotDataset.model_validate(saved),
             project_id=project_id,
@@ -670,7 +865,9 @@ class TableService:
             plot_url=plot_url,
         )
 
-    def export_dataset(self, project_id: str, dataset_id: str, fmt: str) -> tuple[bytes, str, str]:
+    def export_dataset(
+        self, project_id: str | None, dataset_id: str, fmt: str
+    ) -> tuple[bytes, str, str]:
         if fmt not in ("csv", "ecsv", "fits"):
             raise ServiceError(422, "table_export_format", "仅支持导出 csv、ecsv 或 fits 格式。")
         ds, parsed, _ = self.store.get_dataset_with_data(project_id, dataset_id)
@@ -683,7 +880,7 @@ class TableService:
         )
         return data, media, f"{safe_stem}.{ext}"
 
-    def export_run_bundle(self, project_id: str, run_id: str) -> bytes:
+    def export_run_bundle(self, project_id: str | None, run_id: str) -> bytes:
         run = self.store.get_run(project_id, run_id)
         files: dict[str, bytes] = {}
         files["run.json"] = encode(run.model_dump(mode="json")).encode("utf-8")
@@ -705,10 +902,11 @@ class TableService:
                 files["output_table.csv"] = csv_bytes
             except ServiceError:
                 pass
+        scope_line = f"- Project ID: {run.project_id}" if run.project_id else "- Scope: account"
         readme = (
             f"# Siderfolio 天文表分析复现包\n\n"
             f"- Run ID: {run.id}\n"
-            f"- Project ID: {run.project_id}\n"
+            f"{scope_line}\n"
             f"- Operator: {run.operator}\n"
             f"- Created At (UTC): {run.created_at}\n"
             f"- Input Dataset IDs: {', '.join(run.input_dataset_ids) or '—'}\n"
