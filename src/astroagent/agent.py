@@ -920,8 +920,8 @@ class AstroAgent:
                                     "duration_yr": proposal.duration,
                                     "samples": proposal.samples,
                                     "note": (
-                                        "模拟参数方案已生成并将在对话界面展示交互式卡片供用户核对、手动修改与确认运行。"
-                                        "请向用户清晰总结参数与假设，询问是否按此参数运行；切勿编造模拟结果。"
+                                        "模拟参数方案已生成，但当前对话未提交任务。"
+                                        "请总结参数与假设，不要承诺交互卡片或编造运行结果。"
                                     ),
                                 },
                                 ensure_ascii=False,
@@ -1290,8 +1290,8 @@ class AstroAgent:
                                     "chart": proposal.chart,
                                     "columns": proposal.columns,
                                     "note": (
-                                        "绘图方案与独立脚本已生成并将在对话界面展示交互式审阅卡片，"
-                                        "用户核对或修改后可一键在隔离容器中执行出图。请简洁说明图形配置并询问是否确认执行。"
+                                        "绘图方案已生成，但本轮未执行。"
+                                        "请说明图形配置与数据列；不要承诺交互卡片或编造图形结果。"
                                     ),
                                 },
                                 ensure_ascii=False,

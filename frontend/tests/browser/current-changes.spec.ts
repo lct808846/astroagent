@@ -1,60 +1,30 @@
 import { test, expect } from '@playwright/test'
-import { chooseUiOption } from './ui-select'
 
-test('inline N-body review routes a confirmed PeTar task and restores its result on refresh', async ({ page, request }) => {
+test('explicit N-body request queues PeTar directly and persists its receipt', async ({ page, request }) => {
   const projectResponse = await request.post('/api/v1/projects', { data: { name: '合成计算验收' } })
   expect(projectResponse.status()).toBe(201)
   const project = await projectResponse.json()
-  const taskId = '00000000-0000-4000-8000-000000000781'
-  const digest = 'b'.repeat(64)
-  let created = 0, confirmed = 0
-  const ready = { enabled: true, worker_ready: true, engines: ['rebound', 'petar'] }
-  const task = { id: taskId, revision: 0, parameter_sha256: digest, sample_count: 129 }
-  await page.route('**/api/v1/compute/status', route => route.fulfill({ json: ready }))
-  await page.route(new RegExp('/api/v1/projects/' + project.id + '/compute-tasks(?:/|$)'), async route => {
-    const req = route.request()
-    const pathname = new URL(req.url()).pathname
-    if (pathname.endsWith('/compute-tasks') && req.method() === 'POST') {
-      created++
-      expect(req.postDataJSON()).toMatchObject({
-        source: 'conversation',
-        parameters: { engine: 'petar', duration: 1, samples: 129 },
-      })
-      return route.fulfill({ status: 201, json: { ...task, state: 'draft' } })
-    }
-    if (pathname.endsWith('/confirm')) {
-      confirmed++
-      expect(req.postDataJSON()).toMatchObject({ expected_revision: 0, parameter_sha256: digest, confirmed: true })
-      return route.fulfill({ json: { ...task, state: 'queued', samples_completed: 0 } })
-    }
-    if (pathname.endsWith('/result')) {
-      return route.fulfill({ json: {
-        engine: 'petar', integrator: 'Tree + Hermite + SDAR', wall_seconds: 1.02,
-        samples: Array.from({ length: 129 }, (_, i) => ({ time: i / 128, energy_relative: 0, angular_relative: 0 })),
-      } })
-    }
-    if (pathname.includes('/plots/')) {
-      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><circle cx="1" cy="1" r=".5"/></svg>' })
-    }
-    if (pathname.endsWith('/' + taskId)) return route.fulfill({ json: { ...task, state: 'succeeded', samples_completed: 129 } })
-    return route.continue()
+  let browserSubmissions = 0
+  await page.route('**/api/v1/compute/status', route => route.fulfill({ json: { enabled: true, worker_ready: true, engines: ['rebound', 'petar'] } }))
+  page.on('request', entry => {
+    if (entry.method() === 'POST' && /\/compute-tasks(?:\/|$)/.test(new URL(entry.url()).pathname)) browserSubmissions++
   })
   await page.goto('/workbench?tool=compute&project=' + project.id)
-  await expect(page.getByRole('textbox', { name: '天文问题' })).toHaveAttribute('placeholder', /描述 N 体模拟需求/)
-  await page.getByRole('textbox', { name: '天文问题' }).fill('__qa_inline_nbody__ 双体圆轨道')
+  const input = page.getByRole('textbox', { name: '天文问题' })
+  await expect(input).toHaveAttribute('placeholder', /描述 N 体模拟需求/)
+  await input.fill('__qa_inline_nbody__ 只给双体参数方案，不要运行模拟')
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
-  const card = page.getByRole('region', { name: 'N 体模拟参数方案' })
-  await expect(card.getByText('合成双体轨道', { exact: true })).toBeVisible()
-  await card.getByRole('button', { name: '编辑参数' }).click()
-  await chooseUiOption(page, card.getByRole('button', { name: '模拟引擎', exact: true }), /PeTar/i)
-  expect([created, confirmed]).toEqual([0, 0])
-  await card.getByRole('button', { name: '确认运行模拟' }).click()
-  await expect(card.getByText('1.02 s', { exact: true })).toBeVisible()
-  await card.getByRole('tab', { name: '位置快照' }).click()
-  await expect(card.getByRole('slider')).toHaveValue('128')
+  await expect(page.getByText('合成计算仅给出参数，未提交。')).toBeVisible()
+  const receipt = page.getByRole('link', { name: '合成计算已排队' })
+  await expect(receipt).toHaveCount(0)
+  await input.fill('__qa_inline_nbody__ 请用 PeTar 运行双体 N 体模拟')
+  await page.getByRole('button', { name: '发送问题', exact: true }).click()
+  await expect(receipt).toHaveAttribute('href', /result=compute&compute_task=[0-9a-f-]+$/)
+  await expect(receipt).toHaveCount(1)
+  await expect(page.getByRole('button', { name: '确认运行模拟' })).toHaveCount(0)
   await page.reload()
-  await expect(card.getByText('1.02 s', { exact: true })).toBeVisible()
-  expect([created, confirmed]).toEqual([1, 1])
+  await expect(receipt).toHaveCount(1)
+  expect(browserSubmissions).toBe(0)
 })
 
 test('model selection and attachment preview do not send a message', async ({ page }) => {

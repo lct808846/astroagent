@@ -18,11 +18,51 @@ from astroagent.compute_schemas import binary_template
 from astroagent.config import Settings
 from astroagent.conversations import ConversationRepository
 from astroagent.main import app as app
-from scripts.legacy_fixture_storage import compose, get_service, lifespan
+from scripts.legacy_fixture_storage import compose as legacy_compose
+from scripts.legacy_fixture_storage import get_service, lifespan
 from scripts.synthetic_services import SyntheticAds, SyntheticGaia, SyntheticSimbad
 
 # Explicit old-contract fixture, not a PostgreSQL runtime acceptance server.
 # Never inherit an operator's daily database connection from .env.
+
+class SyntheticPlot:
+    def __init__(self):
+        self.store = self
+        self.datasets = {}
+        self.plans = {}
+
+    def save_dataset(self, info, data, raw):
+        self.datasets[info["id"]] = (data, raw)
+        return {"id": info["id"]}
+
+    def save_proposal(self, project_id, plan_id, body):
+        assert body.dataset_id in self.datasets
+        assert body.proposal.columns == ["pmra", "pmdec"]
+        assert 'print("synthetic plot fixture")' not in body.proposal.script
+        assert "fig.savefig" in body.proposal.script
+        self.plans[plan_id] = body
+        return {"id": plan_id}
+
+    def run(self, project_id, run_id, body):
+        assert self.plans.pop(body.plan_id)
+        assert body.confirm_execute
+        return {"id": run_id, "state": "completed"}
+
+
+def compose(repository, settings):
+    service = legacy_compose(repository, settings)
+    submitted = set()
+
+    def submit_simulation(_project_id, turn_id, proposal):
+        assert turn_id not in submitted
+        assert proposal.engine == "petar" and proposal.samples == 129
+        submitted.add(turn_id)
+        return {"id": str(uuid4()), "name": proposal.name, "state": "queued"}
+
+    service.submit_simulation = submit_simulation
+    service.plotting = SyntheticPlot()
+    return service
+
 
 os.environ["ASTROAGENT_DATABASE_URL"] = ""
 main.PostgresRepository = ConversationRepository
@@ -64,6 +104,16 @@ app.router.routes.insert(
 )
 
 
+def fixture_literature_status():
+    """This offline fixture has no account library database."""
+    return {"saved": {}}
+
+
+app.router.routes.insert(
+    0, APIRoute("/api/v1/literature/items/status", fixture_literature_status, methods=["GET"])
+)
+
+
 class SyntheticModel:
     def invoke(self, messages):
         message = next(m.content for m in reversed(messages) if m.type == "human")
@@ -81,6 +131,17 @@ class SyntheticModel:
         if "__fail_model__" in message:
             raise TimeoutError("synthetic")
         if messages[-1].type == "tool":
+            last = messages[-1]
+            if last.name in {"prepare_nbody_simulation", "prepare_scientific_plot"}:
+                receipt = json.loads(last.content)
+                if "url" in receipt:
+                    text = "合成计算已排队" if receipt["status"] == "queued" else "合成绘图已完成"
+                    return AIMessage(content=f"[{text}]({receipt['url']})")
+                if receipt.get("status") == "not_submitted":
+                    return AIMessage(content="合成计算仅给出参数，未提交。")
+                if receipt.get("status") == "not_executed":
+                    return AIMessage(content="本轮未出图。")
+                return AIMessage(content=f"合成工具未产生预期回执：{receipt}")
             return AIMessage(
                 content="合成验收结果已返回。请在右侧核查完整测量、单位和查询条件；这些不是实际观测。"
             )
@@ -91,7 +152,9 @@ class SyntheticModel:
                     {
                         "name": "prepare_nbody_simulation",
                         "args": {
-                            **binary_template().model_dump(mode="json"),
+                            **binary_template().model_dump(mode="json", exclude={"random_seed"}),
+                            "engine": "petar",
+                            "samples": 129,
                             "name": "合成双体轨道",
                             "explanation": "固定质量和速度的圆轨道验收样例。",
                         },

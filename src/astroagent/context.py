@@ -280,16 +280,16 @@ class PreparedContext:
                 "请根据用户需求自动计算并填写完整的 N 体初始条件与模拟参数"
                 "（单位：质量 M_sun、位置 AU、"
                 "速度 AU/yr、时间 yr，G = 4π²），调用 prepare_nbody_simulation 生成方案；"
-                "在回答中清晰列出所设参数、物理依据与假设，并询问用户是否按此参数运行或直接修改。"
+                "明确要求运行时直接提交，并按实际回执汇报；只要求方案时仅列出参数、依据与假设。"
             )
         elif self.tool_mode == "plot":
             parts.append(
                 "[工具模式提示：用户已选中「科研绘图」工具] "
                 "请优先基于本轮或历史轮次的 Gaia 查询数据，或用户提供的 CSV/TSV 附件数据，"
-                "调用 prepare_scientific_plot 生成完整可审阅的绘图方案与脚本；"
+                "调用 prepare_scientific_plot 处理标准绘图；"
                 "若用户指定了具体天体/视场但对话中尚无数据，"
                 "可先调用 query_simbad / query_gaia 再生成绘图方案。"
-                "在回答中清晰说明绘图配置与所用列，询问用户是否确认在隔离容器中执行绘图或继续调整。"
+                "明确要求出图时以实际回执汇报，不重复确认；只问方案时不执行，自定义脚本使用绘图工作台。"
             )
         if self.attachments:
             parts.append(

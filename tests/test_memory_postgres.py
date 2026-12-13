@@ -133,6 +133,10 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
         },
     )
     assert global_mem.status_code == 201, global_mem.text
+    assert global_mem.json()["category"] == "research_focus"
+    global_habit = post(alice, "memories", {"summary": "我习惯使用 Julia 处理光度数据"})
+    assert global_habit.status_code == 201, global_habit.text
+    assert global_habit.json()["category"] == "tool_habit"
 
     alice_service = alice.identity.tenants.for_user(
         alice.store.authenticate(alice.cookies.get("astroagent_session"))
@@ -174,18 +178,19 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
     )
     assert cross_acct.status_code == 422
 
-    # 4. With default ON toggle, personal session sees global memory, NEVER project-A memory.
+    # 4. Personal chats see relevant global habits, not research focus or project memory.
     conv_personal = post(alice, "conversations", {"title": "个人新会话"}).json()
     alice_service.submit(
         conv_personal["id"],
         TurnRequest(
-            message="找几篇和我研究方向相关的论文",
+            message="找几篇双星团动力学演化的论文，如何用 Julia 处理光度数据？",
             client_request_id=str(uuid4()),
             expected_revision=0,
         ),
         lambda: _StubAgent(captured),
     )
-    assert "双星团动力学演化" in captured[-1]["memory_block"]
+    assert "Julia" in captured[-1]["memory_block"]
+    assert "双星团动力学演化" not in captured[-1]["memory_block"]
     assert "潮汐半径 15 pc" not in captured[-1]["memory_block"]
     selection = captured[-1]["skill"]
     assert selection.selection_mode == "auto"
@@ -199,13 +204,15 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
     alice_service.submit(
         conv_b["id"],
         TurnRequest(
-            message="请按 PeTar 和潮汐半径 15 pc 检查实验条件",
+            message="请找双星团动力学演化的论文，并检查 PeTar 的潮汐半径 15 pc",
             client_request_id=str(uuid4()),
             expected_revision=0,
         ),
         lambda: _StubAgent(captured),
     )
     assert "潮汐半径 15 pc" not in captured[-1]["memory_block"]
+
+    assert "双星团动力学演化" in captured[-1]["memory_block"]
 
     # 6. Turning memory toggle OFF stops injection immediately; stale revision returns 409.
     turn_off = post(
@@ -238,7 +245,7 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
     alice_service.submit(
         conv_personal["id"],
         TurnRequest(
-            message="再找几篇和我研究方向相关的论文",
+            message="再找几篇双星团动力学演化的论文，如何用 Julia 处理光度数据？",
             client_request_id=str(uuid4()),
             expected_revision=1,
         ),
@@ -394,11 +401,13 @@ def test_memory_opt_out_and_capacity_on_both_write_paths(v22_client, monkeypatch
     replacement = submit("记住我的数据分析工具改为 Fortran", 4)[0]
     assert replacement.action == "saved"
     assert replacement.memory_id != memory_id
-    merged = post(
+    rejected_merge = post(
         client,
         "memories",
         {**body, "summary": "我主要用 Gnuplot 做数据分析", "conflict_resolution": "merge"},
     )
-    assert merged.status_code == 201, merged.text
-    assert merged.json()["id"] == replacement.memory_id
-    assert [item.id for item in service.memory.store.list_memories()] == [replacement.memory_id]
+    assert rejected_merge.status_code == 422, rejected_merge.text
+    memories = service.memory.store.list_memories()
+    assert [item.id for item in memories] == [replacement.memory_id]
+    assert "Fortran" in memories[0].summary
+    assert "Gnuplot" not in memories[0].summary
