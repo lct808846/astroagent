@@ -65,18 +65,17 @@ def submit(client, conversation, message="合成查询", request_id=None, revisi
 
 def test_create_preserves_explicit_project_membership_and_rejects_missing_project(client):
     base = "/api/v1/projects"
-    assert client.post(f"{base}/default").status_code in (404, 405, 422)
-    custom = client.post(base, json={"name": "Synthetic project"}).json()
+    assert client.post(f"{base}/default", json={}).status_code in (404, 405, 422)
+    project = client.post(base, json={"name": "Synthetic project"}).json()
     preexisting = create(client, "Legacy conversation")
-    for project in (custom,):
-        response = client.post(
-            "/api/v1/conversations", json={"title": "Synthetic", "project_id": project["id"]}
-        )
-        assert response.status_code == 201, response.text
-        conversation = response.json()
-        detail = client.get(f"{base}/{project['id']}").json()
-        assert detail["conversation_ids"] == [conversation["id"]]
-        assert detail["revision"] == project["revision"] + 1
+    response = client.post(
+        "/api/v1/conversations", json={"title": "Synthetic", "project_id": project["id"]}
+    )
+    assert response.status_code == 201, response.text
+    conversation = response.json()
+    detail = client.get(f"{base}/{project['id']}").json()
+    assert detail["conversation_ids"] == [conversation["id"]]
+    assert detail["revision"] == project["revision"] + 1
     before = client.get("/api/v1/conversations").json()
     rejected = client.post("/api/v1/conversations", json={"project_id": str(uuid4())})
     assert rejected.status_code == 404

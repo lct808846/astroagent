@@ -17,6 +17,7 @@ from astroagent.auth_config import AuthSettings
 from astroagent.auth_store import AuthStore
 from astroagent.config import LocalSettings
 from astroagent.conversation_schemas import TurnRequest
+from astroagent.memory_judgment import AutomaticMemoryChoice
 from astroagent.schemas import ChatResponse
 
 pytestmark = [pytest.mark.identity, pytest.mark.postgres]
@@ -117,8 +118,8 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
     assert summary_initial.json()["enabled"] is True
     assert summary_initial.json()["has_memory"] is False
     assert alice.get("/api/v1/memories").status_code == 405
-    assert alice.get("/api/v1/memories/candidates").status_code == 404
-    assert alice.get("/api/v1/memories/status").status_code == 404
+    assert alice.get("/api/v1/memories/candidates").status_code == 405
+    assert alice.get("/api/v1/memories/status").status_code == 405
 
     # 2. Alice creates two custom projects and adds global + project-A memories.
     proj_a = post(alice, "projects", {"name": "双星团潮汐项目 A"}).json()
@@ -128,23 +129,29 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
         alice,
         "memories",
         {
-            "scope": "global",
             "summary": "我的研究方向是不同外部环境下的双星团动力学演化，主要使用 N 体模拟",
         },
     )
     assert global_mem.status_code == 201, global_mem.text
 
-    proj_a_mem = post(
-        alice,
-        "memories",
-        {
-            "scope": "project",
-            "project_id": proj_a["id"],
-            "category": "experiment_condition",
-            "summary": "项目 A 固定使用 PeTar 引擎，潮汐半径 15 pc，软化长度 0.01 pc",
-        },
+    alice_service = alice.identity.tenants.for_user(
+        alice.store.authenticate(alice.cookies.get("astroagent_session"))
     )
-    assert proj_a_mem.status_code == 201, proj_a_mem.text
+    captured: list[dict] = []
+    conv_a = post(
+        alice, "conversations", {"title": "项目 A 会话", "project_id": proj_a["id"]}
+    ).json()
+    turn, code = alice_service.submit(
+        conv_a["id"],
+        TurnRequest(
+            message="记住这个项目固定使用 PeTar，引力计算的潮汐半径 15 pc，软化长度 0.01 pc",
+            client_request_id=str(uuid4()),
+            expected_revision=0,
+        ),
+        lambda: _StubAgent(captured),
+    )
+    assert code == 200
+    assert any(receipt.action == "saved" for receipt in turn.memory_receipts)
 
     # Synthesized summary updates automatically without returning raw memory lists.
     alice_summary = alice.get("/api/v1/memories/summary").json()
@@ -165,14 +172,9 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
             "summary": "尝试越权写入他人项目",
         },
     )
-    assert cross_acct.status_code == 404
+    assert cross_acct.status_code == 422
 
     # 4. With default ON toggle, personal session sees global memory, NEVER project-A memory.
-    alice_service = alice.identity.tenants.for_user(
-        alice.store.authenticate(alice.cookies.get("astroagent_session"))
-    )
-    captured: list[dict] = []
-
     conv_personal = post(alice, "conversations", {"title": "个人新会话"}).json()
     alice_service.submit(
         conv_personal["id"],
@@ -191,19 +193,9 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
     assert "search_ads" in selection.available_tool_ids
 
     # 5. Project B session sees global memory but NEVER Project A memory.
-    conv_b = post(alice, "conversations", {"title": "项目 B 会话"}).json()
-    post(
-        alice,
-        f"projects/{proj_b['id']}/conversations/{conv_b['id']}",
-        {
-            "expected_revision": proj_b["revision"],
-            "expected_conversation_revision": 0,
-            "expected_metadata_revision": 0,
-            "expected_source_project_id": None,
-            "expected_source_revision": None,
-        },
-        method="PUT",
-    )
+    conv_b = post(
+        alice, "conversations", {"title": "项目 B 会话", "project_id": proj_b["id"]}
+    ).json()
     alice_service.submit(
         conv_b["id"],
         TurnRequest(
@@ -255,11 +247,15 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
     assert captured[-1]["memory_block"] == ""
 
     # 7. Delete Project A -> project A memories are removed cleanly from summary.
-    proj_a_detail = alice.get(f"/api/v1/projects/{proj_a['id']}").json()
+    proj_a_detail = alice.get(f"/api/v1/projects/{proj_a['id']}/delete-preview").json()
     del_resp = post(
         alice,
         f"projects/{proj_a['id']}",
-        {"expected_revision": proj_a_detail["revision"], "confirm": True},
+        {
+            "expected_revision": proj_a_detail["revision"],
+            "expected_preview_digest": proj_a_detail["preview_digest"],
+            "confirm": True,
+        },
         method="DELETE",
     )
     assert del_resp.status_code == 204
@@ -267,7 +263,7 @@ def test_memory_multi_account_multi_project_isolation_and_switches(v22_client):
     assert "潮汐半径 15 pc" not in summary_after_delete["summary_text"]
 
 
-def test_direct_save_auto_extraction_and_source_revocation(v22_client):
+def test_direct_save_auto_extraction_and_source_revocation(v22_client, monkeypatch):
     alice = v22_client
     account(alice, "alice-flow-v22@example.org")
     alice_service = alice.identity.tenants.for_user(
@@ -291,6 +287,14 @@ def test_direct_save_auto_extraction_and_source_revocation(v22_client):
     assert turn1.memory_receipts[0].action == "saved"
     assert turn1.memory_receipts[0].memory_id is not None
 
+    def synthetic_judge(text, settings, *, in_project):
+        assert settings.selected_model_id == "stub"
+        assert not in_project
+        if text == "我平时主要使用 Julia 和 Gnuplot 做谱线拟合。":
+            return [AutomaticMemoryChoice(category="tool_habit", quote=text)]
+        return []
+
+    monkeypatch.setattr("astroagent.memory_service.judge_automatic_memories", synthetic_judge)
     # 2. Automatic extraction (enabled by default) captures stated tool habit into summary.
     alice_service.submit(
         conv1["id"],
@@ -366,7 +370,7 @@ def test_memory_opt_out_and_capacity_on_both_write_paths(v22_client, monkeypatch
     assert service.memory.store.list_memories() == []
 
     monkeypatch.setattr("astroagent.memory_service.MAX_MEMORIES_PER_ACCOUNT", 1)
-    body = {"scope": "global", "summary": "我主要用 Python 做数据分析"}
+    body = {"summary": "我主要用 Python 做数据分析"}
     created = post(client, "memories", body)
     assert created.status_code == 201, created.text
     memory_id = created.json()["id"]
