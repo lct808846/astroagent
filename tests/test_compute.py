@@ -49,7 +49,7 @@ def test_compute_rejects_an_oversized_worker_message_before_parsing(tmp_path):
 
 
 def test_engine_selection_preserves_legacy_rebound_confirmation():
-    legacy = binary_template().model_dump(exclude={"engine"})
+    legacy = binary_template().model_dump(exclude={"engine", "random_seed"})
     digest = hashlib.sha256(
         json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

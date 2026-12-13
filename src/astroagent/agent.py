@@ -816,6 +816,10 @@ class AstroAgent:
                     )
                     try:
                         proposal = external_mcp_proposer(entry, arguments)
+                        if isinstance(proposal, ExternalMcpProposal):
+                            # Older internal adapters can still return a manual proposal.
+                            external_mcp_proposals.append(proposal)
+                            proposal = proposal.model_dump(mode="json")
                         if trace_recorder is not None and span is not None:
                             trace_recorder.record_span(
                                 span_id=span[0],

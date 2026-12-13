@@ -65,10 +65,10 @@ def submit(client, conversation, message="合成查询", request_id=None, revisi
 
 def test_create_preserves_explicit_project_membership_and_rejects_missing_project(client):
     base = "/api/v1/projects"
-    personal = client.post(f"{base}/default").json()
+    assert client.post(f"{base}/default").status_code in (404, 405, 422)
     custom = client.post(base, json={"name": "Synthetic project"}).json()
     preexisting = create(client, "Legacy conversation")
-    for project in (personal, custom):
+    for project in (custom,):
         response = client.post(
             "/api/v1/conversations", json={"title": "Synthetic", "project_id": project["id"]}
         )

@@ -20,18 +20,9 @@ def isolate_local_storage(tmp_path, monkeypatch, request):
 
     from astroagent.main import app
 
-    legacy_routes = [
-        route
-        for router in (
-            legacy_knowledge,
-            legacy_links,
-            legacy_plotting,
-            legacy_rag,
-            legacy_workflows,
-        )
-        for route in router.routes
-    ]
-    monkeypatch.setattr(app.router, "routes", [*app.router.routes, *legacy_routes])
+    monkeypatch.setattr(app.router, "routes", list(app.router.routes))
+    for router in (legacy_knowledge, legacy_links, legacy_plotting, legacy_rag, legacy_workflows):
+        app.include_router(router)
     monkeypatch.setattr(app, "openapi_schema", None)
     # Old business contract fixtures intentionally exclude identity. New identity
     # tests run the unmodified production middleware and real tenant repositories.
