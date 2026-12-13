@@ -209,6 +209,7 @@ function renderMathHtml(source: string, displayMode: boolean): string {
 
 const databasePages = new Set(['/catalogs', '/agriculture', '/images'])
 const databaseId = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
+const linkedResultPath = new RegExp(`^/conversations/${databaseId}\\?result=(?:compute&compute_task|plot&plot_run|tables&table_run)=${databaseId}$`, 'i')
 const databaseVersion = '\\?version=[1-9]\\d*'
 const databaseDetailPath = new RegExp(`^/(catalogs|agriculture|images)/${databaseId}(?:${databaseVersion})?$`, 'i')
 const databaseFilePaths = [
@@ -219,7 +220,7 @@ const databaseFilePaths = [
 ]
 
 function answerLink(value: string): string | null {
-  if (databasePages.has(value) || databaseDetailPath.test(value) || databaseFilePaths.some(path => path.test(value))) {
+  if (linkedResultPath.test(value) || databasePages.has(value) || databaseDetailPath.test(value) || databaseFilePaths.some(path => path.test(value))) {
     return value
   }
   return safeLink(value)
@@ -422,7 +423,14 @@ function renderTokens(tokens: Token[], math: Map<string, string>): VNodeChild[] 
       const attributes: Record<string, unknown> = {}
       if (tag === 'a') {
         const href = answerLink(String(token.attrGet('href') || ''))
-        if (href) { attributes.href = href; attributes.target = '_blank'; attributes.rel = 'noopener noreferrer'; attributes.referrerpolicy = 'no-referrer' }
+        if (href) {
+          attributes.href = href
+          if (!linkedResultPath.test(href)) {
+            attributes.target = '_blank'
+            attributes.rel = 'noopener noreferrer'
+            attributes.referrerpolicy = 'no-referrer'
+          }
+        }
         else tag = 'span'
       }
       if (tag === 'ol') {

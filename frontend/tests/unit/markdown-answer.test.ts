@@ -26,3 +26,24 @@ it('keeps code literal and adds isolation attributes to clickable external refer
   expect(wrapper.find('a').attributes('rel')).toBe('noopener noreferrer')
   expect(wrapper.find('a').attributes('referrerpolicy')).toBe('no-referrer')
 })
+
+it('renders only the exact read-only conversation result links', () => {
+  const conversation = '00000000-0000-4000-8000-000000000123'
+  const item = '00000000-0000-4000-8000-000000000456'
+  const base = `/conversations/${conversation}`
+  const allowed = [
+    `${base}?result=compute&compute_task=${item}`,
+    `${base}?result=plot&plot_run=${item}`,
+    `${base}?result=tables&table_run=${item}`,
+  ]
+  const disallowed = [
+    `${base}?result=unknown&id=${item}`,
+    `${base}?result=compute&plot_run=${item}`,
+    `${allowed[1]}&extra=1`,
+    '/settings',
+  ]
+  const text = [...allowed, ...disallowed].map((url, index) => `[Result ${index}](${url})`).join('\n\n')
+  const links = mount(MarkdownAnswer, { props: { text } }).findAll('a')
+  expect(links.map(link => link.attributes('href'))).toEqual(allowed)
+  expect(links.every(link => !link.attributes('target'))).toBe(true)
+})

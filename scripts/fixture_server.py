@@ -25,6 +25,7 @@ from scripts.synthetic_services import SyntheticAds, SyntheticGaia, SyntheticSim
 # Explicit old-contract fixture, not a PostgreSQL runtime acceptance server.
 # Never inherit an operator's daily database connection from .env.
 
+
 class SyntheticPlot:
     def __init__(self):
         self.store = self

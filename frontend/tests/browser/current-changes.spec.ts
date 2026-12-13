@@ -9,7 +9,10 @@ test('explicit N-body request queues PeTar directly and persists its receipt', a
   page.on('request', entry => {
     if (entry.method() === 'POST' && /\/compute-tasks(?:\/|$)/.test(new URL(entry.url()).pathname)) browserSubmissions++
   })
-  await page.goto('/workbench?tool=compute&project=' + project.id)
+  const created = await request.post('/api/v1/conversations', { data: { title: '合成计算回执', project_id: project.id } })
+  expect(created.status()).toBe(201)
+  const conversation = await created.json()
+  await page.goto(`/conversations/${conversation.id}?tool=compute`)
   const input = page.getByRole('textbox', { name: '天文问题' })
   await expect(input).toHaveAttribute('placeholder', /描述 N 体模拟需求/)
   await input.fill('__qa_inline_nbody__ 只给双体参数方案，不要运行模拟')
