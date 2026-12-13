@@ -5,7 +5,11 @@ import { api, ApiError } from '../../src/api'
 import { useProjects } from '../../src/stores/projects'
 import { useWorkbench } from '../../src/stores/workbench'
 import ResultPanel from '../../src/components/ResultPanel.vue'
-import type { Turn } from '../../src/types'
+import type { ConversationBundle, Turn } from '../../src/types'
+
+function bundlePage(bundle: ConversationBundle) {
+  return { notModified: false as const, bundle, etag: undefined }
+}
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -15,18 +19,18 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 it('restores saved turns without invoking the model', async () => {
   const turn: Turn = { conversation_id: 'c', turn_id: 't', revision: 1, client_request_id: 'key', message: '旧问题', execution_status: 'completed', received_at: '', trace_status: 'not_recorded' }
-  vi.spyOn(api, 'bundle').mockResolvedValue({
+  vi.spyOn(api, 'bundlePage').mockResolvedValue(bundlePage({
     conversation: { id: 'c', title: '历史', metadata_revision: 0, revision: 1, created_at: '', updated_at: '', turns: [{ turn_id: 't', revision: 1, message: '旧问题', execution_status: 'completed', received_at: '', completed_at: '', response_status: 'success' }] },
     turns: [turn],
     has_more_before: false,
-  })
+  }))
   const submit = vi.spyOn(api, 'submitStream')
   const store = useWorkbench(); await store.load('c')
   expect(store.selectedTurn?.message).toBe('旧问题'); expect(submit).not.toHaveBeenCalled()
 })
 it('retains original request on disconnect and blocks a new charged send', async () => {
   const store = useWorkbench(); store.current = { id: 'c', title: '', created_at: '', updated_at: '', revision: 0, metadata_revision: 0, turns: [] }
-  vi.spyOn(api, 'bundle').mockRejectedValue(new ApiError('connection_lost', '断线'))
+  vi.spyOn(api, 'bundlePage').mockRejectedValue(new ApiError('connection_lost', '断线'))
   const submit = vi.spyOn(api, 'submitStream').mockRejectedValue(new ApiError('connection_lost', '断线'))
   await store.send('问题')
   expect(store.disconnectedRequest?.message).toBe('问题')
@@ -44,7 +48,7 @@ it('shows empty results and never interprets unsafe answer content as HTML', () 
 it('does not show a previous conversation after a failed navigation', async () => {
   const store = useWorkbench()
   store.current = { id: 'old', title: '旧会话', created_at: '', updated_at: '', revision: 0, metadata_revision: 0, turns: [] }
-  vi.spyOn(api, 'bundle').mockRejectedValue(new ApiError('conversation_not_found', '不存在', 404))
+  vi.spyOn(api, 'bundlePage').mockRejectedValue(new ApiError('conversation_not_found', '不存在', 404))
   await store.load('missing')
   expect(store.current).toBeNull()
   expect(store.turns).toEqual([])
@@ -52,11 +56,11 @@ it('does not show a previous conversation after a failed navigation', async () =
 
 it('ignores an older response arriving after a newer navigation', async () => {
   const store = useWorkbench()
-  let finish: ((value: Awaited<ReturnType<typeof api.bundle>>) => void) | undefined
+  let finish: ((value: ReturnType<typeof bundlePage>) => void) | undefined
   const conversation = { id: 'new', title: '新会话', created_at: '', updated_at: '', revision: 0, metadata_revision: 0, turns: [] }
-  vi.spyOn(api, 'bundle').mockImplementation(id => id === 'slow' ? new Promise(resolve => { finish = resolve }) : Promise.resolve({ conversation, turns: [], has_more_before: false }))
+  vi.spyOn(api, 'bundlePage').mockImplementation(id => id === 'slow' ? new Promise(resolve => { finish = resolve }) : Promise.resolve(bundlePage({ conversation, turns: [], has_more_before: false })))
   const slow = store.load('slow'); await store.load('new')
-  finish?.({ conversation: { ...conversation, id: 'slow', title: '迟到响应' }, turns: [], has_more_before: false }); await slow
+  finish?.(bundlePage({ conversation: { ...conversation, id: 'slow', title: '迟到响应' }, turns: [], has_more_before: false })); await slow
   expect(store.current?.id).toBe('new')
 })
 
@@ -114,7 +118,7 @@ it('does not overwrite a conversation selected during creation', async () => {
   let finish: ((value: typeof conversation) => void) | undefined
   vi.spyOn(api, 'create').mockImplementation(() => new Promise(resolve => { finish = resolve }))
   vi.spyOn(api, 'list').mockResolvedValue([conversation])
-  vi.spyOn(api, 'bundle').mockResolvedValue({ conversation: { ...conversation, id: 'other', turns: [] }, turns: [], has_more_before: false })
+  vi.spyOn(api, 'bundlePage').mockResolvedValue(bundlePage({ conversation: { ...conversation, id: 'other', turns: [] }, turns: [], has_more_before: false }))
   const pending = store.create()
   await store.load('other')
   finish?.(conversation)

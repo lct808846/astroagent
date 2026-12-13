@@ -182,7 +182,8 @@ function docName(id: string): string {
     </div>
   </div>
   <Teleport to="body">
-    <dialog ref="dialog" class="project-dialog composer-sources" :aria-label="bi('项目资料', 'Project sources')"
+    <dialog
+ref="dialog" class="project-dialog composer-sources" :aria-label="bi('项目资料', 'Project sources')"
       @cancel.prevent="closeDialogWithMotion(dialog)">
       <div class="dialog-header">
         <h2>{{ bi('项目资料', 'Project sources') }}</h2>
@@ -201,7 +202,8 @@ function docName(id: string): string {
           <p v-if="!readyDocs.length && !error" class="ui-empty-inline">{{ bi('暂无可用文档', 'No available documents') }}</p>
           <h3 v-if="datasets.length">{{ bi('引用项目数据表', 'Cite project tables') }}</h3>
           <label v-for="ds in datasets" :key="'table:' + ds.id" class="source-choice">
-            <input type="checkbox" :disabled="disabled" :checked="resourceRefs.some(item => item.kind === 'table' && item.id === ds.id)"
+            <input
+type="checkbox" :disabled="disabled" :checked="resourceRefs.some(item => item.kind === 'table' && item.id === ds.id)"
               @change="toggleResource({ kind: 'table', id: ds.id, version_label: ds.version_label || undefined, name: ds.name, sha256: ds.data_sha256 })">
             <span>{{ bi('数据表', 'Table') }} · {{ ds.name }}</span>
             <small>{{ ds.version_label || `${ds.row_count}×${ds.column_count}` }}</small>

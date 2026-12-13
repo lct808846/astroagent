@@ -484,7 +484,8 @@ async function downloadBundle(runId: string) {
           <div v-if="projectPage" class="table-quick-export">
             <ProjectIcon name="download" />
             <span>{{ bi('导出', 'Export') }}</span>
-            <button v-for="fmt in exportFormats" :key="fmt" type="button" :disabled="busy"
+            <button
+v-for="fmt in exportFormats" :key="fmt" type="button" :disabled="busy"
               :aria-label="bi('导出为 ', 'Export as ') + fmt.toUpperCase()" @click="exportTable(fmt)">
               {{ fmt.toUpperCase() }}
             </button>
@@ -609,7 +610,8 @@ async function downloadBundle(runId: string) {
                 <thead>
                   <tr>
                     <th v-if="projectPage" class="row-number" scope="col">{{ bi('行号', 'Row') }}</th>
-                    <th v-for="(col, index) in preview.columns" :key="col.name" scope="col" :title="col.description || col.dtype"
+                    <th
+v-for="(col, index) in preview.columns" :key="col.name" scope="col" :title="col.description || col.dtype"
                       :class="{ 'selected-column': highlightedColumn === index }">
                       <span>{{ col.name }}</span>
                       <small v-if="col.unit">{{ col.unit }}</small>
@@ -619,7 +621,8 @@ async function downloadBundle(runId: string) {
                 <tbody>
                   <tr v-for="(row, rIdx) in preview.rows" :key="rIdx">
                     <th v-if="projectPage" class="row-number" scope="row">{{ preview.offset + rIdx + 1 }}</th>
-                    <td v-for="(cell, cIdx) in row" :key="cIdx" class="num"
+                    <td
+v-for="(cell, cIdx) in row" :key="cIdx" class="num"
                       :class="{ 'selected-column': highlightedColumn === cIdx }">
                       {{ cell === null || cell === '' ? '—' : cell }}
                     </td>
@@ -638,7 +641,8 @@ async function downloadBundle(runId: string) {
                 {{ bi('上一页', 'Prev') }}
               </button>
               <span class="table-page-info" aria-live="polite">
-                <input v-if="projectPage" type="number" min="1" :max="pageCount" :value="currentPage"
+                <input
+v-if="projectPage" type="number" min="1" :max="pageCount" :value="currentPage"
                   :aria-label="bi('跳转页码', 'Jump to page')" @change="jumpToPage" @keydown.enter.prevent="jumpToPage">
                 <template v-else>{{ currentPage }}</template>
                 / {{ pageCount }}
@@ -665,13 +669,13 @@ async function downloadBundle(runId: string) {
                   <component
                     :is="projectPage ? 'button' : 'div'"
                     v-for="(col, index) in selectedDataset.columns"
+                    :key="col.name"
                     :type="projectPage ? 'button' : undefined"
                     :disabled="projectPage && !preview"
-                    @click="projectPage && locateColumn(index)"
                     :aria-pressed="projectPage ? highlightedColumn === index : undefined"
-                    :key="col.name"
                     class="table-col-item"
                     :title="col.description || col.dtype"
+                    @click="projectPage && locateColumn(index)"
                   >
                     <strong>{{ col.name }}</strong>
                     <span>
@@ -893,8 +897,7 @@ async function downloadBundle(runId: string) {
             </div>
           </article>
         </template>
-
-      </section>
+</section>
     </template>
 
     <DirectPlotDialog ref="directPlotDialog" @submitted="onDirectPlotSubmitted" />

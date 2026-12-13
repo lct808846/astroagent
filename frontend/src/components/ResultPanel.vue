@@ -89,6 +89,21 @@ const props = withDefaults(defineProps<{
   resizable?: boolean
 }>(), {
   visible: true,
+  turns: undefined,
+  conversationId: undefined,
+  artifactPath: undefined,
+  heading: undefined,
+  projectId: undefined,
+  focusKind: undefined,
+  focusNonce: undefined,
+  focusFileId: undefined,
+  focusBatchIndex: undefined,
+  computeTaskId: undefined,
+  plotRunId: undefined,
+  plotTitle: undefined,
+  plotFiles: undefined,
+  tableDatasetId: undefined,
+  tableRunId: undefined,
 })
 
 const emit = defineEmits<{

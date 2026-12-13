@@ -17,7 +17,8 @@ const emit = defineEmits<{ start: [mode: ImportDialogMode, identifier?: string] 
     </svg>
     <h2>{{ bi('添加第一篇文献', 'Add your first paper') }}</h2>
     <form @submit.prevent="emit('start', 'identifier', identifier.trim())">
-      <input v-model="identifier" maxlength="300" autocomplete="off" spellcheck="false"
+      <input
+v-model="identifier" maxlength="300" autocomplete="off" spellcheck="false"
         :aria-label="bi('文献标识符', 'Paper identifier')"
         :placeholder="bi('粘贴 DOI、ADS 链接或 bibcode', 'Paste a DOI, ADS URL or bibcode')">
       <button type="submit" class="button-primary" :disabled="!identifier.trim()">
@@ -26,15 +27,15 @@ const emit = defineEmits<{ start: [mode: ImportDialogMode, identifier?: string] 
     </form>
     <div class="library-actions">
       <button type="button" @click="emit('start', 'batch')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v5h16v-5M12 16V3m-5 5 5-5 5 5"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v5h16v-5M12 16V3m-5 5 5-5 5 5" /></svg>
         BibTeX / RIS
       </button>
       <button type="button" @click="emit('start', 'zotero')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M21 14a9 9 0 0 1-16 4l-2-3m0 6v-6h6"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6M21 14a9 9 0 0 1-16 4l-2-3m0 6v-6h6" /></svg>
         {{ bi('从 Zotero 导入', 'Import from Zotero') }}
       </button>
       <button type="button" @click="emit('start', 'manual')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 12-12 5 5L9 20l-6 1ZM13 6l5 5"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 12-12 5 5L9 20l-6 1ZM13 6l5 5" /></svg>
         {{ bi('手工录入', 'Enter manually') }}
       </button>
     </div>

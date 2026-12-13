@@ -522,7 +522,6 @@ function catalogPage(filters: typeof directoryFilters.value | { asset_type: 'cat
   return task
 }
 
-let firstPage: CatalogPage | undefined
 const indexRequests = new Map<string, Promise<void>>()
 
 function indexEntryToCatalogEntry(item: CatalogIndexEntry): CatalogEntry {
@@ -575,7 +574,6 @@ function indexEntryToCatalogEntry(item: CatalogIndexEntry): CatalogEntry {
 
 function invalidateIndex() {
   indexRevision++
-  firstPage = undefined
   pendingPages.clear()
   indexRequests.clear()
   busyGroups.value.clear()
@@ -587,7 +585,6 @@ function invalidateIndex() {
 function invalidateIndexGroups(groupIds: string[]) {
   const unique = [...new Set(groupIds.filter(Boolean))]
   if (!unique.length) return
-  firstPage = undefined
   pendingPages.clear()
   if (indexComplete.value) {
     indexRequests.delete('')
@@ -672,7 +669,6 @@ async function readDirectory() {
       }
       directory.value = result
       if (page.value === 1 && filterKey === JSON.stringify({ asset_type: 'catalog' })) {
-        firstPage = result
         if (!result.has_more) {
           allCatalogEntries.value = result.items
           indexComplete.value = true

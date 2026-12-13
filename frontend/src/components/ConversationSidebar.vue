@@ -770,10 +770,10 @@ onBeforeUnmount(() => {
                         type="button"
                         class="sidebar-project-item"
                         :draggable="!locked && !selecting"
-                        @dragstart="beginSidebarDrag($event, 'project', project.id)"
-                        @dragend="clearSidebarDrag"
                         data-tooltip-truncated
                         :aria-current="route.path === `/projects/${project.id}` ? 'page' : undefined"
+                        @dragstart="beginSidebarDrag($event, 'project', project.id)"
+                        @dragend="clearSidebarDrag"
                         @click="chooseProject(project.id)"
                       >
                         <span data-tooltip-source>{{ project.name }}</span>
@@ -818,11 +818,11 @@ onBeforeUnmount(() => {
                                 :href="href"
                                 class="sidebar-project-chat-link"
                                 :draggable="!locked && !selecting && !store.running"
-                                @dragstart="beginSidebarDrag($event, 'chat', chat.id)"
-                                @dragend="clearSidebarDrag"
                                 :class="{ selected: activeConversationEntry(chat.id, 'project') }"
                                 :aria-current="activeConversationEntry(chat.id, 'project') ? 'page' : undefined"
                                 data-tooltip-truncated
+                                @dragstart="beginSidebarDrag($event, 'chat', chat.id)"
+                                @dragend="clearSidebarDrag"
                                 @pointerenter="store.prefetch(chat.id)"
                                 @click="openProjectConversation($event, chat.id); navigate($event)"
                               >
@@ -872,7 +872,7 @@ onBeforeUnmount(() => {
               <nav class="conversation-list" :aria-label="bi('本地会话', 'Local conversations')">
             <div v-for="conversation in conversations" :key="conversation.id" class="conversation-row" :class="{selected:selecting ? selected.includes(conversation.id) : activeConversationEntry(conversation.id, 'recent')}">
               <div class="conversation-choice-slot" :inert="!selecting" :aria-hidden="!selecting"><input v-model="selected" type="checkbox" :value="conversation.id" :aria-label="bi(`选择会话 ${conversation.title}`, `Select ${conversation.title}`)" :disabled="locked || !selecting"></div>
-              <button class="conversation-item" :draggable="!locked && !selecting && !store.running" @dragstart="beginSidebarDrag($event, 'chat', conversation.id)" @dragend="clearSidebarDrag" :class="{selected:activeConversationEntry(conversation.id, 'recent')}" :aria-current="activeConversationEntry(conversation.id, 'recent') ? 'page' : undefined" :aria-pressed="selecting ? selected.includes(conversation.id) : undefined" :disabled="locked" data-tooltip-truncated @pointerenter="!selecting && store.prefetch(conversation.id)" @click="chooseConversation(conversation.id)">
+              <button class="conversation-item" :draggable="!locked && !selecting && !store.running" :class="{selected:activeConversationEntry(conversation.id, 'recent')}" :aria-current="activeConversationEntry(conversation.id, 'recent') ? 'page' : undefined" :aria-pressed="selecting ? selected.includes(conversation.id) : undefined" :disabled="locked" data-tooltip-truncated @dragstart="beginSidebarDrag($event, 'chat', conversation.id)" @dragend="clearSidebarDrag" @pointerenter="!selecting && store.prefetch(conversation.id)" @click="chooseConversation(conversation.id)">
                 <span><b data-tooltip-source>{{ conversation.title }}</b><small><span v-if="pins.includes(conversation.id)" class="conversation-pinned">{{ bi('置顶 · ', 'Pinned · ') }}</span>{{ new Date(conversation.updated_at).toLocaleDateString(intlLocale) }}</small></span>
               </button>
               <div class="conversation-more-slot" :inert="selecting" :aria-hidden="selecting">

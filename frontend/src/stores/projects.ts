@@ -4,7 +4,7 @@ import { api } from '../api'
 import { knowledgeApi } from '../api/knowledge'
 import { projectsApi } from '../api/projects'
 import { identityUser } from '../identity-state'
-import type { Conversation, Project, ProjectCreate, ProjectDetail, ProjectSummary } from '../types'
+import type { Conversation, Project, ProjectDetail, ProjectSummary } from '../types'
 
 let pendingLoad: Promise<void> | null = null
 const inFlightDetails = new Map<string, Promise<ProjectDetail>>()

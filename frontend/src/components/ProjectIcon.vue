@@ -29,7 +29,8 @@ defineProps<{ name: keyof typeof paths }>()
 </script>
 
 <template>
-  <svg class="project-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+  <svg
+class="project-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
     stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
     <path :d="paths[name]" />
   </svg>

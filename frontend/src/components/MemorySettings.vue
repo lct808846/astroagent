@@ -140,8 +140,11 @@ onMounted(() => {
                 <button type="button" :disabled="memoryStore.saving" @click="forgettingId = ''">{{ bi('取消', 'Cancel') }}</button>
                 <button type="button" class="button-danger" :disabled="memoryStore.saving" @click="forgetMemory(entry)">{{ bi('删除', 'Delete') }}</button>
               </span>
-              <button v-else type="button" class="memory-forget" :disabled="memoryStore.saving"
-                :aria-label="bi('删除这条记忆', 'Delete this memory')" @click="forgettingId = entry.id">×</button>
+              <button
+v-else type="button" class="memory-forget" :disabled="memoryStore.saving"
+                :aria-label="bi('删除这条记忆', 'Delete this memory')" @click="forgettingId = entry.id">
+×
+</button>
             </li>
           </ul>
           <p v-else>{{ section.content }}</p>

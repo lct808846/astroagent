@@ -111,10 +111,10 @@ void loadDomains()
           v-for="entry in destinations"
           :key="entry.key"
           :to="entry.to"
+          :aria-current="entry.active ? 'page' : undefined"
           @pointerenter="preparePage(entry)"
           @focus="preparePage(entry)"
           @touchstart.passive="preparePage(entry)"
-          :aria-current="entry.active ? 'page' : undefined"
           @click="selectDestination(entry.domain)"
         >{{ entry.label }}</RouterLink>
       </nav>
@@ -171,10 +171,10 @@ void loadDomains()
             v-for="entry in destinations"
             :key="entry.key"
             :to="entry.to"
+            :aria-current="entry.active ? 'page' : undefined"
             @pointerenter="preparePage(entry)"
             @focus="preparePage(entry)"
             @touchstart.passive="preparePage(entry)"
-            :aria-current="entry.active ? 'page' : undefined"
             @click="selectDestination(entry.domain)"
           >
             <span>{{ entry.label }}</span>

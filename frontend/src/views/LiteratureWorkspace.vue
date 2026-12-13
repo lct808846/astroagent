@@ -704,7 +704,7 @@ onBeforeUnmount(() => {
             <button v-if="hasActiveFilter" type="button" class="lit-quiet-action" @click="clearFilters">
               清空筛选条件
             </button>
-            <LiteratureStart v-else class="lit-mobile-start" v-model="importIdentifier" @start="openImportDialog" />
+            <LiteratureStart v-else v-model="importIdentifier" class="lit-mobile-start" @start="openImportDialog" />
           </div>
 
           <ul v-else class="lit-items">

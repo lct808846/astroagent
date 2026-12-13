@@ -201,7 +201,8 @@ watch(
             {{ bi(`${activeFiles.length} 个文件`, `${activeFiles.length} files`) }}
           </span>
         </div>
-        <button v-if="activeFiles.length > 1" class="button-primary plot-bundle" type="button"
+        <button
+v-if="activeFiles.length > 1" class="button-primary plot-bundle" type="button"
           :disabled="busy" @click="downloadBundle">
           <ProjectIcon name="download" />
           {{ bi('下载全部 ZIP', 'Download ZIP') }}
@@ -211,11 +212,13 @@ watch(
       <ArtifactFileViewer :items="previewItems" :download-busy="busy" :initial-id="`${effectiveRunId}:figure.png`">
         <template #picker="{ active, select }">
           <div class="plot-picker" role="group" :aria-label="bi('预览文件', 'Preview file')">
-            <button v-for="file in figures" :key="file.id" type="button"
+            <button
+v-for="file in figures" :key="file.id" type="button"
               :aria-pressed="active.id === file.id" :title="file.name" @click="select(file.id)">
               {{ file.name === 'figure.png' ? 'PNG' : 'PDF' }}
             </button>
-            <UiSelect v-if="otherFiles.length" variant="compact" class="plot-attachments"
+            <UiSelect
+v-if="otherFiles.length" variant="compact" class="plot-attachments"
               :model-value="otherFiles.some(file => file.value === active.id) ? active.id : null"
               :aria-label="bi('其他文件', 'Other files')" :options="otherFiles"
               :placeholder="bi(`其他文件（${otherFiles.length}）`, `Other files (${otherFiles.length})`)"

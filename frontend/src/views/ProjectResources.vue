@@ -106,7 +106,8 @@ async function inspect(snapshot: Snapshot) {
         <strong>{{ summary?.project.name }}</strong>
       </header>
       <nav :aria-label="bi('项目资源', 'Project resources')">
-        <RouterLink v-for="tool in tools" :key="tool.id" :to="resourceLink(projectId, tool.id)"
+        <RouterLink
+v-for="tool in tools" :key="tool.id" :to="resourceLink(projectId, tool.id)"
           :class="{ chosen: category === tool.id }">
           <ProjectIcon :name="tool.icon" />
           {{ tool.label }}
@@ -115,20 +116,25 @@ async function inspect(snapshot: Snapshot) {
       </nav>
       <section :key="category" class="resource-body" aria-labelledby="resource-title">
         <h2 id="resource-title"><ProjectIcon :name="current.icon" />{{ current.label }}</h2>
-        <TableResultPanel v-if="category === 'tables'" project-page :project-id="projectId" :dataset-id="item"
+        <TableResultPanel
+v-if="category === 'tables'" project-page :project-id="projectId" :dataset-id="item"
           :run-id="run" @select-dataset="select($event)" @select-run="select(undefined, $event)"
           @changed="loadSummary(generation)" />
-        <PlotResultPanel v-else-if="category === 'plot'" :project-id="projectId"
+        <PlotResultPanel
+v-else-if="category === 'plot'" :project-id="projectId"
           :run-id="item" @select-run="select($event)" />
-        <ComputeResultPanel v-else-if="category === 'compute'" :project-id="projectId"
+        <ComputeResultPanel
+v-else-if="category === 'compute'" :project-id="projectId"
           :task-id="item" @select-task="select($event)" @changed="loadSummary(generation)" />
-        <ProjectSections v-else-if="detail" :project="detail" :resource="category"
+        <ProjectSections
+v-else-if="detail" :project="detail" :resource="category"
           :tab="category === 'knowledge' ? 'data' : 'experiments'" :prompt-delete="false"
           :snapshot-id="category === 'snapshots' ? item : undefined"
           @updated="updated" @snapshot-selected="select($event)" @inspect-snapshot="inspect" />
         <p v-else-if="loadingDetail" class="ui-empty-inline" role="status">{{ bi('正在读取资源…', 'Loading resources…') }}</p>
         <div v-if="preview" id="snapshot-preview" ref="previewPane" class="workflow-results" tabindex="-1">
-          <ResultPanel :key="preview.turn_id" :turn="preview" :turns="[]" historical dismissible
+          <ResultPanel
+:key="preview.turn_id" :turn="preview" :turns="[]" historical dismissible
             :heading="preview.message" :project-id="projectId" focus-kind="turn"
             :artifact-path="'/api/v1/projects/' + projectId + '/snapshots/' + preview.turn_id + '/artifacts'"
             @close="preview = null" />
