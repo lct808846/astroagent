@@ -4,6 +4,7 @@ import path from 'node:path'
 import { chooseUiOption } from './ui-select'
 
 test('projects: full snapshots, explicit rerun, compare, ZIP export and preserved conversations', async ({ page, request, browser }, info) => {
+  page.setDefaultTimeout(12000)
   info.annotations.push({ type: 'browser_version', description: browser.version() })
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
   const ownedProjects = new Set<string>(), ownedConversations = new Set<string>()
@@ -20,8 +21,12 @@ test('projects: full snapshots, explicit rerun, compare, ZIP export and preserve
     const turn = await request.post(`/api/v1/conversations/${c.id}/turns`, { data: { message: '合成Gaia100行验收，不是实际观测。', expected_revision: 0, client_request_id: crypto.randomUUID() } })
     expect(turn.ok()).toBeTruthy()
     await page.goto('/workbench')
-    await page.locator('.sidebar-projects .history-list-heading').hover()
-    await page.getByRole('complementary', { name: '会话列表' }).getByRole('button', { name: '新建科研项目' }).click()
+    const createProject = page.getByRole('region', { name: '科研项目' }).getByRole('button', { name: '新建科研项目' })
+    // Header actions are intentionally revealed on hover or keyboard focus.
+    await expect(createProject).toBeEnabled()
+    await createProject.focus()
+    await expect(createProject).toBeFocused()
+    await createProject.press('Enter')
     const createDialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '新建科研项目' }) })
     await createDialog.getByRole('textbox', { name: '项目名称', exact: true }).fill(projectName)
     await createDialog.getByRole('textbox', { name: /长期指令/ }).fill('保留条件、来源和完整结果，不推断成员。')
@@ -89,15 +94,18 @@ test('projects: full snapshots, explicit rerun, compare, ZIP export and preserve
     await expect(page.getByText('仅比较交付样本与查询元数据；不表示总体增减、显著性或成员变化。')).toBeVisible(); await screenshot('comparison')
     await projectPage.getByRole('button', { name: '设置', exact: true }).click()
     const exportControl = projectPage.getByRole('button', { name: '导出项目资料 ZIP' })
-    let releaseRefresh!: () => void, observeRefresh!: () => void
+    let releaseRefresh!: () => void
     const refreshGate = new Promise<void>(resolve => { releaseRefresh = resolve })
-    const refreshStarted = new Promise<void>(resolve => { observeRefresh = resolve })
-    await page.route('**/api/v1/projects/memberships', async route => { observeRefresh(); await refreshGate; await route.continue() }, { times: 1 })
+    await page.route('**/api/v1/projects/memberships', async route => { await refreshGate; await route.continue() }, { times: 1 })
     let file
     try {
-      const download = page.waitForEvent('download'); await exportControl.click()
-      file = await download; expect(file.suggestedFilename()).toBe('astroagent-project.zip')
-      await refreshStarted
+      const [download] = await Promise.all([
+        page.waitForEvent('download', { timeout: 12000 }),
+        page.waitForRequest('**/api/v1/projects/memberships', { timeout: 12000 }),
+        exportControl.click(),
+      ])
+      file = download
+      expect(file.suggestedFilename()).toBe('astroagent-project.zip')
       await expect(exportControl).toBeDisabled()
     } finally { releaseRefresh() }
     const raw = readFileSync((await file.path())!)
