@@ -8,6 +8,7 @@ import socket
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from typing import Any, Literal
 from urllib.parse import urljoin, urlsplit
 
@@ -128,70 +129,55 @@ def _hostname_of(url: str) -> str:
         return ""
 
 
-_TUN_FAKE_IP_NETS = (
-    ipaddress.ip_network("198.18.0.0/15"),
-    ipaddress.ip_network("2001:2::/48"),
-)
-
-
-def _is_tun_fake_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    return any(addr in net for net in _TUN_FAKE_IP_NETS)
-
-
-def _validate_public_http_url(raw_url: str) -> tuple[str | None, str | None]:
-    "Validate the URL scheme and ensure DNS targets are allowed."
-    url = (raw_url or "").strip()
+def _resolve_public_http_target(
+    raw_url: str,
+) -> tuple[tuple[str, str, int, str] | None, str | None]:
+    """Return the original URL and a validated address for this connection."""
+    url = raw_url.strip()
+    if any(ord(char) < 32 or ord(char) == 127 for char in url) or "\\" in url:
+        return None, "网页地址格式无效。"
     try:
         parsed = urlsplit(url)
-    except ValueError:
+        host = (parsed.hostname or "").rstrip(".").encode("idna").decode("ascii").lower()
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except (ValueError, UnicodeError):
         return None, "网页地址格式无效。"
-    if parsed.scheme not in ("http", "https"):
-        return None, "仅允许访问公开的 http 或 https 网页。"
-    if parsed.username or parsed.password:
+    if parsed.scheme not in ("http", "https") or port not in {80, 443}:
+        return None, "只允许访问标准端口的公开 HTTP 或 HTTPS 网页。"
+    if parsed.username is not None or parsed.password is not None:
         return None, "不允许在网页链接中携带认证凭据。"
-    host = (parsed.hostname or "").strip().lower().rstrip(".")
-    if (
-        not host
-        or host in ("localhost", "localhost.localdomain")
-        or host.endswith((".local", ".localhost", ".internal", ".home.arpa"))
-    ):
+    if not host or host.endswith((".local", ".localhost", ".internal", ".home.arpa")):
         return None, "禁止访问本机或内网地址。"
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    if not (1 <= port <= 65535):
-        return None, "端口超出合法范围。"
-
-    # Check literal IP first (never allow private, loopback, metadata, or literal fake-IPs).
     try:
-        literal_ip = ipaddress.ip_address(host)
+        literal = ipaddress.ip_address(host)
     except ValueError:
-        literal_ip = None
-    if literal_ip is not None:
-        if not literal_ip.is_global or literal_ip.is_multicast:
-            return None, "禁止访问内网、回环或保留 IP 地址。"
-        return url, None
-
-    # Reject single-label Docker/LAN service names such as 'postgres', 'backend', 'plot-executor'.
-    if "." not in host:
-        return None, "禁止访问内网或服务短主机名。"
-
-    try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except OSError:
-        return None, f"无法解析目标域名：{host}"
-    if not infos:
-        return None, f"域名未返回可用 IP：{host}"
-    for info in infos:
-        sockaddr = info[4]
-        ip_str = sockaddr[0]
+        if not _SAFE_DOMAIN_RE.fullmatch(host):
+            return None, "目标域名格式无效。"
         try:
-            addr = ipaddress.ip_address(ip_str)
-        except ValueError:
-            return None, "目标域名解析结果异常。"
-        if addr.is_multicast:
-            return None, "禁止访问组播地址。"
-        if not addr.is_global and not _is_tun_fake_ip(addr):
-            return None, "禁止访问解析到内网或保留网段的目标地址。"
-    return url, None
+            info = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            addresses = [ipaddress.ip_address(entry[4][0]) for entry in info]
+        except (OSError, ValueError):
+            return None, "无法解析目标域名。"
+    else:
+        addresses = [literal]
+    if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
+        return None, "禁止访问内网、回环或保留 IP 地址。"
+    return (url, host, port, str(addresses[0])), None
+
+
+def _pinned_http_connection(
+    url: str, host: str, port: int, address: str, timeout: float
+) -> HTTPConnection:
+    # Preserve the DNS name for the Host header and TLS hostname verification, while connecting
+    # only to the address already checked above. Do not use environment proxy settings.
+    cls = HTTPSConnection if urlsplit(url).scheme == "https" else HTTPConnection
+    conn = cls(host, port=port, timeout=timeout)
+
+    def connect_to_validated_ip(_target, *args, **kwargs):
+        return socket.create_connection((address, port), *args, **kwargs)
+
+    conn._create_connection = connect_to_validated_ip
+    return conn
 
 
 def _clean_html_to_text(html: str, *, max_chars: int) -> tuple[str, str, bool]:
@@ -412,128 +398,75 @@ class WebSearchService:
         retrieved_at = _utc_now_iso()
         current_url = query_obj.url.strip()
 
-        response: requests.Response | None = None
-        for _ in range(_MAX_REDIRECTS + 1):
-            safe_url, err = _validate_public_http_url(current_url)
-            if err or not safe_url:
-                return (
-                    {
-                        "status": "error",
-                        "code": "web_fetch_blocked",
-                        "url": current_url,
-                        "message": err or "不允许访问该链接。",
-                        "retrieved_at": retrieved_at,
-                    },
-                    [],
-                )
-            try:
-                response = requests.get(
-                    safe_url,
-                    headers={
-                        "User-Agent": _DEFAULT_UA,
-                        "Accept": "text/html,application/xhtml+xml"
-                        ",text/plain,application/json;q="
-                        "0.9,*/*;q=0.5",
-                        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-                    },
-                    timeout=self.timeout_seconds,
-                    allow_redirects=False,
-                    stream=True,
-                )
-            except requests.Timeout:
-                return (
-                    {
-                        "status": "error",
-                        "code": "web_fetch_timeout",
-                        "url": safe_url,
-                        "message": "读取网页超时，该站点响应过慢。",
-                        "retrieved_at": retrieved_at,
-                    },
-                    [],
-                )
-            except requests.RequestException as exc:
-                return (
-                    {
-                        "status": "error",
-                        "code": "web_fetch_failed",
-                        "url": safe_url,
-                        "message": f"无法连接目标网页（{type(exc).__name__}）。",
-                        "retrieved_at": retrieved_at,
-                    },
-                    [],
-                )
-
-            if response.status_code in (301, 302, 303, 307, 308):
-                loc = response.headers.get("Location")
-                response.close()
-                if not loc:
-                    break
-                current_url = urljoin(safe_url, loc.strip())
-                continue
-            break
-
-        if response is None:
+        def failed(code: str, message: str) -> tuple[dict[str, Any], list[Source]]:
             return (
                 {
                     "status": "error",
-                    "code": "web_fetch_failed",
+                    "code": code,
                     "url": current_url,
-                    "message": "网页重定向次数过多或未取得响应。",
+                    "message": message,
                     "retrieved_at": retrieved_at,
                 },
                 [],
             )
 
-        try:
-            if response.status_code >= 400:
-                return (
-                    {
-                        "status": "error",
-                        "code": f"http_{response.status_code}",
-                        "url": current_url,
-                        "http_status": response.status_code,
-                        "message": f"目标网页返回 HTTP {response.status_code}，无法读取正文。",
-                        "retrieved_at": retrieved_at,
+        for _ in range(_MAX_REDIRECTS + 1):
+            target, err = _resolve_public_http_target(current_url)
+            if target is None:
+                return failed("web_fetch_blocked", err or "不允许访问该链接。")
+            url, host, port, address = target
+            conn = _pinned_http_connection(url, host, port, address, self.timeout_seconds)
+            path = urlsplit(url)
+            resource = path.path or "/"
+            if path.query:
+                resource += "?" + path.query
+            try:
+                conn.request(
+                    "GET",
+                    requests.utils.requote_uri(resource),
+                    headers={
+                        "User-Agent": _DEFAULT_UA,
+                        "Accept": "text/html,application/xhtml+xml,text/plain,application/json",
+                        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                        "Accept-Encoding": "identity",
                     },
-                    [],
                 )
-            ctype = (response.headers.get("Content-Type") or "").lower()
-            if not any(
-                allowed in ctype
-                for allowed in (
-                    "text/",
-                    "application/json",
-                    "application/xml",
-                    "application/xhtml",
-                    "",
-                )
-            ):
-                return (
-                    {
-                        "status": "error",
-                        "code": "unsupported_content_type",
-                        "url": current_url,
-                        "content_type": ctype[:80],
-                        "message": f"目标链接为非文本资源（{ctype[:60]}），无法直接提取网页正文。",
-                        "retrieved_at": retrieved_at,
-                    },
-                    [],
-                )
-
-            chunks: list[bytes] = []
-            total = 0
-            for chunk in response.iter_content(chunk_size=16384):
-                if not chunk:
-                    continue
-                remaining = _MAX_FETCH_BYTES - total
-                if remaining <= 0:
+                with conn.getresponse() as response:
+                    if response.status in (301, 302, 303, 307, 308):
+                        location = response.headers.get("Location")
+                        if not location:
+                            return failed("web_fetch_failed", "网页跳转缺少目标地址。")
+                        current_url = urljoin(url, location.strip())
+                        continue
+                    if response.status >= 400:
+                        return failed(
+                            f"http_{response.status}",
+                            f"目标网页返回 HTTP {response.status}，无法读取正文。",
+                        )
+                    ctype = (response.headers.get("Content-Type") or "").lower()
+                    if ctype and not any(
+                        ctype.startswith(kind)
+                        for kind in (
+                            "text/",
+                            "application/json",
+                            "application/xml",
+                            "application/xhtml",
+                        )
+                    ):
+                        return failed("unsupported_content_type", "目标网页不是可读取的文本。")
+                    if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+                        return failed("unsupported_content_encoding", "目标网页仅提供压缩内容。")
+                    raw_bytes = response.read(_MAX_FETCH_BYTES)
+                    encoding = response.headers.get_content_charset() or "utf-8"
                     break
-                chunks.append(chunk[:remaining])
-                total += len(chunks[-1])
-            raw_bytes = b"".join(chunks)
-            encoding = response.encoding or response.apparent_encoding or "utf-8"
-        finally:
-            response.close()
+            except TimeoutError:
+                return failed("web_fetch_timeout", "读取网页超时，该站点响应过慢。")
+            except (OSError, HTTPException, UnicodeError, ValueError) as exc:
+                return failed("web_fetch_failed", f"无法读取目标网页（{type(exc).__name__}）。")
+            finally:
+                conn.close()
+        else:
+            return failed("web_fetch_failed", "网页重定向次数过多。")
 
         try:
             decoded = raw_bytes.decode(encoding, errors="replace")

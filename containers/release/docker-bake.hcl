@@ -1,5 +1,5 @@
 group "default" {
-  targets = ["backend", "frontend", "ingress", "postgres", "compute-worker", "latex-compiler", "plot-executor", "plot-python", "plot-gnuplot"]
+  targets = ["backend", "frontend", "ingress", "postgres", "compute-worker", "latex-compiler", "plot-executor", "plot-python", "plot-gnuplot", "sandbox"]
 }
 
 target "_linux" {
@@ -85,4 +85,12 @@ target "latex-compiler" {
   args = {
     PYTHON_IMAGE = "python@sha256:4766d8b510c428e595d74b9cc5bbb2fae8e26316fffb4adc89908d79aacd58a2"
   }
+}
+
+
+target "sandbox" {
+  inherits = ["_linux"]
+  context = "containers/sandbox"
+  dockerfile = "Dockerfile"
+  tags = ["astroagent-ci-sandbox:local"]
 }

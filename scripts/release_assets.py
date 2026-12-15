@@ -51,6 +51,7 @@ COMPONENTS = {
         "src/astroagent/latex_worker.py",
     ),
     "plot-executor": APP_INPUTS,
+    "sandbox": ("containers/sandbox",),
     "plot-python": (
         "containers/plotting/python.Dockerfile",
         "containers/plotting/matplotlibrc",
@@ -382,6 +383,19 @@ def deploy_ssh(version, sha, repository, registry_user):
         or capture([*sql, "SELECT to_regclass('public.auth_meta') IS NOT NULL"]) != "t"
     ):
         raise ValueError("The server's existing PostgreSQL identity database must be initialized.")
+
+    if (
+        "sandbox" in manifest["images"]
+        and capture(
+            [
+                *sql,
+                "SELECT to_regclass('public.agent_run_queue') IS NOT NULL "
+                "AND to_regclass('public.agent_schedule_index') IS NOT NULL",
+            ]
+        )
+        != "t"
+    ):
+        raise ValueError("Back up the database and install the v2.7 schema before deploying.")
 
     images = manifest["images"]
     service_override = {"services": {name: {"image": images[name]} for name in services}}

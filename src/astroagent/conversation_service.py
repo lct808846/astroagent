@@ -767,7 +767,8 @@ class ConversationService:
             )
             explicit_skill_selection = skill_resolution.selection_mode == "explicit"
             if (
-                not explicit_skill_selection
+                run_hooks is not None
+                and not explicit_skill_selection
                 and skill_resolution.selection_mode != "disabled"
                 and skill_prefs.auto_match
             ):

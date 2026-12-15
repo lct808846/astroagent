@@ -387,6 +387,8 @@ def install_v27_all_existing_tenants(db) -> int:
 
 def used_bytes(db) -> int:
     """Return approximate stored bytes for V2.7 tenant tables."""
+    if getattr(db, "dialect", None) != "postgresql":
+        return 0
     if db.execute("SELECT to_regclass('agent_runs')").fetchone()[0] is None:
         return 0
     row = db.execute(
@@ -430,6 +432,8 @@ def assert_project_agent_idle(db, project_id: str) -> None:
     """Block destructive project actions if any V2.7 agent run is still active."""
     from astroagent.errors import ServiceError
 
+    if getattr(db, "dialect", None) != "postgresql":
+        return
     if db.execute("SELECT to_regclass('agent_runs')").fetchone()[0] is None:
         return
     placeholders = ",".join("?" for _ in ACTIVE_RUN_STATES)

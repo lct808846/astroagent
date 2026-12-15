@@ -13944,6 +13944,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Title"
           },
           "url": {
@@ -13954,8 +13955,7 @@
         "required": [
           "name",
           "url",
-          "retrieved_at",
-          "title"
+          "retrieved_at"
         ],
         "title": "ExportSource",
         "type": "object"

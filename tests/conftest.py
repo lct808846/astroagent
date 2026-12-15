@@ -71,6 +71,9 @@ def block_external_http(request, monkeypatch):
     def blocked(*args, **kwargs):
         raise AssertionError("Offline tests must not access external HTTP services")
 
+    from astroagent import web_search
+
+    monkeypatch.setattr(web_search, "_pinned_http_connection", blocked)
     monkeypatch.setattr(requests.Session, "request", blocked)
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", blocked)
     # Proxy transports override HTTPTransport.handle_request. Check the selected

@@ -12,6 +12,7 @@ from astroagent.analysis import analyze_sources
 from astroagent.gaia import GAIA_UNITS, build_adql
 from astroagent.schemas import ChatResponse, GaiaQuery, LiteratureQuery, ObjectQuery, PaperData
 from astroagent.skill_schemas import SkillResolution
+from astroagent.source_schemas import Source
 from astroagent.table_schemas import VizierQuery
 
 _models = {}
@@ -45,6 +46,7 @@ def _strict_type(annotation):
                     )
                     or (annotation is SkillResolution and name in ("skill_ids", "skill_titles"))
                     or (annotation is PaperData and name == "arxiv_id")
+                    or (annotation is Source and name == "title")
                 )
                 if not is_compat_optional:
                     field.default = ...

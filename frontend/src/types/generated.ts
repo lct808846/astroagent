@@ -10853,7 +10853,10 @@ export interface components {
              * Format: date-time
              */
             retrieved_at: string;
-            /** Title */
+            /**
+             * Title
+             * @default null
+             */
             title: string | null;
             /** Url */
             url: string;

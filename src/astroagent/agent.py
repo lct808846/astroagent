@@ -1580,6 +1580,8 @@ class AstroAgent:
                     try:
                         parsed = schema.model_validate(call["args"])
                     except ValidationError as exc:
+                        if hooks is None:
+                            raise
                         allowed_keys = (
                             list(schema.model_fields.keys())
                             if hasattr(schema, "model_fields")
