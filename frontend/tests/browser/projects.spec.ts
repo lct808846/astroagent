@@ -17,9 +17,6 @@ test('projects: full snapshots, explicit rerun, compare, ZIP export and preserve
     return projectPage
   }
   try {
-    const created = await request.post('/api/v1/conversations', { data: { title: '项目验收100行' } }); const c = await created.json(); ownedConversations.add(c.id)
-    const turn = await request.post(`/api/v1/conversations/${c.id}/turns`, { data: { message: '合成Gaia100行验收，不是实际观测。', expected_revision: 0, client_request_id: crypto.randomUUID() } })
-    expect(turn.ok()).toBeTruthy()
     await page.goto('/workbench')
     const createProject = page.getByRole('region', { name: '科研项目' }).getByRole('button', { name: '新建科研项目' })
     // Header actions are intentionally revealed on hover or keyboard focus.
@@ -36,6 +33,9 @@ test('projects: full snapshots, explicit rerun, compare, ZIP export and preserve
     ])
     expect(createdProject.status()).toBe(201)
     const { id } = await createdProject.json(); ownedProjects.add(id)
+    const created = await request.post('/api/v1/conversations', { data: { title: '项目验收100行', project_id: id } }); expect(created.status()).toBe(201); const c = await created.json(); ownedConversations.add(c.id)
+    const turn = await request.post(`/api/v1/conversations/${c.id}/turns`, { data: { message: '合成Gaia100行验收，不是实际观测。', expected_revision: 0, client_request_id: crypto.randomUUID() } })
+    expect(turn.ok()).toBeTruthy()
     await expect(createDialog).not.toBeVisible()
     await expect(page).toHaveURL('/projects/' + id)
     let projectPage = page.locator('.project-view')
@@ -43,10 +43,8 @@ test('projects: full snapshots, explicit rerun, compare, ZIP export and preserve
     await projectPage.getByRole('button', { name: '资料与数据', exact: true }).click()
     await expect(projectPage.getByRole('heading', { name: '项目知识库' })).toBeVisible()
     await projectPage.getByRole('button', { name: '对话', exact: true }).click()
-    await chooseUiOption(page, page.getByRole('button', { name: '选择要加入的会话', exact: true }), /项目验收100行/)
-    await page.getByRole('button', { name: '预览并移入', exact: true }).click()
-    await page.getByRole('dialog').getByRole('button', { name: '确认移动' }).click()
-    await expect(projectPage.getByRole('button', { name: '调整归属', exact: true })).toBeVisible()
+    await expect(projectPage.getByText('项目验收100行', { exact: true })).toBeVisible()
+    await expect(projectPage.getByRole('button', { name: '调整归属', exact: true })).toHaveCount(0)
     await projectPage.locator('.project-section-nav').getByRole('button', { name: '实验与成果', exact: true }).click()
     await chooseUiOption(page, page.getByRole('button', { name: '来源会话', exact: true }), '项目验收100行')
     await page.getByRole('button', { name: '完整查询结果', exact: true }).click()

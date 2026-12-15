@@ -55,7 +55,7 @@ def gate(assistant, monkeypatch, failure=False):
 
 
 @pytest.mark.parametrize(
-    "change", ["none", "rename", "rename_back", "delete", "disable", "cancel", "move"]
+    "change", ["none", "rename", "rename_back", "delete", "disable", "cancel", "rejected_move"]
 )
 def test_automatic_title_preserves_user_actions(pg_client, monkeypatch, change):
     repo, assistant, turn = prepare(pg_client)
@@ -76,7 +76,7 @@ def test_automatic_title_preserves_user_actions(pg_client, monkeypatch, change):
             )
         elif change == "cancel":
             assistant.settle_title(completion, wait=False)
-        elif change == "move":
+        elif change == "rejected_move":
             project = pg_client.post("/api/v1/projects", json={"name": "合成移动项目"}).json()
             current = repo.detail(turn.conversation_id)
             response = pg_client.put(
@@ -88,7 +88,10 @@ def test_automatic_title_preserves_user_actions(pg_client, monkeypatch, change):
                     "expected_source_project_id": None,
                 },
             )
-            assert response.status_code == 200, response.text
+            assert response.status_code == 409, response.text
+            assert response.json()["error"]["code"] == "project_revision_conflict"
+            detail = pg_client.get(f"/api/v1/projects/{project['id']}").json()
+            assert turn.conversation_id not in detail["conversation_ids"]
     finally:
         release.set()
     assert completion.done.wait(5)
@@ -97,12 +100,13 @@ def test_automatic_title_preserves_user_actions(pg_client, monkeypatch, change):
         with pytest.raises(ServiceError):
             repo.detail(turn.conversation_id)
         return
-    expected = "M45坐标查询" if change == "none" else "人工标题" if change == "rename" else baseline
+    should_apply = change in ("none", "rejected_move")
+    expected = "M45坐标查询" if should_apply else "人工标题" if change == "rename" else baseline
     assert repo.detail(turn.conversation_id)["title"] == expected
     state = assistant.store.get(completion.task_id)
-    assert state["title_applied"] is (change == "none")
+    assert state["title_applied"] is should_apply
     assert state["state"] == (
-        "completed" if change == "none" else "skipped" if change == "cancel" else "superseded"
+        "completed" if should_apply else "skipped" if change == "cancel" else "superseded"
     )
 
 

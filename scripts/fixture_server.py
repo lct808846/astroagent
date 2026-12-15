@@ -1,22 +1,31 @@
 """仅用于离线验收的合成模型/工具服务；普通应用入口不导入本模块。"""
 
+import asyncio
 import json
 import os
 import re
 import time
-from uuid import uuid4
+from threading import Lock, Thread
+from uuid import UUID, uuid4
 
+from fastapi import Request
+from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
 from langchain_core.messages import AIMessage
 
 import astroagent.main as main
 import astroagent.services as services
 from astroagent.agent import AstroAgent
+from astroagent.agent_schema import TERMINAL_RUN_STATES
+from astroagent.agent_schemas import AgentEvent, AgentRunSnapshot, ConversationTimelineResponse
 from astroagent.api import conversations, models, projects
+from astroagent.api.runs import _sse_frame
 from astroagent.auth_access import IdentityAccess
 from astroagent.compute_schemas import binary_template
 from astroagent.config import Settings
-from astroagent.conversations import ConversationRepository
+from astroagent.conversation_schemas import TurnRequest
+from astroagent.conversations import ConversationRepository, utc_now
+from astroagent.errors import ServiceError
 from astroagent.main import app as app
 from scripts.legacy_fixture_storage import compose as legacy_compose
 from scripts.legacy_fixture_storage import get_service, lifespan
@@ -50,6 +59,141 @@ class SyntheticPlot:
         return {"id": run_id, "state": "completed"}
 
 
+class FixtureRuns:
+    """Bridge the browser to actual synthetic turns without assuming PostgreSQL worker storage."""
+
+    def __init__(self, service):
+        self.service = service
+        self.snapshots = {}
+        self.claims = {}
+        self.lock = Lock()
+
+    def get_run(self, run_id):
+        with self.lock:
+            if run_id not in self.snapshots:
+                raise ServiceError(404, "run_not_found", "找不到运行记录。")
+            return self.snapshots[run_id].model_copy(deep=True)
+
+    def list_runs(self, *, conversation_id=None, project_id=None, state=None, limit=50):
+        with self.lock:
+            return [
+                snapshot.model_copy(deep=True)
+                for snapshot in reversed(list(self.snapshots.values()))
+                if (conversation_id is None or snapshot.conversation_id == conversation_id)
+                and (project_id is None or snapshot.project_id == project_id)
+                and (state is None or snapshot.state == state)
+            ][:limit]
+
+    def conversation_timeline(self, conversation_id):
+        return ConversationTimelineResponse(
+            conversation_id=conversation_id, runs=self.list_runs(conversation_id=conversation_id)
+        )
+
+    def submit_run(self, conversation_id, body, factory, **_kwargs):
+        data = self.service.repository.detail(conversation_id)
+        request = TurnRequest.model_validate(
+            body.model_dump(
+                mode="json", include=set(TurnRequest.model_fields), exclude={"expected_revision"}
+            )
+            | {
+                "expected_revision": data["revision"]
+                if body.expected_revision is None
+                else body.expected_revision
+            }
+        )
+        key = (conversation_id, str(body.client_request_id))
+        with self.lock:
+            if key in self.claims:
+                return self.snapshots[self.claims[key]].model_copy(deep=True), 200
+            now = utc_now()
+            snapshot = AgentRunSnapshot(
+                id=str(uuid4()),
+                conversation_id=conversation_id,
+                project_id=None,
+                client_request_id=str(body.client_request_id),
+                goal=body.message,
+                mode=body.mode,
+                state="running",
+                created_at=now,
+                updated_at=now,
+                started_at=now,
+            )
+            self.snapshots[snapshot.id] = snapshot
+            self.claims[key] = snapshot.id
+        Thread(
+            target=self._complete,
+            args=(snapshot.id, conversation_id, request, factory),
+            daemon=True,
+        ).start()
+        return snapshot.model_copy(deep=True), 201
+
+    def _complete(self, run_id, conversation_id, request, factory):
+        try:
+            turn, _ = self.service.submit(conversation_id, request, factory)
+            answer = turn.response.answer if turn.response else ""
+            state = (
+                "succeeded"
+                if turn.response and turn.response.status == "success"
+                else (
+                    "partial" if turn.response and turn.response.status == "partial" else "failed"
+                )
+            )
+            payload = {"state": state, "turn_id": turn.turn_id, "answer_text": answer}
+        except ServiceError as failure:
+            payload = {
+                "state": "failed",
+                "error_code": failure.error.code,
+                "error_message": failure.error.message,
+            }
+        with self.lock:
+            snapshot = self.snapshots[run_id]
+            now = utc_now()
+            snapshot.state = payload["state"]
+            snapshot.turn_id = payload.get("turn_id")
+            snapshot.answer_text = payload.get("answer_text", "")
+            snapshot.error_code = payload.get("error_code")
+            snapshot.error_message = payload.get("error_message")
+            snapshot.finished_at = snapshot.updated_at = now
+            snapshot.last_seq = 1
+            snapshot.events = [
+                AgentEvent(
+                    run_id=run_id,
+                    seq=1,
+                    type="run.finished",
+                    payload=payload,
+                    created_at=now,
+                )
+            ]
+
+
+async def fixture_run_events(run_id: UUID, request: Request, after: int = 0):
+    runs = request.app.state.conversation_service.runs
+    key = str(run_id)
+    runs.get_run(key)
+
+    async def stream():
+        yield b": connected\n\n"
+        while not await request.is_disconnected():
+            snapshot = runs.get_run(key)
+            for item in snapshot.events:
+                if item.seq > after:
+                    yield _sse_frame(item.type, item.model_dump(mode="json"), event_id=item.seq)
+            if snapshot.state in TERMINAL_RUN_STATES:
+                yield _sse_frame(
+                    "sync",
+                    {
+                        "run_id": key,
+                        "state": snapshot.state,
+                        "last_seq": snapshot.last_seq,
+                        "terminal": True,
+                    },
+                )
+                return
+            await asyncio.sleep(0.03)
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
 def compose(repository, settings):
     service = legacy_compose(repository, settings)
     submitted = set()
@@ -62,6 +206,7 @@ def compose(repository, settings):
 
     service.submit_simulation = submit_simulation
     service.plotting = SyntheticPlot()
+    service.runs = FixtureRuns(service)
     return service
 
 
@@ -72,6 +217,9 @@ app.router.lifespan_context = lifespan
 app.user_middleware = [m for m in app.user_middleware if m.cls is not IdentityAccess]
 app.dependency_overrides[conversations.get_service] = get_service
 conversations.get_service = get_service
+app.router.routes.insert(
+    0, APIRoute("/api/v1/runs/{run_id}/events", fixture_run_events, methods=["GET"])
+)
 
 
 def fixture_identity():

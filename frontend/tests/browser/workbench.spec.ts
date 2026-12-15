@@ -7,10 +7,10 @@ test('production build: conversation, follow-up, complete table, preview, downlo
   testInfo.annotations.push({ type: 'browser_version', description: browser.version() })
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
   await page.goto('/workbench')
-  await expect(page.getByRole('heading', { name: '今天想研究什么？' })).toBeVisible()
+  await expect(page.locator('.starter-heading h2')).toBeVisible()
   if (process.env.ASTROAGENT_RECORD_DIR) { mkdirSync(process.env.ASTROAGENT_RECORD_DIR, { recursive: true }); await page.screenshot({ path: path.join(process.env.ASTROAGENT_RECORD_DIR, `${testInfo.project.name}-empty.png`) }) }
   await page.getByRole('button', { name: '新建会话', exact: true }).click()
-  const question = page.getByRole('textbox', { name: '天文问题' })
+  const question = page.getByRole('textbox', { name: '输入问题或任务' })
   await question.fill('合成验收：查询Gaia圆锥100个位置候选源。')
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
   await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
@@ -53,7 +53,7 @@ test('production build: conversation, follow-up, complete table, preview, downlo
 
 test('IME composition, automatic literature lookup, plain text titles, rename and delete', async ({ page }) => {
   await page.goto('/workbench'); await page.getByRole('button', { name: '新建会话', exact: true }).click()
-  const input = page.getByRole('textbox', { name: '天文问题' })
+  const input = page.getByRole('textbox', { name: '输入问题或任务' })
   await input.fill('请查找关于合成星团的 ADS 文献')
   await input.dispatchEvent('compositionstart'); await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
   await expect(page.getByText('第 1 轮', { exact: true })).toHaveCount(0)
@@ -68,12 +68,12 @@ test('IME composition, automatic literature lookup, plain text titles, rename an
   if (await recentToggle.getAttribute('aria-expanded') === 'false') await recentToggle.click()
   await expect(recentToggle).toHaveAttribute('aria-expanded', 'true')
   const currentActions = page.getByRole('navigation', { name: '本地会话' })
-    .locator('.conversation-row.selected').getByRole('button', { name: /会话操作：/ })
-  await currentActions.click()
+    .locator('.conversation-row.selected .conversation-item')
+  await currentActions.click({ button: 'right' })
   await page.getByRole('menuitem', { name: '重命名' }).click(); await page.getByRole('textbox', { name: '会话名称' }).fill('我的文献核查')
   await page.getByRole('button', { name: '保存名称', exact: true }).click()
   await expect(page.getByRole('heading', { name: '我的文献核查' })).toBeVisible()
-  await currentActions.click()
+  await currentActions.click({ button: 'right' })
   await page.getByRole('menuitem', { name: '删除会话' }).click(); await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('button', { name: '确认删除' }).click(); await expect(page).toHaveURL(new URL('/workbench', page.url()).href)
 })
@@ -81,7 +81,7 @@ test('IME composition, automatic literature lookup, plain text titles, rename an
 test('narrow viewport has usable panel navigation and no page overflow', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/workbench')
   await page.getByRole('button', { name: '展开会话列表' }).click(); await page.getByRole('button', { name: '新建会话', exact: true }).click()
-  const input = page.getByRole('textbox', { name: '天文问题' }); await input.fill('合成Gaia圆锥查询')
+  const input = page.getByRole('textbox', { name: '输入问题或任务' }); await input.fill('合成Gaia圆锥查询')
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
   await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: '核查与导出查询结果' }).click()
@@ -102,12 +102,12 @@ test('a rejected send clears the composer and retries the original question on e
   const sent: string[] = []
   const originalQuestion = '合成Gaia查询，验证重试'
   const nextDraft = '尚未发送的新草稿'
-  await page.route(/\/api\/v1\/conversations\/[^/]+\/turns(?:\/stream)?$/, async route => {
+  await page.route(/\/api\/v1\/conversations\/[^/]+\/runs$/, async route => {
     sent.push(route.request().postDataJSON().message)
     if (sent.length === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'conversation_service_busy', message: '已有两个请求正在处理', retryable: true } }) })
     return route.continue()
   })
-  const question = page.getByRole('textbox', { name: '天文问题' })
+  const question = page.getByRole('textbox', { name: '输入问题或任务' })
   await question.fill(originalQuestion)
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('已有两个请求正在处理')
@@ -132,8 +132,8 @@ test('a late initial list does not clear a send error after navigation', async (
   try {
     await page.goto(`/conversations/${created.id}`); await waiting
     await expect(page).toHaveURL(/conversations\/[0-9a-f-]+/)
-    await page.route(/\/api\/v1\/conversations\/[^/]+\/turns(?:\/stream)?$/, route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'conversation_service_busy', message: '已有两个请求正在处理', retryable: true } }) }))
-    await page.getByRole('textbox', { name: '天文问题' }).fill('测试异步加载')
+    await page.route(/\/api\/v1\/conversations\/[^/]+\/runs$/, route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'conversation_service_busy', message: '已有两个请求正在处理', retryable: true } }) }))
+    await page.getByRole('textbox', { name: '输入问题或任务' }).fill('测试异步加载')
     await page.getByRole('button', { name: '发送问题', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('已有两个请求正在处理')
     const initialList = page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith('/api/v1/conversations'))

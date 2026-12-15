@@ -64,7 +64,12 @@ def detail(client, p):
 
 def prepared(client):
     p = project(client)
-    c = client.post("/api/v1/conversations", json={"title": "完整100行"}).json()
+    created = client.post(
+        "/api/v1/conversations", json={"title": "完整100行", "project_id": p["id"]}
+    )
+    assert created.status_code == 201, created.text
+    c = created.json()
+    assert c["id"] in detail(client, p)["conversation_ids"]
     response = client.post(
         f"/api/v1/conversations/{c['id']}/turns",
         json={
@@ -75,19 +80,10 @@ def prepared(client):
     )
     assert response.status_code == 200, response.text
     t = response.json()
-    response = client.put(
-        f"/api/v1/projects/{p['id']}/conversations/{c['id']}",
-        json={
-            "expected_revision": 0,
-            "expected_conversation_revision": 1,
-            "expected_metadata_revision": 0,
-        },
-    )
-    assert response.status_code == 200, response.text
     response = client.post(
         f"/api/v1/projects/{p['id']}/snapshots",
         json={
-            "expected_revision": 1,
+            "expected_revision": detail(client, p)["revision"],
             "name": "原始样本",
             "conversation_id": c["id"],
             "turn_id": t["turn_id"],
@@ -141,34 +137,47 @@ def test_full_snapshot_survives_conversation_delete_and_project_delete_retains_o
     assert client.get(f"/api/v1/conversations/{another['id']}").status_code == 200
 
 
-def test_project_revision_move_conflict_and_metadata_revision(client):
+def test_existing_conversation_membership_is_immutable(client):
     p, c, _, _ = prepared(client)
     other = project(client, "另一项目")
-    path = f"/api/v1/projects/{other['id']}/conversations/{c['id']}"
-    body = {
-        "expected_revision": 0,
-        "expected_source_project_id": p["id"],
-        "expected_source_revision": 1,
-        "expected_conversation_revision": 1,
-        "expected_metadata_revision": 1,
-    }
-    assert client.put(path, json=body).status_code == 409
-    body["expected_source_revision"] = 2
-    assert client.put(path, json=body).status_code == 200
-    assert client.put(path, json=body).status_code == 409
-    assert c["id"] not in detail(client, p)["conversation_ids"]
+    standalone = client.post("/api/v1/conversations", json={"title": "独立对话"}).json()
+    before, other_before = detail(client, p), detail(client, other)
+
+    def request_for(project, chat, source):
+        current = client.get(f"/api/v1/conversations/{chat['id']}").json()
+        return f"/api/v1/projects/{project['id']}/conversations/{chat['id']}", {
+            "expected_revision": detail(client, project)["revision"],
+            "expected_source_project_id": source["id"] if source else None,
+            "expected_source_revision": detail(client, source)["revision"] if source else None,
+            "expected_conversation_revision": current["revision"],
+            "expected_metadata_revision": current["metadata_revision"],
+        }
+
+    operations = [
+        ("PUT", request_for(other, c, p)),
+        ("PUT", request_for(other, standalone, None)),
+        ("DELETE", request_for(p, c, p)),
+    ]
+    for method, (path, body) in operations:
+        response = client.request(method, path, json=body)
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "project_revision_conflict"
+    assert detail(client, p)["conversation_ids"] == before["conversation_ids"]
+    assert detail(client, other)["conversation_ids"] == other_before["conversation_ids"]
+    assert detail(client, p)["revision"] == before["revision"]
+    assert detail(client, other)["revision"] == other_before["revision"]
+
+    heading = client.get(f"/api/v1/conversations/{c['id']}").json()
     result = client.patch(
         f"/api/v1/conversations/{c['id']}",
-        json={"title": "新名称", "expected_metadata_revision": 1},
+        json={"title": "新名称", "expected_metadata_revision": heading["metadata_revision"] + 1},
     )
     assert result.status_code == 409
-    assert (
-        client.patch(
-            f"/api/v1/projects/{p['id']}",
-            json={"name": "过期修改", "description": "", "expected_revision": 2},
-        ).status_code
-        == 409
+    result = client.patch(
+        f"/api/v1/projects/{p['id']}",
+        json={"name": "过期修改", "description": "", "expected_revision": before["revision"] - 1},
     )
+    assert result.status_code == 409
 
 
 @pytest.mark.parametrize("family", ["simbad", "ads", "gaia"])
@@ -233,7 +242,7 @@ def test_confirmation_invalid_index_and_no_automatic_retry(client):
     p, _, _, s = prepared(client)
     path = f"/api/v1/projects/{p['id']}/snapshots/{s['id']}/reruns"
     body = {
-        "expected_revision": 2,
+        "expected_revision": detail(client, p)["revision"],
         "family": "gaia",
         "result_index": 0,
         "confirmed": False,
@@ -257,7 +266,7 @@ def test_running_rerun_replay_busy_guards_and_global_slots(client, monkeypatch):
     monkeypatch.setattr(projects, "get_executor", lambda: execute)
     path = f"/api/v1/projects/{p['id']}/snapshots/{s['id']}/reruns"
     body = {
-        "expected_revision": 2,
+        "expected_revision": detail(client, p)["revision"],
         "family": "gaia",
         "result_index": 0,
         "confirmed": True,
@@ -273,7 +282,7 @@ def test_running_rerun_replay_busy_guards_and_global_slots(client, monkeypatch):
                 client.request(
                     "DELETE",
                     f"/api/v1/projects/{p['id']}",
-                    json={"expected_revision": 3, "confirm": True},
+                    json={"expected_revision": detail(client, p)["revision"], "confirm": True},
                 ).status_code
                 == 409
             )
@@ -282,7 +291,7 @@ def test_running_rerun_replay_busy_guards_and_global_slots(client, monkeypatch):
                     "DELETE",
                     f"/api/v1/projects/{p['id']}/conversations/{c['id']}",
                     json={
-                        "expected_revision": 3,
+                        "expected_revision": detail(client, p)["revision"],
                         "expected_source_project_id": p["id"],
                         "expected_conversation_revision": 1,
                         "expected_metadata_revision": 1,
@@ -517,7 +526,7 @@ def test_project_and_snapshot_quota_never_overwrite_previous_records(client):
         result = client.post(
             f"/api/v1/projects/{p['id']}/snapshots",
             json={
-                "expected_revision": i + 2,
+                "expected_revision": detail(client, p)["revision"],
                 "conversation_id": c["id"],
                 "turn_id": t["turn_id"],
                 "name": f"副本{i}",
@@ -527,7 +536,7 @@ def test_project_and_snapshot_quota_never_overwrite_previous_records(client):
     result = client.post(
         f"/api/v1/projects/{p['id']}/snapshots",
         json={
-            "expected_revision": 101,
+            "expected_revision": detail(client, p)["revision"],
             "conversation_id": c["id"],
             "turn_id": t["turn_id"],
             "name": "超限",

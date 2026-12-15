@@ -9,7 +9,7 @@ test('explicit scatter plot executes the safe template and persists its receipt'
     if (['POST', 'PUT'].includes(entry.method()) && /\/plotting\//.test(new URL(entry.url()).pathname)) browserSubmissions++
   })
   await page.goto('/projects/' + project.id + '/plotting')
-  const input = page.getByRole('textbox', { name: '天文问题' })
+  const input = page.getByRole('textbox', { name: '输入问题或任务' })
   await expect(input).toHaveAttribute('placeholder', /描述想绘制的科研图形/)
   await input.fill('__qa_inline_plot__ 只给方案，不出图')
   await page.getByRole('button', { name: '发送问题', exact: true }).click()

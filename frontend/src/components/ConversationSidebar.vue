@@ -3,7 +3,6 @@ import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
-import { projectsApi } from '../api/projects'
 import { conversationExport, orderedConversations, readPinnedConversations, saveConversationExport, savePinnedConversations } from '../conversation-tools'
 import { useProjects } from '../stores/projects'
 import { useAgentRuns } from '../stores/agentRuns'
@@ -242,28 +241,28 @@ const orderedProjects = computed(() => {
   return [...projectsStore.customProjects].sort((a, b) =>
     (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER))
 })
-const dragSource = ref<{ kind: 'project' | 'chat'; id: string } | null>(null)
-const dragTarget = ref<{ id: string; edge: 'before' | 'after' | 'into' } | null>(null)
+const dragSource = ref<string | null>(null)
+const dragTarget = ref<{ id: string; edge: 'before' | 'after' } | null>(null)
 
 function clearSidebarDrag() {
   dragSource.value = null
   dragTarget.value = null
 }
 
-function beginSidebarDrag(event: DragEvent, kind: 'project' | 'chat', id: string) {
-  if (locked.value || selecting.value || !event.dataTransfer || (kind === 'chat' && store.running)) {
+function beginSidebarDrag(event: DragEvent, id: string) {
+  if (locked.value || selecting.value || !event.dataTransfer) {
     event.preventDefault()
     return
   }
-  dragSource.value = { kind, id }
+  dragSource.value = id
   event.dataTransfer.effectAllowed = 'move'
-  event.dataTransfer.setData('application/x-astroagent-sidebar', kind)
+  event.dataTransfer.setData('application/x-astroagent-sidebar', 'project')
 }
 
 function canDropOnProject(id: string) {
   const from = dragSource.value
   if (!from || locked.value || selecting.value) return false
-  return from.kind === 'project' ? from.id !== id : !store.running && projectsStore.memberships[from.id] !== id
+  return from !== id
 }
 
 function dragOverProject(event: DragEvent, id: string) {
@@ -272,8 +271,7 @@ function dragOverProject(event: DragEvent, id: string) {
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
   const row = event.currentTarget as HTMLElement
   const bounds = row.getBoundingClientRect()
-  const edge = dragSource.value.kind === 'chat' ? 'into'
-    : event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after'
+  const edge = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after'
   if (dragTarget.value?.id !== id || dragTarget.value.edge !== edge) dragTarget.value = { id, edge }
 }
 
@@ -289,57 +287,12 @@ function dropOnProject(event: DragEvent, id: string) {
   if (!from || !target || target.id !== id || !canDropOnProject(id)) return
   event.preventDefault()
   clearSidebarDrag()
-  if (from.kind === 'chat') {
-    void moveDroppedConversation(from.id, id)
-    return
-  }
   const ids = [...new Set([...projectOrder.value, ...orderedProjects.value.map(project => project.id)])]
-    .filter(pid => pid !== from.id)
+    .filter(pid => pid !== from)
   const index = ids.indexOf(id)
   if (index === -1) return
-  ids.splice(index + (target.edge === 'after' ? 1 : 0), 0, from.id)
+  ids.splice(index + (target.edge === 'after' ? 1 : 0), 0, from)
   rememberProjectOrder(ids)
-}
-
-async function moveDroppedConversation(conversationId: string, targetProjectId: string) {
-  if (locked.value || store.running) return
-  const owner = projectsStore.ownerId
-  const sourceProjectId = projectsStore.memberships[conversationId] || null
-  if (!owner || sourceProjectId === targetProjectId || !store.conversations.some(chat => chat.id === conversationId)) return
-  busy.value = true
-  error.value = ''
-  try {
-    const preview = await projectsApi.movePreview(targetProjectId, conversationId)
-    if (projectsStore.ownerId !== owner) return
-    if (preview.remove || preview.conversation_id !== conversationId
-      || (preview.source_project_id || null) !== sourceProjectId
-      || (projectsStore.memberships[conversationId] || null) !== sourceProjectId) {
-      throw new Error(bi('对话归属已变化，请重新拖动。', 'The chat’s project changed. Drag it again.'))
-    }
-    if (preview.blocking_reasons?.length) {
-      throw new Error(preview.blocking_reasons.join(bi('；', '; ')))
-    }
-    await projectsApi.move(targetProjectId, conversationId, {
-      expected_revision: preview.expected_revision,
-      expected_conversation_revision: preview.expected_conversation_revision,
-      expected_metadata_revision: preview.expected_metadata_revision,
-      expected_source_project_id: sourceProjectId,
-      expected_source_revision: preview.expected_source_revision ?? null,
-      expected_preview_digest: preview.preview_digest,
-    })
-    if (projectsStore.ownerId !== owner) return
-    projectsStore.memberships = { ...projectsStore.memberships, [conversationId]: targetProjectId }
-    if (sourceProjectId) projectsStore.invalidateProject(sourceProjectId)
-    projectsStore.invalidateProject(targetProjectId)
-    expandedProjects.value = { ...expandedProjects.value, [targetProjectId]: true }
-    actionToast.value = bi('已将对话移入所选项目。', 'Moved conversation into project.')
-  } catch (failure) {
-    if (projectsStore.ownerId === owner) {
-      error.value = failure instanceof Error ? failure.message : bi('未能移动对话。', 'Could not move the chat.')
-    }
-  } finally {
-    busy.value = false
-  }
 }
 
 function closeMenu(focus = true) {
@@ -788,7 +741,7 @@ onBeforeUnmount(() => {
                         :aria-current="route.path === `/projects/${project.id}` ? 'page' : undefined"
                         aria-haspopup="menu"
                         :aria-expanded="projectMenuId === project.id"
-                        @dragstart="beginSidebarDrag($event, 'project', project.id)"
+                        @dragstart="beginSidebarDrag($event, project.id)"
                         @dragend="clearSidebarDrag"
                         @contextmenu.prevent="openContextMenu($event, project.id, true)"
                         @click="chooseProject(project.id)"
@@ -822,15 +775,13 @@ onBeforeUnmount(() => {
                               <a
                                 :href="href"
                                 class="sidebar-project-chat-link"
-                                :draggable="!locked && !selecting && !store.running"
+                                draggable="false"
                                 aria-haspopup="menu"
                                 :aria-expanded="menuId === chat.id"
                                 :class="{ selected: activeConversationEntry(chat.id, 'project') }"
                                 :aria-current="activeConversationEntry(chat.id, 'project') ? 'page' : undefined"
                                 data-tooltip-truncated
                                 @contextmenu.prevent="openContextMenu($event, chat.id, false)"
-                                @dragstart="beginSidebarDrag($event, 'chat', chat.id)"
-                                @dragend="clearSidebarDrag"
                                 @pointerenter="store.prefetch(chat.id)"
                                 @click="openProjectConversation($event, chat.id); navigate($event)"
                               >
@@ -871,7 +822,7 @@ onBeforeUnmount(() => {
               <nav class="conversation-list" :aria-label="bi('本地会话', 'Local conversations')">
             <div v-for="conversation in conversations" :key="conversation.id" class="conversation-row" :class="{selected:selecting ? selected.includes(conversation.id) : activeConversationEntry(conversation.id, 'recent')}">
               <div class="conversation-choice-slot" :inert="!selecting" :aria-hidden="!selecting"><input v-model="selected" type="checkbox" :value="conversation.id" :aria-label="bi(`选择会话 ${conversation.title}`, `Select ${conversation.title}`)" :disabled="locked || !selecting"></div>
-              <button class="conversation-item" :draggable="!locked && !selecting && !store.running" aria-haspopup="menu" :aria-expanded="menuId === conversation.id" :class="{selected:activeConversationEntry(conversation.id, 'recent')}" :aria-current="activeConversationEntry(conversation.id, 'recent') ? 'page' : undefined" :aria-pressed="selecting ? selected.includes(conversation.id) : undefined" :disabled="locked" data-tooltip-truncated @dragstart="beginSidebarDrag($event, 'chat', conversation.id)" @dragend="clearSidebarDrag" @contextmenu.prevent="openContextMenu($event, conversation.id, false)" @pointerenter="!selecting && store.prefetch(conversation.id)" @click="chooseConversation(conversation.id)">
+              <button class="conversation-item" draggable="false" aria-haspopup="menu" :aria-expanded="menuId === conversation.id" :class="{selected:activeConversationEntry(conversation.id, 'recent')}" :aria-current="activeConversationEntry(conversation.id, 'recent') ? 'page' : undefined" :aria-pressed="selecting ? selected.includes(conversation.id) : undefined" :disabled="locked" data-tooltip-truncated @contextmenu.prevent="openContextMenu($event, conversation.id, false)" @pointerenter="!selecting && store.prefetch(conversation.id)" @click="chooseConversation(conversation.id)">
                 <i v-if="activity(conversation.id)" class="chat-activity" :class="activity(conversation.id)" role="img" :aria-label="activityLabel(activity(conversation.id))" />
                 <span><b data-tooltip-source>{{ conversation.title }}</b><small><span v-if="pins.includes(conversation.id)" class="conversation-pinned">{{ bi('置顶 · ', 'Pinned · ') }}</span>{{ localDate(conversation.updated_at, intlLocale) }}</small></span>
               </button>

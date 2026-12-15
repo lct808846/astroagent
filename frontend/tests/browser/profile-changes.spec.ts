@@ -84,7 +84,7 @@ test('profile navigation and responsive sidebar preserve the unsent question', a
   let sends = 0
   page.on('request', value => { if (value.method() === 'POST' && /\/turns$/.test(new URL(value.url()).pathname)) sends++ })
   await page.goto('/workbench')
-  await page.getByRole('textbox', { name: '天文问题', exact: true }).fill('Synthetic unsent question')
+  await page.getByRole('textbox', { name: '输入问题或任务', exact: true }).fill('Synthetic unsent question')
   await page.locator('.sidebar-user-card').click()
   await page.getByRole('menuitem', { name: '个人资料', exact: true }).click()
   await expect(page).toHaveURL(/\/profile$/)
@@ -109,6 +109,6 @@ test('profile navigation and responsive sidebar preserve the unsent question', a
   await page.locator('.sidebar-user-card').click()
   await page.getByRole('menuitem', { name: '个人资料', exact: true }).click()
   await page.getByRole('link', { name: '查询工作台', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: '天文问题', exact: true })).toHaveValue('Synthetic unsent question')
+  await expect(page.getByRole('textbox', { name: '输入问题或任务', exact: true })).toHaveValue('Synthetic unsent question')
   expect(sends).toBe(0)
 })
