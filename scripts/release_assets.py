@@ -304,6 +304,186 @@ def preserve_local_titles(compose, override):
     override["networks"] = {"models": {"external": True, "name": network_name}}
 
 
+def sandbox_broker_compose(repo_root):
+    """Reuse the existing single-service broker and refuse any unexpected deployment shape."""
+    service = "plot-executor"
+    project = "siderfolio-plot-broker"
+    ids = capture(
+        [
+            "docker",
+            "ps",
+            "--format",
+            "{{.ID}}",
+            "--filter",
+            f"label=com.docker.compose.project={project}",
+            "--filter",
+            f"label=com.docker.compose.service={service}",
+        ]
+    ).splitlines()
+    if len(ids) != 1 or not re.fullmatch(r"[0-9a-f]{12,64}", ids[0]):
+        raise ValueError("Expected exactly one existing isolated plotting broker.")
+    container = ids[0]
+    labels = json.loads(
+        capture(["docker", "inspect", "--format", "{{json .Config.Labels}}", container])
+    )
+    workdir = Path(labels.get("com.docker.compose.project.working_dir", "")).resolve()
+    base = workdir / "broker.compose.yml"
+    expected_root = repo_root / ".astroagent" / "gcp"
+    configs = labels.get("com.docker.compose.project.config_files", "").split(",")
+    override = workdir / "broker-v27.override.json"
+    if (
+        workdir.parent != expected_root
+        or not workdir.name.startswith("research-")
+        or not base.is_file()
+        or base.is_symlink()
+        or override.is_symlink()
+        or configs not in ([str(base)], [str(base), str(override)])
+        or (len(configs) == 2 and not override.is_file())
+    ):
+        raise ValueError("The existing broker Compose path must pass the release preflight.")
+    args = [
+        "docker",
+        "compose",
+        "--project-directory",
+        str(workdir),
+        "-p",
+        project,
+        "-f",
+        str(base),
+    ]
+    spec = json.loads(capture([*args, "config", "--format", "json"])).get("services", {})
+    settings = spec.get(service, {})
+    volumes = settings.get("volumes", [])
+    targets = {item.get("target") for item in volumes}
+    if (
+        set(spec) != {service}
+        or settings.get("privileged")
+        or settings.get("ports")
+        or settings.get("network_mode")
+        or not settings.get("read_only")
+        or not re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*", settings.get("user", ""))
+        or set(settings.get("networks", {})) != {"plotting"}
+        or targets
+        != {"/run/plot-engine", "/run/secrets/executor_token", "/var/lib/astroagent-executor"}
+        or len(volumes) != 3
+        or any("no-new-privileges" not in item for item in settings.get("security_opt", []))
+        or not settings.get("security_opt")
+    ):
+        raise ValueError(
+            "The existing broker does not match the isolated production configuration."
+        )
+    return container, args, override
+
+
+def prepare_sandbox_broker(images, registry_env, application_compose, repo_root):
+    """Move a pinned sandbox image into the existing rootless engine, then verify the broker."""
+    container, compose, override = sandbox_broker_compose(repo_root)
+    engine = [
+        "docker",
+        "exec",
+        container,
+        "docker",
+        "--host",
+        "unix:///run/plot-engine/docker.sock",
+    ]
+    info = json.loads(capture([*engine, "info", "--format", "{{json .}}"]))
+    if (
+        not any("rootless" in item for item in info.get("SecurityOptions", []))
+        or not all(
+            info.get(key) for key in ("MemoryLimit", "PidsLimit", "CpuCfsQuota", "SwapLimit")
+        )
+        or capture([*engine, "ps", "-q"])
+    ):
+        raise ValueError("Wait for the idle rootless broker with resource isolation.")
+    for component in ("plot-executor", "sandbox"):
+        subprocess.run(
+            ["docker", "pull", images[component]], env=registry_env, check=True, timeout=900
+        )
+    image_id = capture(["docker", "image", "inspect", "--format", "{{.Id}}", images["sandbox"]])
+    if not DIGEST.fullmatch(image_id):
+        raise ValueError("Unrecognized verified sandbox image identity.")
+    loaded = subprocess.run(
+        [*engine, "image", "inspect", image_id], capture_output=True, timeout=20
+    )
+    if loaded.returncode:
+        # Copy image data through the existing broker socket. No credential enters the broker.
+        with subprocess.Popen(["docker", "save", image_id], stdout=subprocess.PIPE) as saved:
+            subprocess.run(
+                ["docker", "exec", "-i", *engine[2:], "load"],
+                stdin=saved.stdout,
+                capture_output=True,
+                check=True,
+                timeout=300,
+            )
+            if saved.wait(timeout=30):
+                raise ValueError("Sandbox image export failed.")
+    if capture([*engine, "image", "inspect", "--format", "{{.Id}}", image_id]) != image_id:
+        raise ValueError("Rootless sandbox image identity differs from the release image.")
+    if capture([*engine, "ps", "-q"]):
+        raise ValueError("A research job is active; rerun the same release after it finishes.")
+
+    before = override.read_bytes() if override.exists() else None
+    if before is not None and len(before) > 4096:
+        raise ValueError("Existing sandbox broker override is unexpectedly large.")
+    candidate = {
+        "services": {
+            "plot-executor": {
+                "image": images["plot-executor"],
+                "environment": {"ASTROAGENT_SANDBOX_IMAGE": image_id},
+            }
+        }
+    }
+    tmp = override.with_suffix(".tmp")
+    if tmp.exists() or tmp.is_symlink():
+        raise ValueError("An unfinished sandbox broker preparation already exists.")
+    with tmp.open("x", encoding="utf-8") as fp:
+        json.dump(candidate, fp)
+    tmp.replace(override)
+    run = [
+        "up",
+        "-d",
+        "--no-deps",
+        "--no-build",
+        "--pull",
+        "never",
+        "--wait",
+        "--wait-timeout",
+        "90",
+        "plot-executor",
+    ]
+    try:
+        subprocess.run([*compose, "-f", str(override), *run], check=True, timeout=120)
+        check = (
+            "from astroagent.config import LocalSettings; "
+            "from astroagent.plot_executor_client import ExecutorClient; "
+            "c=ExecutorClient(LocalSettings()); c.probe(); "
+            "v=c.request('/v1/sandbox/status', timeout=22); "
+            "assert v.get('ready') and v.get('isolation') == 'linux-rootless-v1' "
+            "and {'python','r','gfortran'} <= set(v.get('versions', {})) "
+            "and v.get('image_id') == " + repr(image_id)
+        )
+        subprocess.run(
+            [*application_compose, "exec", "-T", "backend", "python", "-c", check],
+            capture_output=True,
+            check=True,
+            timeout=40,
+        )
+    except Exception:
+        if before is None:
+            override.unlink()
+            rollback = compose
+        else:
+            with tmp.open("xb") as fp:
+                fp.write(before)
+            tmp.replace(override)
+            rollback = [*compose, "-f", str(override)]
+        subprocess.run([*rollback, *run], check=True, timeout=120)
+        raise ValueError(
+            "Candidate sandbox failed readiness; the prior broker was restored."
+        ) from None
+    print(f"Verified isolated sandbox {images['sandbox']} and the existing plotting boundary.")
+
+
 def deploy_ssh(version, sha, repository, registry_user):
     token = sys.stdin.readline(4096).rstrip("\r\n")
     manifest = json.load(sys.stdin)
@@ -398,30 +578,8 @@ def deploy_ssh(version, sha, repository, registry_user):
         raise ValueError("Back up the database and install the v2.7 schema before deploying.")
 
     images = manifest["images"]
-    if "sandbox" in images:
-        if not plotting:
-            raise ValueError("Enable the isolated research executor before deploying this release.")
-        # Inspect the private executor through the currently healthy backend without exporting
-        # its credential or changing its permissions. Do this before replacing any services.
-        subprocess.run(
-            [
-                *compose,
-                "exec",
-                "-T",
-                "backend",
-                "python",
-                "-c",
-                "from astroagent.config import LocalSettings; "
-                "from astroagent.plot_executor_client import ExecutorClient; "
-                "v=ExecutorClient(LocalSettings()).request('/v1/sandbox/status', timeout=20); "
-                "assert v.get('ready') and v.get('isolation') == 'linux-rootless-v1' "
-                "and {'python','r','gfortran'} <= set(v.get('versions', {})), "
-                "'The isolated research sandbox is not ready'",
-            ],
-            check=True,
-            timeout=35,
-            capture_output=True,
-        )
+    if "sandbox" in images and not plotting:
+        raise ValueError("Enable the isolated research executor before deploying this release.")
     service_override = {"services": {name: {"image": images[name]} for name in services}}
     preserve_local_titles(compose, service_override)
 
@@ -459,6 +617,8 @@ def deploy_ssh(version, sha, repository, registry_user):
             != "0"
         ):
             raise ValueError("Wait for active compute tasks before replacing the backend.")
+        if "sandbox" in images:
+            prepare_sandbox_broker(images, config, compose, directory.parent.parent)
         runtime = os.environ | {"COMPOSE_REMOVE_ORPHANS": "false"}
         if compute == "1":
             runtime["COMPUTE_IMAGE_ID"] = capture(
