@@ -298,11 +298,18 @@
   :is(.conversation-layout.workbench, .archive-layout.project-workspace)[data-sidebar-collapsed="true"][data-results-open="true"] { grid-template-columns: 0px minmax(0, 1fr) 408px; }
 }
 @media (max-width: 980px) {
+  .workbench-shell-root.workbench-overlay-open > .workspace-header {
+    z-index: 0;
+    pointer-events: none;
+  }
+  .workbench-shell-root.workbench-overlay-open > .conversation-layout.workbench {
+    position: relative;
+    z-index: 1;
+  }
   .conversation-layout.workbench > .history-panel {
     position: fixed;
     inset: 0 auto 0 0;
-    /* The mobile drawer covers the header while its close control is visible. */
-    z-index: 90;
+    z-index: 60;
     display: flex;
     width: min(312px, 84vw);
     height: 100dvh;

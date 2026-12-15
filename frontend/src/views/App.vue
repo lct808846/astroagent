@@ -1960,14 +1960,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="workbench-shell-root">
+  <div class="workbench-shell-root" :class="{ 'workbench-overlay-open': mobileOverlayOpen }">
     <InteractionHints />
     <StatusNotice v-model:message="tableWarning" tone="warning" />
     <StatusNotice v-model:message="agentRuns.error" />
     <StatusNotice v-model:message="copyAnswerError" />
     <SuccessToast v-model:message="workbenchToast" />
     <DomainBanner v-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" @installed="catalogRevision++" />
-    <WorkspaceHeader :title="shellHeaderTitle" :inert="innerHeaderInert" />
+    <WorkspaceHeader :title="shellHeaderTitle" :inert="innerHeaderInert || mobileOverlayOpen" />
     <Transition :name="innerTransitionName" mode="out-in">
       <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" key="literature" />
       <CatalogWorkspace
@@ -2203,6 +2203,17 @@ onBeforeUnmount(() => {
                   class="turn-footer-group"
                 >
                   <div class="turn-footer-actions">
+                    <button
+                      v-if="entry.turn.response?.results?.length
+                        || entry.turn.response?.literature_results?.length
+                        || entry.turn.response?.gaia_results?.length
+                        || entry.turn.response?.vizier_results?.length"
+                      type="button"
+                      class="view-results"
+                      @click="openResults(entry.turn.turn_id)"
+                    >
+                      {{ bi('在科研画布查看结果', 'Inspect results in Research Canvas') }}
+                    </button>
                     <button
                       v-if="entry.turn.response?.answer"
                       type="button"
