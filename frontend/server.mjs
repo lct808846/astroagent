@@ -135,23 +135,49 @@ const server = http.createServer(async (req, res) => {
       if (meta.region) headers['x-astroagent-client-region'] = meta.region
       if (meta.city) headers['x-astroagent-client-city'] = meta.city
     }
-    const upstream = http.request(new URL(url.pathname + url.search, backend), { agent: backendAgent, method: req.method, headers }, reply => {
-      res.writeHead(reply.statusCode || 502, reply.headers)
-      if (reply.headers['content-type']?.includes('text/event-stream')) res.flushHeaders()
-      reply.pipe(res)
-    })
-    upstream.on('error', () => {
-      if (!res.headersSent) {
-        res.writeHead(502, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ error: { code: 'backend_unavailable', message: '后端未连接，请启动本机服务。', retryable: true } }))
-      } else if (!res.writableEnded) {
-        res.end()
-      }
-    })
-    upstream.setTimeout(360000, () => upstream.destroy())
-    req.on('aborted', () => upstream.destroy())
-    res.on('close', () => { if (!res.writableEnded) upstream.destroy() })
-    req.pipe(upstream)
+    // Event streams are explicitly aborted when a run finishes. Keep their
+    // sockets separate from the pool used by the immediate result fetch.
+    const streaming = req.headers.accept?.includes('text/event-stream')
+    const target = new URL(url.pathname + url.search, backend)
+    const safeReplay = ['GET', 'HEAD'].includes(req.method)
+      && !headers['transfer-encoding'] && (!headers['content-length'] || headers['content-length'] === '0')
+    let upstream
+    let upstreamReply
+    function forward(fresh = false) {
+      const current = http.request(target, {
+        agent: fresh || streaming ? false : backendAgent,
+        method: req.method,
+        headers,
+      }, reply => {
+        upstreamReply = reply
+        res.writeHead(reply.statusCode || 502, reply.headers)
+        if (reply.headers['content-type']?.includes('text/event-stream')) res.flushHeaders()
+        reply.pipe(res)
+      })
+      upstream = current
+      current.on('error', error => {
+        if (res.destroyed || current !== upstream) return
+        // An idle backend socket can close just as the agent reuses it.
+        // Only replay bodyless reads before any response has been sent.
+        if (!fresh && safeReplay && error.code === 'ECONNRESET' && current.reusedSocket && !res.headersSent) {
+          forward(true)
+          return
+        }
+        console.warn('API proxy upstream error:', error.code || 'unknown')
+        if (!res.headersSent) {
+          res.writeHead(502, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: { code: 'backend_unavailable', message: '后端未连接，请启动本机服务。', retryable: true } }))
+        } else if (!res.writableEnded) {
+          res.end()
+        }
+      })
+      current.setTimeout(360000, () => current.destroy())
+      if (safeReplay) current.end()
+      else req.pipe(current)
+    }
+    req.on('aborted', () => { if (!upstreamReply?.complete) upstream?.destroy() })
+    res.on('close', () => { if (!res.writableEnded && !upstreamReply?.complete) upstream?.destroy() })
+    forward()
     return
   }
   if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405); return res.end() }

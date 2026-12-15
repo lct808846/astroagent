@@ -6,6 +6,12 @@ import http from 'node:http'
 test('production build: conversation, follow-up, complete table, preview, download and restore', async ({ page, browserName, browser }, testInfo) => {
   testInfo.annotations.push({ type: 'browser_version', description: browser.version() })
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
+  const failedBundleReads: number[] = []
+  page.on('response', response => {
+    if (/\/api\/v1\/conversations\/[^/]+\/bundle$/.test(new URL(response.url()).pathname) && response.status() >= 500) {
+      failedBundleReads.push(response.status())
+    }
+  })
   await page.goto('/workbench')
   await expect(page.locator('.starter-heading h2')).toBeVisible()
   if (process.env.ASTROAGENT_RECORD_DIR) { mkdirSync(process.env.ASTROAGENT_RECORD_DIR, { recursive: true }); await page.screenshot({ path: path.join(process.env.ASTROAGENT_RECORD_DIR, `${testInfo.project.name}-empty.png`) }) }
@@ -48,6 +54,7 @@ test('production build: conversation, follow-up, complete table, preview, downlo
   await inspect.first().click()
   await expect(canvas.getByText('历史', { exact: true })).toBeVisible()
   if (process.env.ASTROAGENT_RECORD_DIR) await page.screenshot({ path: path.join(process.env.ASTROAGENT_RECORD_DIR, `${testInfo.project.name}-full.png`) })
+  expect(failedBundleReads).toEqual([])
   expect(errors).toEqual([]); expect(browserName).toBe('chromium')
 })
 
