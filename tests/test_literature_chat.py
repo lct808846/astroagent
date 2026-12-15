@@ -237,6 +237,7 @@ def test_openapi_additive_schema_and_invalid_ads_config(monkeypatch):
             "ADS",
             "Gaia",
             "VizieR",
+            "Web",
         ]
         monkeypatch.setenv("ADS_TIMEOUT_SECONDS", "private-invalid")
         response = client.post("/api/v1/chat", json={"message": "查询"})

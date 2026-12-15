@@ -43,20 +43,32 @@ def test_model_has_timeout_no_retries_and_registered_tool(monkeypatch):
     assert captured["timeout"] == 9
     assert captured["max_retries"] == 0
     assert captured["extra_body"] == {"thinking": {"type": "disabled"}}
-    literature_tools = {
-        entry.tool_id: entry.to_model_tool_definition()
-        for entry in builtin_tool_entries()
-        if entry.tool_id in {"explore_ads_citations", "search_personal_literature"}
+    expected = {
+        item["function"]["name"]: item
+        for item in (
+            SIMBAD_TOOL,
+            ADS_TOOL,
+            GAIA_TOOL,
+            VIZIER_TOOL,
+            LIST_TABLES_TOOL,
+            TABLE_ANALYSIS_TOOL,
+            NBODY_TOOL,
+            PLOT_TOOL,
+        )
     }
-    assert captured["tools"] == [
-        SIMBAD_TOOL,
-        ADS_TOOL,
-        literature_tools["explore_ads_citations"],
-        literature_tools["search_personal_literature"],
-        GAIA_TOOL,
-        VIZIER_TOOL,
-        LIST_TABLES_TOOL,
-        TABLE_ANALYSIS_TOOL,
-        NBODY_TOOL,
-        PLOT_TOOL,
-    ]
+    additional = {
+        "explore_ads_citations",
+        "search_personal_literature",
+        "search_web",
+        "fetch_web_page",
+        "astronomy_calculator",
+        "load_skill",
+    }
+    expected.update(
+        (entry.tool_id, entry.to_model_tool_definition())
+        for entry in builtin_tool_entries()
+        if entry.tool_id in additional
+    )
+    bound = captured["tools"]
+    assert len(bound) == len(expected)
+    assert {item["function"]["name"]: item for item in bound} == expected
