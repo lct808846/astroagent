@@ -461,7 +461,7 @@ def test_interrupted_rerun_recovered_without_replaying(client):
     from astroagent.project_service import selection
 
     request = RerunRequest(
-        expected_revision=2,
+        expected_revision=detail(client, p)["revision"],
         family="gaia",
         result_index=0,
         client_request_id=str(uuid4()),

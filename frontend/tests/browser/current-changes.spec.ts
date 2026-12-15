@@ -33,7 +33,7 @@ test('explicit N-body request queues PeTar directly and persists its receipt', a
 test('model selection and attachment preview do not send a message', async ({ page }) => {
   let sends = 0
   page.on('request', request => {
-    if (request.method() === 'POST' && /\/turns(?:\/stream)?$/.test(new URL(request.url()).pathname)) sends++
+    if (request.method() === 'POST' && /\/(?:runs|turns(?:\/stream)?)$/.test(new URL(request.url()).pathname)) sends++
   })
   await page.route('**/api/v1/models', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({
@@ -68,7 +68,7 @@ test('model selection and attachment preview do not send a message', async ({ pa
 test('dragged attachment and edited question create separate preserved turns', async ({ page }) => {
   let sends = 0
   page.on('request', request => {
-    if (request.method() === 'POST' && /\/turns(?:\/stream)?$/.test(new URL(request.url()).pathname)) sends++
+    if (request.method() === 'POST' && /\/(?:runs|turns(?:\/stream)?)$/.test(new URL(request.url()).pathname)) sends++
   })
   await page.goto('/workbench')
   const transfer = await page.evaluateHandle(() => {

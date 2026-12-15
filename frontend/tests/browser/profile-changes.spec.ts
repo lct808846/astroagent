@@ -82,7 +82,7 @@ test('profile rejects oversized files before upload and displays read/upload err
 test('profile navigation and responsive sidebar preserve the unsent question', async ({ page }, info) => {
   await profileFixture(page)
   let sends = 0
-  page.on('request', value => { if (value.method() === 'POST' && /\/turns$/.test(new URL(value.url()).pathname)) sends++ })
+  page.on('request', value => { if (value.method() === 'POST' && /\/(?:runs|turns)$/.test(new URL(value.url()).pathname)) sends++ })
   await page.goto('/workbench')
   await page.getByRole('textbox', { name: '输入问题或任务', exact: true }).fill('Synthetic unsent question')
   await page.locator('.sidebar-user-card').click()

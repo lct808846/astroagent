@@ -43,8 +43,8 @@ test('pending response does not open results and manual close survives refresh',
     await expect(page.locator('.conversation-layout')).toHaveAttribute('data-results-open', 'false')
     release()
     await page.getByRole('button', { name: '核查与导出查询结果' }).click()
-    await expect(page.getByRole('button', { name: '收起结果面板' })).toBeVisible()
-    await page.getByRole('button', { name: '收起结果面板' }).click()
+    await expect(page.getByRole('button', { name: '收起科研画布' })).toBeVisible()
+    await page.getByRole('button', { name: '收起科研画布' }).click()
     await page.reload()
     await expect(page.locator('.conversation-layout')).toHaveAttribute('data-results-open', 'false')
   } finally { release() }
@@ -143,7 +143,7 @@ test('project navigation survives direct load and refresh without sending reques
   const project = await response.json()
   let writes = 0
   page.on('request', entry => {
-    if (entry.method() === 'POST' && /\/turns$|\/rag\/(answers|indexes)$/.test(new URL(entry.url()).pathname)) writes++
+    if (entry.method() === 'POST' && /\/(?:runs|turns)$|\/rag\/(answers|indexes)$/.test(new URL(entry.url()).pathname)) writes++
   })
   await page.goto(`/projects/${project.id}?manage=context`)
   await expect(page.getByRole('heading', { name: project.name, exact: true })).toBeVisible()
@@ -172,7 +172,7 @@ test('low-height compact layout keeps focused controls visible and input scrolla
   expect(inputState.hidden).toBe(false)
   expect(inputState.scroll).toBeGreaterThan(inputState.height)
   await page.getByRole('button', { name: /打开(?:科研画布|结果栏)/ }).click()
-  const close = page.getByRole('button', { name: '收起结果面板' })
+  const close = page.getByRole('button', { name: '收起科研画布' })
   await expect(close).toBeVisible()
   await close.focus()
   expect(await close.evaluate(node => !!node.closest('[inert], [aria-hidden="true"]'))).toBe(false)

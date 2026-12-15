@@ -1490,6 +1490,7 @@ def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_clien
         )
 
     monkeypatch.setattr(conversations, "get_agent", agent)
+    monkeypatch.setattr("astroagent.agent_runs.get_agent", agent)
     client = identity_client
     account(client, email="owner@example.org")
     with client.store.connect() as db:
@@ -1522,7 +1523,7 @@ def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_clien
             break
         time.sleep(0.1)
     final = run.json()
-    assert final["state"] == "succeeded", final
+    assert final["state"] == "succeeded", (final["error_code"], final["error_message"])
     assert final["project_id"] == project.json()["id"]
     assert final["answer_text"] == "Synthetic v2.7 answer."
     assert sum(ev["type"] == "run.finished" for ev in final["events"]) == 1

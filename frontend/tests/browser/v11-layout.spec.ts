@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 
 test('responsive panels preserve drafts without sending', async ({ page }) => {
   let sends = 0
-  page.on('request', request => { if (request.method() === 'POST' && /\/turns$|\/rag\/(answers|indexes)$/.test(new URL(request.url()).pathname)) sends++ })
+  page.on('request', request => { if (request.method() === 'POST' && /\/(?:runs|turns)$|\/rag\/(answers|indexes)$/.test(new URL(request.url()).pathname)) sends++ })
   await page.goto('/workbench')
   for (const width of [1440, 1439, 1200, 1024, 981, 980, 768, 681, 680, 390, 320]) {
     await page.setViewportSize({ width, height: 740 })
@@ -21,8 +21,8 @@ test('responsive panels preserve drafts without sending', async ({ page }) => {
     const question = page.getByRole('textbox', { name: '输入问题或任务' })
     await question.fill('面板切换保留的测试问题')
     await page.getByRole('button', { name: /打开(?:科研画布|结果栏)/ }).click()
-    await expect(page.getByRole('complementary', { name: '结果与文件' })).toBeVisible()
-    await page.getByRole('button', { name: '收起结果面板' }).click()
+    await expect(page.getByRole('complementary', { name: '科研画布' })).toBeVisible()
+    await page.getByRole('button', { name: '收起科研画布' }).click()
     await expect(question).toHaveValue('面板切换保留的测试问题')
   }
   expect(sends).toBe(0)
@@ -38,7 +38,7 @@ test('keyboard controls work with reduced motion and forced colors', async ({ pa
   await open.focus()
   await expect(open).toBeFocused()
   await page.keyboard.press('Enter')
-  const close = page.getByRole('button', { name: '收起结果面板' })
+  const close = page.getByRole('button', { name: '收起科研画布' })
   await expect(close).toBeVisible()
   await close.focus()
   await page.keyboard.press('Space')
