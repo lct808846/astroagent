@@ -1465,3 +1465,70 @@ def test_registration_approval_workflow_permissions_and_idempotency(identity_cli
     finally:
         app_a.close()
         app_b.close()
+
+
+def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_client, monkeypatch):
+    from langchain_core.messages import AIMessage
+
+    from astroagent.agent import AstroAgent
+    from astroagent.agent_schema import install_v27_all_existing_tenants, install_v27_control_plane
+    from astroagent.api import conversations
+    from astroagent.config import Settings
+    from scripts.synthetic_services import SyntheticAds, SyntheticGaia, SyntheticSimbad
+
+    class SyntheticModel:
+        def invoke(self, _messages):
+            return AIMessage(content="Synthetic v2.7 answer.")
+
+    def agent():
+        return AstroAgent(
+            SyntheticModel(),
+            SyntheticSimbad(),
+            Settings(_env_file=None, deepseek_api_key=""),
+            SyntheticAds(),
+            SyntheticGaia(),
+        )
+
+    monkeypatch.setattr(conversations, "get_agent", agent)
+    client = identity_client
+    account(client, email="owner@example.org")
+    with client.store.connect() as db:
+        install_v27_control_plane(db)
+        install_v27_all_existing_tenants(db)
+
+    project = post(client, "projects", {"name": "Synthetic scope"})
+    assert project.status_code == 201, project.text
+    conversation = post(
+        client, "conversations", {"title": "Synthetic v2.7", "project_id": project.json()["id"]}
+    )
+    assert conversation.status_code == 201, conversation.text
+    key = conversation.json()["id"]
+    body = {
+        "client_request_id": str(uuid4()),
+        "message": "请解释引力是什么，不使用外部数据。",
+        "mode": "agent",
+        "expected_revision": 0,
+    }
+    submitted = post(client, f"conversations/{key}/runs", body)
+    assert submitted.status_code == 201, submitted.text
+    run_id = submitted.json()["id"]
+    repeat = post(client, f"conversations/{key}/runs", body)
+    assert repeat.status_code == 200 and repeat.json()["id"] == run_id
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        run = client.get(f"/api/v1/runs/{run_id}")
+        assert run.status_code == 200, run.text
+        if run.json()["finished_at"]:
+            break
+        time.sleep(0.1)
+    final = run.json()
+    assert final["state"] == "succeeded", final
+    assert final["project_id"] == project.json()["id"]
+    assert final["answer_text"] == "Synthetic v2.7 answer."
+    assert sum(ev["type"] == "run.finished" for ev in final["events"]) == 1
+    assert len(client.get(f"/api/v1/conversations/{key}").json()["turns"]) == 1
+    with closing(client.fresh()) as stranger:
+        stranger.store = client.store
+        account(stranger, email="stranger@example.org")
+        assert stranger.get(f"/api/v1/runs/{run_id}").status_code == 404
+        assert stranger.get("/api/v1/runs").json() == []
