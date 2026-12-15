@@ -398,6 +398,30 @@ def deploy_ssh(version, sha, repository, registry_user):
         raise ValueError("Back up the database and install the v2.7 schema before deploying.")
 
     images = manifest["images"]
+    if "sandbox" in images:
+        if not plotting:
+            raise ValueError("Enable the isolated research executor before deploying this release.")
+        # Inspect the private executor through the currently healthy backend without exporting
+        # its credential or changing its permissions. Do this before replacing any services.
+        subprocess.run(
+            [
+                *compose,
+                "exec",
+                "-T",
+                "backend",
+                "python",
+                "-c",
+                "from astroagent.config import LocalSettings; "
+                "from astroagent.plot_executor_client import ExecutorClient; "
+                "v=ExecutorClient(LocalSettings()).request('/v1/sandbox/status', timeout=20); "
+                "assert v.get('ready') and v.get('isolation') == 'linux-rootless-v1' "
+                "and {'python','r','gfortran'} <= set(v.get('versions', {})), "
+                "'The isolated research sandbox is not ready'",
+            ],
+            check=True,
+            timeout=35,
+            capture_output=True,
+        )
     service_override = {"services": {name: {"image": images[name]} for name in services}}
     preserve_local_titles(compose, service_override)
 

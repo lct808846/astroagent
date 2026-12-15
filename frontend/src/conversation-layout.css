@@ -301,7 +301,8 @@
   .conversation-layout.workbench > .history-panel {
     position: fixed;
     inset: 0 auto 0 0;
-    z-index: 60;
+    /* The mobile drawer covers the header while its close control is visible. */
+    z-index: 90;
     display: flex;
     width: min(312px, 84vw);
     height: 100dvh;
