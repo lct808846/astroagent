@@ -77,6 +77,20 @@ watch([tab, editingSettings], () => {
   }
 })
 
+async function duplicateSettings() {
+  const item = detail.value
+  if (!item || busy.value) return
+  busy.value = true
+  try {
+    const copy = await projects.create(item.name.slice(0, 90) + bi(' 副本', ' copy'), item.description || '', {
+      instructions: item.instructions_needs_review ? '' : item.instructions,
+      memory_scope: item.memory_scope,
+    })
+    await router.push('/projects/' + copy.id)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : bi('复制失败','Copy failed')
+  } finally { busy.value = false }
+}
 const projectHeader = computed(() => detail.value || summary.value?.project || null)
 const activeIndex = computed(() => tabs.value.findIndex(item => item.id === tab.value))
 const canStart = computed(() => !busy.value && !workbench.running && !workbench.creating && !workbench.disconnectedRequest)
@@ -206,6 +220,7 @@ onMounted(async () => {
               <button type="button" class="button-primary" :disabled="!canStart" @click="$emit('start')">
                 <ProjectIcon name="add" />{{ bi('新建对话', 'New chat') }}
               </button>
+              <button v-if="detail && tab === 'settings'" type="button" class="button-secondary" :disabled="busy" @click="duplicateSettings">{{ bi('复制项目设置为新项目','Create from settings') }}</button>
               <RouterLink class="button-secondary" :to="{ path: '/papers', query: { project: projectId } }">
                 <ProjectIcon name="paper" />{{ bi('论文协作', 'Papers') }}
               </RouterLink>
@@ -260,7 +275,6 @@ onMounted(async () => {
             <div v-else class="ui-empty-inline">
               <p>{{ search.trim() ? bi('没有匹配的对话', 'No matching chats') : bi('项目中还没有对话', 'No chats in this project yet') }}</p>
               <button v-if="search.trim()" type="button" class="text-action" @click="search = ''">{{ bi('清除搜索', 'Clear search') }}</button>
-              <button v-else-if="workbench.conversations.length" type="button" class="text-action" @click="showTab('chats')">{{ bi('移入已有对话', 'Move existing chat') }}</button>
             </div>
             <div v-if="summary?.last_progress || summary?.next_step" class="project-progress">
               <p v-if="summary.last_progress"><b>{{ bi('进展', 'Progress') }}</b> {{ summary.last_progress }}</p>

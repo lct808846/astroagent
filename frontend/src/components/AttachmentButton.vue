@@ -82,6 +82,7 @@ function change(event: Event) {
   if (!props.disabled && files.length) void store.add(props.scope, files)
 }
 
+defineExpose({ pickFile: () => choose('file') })
 watch(() => [props.scope, props.disabled, props.hasProject], close)
 onBeforeUnmount(stopTracking)
 </script>

@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import { keyCombination } from '../utils/workbenchShortcuts'
+import { preferences } from '../stores/workspacePreferences'
 import { ACCOUNT_SCOPE, optionalProject } from '../api/resourceScope'
+import { responsePreferences } from '../stores/researchProfile'
+import { localDate } from '../utils/scientificDisplay'
+import PreferenceConfirm from '../components/PreferenceConfirm.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
 import DomainBanner from '../components/DomainBanner.vue'
 import { activeDomain } from '../domains'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
+import WorkbenchStarterHeading from '../components/WorkbenchStarterHeading.vue'
 import WorkbenchStarters from '../components/WorkbenchStarters.vue'
 import InteractionHints from '../components/InteractionHints.vue'
 import ModelSelector from '../components/ModelSelector.vue'
@@ -12,6 +18,7 @@ import ModelChangeNotice from '../components/ModelChangeNotice.vue'
 import ConversationErrorNotice from '../components/ConversationErrorNotice.vue'
 import AttachmentButton from '../components/AttachmentButton.vue'
 import AttachmentTray from '../components/AttachmentTray.vue'
+import { readPinnedConversations } from '../conversation-tools'
 import ConversationSidebar from '../components/ConversationSidebar.vue'
 import ComposerProjectPicker from '../components/ComposerProjectPicker.vue'
 import ComposerContextControls, { type TableSyncItem } from '../components/ComposerContextControls.vue'
@@ -44,16 +51,18 @@ const ProjectResources = defineAsyncComponent(() => import('./ProjectResources.v
 const ProjectOverview = defineAsyncComponent(() => import('./ProjectOverview.vue'))
 const ProfileWorkspace = defineAsyncComponent(() => import('./ProfileWorkspace.vue'))
 import LocalTitleStatus from '../components/LocalTitleStatus.vue'
-import { safeLink, type TurnExtraOptions } from '../api'
+import { request as apiRequest, safeLink, type TurnExtraOptions } from '../api'
 import { computeApi, type ComputeStatus } from '../api/compute'
-import { projectsApi } from '../api/projects'
 import { hierarchicalTripleDemo, N_BODY_DEMO } from '../compute-presets'
 import { tablesApi } from '../api/tables'
 import { deleteConversationResultViews, readResultsPanelStates, saveResultsPanelStates } from '../conversation-panel-state'
 import { useAppearance } from '../stores/appearance'
+import { isActiveRunState, useAgentRuns, type LiveRunState } from '../stores/agentRuns'
 import { BRAND } from '../i18n/brand'
 import { useI18n } from '../stores/locale'
-import type { ChatAttachment, ChatToolMode, KnowledgeCitation, LiteratureSaveReceipt, MemorySaveReceipt, Project, ResourceRef, SkillResolution, Snapshot, Turn } from '../types'
+import AgentRunTimeline from '../components/AgentRunTimeline.vue'
+import ChatDeliverableCards from '../components/ChatDeliverableCards.vue'
+import type { AgentRunSnapshot, ChatAttachment, ChatToolMode, KnowledgeCitation, LegacyTurnTimeline, LiteratureSaveReceipt, MemorySaveReceipt, Project, ResourceRef, SkillResolution, Snapshot, Turn } from '../types'
 
 type Submission = {
   message: string
@@ -64,6 +73,7 @@ type Submission = {
 }
 
 const store = useWorkbench(), route = useRoute(), router = useRouter()
+const agentRuns = useAgentRuns()
 const catalogRevision = ref(0)
 const models = useModels()
 const attachments = useAttachments()
@@ -77,8 +87,24 @@ const innerWorkspaceKey = computed(() => {
   if (route.path === '/papers' || route.path.startsWith('/papers/')) return 'papers'
   return 'workbench'
 })
+const innerHeaderInert = ref(false)
+provide('astroagent.set-header-inert', (value: boolean) => {
+  innerHeaderInert.value = value
+})
+const shellHeaderTitle = computed(() => {
+  if (route.path === '/literature' || route.path.startsWith('/literature/')) return bi('天文文献', 'Literature')
+  if (route.path === '/catalogs' || route.path.startsWith('/catalogs/')) {
+    return activeDomain.key === 'astronomy'
+      ? bi('天文数据库', 'Astronomical Catalogs')
+      : `${activeDomain.label || activeDomain.key}数据库`
+  }
+  if (route.path === '/images' || route.path.startsWith('/images/')) return bi('天文图像库', 'Astronomical Image Library')
+  if (route.path === '/papers' || route.path.startsWith('/papers/')) return bi('论文协作', 'Paper Studio')
+  return bi('本地科研工作台', 'Research Workbench')
+})
 const innerTransitionName = computed(() => (appearance.reducedMotion ? '' : 'ws-swap'))
 watch(innerWorkspaceKey, (next, prev) => {
+  innerHeaderInert.value = false
   if (prev && next !== prev && typeof document !== 'undefined') {
     document.documentElement.dataset.routeEntry = 'switch'
   }
@@ -86,8 +112,34 @@ watch(innerWorkspaceKey, (next, prev) => {
 const unarchiving = ref(false)
 const dragDepth = ref(0)
 const composing = ref(false)
+const confirmSend = ref<InstanceType<typeof PreferenceConfirm>>()
+const finder = ref<HTMLDialogElement>()
+const term = ref('')
+const matches = computed(() => [
+  ...projectsStore.customProjects.map(p => ({ title: p.name, path: '/projects/' + p.id })),
+  ...store.conversations.map(c => ({ title: c.title, path: '/conversations/' + c.id })),
+].filter(x => x.title.toLowerCase().includes(term.value.trim().toLowerCase())).slice(0, 50))
 const tableWarning = ref('')
 const workbenchToast = ref('')
+const copiedAnswerTurnId = ref('')
+const copyAnswerError = ref('')
+let copyAnswerTimer: ReturnType<typeof setTimeout> | undefined
+
+async function copyAnswer(turn: Turn) {
+  const text = turn.response?.answer
+  if (!text) return
+  copyAnswerError.value = ''
+  if (copyAnswerTimer) clearTimeout(copyAnswerTimer)
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedAnswerTurnId.value = turn.turn_id
+    copyAnswerTimer = setTimeout(() => {
+      if (copiedAnswerTurnId.value === turn.turn_id) copiedAnswerTurnId.value = ''
+    }, 2000)
+  } catch {
+    copyAnswerError.value = bi('复制未完成，请选中回复文字后手动复制。', 'Copy failed. Select and copy text manually.')
+  }
+}
 const DRAFTS_STORAGE_PREFIX = 'astroagent.composer_drafts.v1:'
 function draftsStorageKey() {
   return `${DRAFTS_STORAGE_PREFIX}${identityUser.value?.id || 'anon'}`
@@ -123,6 +175,7 @@ const lastSyncedFiles = new Map<string, { file: File; filename: string; conversa
 const draftProjectId = ref('')
 const switchingProject = ref(false)
 const composerContext = ref<InstanceType<typeof ComposerContextControls> | null>(null)
+const attachmentButton = ref<InstanceType<typeof AttachmentButton> | null>(null)
 const composerCreateProjectDialog = ref<{ open: () => Promise<void> } | null>(null)
 const saveToProjectDialog = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
 const resultsMounted = ref(false)
@@ -157,8 +210,8 @@ const composerPlaceholder = computed(() => {
     'Describe the N-body experiment, e.g., Sun-Earth-Jupiter 12-yr evolution; initial conditions will be prepared for review…',
   )
   return bi(
-    '输入天文问题，或拖入 FITS、VOTable、CSV 数据表…',
-    'Ask an astronomy question or drop a FITS, VOTable or CSV table…',
+    '输入任何问题、天文检索或报告 / PPT 制作需求，或拖入数据文件…',
+    'Ask anything, query astronomical data, create a report or deck, or drop files…',
   )
 })
 const composerHint = computed(() => {
@@ -180,6 +233,16 @@ const sending = ref(false)
 const failedSubmission = ref<Submission | null>(null)
 const input = ref<HTMLTextAreaElement | null>(null)
 const compactLayout = ref(false), sidebarCollapsed = ref(false)
+watch(() => preferences.sidebar, mode => {
+  sidebarCollapsed.value = mode === 'closed'
+  if (mode === 'remember') {
+    try { sidebarCollapsed.value = localStorage.getItem('astroagent.workspace.collapsed') === '1' } catch { /* Storage disabled. */ }
+  }
+}, { immediate: true })
+watch(sidebarCollapsed, collapsed => {
+  if (preferences.sidebar !== 'remember') return
+  try { localStorage.setItem('astroagent.workspace.collapsed', collapsed ? '1' : '0') } catch { /* Storage disabled. */ }
+})
 const historyToggle = ref<HTMLButtonElement | null>(null)
 const resultsToggle = ref<HTMLButtonElement | null>(null)
 const resultsPanelStates = readResultsPanelStates()
@@ -194,10 +257,13 @@ const effectiveProject = computed(() => {
   return null
 })
 const activeSpaceProjectId = computed(() => effectiveProject.value?.id || '')
-const resultFocusKind = ref<'turn' | 'compute' | 'plot' | 'tables' | 'files' | 'gaia' | 'vizier' | 'ads' | 'simbad'>('turn')
+const resultFocusKind = ref<'turn' | 'canvas' | 'plan' | 'run' | 'diff' | 'workspace' | 'terminal' | 'compute' | 'plot' | 'tables' | 'files' | 'gaia' | 'vizier' | 'ads' | 'simbad'>('turn')
 const resultFocusNonce = ref(0)
 const resultFocusFileId = ref('')
 const resultFocusBatchIndex = ref<number | null>(null)
+const resultFocusRunId = ref('')
+const resultFocusStepId = ref('')
+const resultFocusArtifactId = ref('')
 const resultProjectId = ref('')
 const resultProjectScoped = ref(false)
 const resultComputeTaskId = ref('')
@@ -210,8 +276,7 @@ const SIDEBAR_WIDTHS_KEY = 'astroagent.workbench.sidebar_widths.v1'
 const MIN_LEFT_SIDEBAR = 188
 const MAX_LEFT_SIDEBAR = 440
 const DEFAULT_LEFT_SIDEBAR = 248
-const MIN_RIGHT_SIDEBAR = 280
-const MAX_RIGHT_SIDEBAR = 920
+const MIN_RIGHT_SIDEBAR = 260
 const MIN_CENTER_CHAT = 360
 
 function readSavedSidebarWidths(): { left: number | null; right: number | null } {
@@ -258,8 +323,8 @@ function clampRightSidebarWidth(raw: number): number {
   const leftVisible = !sidebarCollapsed.value && vw >= 981
   const leftReserved = leftVisible ? (leftSidebarWidth.value ?? DEFAULT_LEFT_SIDEBAR) + 10 : 0
   const maxAllowed = vw >= 1440
-    ? Math.max(MIN_RIGHT_SIDEBAR, Math.min(MAX_RIGHT_SIDEBAR, vw - leftReserved - MIN_CENTER_CHAT - 30))
-    : Math.max(MIN_RIGHT_SIDEBAR, Math.min(MAX_RIGHT_SIDEBAR, vw - leftReserved - 32))
+    ? Math.max(MIN_RIGHT_SIDEBAR, vw - leftReserved - MIN_CENTER_CHAT - 30)
+    : Math.max(MIN_RIGHT_SIDEBAR, vw - leftReserved - 32)
   return Math.round(Math.min(maxAllowed, Math.max(MIN_RIGHT_SIDEBAR, raw)))
 }
 
@@ -294,8 +359,11 @@ function startResize(side: 'left' | 'right', event: PointerEvent) {
     // Pointer capture may not be supported on synthetic events.
   }
 
+  let moved = false
   const onMove = (moveEvent: PointerEvent) => {
     const delta = moveEvent.clientX - startX
+    if (!moved && Math.abs(delta) < 2) return
+    moved = true
     if (side === 'left') {
       leftSidebarWidth.value = clampLeftSidebarWidth(startWidth + delta)
     } else {
@@ -310,7 +378,7 @@ function startResize(side: 'left' | 'right', event: PointerEvent) {
     document.body.classList.remove('workbench-is-resizing')
     resizingSide.value = null
     activeResizeCleanup = null
-    persistSidebarWidths()
+    if (moved) persistSidebarWidths()
   }
 
   activeResizeCleanup = finish
@@ -396,7 +464,7 @@ watch(() => effectiveProject.value?.id, projectId => {
   }
 }, { immediate: true })
 async function selectComposerProject(nextProjectId: string) {
-  if (switchingProject.value) return
+  if (conversationId.value || sending.value || switchingProject.value) return
   if (nextProjectId === activeSpaceProjectId.value) return
   switchingProject.value = true
   try {
@@ -408,7 +476,7 @@ async function selectComposerProject(nextProjectId: string) {
   }
 }
 async function onComposerProjectCreated(payload: { project: Project; uploadedCount: number; startChat: boolean }) {
-  if (!payload.startChat) {
+  if (!payload.startChat || conversationId.value) {
     await router.push(`/projects/${payload.project.id}`)
     return
   }
@@ -443,24 +511,169 @@ watch(() => activeSpaceProjectId.value, (next, prev) => {
     selectedVersionIds.value = []
     resourceRefs.value = []
   }
-})
+}, { immediate: true })
 watch(() => store.panel, panel => {
   if (panel === 'results') resultsMounted.value = true
 }, { immediate: true })
 const currentModel = computed(() => models.modelFor(modelScope.value, conversationReady.value ? store.turns.at(-1)?.model : undefined))
-// Only a completed reply establishes a model change in the timeline.
-const conversationTimeline = computed(() => {
+const activeLiveRun = computed(() => {
+  if (!conversationId.value || !conversationReady.value) return null
+  return agentRuns.activeRunForConversation(conversationId.value)
+})
+const displayLiveRun = computed(() => {
+  if (activeLiveRun.value) return activeLiveRun.value
+  const cid = conversationId.value
+  if (!cid || !conversationReady.value) return null
+  const runs = agentRuns.runsForConversation(cid)
+  const latest = runs.length ? runs[runs.length - 1] : null
+  if (!latest || !latest.settling) return null
+  const tid = latest.snapshot.turn_id
+  if (tid && store.turns.some(turn => turn.turn_id === tid)) return null
+  return latest
+})
+const queuedRunCount = computed(() => {
+  if (!conversationId.value || !conversationReady.value) return 0
+  return agentRuns
+    .runsForConversation(conversationId.value)
+    .filter(r => r.snapshot.state === 'queued' && r.snapshot.id !== activeLiveRun.value?.snapshot.id)
+    .length
+})
+
+const visiblePending = computed(() => {
+  if (activeLiveRun.value) return null
+  const pending = store.pendingTurn
+  if (!pending || pending.conversationId !== conversationId.value || !conversationReady.value) return null
+  const saved = store.turns.find(turn => turn.client_request_id === pending.requestId)
+  return saved && saved.execution_status !== 'running' ? null : pending
+})
+
+const processingHere = computed(() => {
+  if (activeLiveRun.value) return true
+  if (store.pendingTurn) return !!visiblePending.value
+  return store.turns.some(turn => turn.execution_status === 'running') || sending.value
+})
+
+function markVisibleReplyRead() {
+  const id = conversationId.value
+  if (!id || document.hidden || !conversationReady.value || mobileOverlayOpen.value) return
+  void agentRuns.markConversationRead(id)
+  const replyId = store.unreadReplies.get(id)
+  if (!replyId) return
+  if (store.turns.some(turn => turn.turn_id === replyId && turn.execution_status === 'completed')) {
+    store.unreadReplies.delete(id)
+  }
+}
+
+interface UnifiedTimelineEntry {
+  key: string
+  turn: Turn | null
+  run: LiveRunState | null
+  legacy: LegacyTurnTimeline | null
+  isLive: boolean
+  isActive: boolean
+  timestamp: string
+  userText: string
+  userAttachments?: ChatAttachment[]
+  answerText: string
+  isStreamingAnswer: boolean
+  modelChange: { from: string; to: string } | null
+}
+
+const turnAliasKeys = new Map<string, string>()
+const runAliasKeys = new Map<string, string>()
+const resumingRun = ref(false)
+const resumingTurnId = ref('')
+
+function stableEntryKey(turn: Turn | null, run: LiveRunState | null): string {
+  const runId = run?.snapshot.id
+  const turnId = turn?.turn_id
+  const existing = (runId && runAliasKeys.get(runId))
+    || (turnId && turnAliasKeys.get(turnId))
+  if (existing) {
+    if (runId) runAliasKeys.set(runId, existing)
+    if (turnId) turnAliasKeys.set(turnId, existing)
+    return existing
+  }
+  const reqId = turn?.client_request_id || run?.snapshot.client_request_id
+  const key = reqId ? `req:${reqId}` : runId ? `run:${runId}` : `turn:${turnId || 'unknown'}`
+  if (runId) runAliasKeys.set(runId, key)
+  if (turnId) turnAliasKeys.set(turnId, key)
+  return key
+}
+
+// Single unified timeline for persisted turns and active/settling runs so Vue keeps the
+// exact same <article> / <UserMessage> / <AgentRunTimeline> DOM nodes across Stop, Continue,
+// and Finish without unmounting or replaying entrance animations.
+const unifiedTimeline = computed<UnifiedTimelineEntry[]>(() => {
+  const cid = conversationId.value
+  const live = displayLiveRun.value
+  const active = activeLiveRun.value
+  const activeReqIds = new Set<string>()
+  const activeTurnIds = new Set<string>()
+  if (visiblePending.value?.requestId) activeReqIds.add(visiblePending.value.requestId)
+  if (live?.snapshot.client_request_id) activeReqIds.add(live.snapshot.client_request_id)
+  if (live?.snapshot.turn_id) activeTurnIds.add(live.snapshot.turn_id)
+  if (live && resumingTurnId.value) activeTurnIds.add(resumingTurnId.value)
+
+  const turns = (activeReqIds.size || activeTurnIds.size || live)
+    ? store.turns.filter(turn =>
+      !activeReqIds.has(turn.client_request_id)
+      && !activeTurnIds.has(turn.turn_id)
+      && !(live && turn.execution_status === 'running'),
+    )
+    : store.turns
+
   let previous: string | undefined
-  return store.turns.map(turn => {
+  const items: UnifiedTimelineEntry[] = turns.map(turn => {
     const replied = turn.execution_status === 'completed' && !!turn.response
     const modelChange = replied && previous && turn.model && previous !== turn.model ? { from: previous, to: turn.model } : null
     if (replied) previous = turn.model || undefined
-    return { turn, modelChange }
+    const run = cid ? agentRuns.runForTurn(cid, turn.turn_id, turn.client_request_id) : null
+    const legacy = cid && !run ? agentRuns.legacyForTurn(cid, turn.turn_id) : null
+    return {
+      key: stableEntryKey(turn, run),
+      turn,
+      run,
+      legacy,
+      isLive: false,
+      isActive: false,
+      timestamp: run?.snapshot.created_at || turn.received_at,
+      userText: turn.message,
+      userAttachments: turn.attachments,
+      answerText: turn.response?.answer || '',
+      isStreamingAnswer: false,
+      modelChange,
+    }
   })
+
+  if (live) {
+    const liveModel = live.snapshot.model || undefined
+    const liveModelChange = previous && liveModel && previous !== liveModel
+      ? { from: previous, to: liveModel }
+      : null
+    const isActive = Boolean(active && active.snapshot.id === live.snapshot.id)
+    const answerText = live.draftAnswer || live.snapshot.answer_text || ''
+    items.push({
+      key: stableEntryKey(null, live),
+      turn: null,
+      run: live,
+      legacy: null,
+      isLive: true,
+      isActive,
+      timestamp: live.snapshot.created_at,
+      userText: live.snapshot.goal,
+      userAttachments: live.attachments,
+      answerText,
+      isStreamingAnswer: isActive && Boolean(answerText),
+      modelChange: liveModelChange,
+    })
+  }
+
+  return items
 })
 const pendingModelChange = computed(() => {
-  const pending = store.pendingTurn
-  if (!store.pending || !pending || pending.conversationId !== store.current?.id || !pending.model) return null
+  const pending = visiblePending.value
+  if (!pending?.model) return null
   let previous: string | undefined
   for (const turn of store.turns) {
     if (turn.execution_status === 'completed' && turn.response && turn.model) {
@@ -475,7 +688,7 @@ function selectModel(id: string) {
   models.select(modelScope.value, id)
 }
 const attachedFiles = computed(() => attachments.ready(modelScope.value))
-const attachmentDisabled = computed(() => sending.value || store.running || store.creating || store.loading || !!store.disconnectedRequest)
+const attachmentDisabled = computed(() => sending.value || processingHere.value || store.creating || store.loading || !!store.disconnectedRequest)
 const submissionReady = computed(() => conversationReady.value && !attachmentDisabled.value
   && !attachments.blocked(modelScope.value) && !!currentModel.value && models.configured && !models.loading)
 const canSend = computed(() => submissionReady.value && (!!draft.value.trim() || !!attachedFiles.value.length))
@@ -494,6 +707,7 @@ function dropFiles(event: DragEvent) {
   if (!attachmentDisabled.value) void attachments.add(modelScope.value, Array.from(event.dataTransfer?.files || []))
 }
 function onComposerPaste(event: ClipboardEvent) {
+  if (preferences.pasteFiles === 'off') return
   if (attachmentDisabled.value) return
   const items = Array.from(event.clipboardData?.items || [])
   const pastedImages: File[] = []
@@ -511,7 +725,7 @@ function onComposerPaste(event: ClipboardEvent) {
 const conversationTitle = computed(() => route.name === 'project-resources' ? bi('项目资源', 'Project resources') : overviewId.value ? bi('项目概览', 'Project overview') : conversationId.value
   ? (store.current?.id === conversationId.value ? store.current.title : store.conversations.find(item => item.id === conversationId.value)?.title) || bi('会话', 'Chat')
   : bi('新会话', 'New Chat'))
-const showWelcome = computed(() => conversationReady.value && !store.loading && !store.turns.length && !store.pending
+const showWelcome = computed(() => conversationReady.value && !store.loading && !unifiedTimeline.value.length && !visiblePending.value && !resumingRun.value
   && (!conversationId.value || !!store.current) && !store.error)
 const completedResults = computed(() => store.turns.filter(turn =>
   turn.response && turn.execution_status === 'completed'
@@ -549,11 +763,210 @@ function dismissMobileOverlay() {
   if (store.panel === 'results') void closeResults()
   else if (store.panel === 'history') closeMobileHistory()
 }
+function stopActiveRun() {
+  const live = activeLiveRun.value
+  if (live) {
+    void agentRuns.cancelRun(live.snapshot.id)
+    return
+  }
+  const running = visiblePending.value
+  if (running) {
+    void apiRequest('/api/v1/conversations/' + running.conversationId + '/streams/' + running.requestId + '/stop', 'POST')
+      .catch(error => store.report(error))
+  }
+}
+
+const resumableStoppedRun = computed(() => {
+  const cid = conversationId.value
+  if (!cid || activeLiveRun.value || visiblePending.value) return null
+  const runs = agentRuns.runsForConversation(cid)
+  const latest = runs.length ? runs[runs.length - 1] : null
+  if (!latest) return null
+  if (latest.snapshot.state !== 'cancelled' && latest.snapshot.state !== 'paused') return null
+  const lastTurn = store.turns.length ? store.turns[store.turns.length - 1] : null
+  if (lastTurn && latest.snapshot.turn_id && lastTurn.turn_id !== latest.snapshot.turn_id) return null
+  return latest
+})
+
+async function continueStoppedRun() {
+  const target = resumableStoppedRun.value
+  const cid = conversationId.value
+  if (!target || !cid || resumingRun.value) return
+  const stoppedTurnId = target.snapshot.turn_id || ''
+  const stoppedTurn = stoppedTurnId ? store.turns.find(t => t.turn_id === stoppedTurnId) : null
+  if (stoppedTurn?.attachments?.length) {
+    agentRuns.setRunAttachments(target.snapshot.id, stoppedTurn.attachments)
+  }
+  // Ensure the run inherits the exact DOM key of its stopped turn before transitioning to live.
+  stableEntryKey(stoppedTurn || null, target)
+  resumingRun.value = true
+  resumingTurnId.value = stoppedTurnId
+  // Discard any in-flight conversation reload from the just-stopped turn.
+  store.loadToken++
+  try {
+    const ok = await agentRuns.resumeRun(target.snapshot.id, snapshot => {
+      void handleAgentRunFinished(snapshot)
+    })
+    if (ok && stoppedTurnId) {
+      const beforeLen = store.turns.length
+      store.turns = store.turns.filter(turn => turn.turn_id !== stoppedTurnId)
+      if (store.turns.length < beforeLen && store.current && store.current.revision > 0) {
+        store.current = { ...store.current, revision: store.current.revision - 1 }
+      }
+    }
+  } finally {
+    resumingRun.value = false
+    resumingTurnId.value = ''
+  }
+}
+
+async function queueNextMessage() {
+  const text = draft.value.trim()
+  const cid = conversationId.value
+  if (!text || !cid || sending.value) return
+  draft.value = ''
+  sending.value = true
+  try {
+    await agentRuns.startRun(
+      cid,
+      {
+        message: text,
+        client_request_id: crypto.randomUUID(),
+        expected_revision: store.current?.revision,
+        mode: 'agent',
+        model: currentModel.value || undefined,
+        tool_mode: toolMode.value || undefined,
+        knowledge_scope: 'auto',
+        response_preferences: '',
+      },
+      snapshot => { void handleAgentRunFinished(snapshot) },
+    )
+    workbenchToast.value = bi('已加入当前会话队列，将在当前任务结束后自动开始。', 'Queued behind the active run.')
+  } catch (err) {
+    store.report(err)
+  } finally {
+    sending.value = false
+  }
+}
+
+function openPlanInspector(payload: { runId: string }) {
+  inspectedSnapshot.value = null
+  resultFocusKind.value = 'plan'
+  resultFocusRunId.value = payload.runId
+  resultFocusStepId.value = ''
+  resultFocusArtifactId.value = ''
+  resultFocusNonce.value++
+  rememberResults(true)
+  store.panel = 'results'
+}
+
+function openRunInspector(payload: { runId: string; stepId?: string }) {
+  inspectedSnapshot.value = null
+  resultFocusKind.value = 'run'
+  resultFocusRunId.value = payload.runId
+  resultFocusStepId.value = payload.stepId || ''
+  resultFocusArtifactId.value = ''
+  resultFocusNonce.value++
+  rememberResults(true)
+  store.panel = 'results'
+}
+
+function openRunWorkspace() {
+  inspectedSnapshot.value = null
+  resultFocusKind.value = 'workspace'
+  resultFocusNonce.value++
+  rememberResults(true)
+  store.panel = 'results'
+}
+
+function openDiffInspector(payload: { runId: string; artifactId?: string; stepId?: string }) {
+  inspectedSnapshot.value = null
+  resultFocusKind.value = 'diff'
+  resultFocusRunId.value = payload.runId
+  resultFocusStepId.value = payload.stepId || ''
+  resultFocusArtifactId.value = payload.artifactId || ''
+  resultFocusNonce.value++
+  rememberResults(true)
+  store.panel = 'results'
+}
+
+function openDeliverableCanvas(payload: { runId: string; artifactId?: string; spotlightKey?: string }) {
+  inspectedSnapshot.value = null
+  resultFocusKind.value = 'canvas'
+  resultFocusRunId.value = payload.runId
+  resultFocusStepId.value = ''
+  resultFocusArtifactId.value = payload.spotlightKey || payload.artifactId || ''
+  resultFocusNonce.value++
+  rememberResults(true)
+  store.panel = 'results'
+}
+
+async function handleAgentRunFinished(snapshot: AgentRunSnapshot) {
+  try {
+    if (conversationId.value === snapshot.conversation_id) {
+      const currentLive = agentRuns.runsById[snapshot.id]
+      if (currentLive && isActiveRunState(currentLive.snapshot.state)) return
+      await store.load(snapshot.conversation_id, true)
+      markVisibleReplyRead()
+      if (!snapshot.turn_id && snapshot.state === 'failed' && snapshot.error_message) {
+        agentRuns.error = snapshot.error_message
+      }
+    }
+  } finally {
+    agentRuns.markSettled(snapshot.id)
+  }
+  void store.refreshList()
+}
+
 function onWorkbenchKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !mobileOverlayOpen.value) return
-  if (document.querySelector('dialog[open]')) return
+  const running = activeLiveRun.value || visiblePending.value
+  if (running && !event.defaultPrevented && !event.repeat && !event.isComposing && !composing.value
+    && !mobileOverlayOpen.value && !document.querySelector('dialog[open], :popover-open')
+    && keyCombination(event) === preferences.stopKey) {
+    event.preventDefault()
+    stopActiveRun()
+    return
+  }
+  if (event.key === 'Escape') {
+    if (!mobileOverlayOpen.value || document.querySelector('dialog[open]')) return
+    event.preventDefault()
+    dismissMobileOverlay()
+    return
+  }
+  if (!needsChatRuntime.value || event.defaultPrevented || event.repeat || event.isComposing || composing.value
+    || event.getModifierState?.('AltGraph') || document.querySelector('dialog[open], :popover-open')) return
+  const target = event.target
+  if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))
+    && !((event.altKey || event.ctrlKey || event.metaKey) && target === input.value)) return
+
+  const key = keyCombination(event)
+  if (key === preferences.settingsKey) {
+    void router.push('/settings')
+  } else if (key === preferences.projectKey && !sending.value) {
+    void composerCreateProjectDialog.value?.open()
+  } else if (key === preferences.searchKey) {
+    term.value = ''
+    finder.value?.showModal()
+  } else if (key === preferences.focusKey && input.value && !input.value.disabled) {
+    input.value.focus()
+  } else if (key === preferences.sidebarKey) {
+    toggleHistory()
+  } else if (key === preferences.resultsKey) {
+    toggleResults()
+  } else if (key === preferences.newChatKey && !attachmentDisabled.value && !switchingProject.value) {
+    void create()
+  } else if (key === preferences.uploadKey && !attachmentDisabled.value && !switchingProject.value) {
+    attachmentButton.value?.pickFile()
+  } else if (key === preferences.sourcesKey && activeSpaceProjectId.value && !attachmentDisabled.value && !switchingProject.value) {
+    composerContext.value?.openSources()
+  } else if (key === preferences.topKey && chatScroll.value && !showStarters.value) {
+    chatScroll.value.scrollTop = 0
+  } else if (key === preferences.bottomKey && !showStarters.value) {
+    scrollChatToBottom()
+  } else {
+    return
+  }
   event.preventDefault()
-  dismissMobileOverlay()
 }
 function rememberResults(open: boolean) {
   const id = route.params.id
@@ -738,6 +1151,24 @@ function turnSourceItems(turn: Turn): TurnSourceItem[] {
         code: '',
       }
     }
+    if (source.name === 'Web') {
+      let host: string
+      try {
+        host = new URL(source.url).hostname.replace(/^www\./, '') || 'Web'
+      } catch {
+        host = 'Web'
+      }
+      const titleText = ((source as { title?: string | null }).title || '').trim()
+      return {
+        url: source.url,
+        safeUrl,
+        provider: 'Web',
+        badge: host,
+        label: titleText ? titleText.slice(0, 42) : host,
+        title: titleText || source.url,
+        code: host,
+      }
+    }
     return {
       url: source.url,
       safeUrl,
@@ -753,10 +1184,20 @@ function turnSourceSummary(items: TurnSourceItem[]): string {
   if (!items.length) return ''
   const providers = Array.from(new Set(items.map(item => item.provider)))
   if (providers.length === 1 && providers[0] === 'ADS') return bi(`原始来源 · ${items.length} 篇 ADS`, `Sources · ${items.length} ADS`)
+  if (providers.length === 1 && providers[0] === 'Web') return bi(`联网来源 · ${items.length} 条网页`, `Web Sources · ${items.length}`)
   if (providers.length === 1) return bi(`原始来源 · ${items.length} 条 ${providers[0]}`, `Sources · ${items.length} ${providers[0]}`)
   return bi(`原始来源 · ${items.length} 条`, `Sources · ${items.length}`)
 }
-function handleTraceJump(turnId: string, target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string; paperId?: string }) {
+function handleTraceJump(turnId: string, target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string; paperId?: string; stepId?: string }) {
+  if (target.type === 'run') {
+    const linked = conversationId.value ? agentRuns.runForTurn(conversationId.value, turnId) : null
+    const fallback = conversationId.value ? agentRuns.runsForConversation(conversationId.value).at(-1) : null
+    const runId = linked?.snapshot.id || fallback?.snapshot.id || ''
+    if (runId) {
+      openRunInspector({ runId, stepId: target.stepId })
+      return
+    }
+  }
   if (target.type === 'paper' && target.paperId) {
     void router.push(`/papers/${encodeURIComponent(target.paperId)}`)
     return
@@ -816,7 +1257,9 @@ watch(() => store.panel, async (panel, previous) => {
   await nextTick()
   resizeComposer()
 })
-watch(() => store.pending, async active => {
+watch([conversationId, () => store.unreadReplies.get(conversationId.value), () => store.turns, mobileOverlayOpen],
+  markVisibleReplyRead, { flush: 'post' })
+watch(visiblePending, async active => {
   if (!active) return
   await nextTick()
   scrollChatToBottom()
@@ -875,10 +1318,22 @@ watch(modelScope, () => { insertedExample = null })
 
 // Keep the same composer mounted so file attachments and focus survive the move.
 watch(showStarters, async (visible, previous) => {
-  if (visible || !previous || !sending.value) return
   const form = input.value?.form
   if (!form || document.documentElement.dataset.motion === 'reduced'
     || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  if (visible && previous === false) {
+    await nextTick()
+    if (!form.isConnected || !form.animate) return
+    form.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, 22px, 0) scale(0.992)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 600, delay: 340, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'backwards' },
+    )
+    return
+  }
+  if (visible || !previous || !sending.value) return
   const top = form.getBoundingClientRect().top
   await nextTick()
   if (!form.isConnected || !form.animate) return
@@ -917,15 +1372,24 @@ async function afterRemoval(ids: string[]) {
   if (typeof route.params.id === 'string' && ids.includes(route.params.id)) await router.push('/workbench')
 }
 function send() {
+  if (activeLiveRun.value && draft.value.trim()) {
+    const text = draft.value.trim()
+    draft.value = ''
+    void agentRuns.supplementRun(activeLiveRun.value.snapshot.id, text).then(ok => {
+      if (ok) workbenchToast.value = bi('已将补充指令应用到当前任务。', 'Constraint applied to active run.')
+    })
+    return
+  }
   if (!canSend.value || preparingConversation) return
   const defaultAttachmentPrompt =
     attachedFiles.value.length > 0 && attachedFiles.value.every(item => item.media_type.startsWith('image/'))
       ? '请查看并分析这张图片。'
       : '请阅读附件并概括要点。'
   const extra: TurnExtraOptions = {}
+  const guidance = responsePreferences()
+  if (guidance) extra.response_preferences = guidance
   if (activeSpaceProjectId.value) {
-    // Unpinned project conversations use automatic retrieval.
-    extra.knowledge_scope = selectedDocIds.value.length ? 'selected' : 'auto'
+    extra.knowledge_scope = selectedDocIds.value.length ? 'selected' : preferences.retrieval
     if (selectedDocIds.value.length) {
       extra.knowledge_document_ids = [...selectedDocIds.value]
       if (selectedVersionIds.value.length) extra.knowledge_version_ids = [...selectedVersionIds.value]
@@ -1073,33 +1537,36 @@ async function handleLoadOlderTurns() {
   }
 }
 
+const userScrolledUp = ref(false)
+const hasNewStreamUpdates = ref(false)
+let lastProgrammaticScrollAt = 0
+
+function jumpToLatestStream() {
+  userScrolledUp.value = false
+  hasNewStreamUpdates.value = false
+  const el = chatScroll.value
+  if (!el) return
+  lastProgrammaticScrollAt = performance.now()
+  el.scrollTo({
+    top: el.scrollHeight,
+    behavior: appearance.reducedMotion ? 'auto' : 'smooth',
+  })
+}
+
 function handleChatScroll() {
   const el = chatScroll.value
-  if (!el || !store.hasMoreBefore || store.loadingOlder || store.loading) return
+  if (!el) return
+  const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  if (distFromBottom <= 80) {
+    userScrolledUp.value = false
+    hasNewStreamUpdates.value = false
+  } else if (distFromBottom > 140 && performance.now() - lastProgrammaticScrollAt > 140) {
+    userScrolledUp.value = true
+  }
+  if (!store.hasMoreBefore || store.loadingOlder || store.loading) return
   if (el.scrollTop < 120) {
     void handleLoadOlderTurns()
   }
-}
-
-function saveTurnAsProjectSnapshot(turn: Turn) {
-  if (!turn.conversation_id) return
-  void saveToProjectDialog.value?.open({
-    title: bi('保存本轮结论到项目快照', 'Save Turn to Project Snapshot'),
-    defaultName: (turn.message || '').slice(0, 64),
-    defaultProjectId: activeSpaceProjectId.value,
-    confirmLabel: bi('保存为项目快照', 'Save Snapshot'),
-    onSave: async (targetProjectId, name) => {
-      const targetProject = await projectsStore.loadDetail(targetProjectId, true)
-      const snap = await projectsApi.save(
-        targetProject,
-        turn.conversation_id,
-        turn.turn_id,
-        name || (turn.message || bi('研究快照', 'Research Snapshot')).slice(0, 80),
-        `snap:${targetProjectId}:${turn.conversation_id}:${turn.turn_id}`,
-      )
-      workbenchToast.value = bi(`已保存到项目快照：${snap.name}`, `Saved to project snapshot: ${snap.name}`)
-    },
-  })
 }
 
 function turnCitations(turn: Turn): KnowledgeCitation[] {
@@ -1130,6 +1597,18 @@ async function submit(submission: Submission, fromComposer: boolean) {
   sending.value = true
   failedSubmission.value = null
   try {
+    const files = submission.files.length > 0
+    if (files && preferences.filePolicy === '禁止') {
+      tableWarning.value = bi('已禁止发送附件，请先移除附件。','Remove attachments before sending.')
+      return
+    }
+    if ((files && preferences.filePolicy === '每次确认') || preferences.externalConfirm === 'on') {
+      const path = route.fullPath
+      const approved = await confirmSend.value?.ask(files
+        ? bi('发送消息和附件给所选模型？本轮可能使用外部服务。','Send attachments to the model? External services may be used.')
+        : bi('发送本轮消息并允许按需查询外部数据库？','Send this message and allow external queries if needed?'))
+      if (!approved || path !== route.fullPath || sourceScope !== modelScope.value) return
+    }
     let id = conversationId.value
     if (!id) {
       const origin = route.fullPath
@@ -1158,13 +1637,44 @@ async function submit(submission: Submission, fromComposer: boolean) {
     }
     if (fromComposer) clearSubmittedDraft(id)
     models.select(id, selectedModel)
-    const result = await store.send(submission.message, id, selectedModel, submission.files, submission.toolMode, null, submission.extra)
+    if (preferences.rememberModel === 'on' && !submission.projectId) models.select('draft', selectedModel)
+    try {
+      await agentRuns.startRun(
+        id,
+        {
+          message: submission.message,
+          client_request_id: crypto.randomUUID(),
+          expected_revision: store.current?.revision,
+          mode: 'agent',
+          attachments: submission.files,
+          model: selectedModel || undefined,
+          tool_mode: submission.toolMode || undefined,
+          knowledge_scope: submission.extra?.knowledge_scope ?? 'auto',
+          knowledge_document_ids: submission.extra?.knowledge_document_ids,
+          knowledge_version_ids: submission.extra?.knowledge_version_ids,
+          memory_scope: submission.extra?.memory_scope,
+          resource_refs: submission.extra?.resource_refs,
+          response_preferences: submission.extra?.response_preferences ?? '',
+        },
+        snapshot => { void handleAgentRunFinished(snapshot) },
+      )
+      await nextTick()
+      jumpToLatestStream()
+    } catch (err) {
+      store.report(err)
+      failedSubmission.value = submission
+    }
     if (route.path !== destination || store.current?.id !== id) return
-    if (result === 'rejected') failedSubmission.value = submission
     void nextTick(() => input.value?.focus())
   } finally { sending.value = false }
 }
-function keydown(event: KeyboardEvent) { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !composing.value) { event.preventDefault(); void send() } }
+function keydown(event: KeyboardEvent) {
+  if (event.isComposing || composing.value || event.repeat || event.getModifierState?.('AltGraph')) return
+  const key = keyCombination(event)
+  if (key !== preferences.sendKey && !(preferences.sendKey === 'Ctrl+Enter' && key === 'Meta+Enter')) return
+  event.preventDefault()
+  void send()
+}
 async function useExample(text: string) {
   const before = insertedExample?.after === draft.value ? insertedExample.before : draft.value
   const after = before ? `${before}\n${text}` : text
@@ -1179,7 +1689,7 @@ async function useExample(text: string) {
   input.value?.setSelectionRange(draft.value.length, draft.value.length)
 }
 async function editQuestion(text: string, revision: number, conversationId: string) {
-  if (store.running || store.creating || store.loading || sending.value || store.disconnectedRequest) return
+  if (processingHere.value || store.creating || store.loading || sending.value || store.disconnectedRequest) return
   if (store.current?.id !== conversationId || route.params.id !== conversationId) return
   if (editingTurn.value === null) draftBeforeEdit.value = draft.value
   editingTurn.value = revision; draft.value = text
@@ -1191,10 +1701,18 @@ async function cancelEdit() {
   await nextTick(); resizeComposer(); input.value?.focus()
 }
 watch(() => route.params.id, () => {
+  turnAliasKeys.clear()
+  runAliasKeys.clear()
+  resumingTurnId.value = ''
   dragDepth.value = 0; editingTurn.value = null; draftBeforeEdit.value = ''; inspectedSnapshot.value = null
   failedSubmission.value = null
   expandedSourceTurns.value = {}
   resultFocusKind.value = 'turn'
+  resultFocusRunId.value = ''
+  resultFocusStepId.value = ''
+  resultFocusArtifactId.value = ''
+  userScrolledUp.value = false
+  hasNewStreamUpdates.value = false
   resultComputeTaskId.value = ''
   resultPlotRunId.value = ''
   resultPlotTitle.value = ''
@@ -1215,12 +1733,15 @@ watch(() => route.params.id, async id => {
   store.panel = !isCompactNow && typeof id === 'string' && resultsPanelStates.get(id) === true ? 'results' : 'chat'
   if (typeof id === 'string') {
     if (id !== store.current?.id) await store.load(id)
+    void agentRuns.hydrateConversation(id, snapshot => { void handleAgentRunFinished(snapshot) })
     if (revision !== restoreRevision) return
     if (store.current?.id === id) {
       if (isCompactNow) {
         store.panel = 'chat'
       } else {
-        const open = resultsPanelStates.get(id) ?? (completedResults.value.length > 0)
+        const open = preferences.rightPanel === 'remember'
+          ? resultsPanelStates.get(id) ?? (completedResults.value.length > 0)
+          : preferences.rightPanel === 'open'
         store.panel = open ? 'results' : 'chat'
         rememberResults(open)
       }
@@ -1359,17 +1880,24 @@ function scheduleResizeComposer() {
     resizeComposer()
   })
 }
-watch(() => store.pendingTurn?.streamedText, value => {
-  if (!value || streamScrollFrame) return
-  streamScrollFrame = requestAnimationFrame(() => {
-    streamScrollFrame = 0
-    const el = chatScroll.value
-    if (!el) return
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 140) {
-      el.scrollTop = el.scrollHeight
+watch(
+  [() => visiblePending.value?.streamedText, () => activeLiveRun.value?.draftAnswer, () => activeLiveRun.value?.lastSeq],
+  ([legacyText, liveText, liveSeq]) => {
+    if (!legacyText && !liveText && !liveSeq) return
+    if (userScrolledUp.value) {
+      hasNewStreamUpdates.value = true
+      return
     }
-  })
-})
+    if (preferences.follow === 'off' || streamScrollFrame) return
+    streamScrollFrame = requestAnimationFrame(() => {
+      streamScrollFrame = 0
+      const el = chatScroll.value
+      if (!el || userScrolledUp.value) return
+      lastProgrammaticScrollAt = performance.now()
+      el.scrollTop = el.scrollHeight
+    })
+  },
+)
 watch(() => route.fullPath, () => {
   if (overviewId.value) draftProjectId.value = ''
   if (overviewId.value || inspectedSnapshot.value) {
@@ -1384,6 +1912,8 @@ onMounted(() => {
   updateLayout(); layoutQuery.addEventListener('change', updateLayout)
   window.addEventListener('resize', scheduleResizeComposer, { passive: true })
   window.addEventListener('resize', syncViewportWidth, { passive: true })
+  markVisibleReplyRead()
+  document.addEventListener('visibilitychange', markVisibleReplyRead)
   window.addEventListener('keydown', onWorkbenchKeydown)
   resizeComposer()
 })
@@ -1392,7 +1922,18 @@ const needsChatRuntime = computed(() => route.path === '/workbench' || route.pat
 watch(needsSidebarData, async active => {
   if (!active) return
   try {
-    await Promise.all([store.refreshList(), projectsStore.load()])
+    await Promise.all([store.refreshList(), projectsStore.load(), agentRuns.refreshSummaries()])
+    const days = Number(localStorage.getItem('astroagent.archive.days'))
+    if ([30, 90, 180, 365].includes(days) && projectsStore.loaded) {
+      const pinned = new Set(readPinnedConversations())
+      const cutoff = Date.now() - days * 86400000
+      const candidates = store.conversations.filter(c => Date.parse(c.updated_at) < cutoff
+        && !projectsStore.memberships[c.id] && !pinned.has(c.id))
+      for (const c of candidates) {
+        if (store.pending || !needsSidebarData.value || Number(localStorage.getItem('astroagent.archive.days')) !== days) break
+        if (c.id !== route.params.id && c.id !== store.current?.id && !store.unreadReplies.has(c.id)) await store.archiveConversation(c.id)
+      }
+    }
     void store.refreshArchived().catch(() => undefined)
   } catch (error) { store.report(error) }
 }, { immediate: true })
@@ -1412,6 +1953,8 @@ onBeforeUnmount(() => {
   layoutQuery?.removeEventListener('change', updateLayout)
   window.removeEventListener('resize', scheduleResizeComposer)
   window.removeEventListener('resize', syncViewportWidth)
+  document.removeEventListener('visibilitychange', markVisibleReplyRead)
+  if (copyAnswerTimer) clearTimeout(copyAnswerTimer)
   window.removeEventListener('keydown', onWorkbenchKeydown)
 })
 </script>
@@ -1420,8 +1963,11 @@ onBeforeUnmount(() => {
   <div class="workbench-shell-root">
     <InteractionHints />
     <StatusNotice v-model:message="tableWarning" tone="warning" />
+    <StatusNotice v-model:message="agentRuns.error" />
+    <StatusNotice v-model:message="copyAnswerError" />
     <SuccessToast v-model:message="workbenchToast" />
     <DomainBanner v-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" @installed="catalogRevision++" />
+    <WorkspaceHeader :title="shellHeaderTitle" :inert="innerHeaderInert" />
     <Transition :name="innerTransitionName" mode="out-in">
       <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" key="literature" />
       <CatalogWorkspace
@@ -1431,7 +1977,6 @@ onBeforeUnmount(() => {
       <ImageLibrary v-else-if="route.path === '/images' || route.path.startsWith('/images/')" key="images" />
       <PapersWorkspace v-else-if="route.path === '/papers' || route.path.startsWith('/papers/')" key="papers" />
       <div v-else key="workbench" class="workbench workspace-panes primary-workspace conversation-layout" :style="workbenchResizeStyle" :data-panel="profileMode ? (store.panel === 'history' ? 'history' : 'chat') : store.panel" :data-sidebar-collapsed="sidebarCollapsed" :data-results-open="!profileMode && store.panel==='results'" :data-results-restoring="restoringResults" :data-resizing="resizingSide || undefined">
-    <WorkspaceHeader :title="bi('本地科研工作台', 'Research Workbench')" />
     <div
       v-if="mobileOverlayOpen"
       class="mobile-sheet-scrim"
@@ -1480,7 +2025,7 @@ onBeforeUnmount(() => {
           <span v-if="currentProjectSources" class="chat-project-pill-sources">{{ currentProjectSources }} {{ bi('份知识', 'sources') }}</span>
           <span v-else-if="effectiveProject && currentProjectHasInstructions" class="chat-project-pill-sources">{{ bi('已设指令', 'Instructed') }}</span>
         </button>
-        <LocalTitleStatus v-if="!profileMode && !overviewId" silent :conversation-id="conversationId" :has-message="!!store.turns.length || store.pending" :submitting="store.pending" />
+        <LocalTitleStatus v-if="!profileMode && !overviewId" silent :conversation-id="conversationId" :has-message="!!store.turns.length || !!visiblePending" :submitting="!!visiblePending" />
         <button
           v-if="!profileMode"
           type="button"
@@ -1499,7 +2044,8 @@ onBeforeUnmount(() => {
           class="chat-toolbar-button results-toggle"
           :aria-expanded="store.panel === 'results'"
           aria-controls="workbench-results"
-          :aria-label="bi('打开结果栏', 'Open Results Panel')"
+          :aria-label="bi('打开科研画布', 'Open Research Canvas')"
+          :title="bi('打开科研画布', 'Open Research Canvas')"
           @click="toggleResults">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="3" />
@@ -1527,17 +2073,14 @@ onBeforeUnmount(() => {
           <span>{{ bi('此会话已归档，当前处于收纳状态。继续发送消息或取消归档将恢复至左侧会话列表。', 'This conversation is archived. Send a message or unarchive to restore it to the sidebar.') }}</span>
           <button type="button" :disabled="unarchiving" @click="restoreCurrentConversation">{{ unarchiving ? bi('正在恢复…', 'Restoring…') : bi('取消归档', 'Unarchive') }}</button>
         </div>
-      <div v-if="showStarters" class="starter-heading">
-        <h2>{{ bi('今天想研究什么？', 'What would you like to explore?') }}</h2>
-        <p>{{ bi('查询天体、分析数据，或开始一次数值实验', 'Look up an object, analyze data or start a simulation.') }}</p>
-      </div>
-      <div v-show="!showStarters" ref="chatScroll" class="chat-scroll" :aria-busy="store.loading" aria-live="polite" @scroll.passive="handleChatScroll">
+      <WorkbenchStarterHeading v-if="showStarters" />
+      <div v-show="!showStarters" ref="chatScroll" class="chat-scroll" :class="{ 'wrap-code': preferences.wrapCode === 'on' }" :aria-busy="store.loading" aria-live="polite" @scroll.passive="handleChatScroll">
         <div v-if="store.hasMoreBefore && store.turns.length" class="load-older-bar">
           <button type="button" class="load-older-btn" :disabled="store.loadingOlder" @click="handleLoadOlderTurns">
             {{ store.loadingOlder ? bi('正在加载更早记录…', 'Loading earlier turns…') : bi(`加载更早记录（已显示 ${store.turns.length} / ${store.totalTurns} 轮）`, `Load earlier turns (${store.turns.length} / ${store.totalTurns})`) }}
           </button>
         </div>
-        <div v-if="store.loading && !store.turns.length" class="conversation-loading" role="status">
+        <div v-if="store.loading && !unifiedTimeline.length" class="conversation-loading" role="status">
           <p class="small muted">{{ bi('正在读取会话…', 'Loading conversation…') }}</p>
           <div class="conversation-loading-question" aria-hidden="true"></div>
           <div class="conversation-loading-answer" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -1551,180 +2094,223 @@ onBeforeUnmount(() => {
             @open-result="handleOpenToolResult"
           />
         </section>
-        <template v-for="{ turn, modelChange } in conversationTimeline" :key="turn.turn_id">
-          <ModelChangeNotice v-if="modelChange" :from="models.labelFor(modelChange.from)" :to="models.labelFor(modelChange.to)" />
-          <article class="turn" :class="{ 'selected-turn':store.selectedTurnId===turn.turn_id }">
-            <div class="turn-label"><time class="ui-pill ui-pill-mono" :datetime="turn.received_at">{{ new Date(turn.received_at).toLocaleTimeString(intlLocale,{hour:'2-digit',minute:'2-digit'}) }}</time><span v-if="turn.turn_id!==newest" class="ui-pill ui-pill-neutral">{{ bi('历史记录', 'History') }}</span></div>
-            <UserMessage :text="turn.message" :attachments="turn.attachments" :disabled="attachmentDisabled" @edit="editQuestion($event, turn.revision, turn.conversation_id)" />
-            <div class="answer">
+        <template v-for="entry in unifiedTimeline" :key="entry.key">
+          <ModelChangeNotice v-if="entry.modelChange" :from="models.labelFor(entry.modelChange.from)" :to="models.labelFor(entry.modelChange.to)" />
+          <article class="turn" :class="{ 'selected-turn': entry.turn && store.selectedTurnId === entry.turn.turn_id }">
+            <div class="turn-label">
+              <time class="ui-pill ui-pill-mono" :datetime="entry.timestamp">{{ localDate(entry.timestamp, intlLocale, true) }}</time>
+            </div>
+            <UserMessage
+              :text="entry.userText"
+              :attachments="entry.userAttachments"
+              :disabled="entry.isLive || attachmentDisabled"
+              @edit="entry.turn && editQuestion($event, entry.turn.revision, entry.turn.conversation_id)"
+            />
+            <div class="answer" :class="{ 'pending-answer': entry.isLive }">
               <div class="answer-label">
-                <span class="mini-star" aria-hidden="true">✳</span>
+                <span class="mini-star" :class="{ 'is-thinking': entry.isActive }" aria-hidden="true">✳</span>
                 <b>{{ BRAND.productNameEn }}</b>
-                <span v-if="turn.response && turn.response.status !== 'success'" class="tag" :class="turn.response.status">{{ turn.response.status === 'partial' ? bi('部分完成', 'Partial') : bi('查询未成功', 'Failed') }}</span>
+                <span v-if="entry.turn?.response && entry.turn.response.status !== 'success'" class="tag" :class="entry.turn.response.status">{{ entry.turn.response.status === 'partial' ? bi('部分完成', 'Partial') : bi('查询未成功', 'Failed') }}</span>
               </div>
-              <p v-if="turnSkillResolution(turn)?.clarification_note && turnSkillResolution(turn)?.selection_mode !== 'ambiguous'" class="turn-skill-note">
-                {{ turnSkillResolution(turn)!.clarification_note }}
+              <p v-if="entry.turn && turnSkillResolution(entry.turn)?.clarification_note && turnSkillResolution(entry.turn)?.selection_mode !== 'ambiguous'" class="turn-skill-note">
+                {{ turnSkillResolution(entry.turn)!.clarification_note }}
               </p>
-              <p v-if="turn.execution_status==='running'" class="thinking-status"><span class="thinking-shimmer-text">{{ bi('正在处理中，可稍候重新进入会话查看最新结果，系统不会自动重发请求。', 'Processing in background. Reopen this conversation later for updated results; requests do not auto-retry.') }}</span></p>
+              <AgentRunTimeline
+                v-if="entry.run || entry.legacy"
+                :run="entry.run?.snapshot"
+                :legacy="entry.legacy"
+                :status-label="entry.isActive ? entry.run?.statusLabel : ''"
+                :reconnecting="entry.isActive ? entry.run?.reconnecting : false"
+                :default-open="false"
+                :has-answer="Boolean(entry.answerText)"
+                :answer-text="entry.answerText"
+                @inspect-plan="openPlanInspector"
+                @inspect-run="openRunInspector"
+                @open-workspace="openRunWorkspace"
+                @inspect-diff="openDiffInspector"
+              />
+              <p v-if="entry.turn && entry.turn.execution_status==='running'" class="thinking-status"><span class="thinking-shimmer-text">{{ bi('正在处理中，可稍候重新进入会话查看最新结果，系统不会自动重发请求。', 'Processing in background. Reopen this conversation later for updated results; requests do not auto-retry.') }}</span></p>
               <ConversationErrorNotice
-                v-if="turn.error"
+                v-if="entry.turn?.error && entry.turn.error.code !== 'generation_stopped'"
                 inline
-                :message="turn.error.message"
-                :code="turn.error.code"
-                :announce="turn.turn_id === failedTurnId"
-                :can-retry="turn.turn_id === failedTurnId && retryAvailable"
+                :message="entry.turn.error.message"
+                :code="entry.turn.error.code"
+                :announce="entry.turn.turn_id === failedTurnId"
+                :can-retry="entry.turn.turn_id === failedTurnId && retryAvailable"
                 :busy="!submissionReady"
                 @retry="retry"
               />
-              <MarkdownAnswer v-if="turn.response" class="answer-text" :text="turn.response.answer" />
-              <div v-if="turn.context?.knowledge_evidence_status === 'insufficient_evidence'" class="turn-evidence-banner" role="status">
-                {{ bi('所选项目资料中未检索到足够直接证据，回答未用文档概览冒充依据。', 'Insufficient direct evidence found in the selected project sources.') }}
+              <div v-if="entry.answerText" class="streaming-answer-wrap">
+                <MarkdownAnswer class="answer-text" :text="entry.answerText" :streaming="entry.isStreamingAnswer" />
+                <span v-if="entry.isStreamingAnswer" class="streaming-caret" aria-hidden="true" />
               </div>
-              <div v-if="turnCitations(turn).length" class="turn-citations-strip">
-                <button
-                  v-for="(cite, cidx) in turnCitations(turn)"
-                  :key="`${cite.document_id}:${cite.unit_id || cidx}`"
-                  type="button"
-                  class="turn-citation-chip"
-                  :class="{ 'is-stale': cite.stale }"
-                  :title="cite.excerpt || cite.locator"
-                  @click="openCitationReader(cite)"
-                >
-                  <span>{{ cite.filename || cite.document_id.slice(0, 8) }}</span>
-                  <small v-if="cite.page">p.{{ cite.page }}</small>
-                  <small v-else-if="cite.line_start">L{{ cite.line_start }}<template v-if="cite.line_end && cite.line_end > cite.line_start">-{{ cite.line_end }}</template></small>
-                  <small v-else-if="cite.locator">{{ cite.locator }}</small>
-                  <em v-if="cite.stale">{{ bi('旧版', 'Stale') }}</em>
-                </button>
-              </div>
-              <ChatCatalogCard
-                v-for="(card, index) in (turn.response?.catalog_actions || []).filter(item => !['directory', 'import', 'manage'].includes(item.action))"
-                :key="`${turn.turn_id}-catalog-${index}`"
-                :card="card"
-                :initial-open="turn.turn_id === store.turns.at(-1)?.turn_id"
-                :project-id="resourceScope"
-                :conversation-id="conversationId"
-                :turn-attachments="turn.attachments"
-                @copied="payload => {
-                  if (payload.conversationId && payload.conversationId !== conversationId) {
-                    void router.push({ path: `/conversations/${payload.conversationId}`, query: { project: optionalProject(payload.projectId) || undefined, result: 'tables', table_dataset: payload.datasetId } })
-                  } else {
-                    handleOpenToolResult({ kind: 'tables', projectId: payload.projectId, datasetId: payload.datasetId })
-                  }
-                }"
+              <ChatDeliverableCards
+                v-if="entry.run?.snapshot.artifacts?.length && !entry.isActive"
+                :artifacts="entry.run.snapshot.artifacts"
+                :run-id="entry.run.snapshot.id"
+                @open-canvas="openDeliverableCanvas"
               />
-              <LiteratureReceiptCard
-                v-for="receipt in turnReceipts(turn)"
-                :key="receipt.receipt_id"
-                :receipt="receipt"
-              />
-              <MemoryReceiptCard
-                v-for="receipt in turnMemoryReceipts(turn)"
-                :key="receipt.receipt_id"
-                :receipt="receipt"
-              />
-              <ConversationErrorNotice v-for="warning in turn.response?.warnings || []" :key="`${warning.code}:${warning.message}`" inline :message="warning.message" :code="warning.code" advisory />
-              <div
-                v-if="turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length || turn.attachments?.length || turn.response?.sources?.length || (turn.execution_status === 'completed' && turn.response)"
-                class="turn-footer-group"
-              >
-                <div class="turn-footer-actions">
+              <template v-if="entry.turn">
+                <div v-if="entry.turn.context?.knowledge_evidence_status === 'insufficient_evidence'" class="turn-evidence-banner" role="status">
+                  {{ bi('所选项目资料中未检索到足够直接证据，回答未用文档概览冒充依据。', 'Insufficient direct evidence found in the selected project sources.') }}
+                </div>
+                <div v-if="turnCitations(entry.turn).length" class="turn-citations-strip">
                   <button
-                    v-if="turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length || turn.attachments?.length"
+                    v-for="(cite, cidx) in turnCitations(entry.turn)"
+                    :key="`${cite.document_id}:${cite.unit_id || cidx}`"
                     type="button"
-                    class="view-results"
-                    @click="openResults(turn.turn_id)"
+                    class="turn-citation-chip"
+                    :class="{ 'is-stale': cite.stale }"
+                    :title="cite.excerpt || cite.locator"
+                    @click="openCitationReader(cite)"
                   >
-                    {{ (turn.response?.results?.length || turn.response?.literature_results?.length || turn.response?.gaia_results?.length || turn.response?.vizier_results?.length) ? bi('核查与导出查询结果', 'Inspect & Export Results') : bi('预览附件', 'Preview Attachments') }}
-                    <span aria-hidden="true">→</span>
-                  </button>
-                  <button
-                    v-if="turn.execution_status === 'completed' && turn.response"
-                    type="button"
-                    class="turn-source-toggle"
-                    @click="saveTurnAsProjectSnapshot(turn)"
-                  >
-                    {{ bi('保存到项目', 'Save to Project') }}
-                  </button>
-                  <template v-if="turnSourceItems(turn).length === 1">
-                    <a
-                      v-if="turnSourceItems(turn)[0]!.safeUrl"
-                      class="turn-source-pill"
-                      :href="turnSourceItems(turn)[0]!.safeUrl!"
-                      :title="turnSourceItems(turn)[0]!.title"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <span>{{ turnSourceItems(turn)[0]!.badge }}</span>
-                      <span v-if="turnSourceItems(turn)[0]!.label !== turnSourceItems(turn)[0]!.badge">· {{ turnSourceItems(turn)[0]!.label }}</span>
-                      <span aria-hidden="true">↗</span>
-                    </a>
-                    <span v-else class="turn-source-pill">{{ turnSourceItems(turn)[0]!.url }}</span>
-                  </template>
-                  <button
-                    v-else-if="turnSourceItems(turn).length > 1"
-                    type="button"
-                    class="turn-source-toggle"
-                    :aria-expanded="Boolean(expandedSourceTurns[turn.turn_id])"
-                    @click="toggleTurnSources(turn.turn_id)"
-                  >
-                    <span>{{ turnSourceSummary(turnSourceItems(turn)) }}</span>
-                    <svg class="turn-source-chevron" :class="{ 'is-open': expandedSourceTurns[turn.turn_id] }" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                    <span>{{ cite.filename || cite.document_id.slice(0, 8) }}</span>
+                    <small v-if="cite.page">p.{{ cite.page }}</small>
+                    <small v-else-if="cite.line_start">L{{ cite.line_start }}<template v-if="cite.line_end && cite.line_end > cite.line_start">-{{ cite.line_end }}</template></small>
+                    <small v-else-if="cite.locator">{{ cite.locator }}</small>
+                    <em v-if="cite.stale">{{ bi('旧版', 'Stale') }}</em>
                   </button>
                 </div>
-                <Transition :name="appearance.reducedMotion ? '' : 'source-reveal'">
-                <ul v-if="turnSourceItems(turn).length > 1 && expandedSourceTurns[turn.turn_id]" class="turn-source-list">
-                  <li v-for="item in turnSourceItems(turn)" :key="item.url" class="turn-source-row">
-                    <span class="ui-pill ui-pill-mono">{{ item.badge }}</span>
-                    <div class="turn-source-row-copy">
-                      <span class="turn-source-row-title" :title="item.title">{{ item.title }}</span>
-                      <span v-if="item.code" class="turn-source-row-code">{{ item.code }}</span>
-                    </div>
-                    <a
-                      v-if="item.safeUrl"
-                      class="turn-source-row-link"
-                      :href="item.safeUrl"
-                      target="_blank"
-                      rel="noopener noreferrer"
+                <ChatCatalogCard
+                  v-for="(card, index) in (entry.turn.response?.catalog_actions || []).filter(item => !['directory', 'import', 'manage'].includes(item.action))"
+                  :key="`${entry.turn.turn_id}-catalog-${index}`"
+                  :card="card"
+                  :initial-open="entry.turn.turn_id === store.turns.at(-1)?.turn_id"
+                  :project-id="resourceScope"
+                  :conversation-id="conversationId"
+                  :turn-attachments="entry.turn.attachments"
+                  @copied="payload => {
+                    if (payload.conversationId && payload.conversationId !== conversationId) {
+                      void router.push({ path: `/conversations/${payload.conversationId}`, query: { project: optionalProject(payload.projectId) || undefined, result: 'tables', table_dataset: payload.datasetId } })
+                    } else {
+                      handleOpenToolResult({ kind: 'tables', projectId: payload.projectId, datasetId: payload.datasetId })
+                    }
+                  }"
+                />
+                <LiteratureReceiptCard
+                  v-for="receipt in turnReceipts(entry.turn)"
+                  :key="receipt.receipt_id"
+                  :receipt="receipt"
+                />
+                <MemoryReceiptCard
+                  v-for="receipt in turnMemoryReceipts(entry.turn)"
+                  :key="receipt.receipt_id"
+                  :receipt="receipt"
+                />
+                <ConversationErrorNotice v-for="warning in entry.turn.response?.warnings || []" :key="`${warning.code}:${warning.message}`" inline :message="warning.message" :code="warning.code" advisory />
+                <div
+                  v-if="Boolean(entry.turn.response?.answer) || turnSourceItems(entry.turn).length > 0"
+                  class="turn-footer-group"
+                >
+                  <div class="turn-footer-actions">
+                    <button
+                      v-if="entry.turn.response?.answer"
+                      type="button"
+                      class="answer-copy-btn"
+                      :class="{ 'is-copied': copiedAnswerTurnId === entry.turn.turn_id }"
+                      :aria-label="copiedAnswerTurnId === entry.turn.turn_id ? bi('已复制', 'Copied') : bi('复制回复', 'Copy reply')"
+                      :title="copiedAnswerTurnId === entry.turn.turn_id ? bi('已复制', 'Copied') : bi('复制回复', 'Copy reply')"
+                      @click="copyAnswer(entry.turn)"
                     >
-                      {{ item.provider }} ↗
-                    </a>
-                    <span v-else class="small muted">{{ item.url }}</span>
-                  </li>
-                </ul>
-                </Transition>
-              </div>
-              <TurnTracePanel
-                :trace="turn.run_trace"
-                :trace-status="turn.trace_status"
-                @jump-result="handleTraceJump(turn.turn_id, $event)"
-              />
+                      <svg v-if="copiedAnswerTurnId === entry.turn.turn_id" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
+                      <svg v-else viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="3" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
+                    </button>
+                    <span v-if="copiedAnswerTurnId === entry.turn.turn_id" class="message-action-feedback" role="status">{{ bi('已复制', 'Copied') }}</span>
+                    <template v-if="turnSourceItems(entry.turn).length === 1">
+                      <a
+                        v-if="turnSourceItems(entry.turn)[0]!.safeUrl"
+                        class="turn-source-pill"
+                        :href="turnSourceItems(entry.turn)[0]!.safeUrl!"
+                        :title="turnSourceItems(entry.turn)[0]!.title"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <span>{{ turnSourceItems(entry.turn)[0]!.badge }}</span>
+                        <span v-if="turnSourceItems(entry.turn)[0]!.label !== turnSourceItems(entry.turn)[0]!.badge">· {{ turnSourceItems(entry.turn)[0]!.label }}</span>
+                        <span aria-hidden="true">↗</span>
+                      </a>
+                      <span v-else class="turn-source-pill">{{ turnSourceItems(entry.turn)[0]!.url }}</span>
+                    </template>
+                    <button
+                      v-else-if="turnSourceItems(entry.turn).length > 1"
+                      type="button"
+                      class="turn-source-toggle"
+                      :aria-expanded="Boolean(expandedSourceTurns[entry.turn.turn_id])"
+                      @click="toggleTurnSources(entry.turn.turn_id)"
+                    >
+                      <span>{{ turnSourceSummary(turnSourceItems(entry.turn)) }}</span>
+                      <svg class="turn-source-chevron" :class="{ 'is-open': expandedSourceTurns[entry.turn.turn_id] }" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                    </button>
+                  </div>
+                  <Transition :name="appearance.reducedMotion ? '' : 'source-reveal'">
+                  <ul v-if="turnSourceItems(entry.turn).length > 1 && expandedSourceTurns[entry.turn.turn_id]" class="turn-source-list">
+                    <li v-for="item in turnSourceItems(entry.turn)" :key="item.url" class="turn-source-row">
+                      <span class="ui-pill ui-pill-mono">{{ item.badge }}</span>
+                      <div class="turn-source-row-copy">
+                        <span class="turn-source-row-title" :title="item.title">{{ item.title }}</span>
+                        <span v-if="item.code" class="turn-source-row-code">{{ item.code }}</span>
+                      </div>
+                      <a
+                        v-if="item.safeUrl"
+                        class="turn-source-row-link"
+                        :href="item.safeUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {{ item.provider }} ↗
+                      </a>
+                      <span v-else class="small muted">{{ item.url }}</span>
+                    </li>
+                  </ul>
+                  </Transition>
+                </div>
+                <TurnTracePanel
+                  v-if="entry.turn.error?.code !== 'generation_stopped'"
+                  :trace="entry.turn.run_trace"
+                  :trace-status="entry.turn.trace_status"
+                  @jump-result="handleTraceJump(entry.turn.turn_id, $event)"
+                />
+              </template>
             </div>
           </article>
         </template>
-        <ModelChangeNotice v-if="pendingModelChange" :from="models.labelFor(pendingModelChange.from)" :to="models.labelFor(pendingModelChange.to)" />
-        <article v-if="store.pending && store.pendingTurn" class="turn pending-turn" role="status" aria-live="polite">
-          <template v-if="store.pendingTurn.conversationId === store.current?.id">
-            <div class="turn-label">
-              <time class="ui-pill ui-pill-mono" :datetime="store.pendingTurn.sentAt">{{ new Date(store.pendingTurn.sentAt).toLocaleTimeString(intlLocale, { hour: '2-digit', minute: '2-digit' }) }}</time>
-            </div>
-            <UserMessage :text="store.pendingTurn.message" :attachments="store.pendingTurn.attachments" disabled />
-          </template>
+        <ModelChangeNotice v-if="pendingModelChange && !displayLiveRun" :from="models.labelFor(pendingModelChange.from)" :to="models.labelFor(pendingModelChange.to)" />
+        <article v-if="visiblePending && !displayLiveRun" class="turn pending-turn" role="status" aria-live="polite">
+          <div class="turn-label">
+            <time class="ui-pill ui-pill-mono" :datetime="visiblePending.sentAt">{{ localDate(visiblePending.sentAt, intlLocale, true) }}</time>
+          </div>
+          <UserMessage :text="visiblePending.message" :attachments="visiblePending.attachments" disabled />
           <div class="answer pending-answer">
             <div class="answer-label">
               <span class="mini-star is-thinking" aria-hidden="true">✳</span>
               <b>{{ BRAND.productNameEn }}</b>
             </div>
-            <div v-if="store.pendingTurn.streamedText" class="streaming-answer-wrap">
-              <MarkdownAnswer class="answer-text" :text="store.pendingTurn.streamedText" streaming />
+            <div v-if="visiblePending.streamedText" class="streaming-answer-wrap">
+              <MarkdownAnswer class="answer-text" :text="visiblePending.streamedText" streaming />
               <span class="streaming-caret" aria-hidden="true" />
             </div>
             <p v-else class="thinking-status">
-              <span class="thinking-shimmer-text">{{ store.pendingTurn.statusLabel || bi('正在处理，请稍候…', 'Processing, please wait…') }}</span>
+              <span class="thinking-shimmer-text">{{ visiblePending.statusLabel || bi('正在处理，请稍候…', 'Processing, please wait…') }}</span>
             </p>
           </div>
         </article>
         <p v-if="store.loading && store.turns.length" class="small muted">{{ bi('正在读取本地记录…', 'Loading local history…') }}</p>
+      </div>
+      <div class="jump-latest-wrap">
+        <Transition :name="appearance.reducedMotion ? '' : 'jump-latest'">
+          <button
+            v-if="!showStarters && userScrolledUp"
+            type="button"
+            class="jump-latest-btn"
+            :class="{ 'has-updates': hasNewStreamUpdates && (activeLiveRun || visiblePending) }"
+            :aria-label="hasNewStreamUpdates && (activeLiveRun || visiblePending) ? bi('有新内容，回到底部', 'New updates, scroll to bottom') : bi('回到底部', 'Scroll to bottom')"
+            :title="hasNewStreamUpdates && (activeLiveRun || visiblePending) ? bi('有新内容 · 回到底部', 'New updates · Scroll to bottom') : bi('回到底部', 'Scroll to bottom')"
+            @click="jumpToLatestStream"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m0 0-5.5-5.5M12 19l5.5-5.5" /></svg>
+            <span v-if="hasNewStreamUpdates && (activeLiveRun || visiblePending)" class="jump-latest-dot" aria-hidden="true" />
+          </button>
+        </Transition>
       </div>
       <form class="composer" :class="{ 'composer-dragging': dragDepth > 0, 'composer-plot-mode': toolMode !== 'auto' }" @submit.prevent="send" @dragenter="dragEnter" @dragover="dragOver" @dragleave="dragDepth = Math.max(0, dragDepth - 1)" @drop="dropFiles">
         <ComposerContextControls
@@ -1744,9 +2330,9 @@ onBeforeUnmount(() => {
         />
         <AttachmentTray :scope="modelScope" :disabled="attachmentDisabled" />
         <p v-if="dragDepth > 0" class="attachment-drop-hint">{{ bi('松开添加附件（支持 FITS / VOTable / ECSV / CSV / TSV、图片及 PDF / Markdown 等）', 'Drop to attach (FITS / VOTable / ECSV / CSV / TSV, images, PDF / Markdown)') }}</p>
-        <div v-if="editingTurn!==null" class="composer-editing"><p>{{ bi('正在编辑问题，发送后将追加一条消息。', 'Editing question. Sending appends a new turn.') }}{{ draftBeforeEdit ? bi('取消编辑可恢复原草稿。', ' Cancel to restore your draft.') : '' }}</p><button type="button" :disabled="sending || store.running" @click="cancelEdit">{{ bi('取消编辑', 'Cancel Edit') }}</button></div>
-        <label class="sr-only" for="question">{{ bi('天文问题', 'Astronomy Question') }}</label>
-        <textarea id="question" ref="input" v-model="draft" rows="2" maxlength="4000" :placeholder="composerPlaceholder" :disabled="store.running || store.creating || sending || !!store.disconnectedRequest" @keydown="keydown" @paste="onComposerPaste" @compositionstart="composing=true" @compositionend="composing=false"></textarea>
+        <div v-if="editingTurn!==null" class="composer-editing"><p>{{ bi('正在编辑问题，发送后将追加一条消息。', 'Editing question. Sending appends a new turn.') }}{{ draftBeforeEdit ? bi('取消编辑可恢复原草稿。', ' Cancel to restore your draft.') : '' }}</p><button type="button" :disabled="sending || processingHere" @click="cancelEdit">{{ bi('取消编辑', 'Cancel Edit') }}</button></div>
+        <label class="sr-only" for="question">{{ bi('输入问题或任务', 'Ask a question or task') }}</label>
+        <textarea id="question" ref="input" v-model="draft" rows="2" maxlength="4000" :placeholder="activeLiveRun ? bi('任务执行中：输入补充限制或修订要求并发送…', 'Run active: enter a supplementary constraint or revision…') : composerPlaceholder" :disabled="(!activeLiveRun && processingHere) || store.creating || sending || !!store.disconnectedRequest" @keydown="keydown" @paste="onComposerPaste" @compositionstart="composing=true" @compositionend="composing=false"></textarea>
         <div v-if="store.disconnectedRequest || (store.error && !failedTurnId)" class="composer-notices">
           <ConversationErrorNotice v-if="store.disconnectedRequest" :message="store.error || bi('断线前的请求状态尚未确认，请先恢复会话。', 'Connection was lost before completion. Recover the conversation first.')" :code="store.errorCode || 'connection_lost'" operation announce>
             <template #actions>
@@ -1762,10 +2348,10 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="models.error || (models.loaded && !models.configured)" class="model-catalog-error" role="status"><span>{{ models.error || bi('服务端尚未配置回答模型。', 'No answering model configured on server.') }}</span></div>
         <div class="composer-bottom">
-          <div class="composer-task-tools">
+          <div v-if="!conversationId" class="composer-task-tools">
             <ComposerProjectPicker
               :model-value="activeSpaceProjectId"
-              :disabled="sending || store.running || store.creating || store.loading || !!store.disconnectedRequest"
+              :disabled="sending || processingHere || store.creating || store.loading || !!store.disconnectedRequest"
               :busy="switchingProject"
               @update:model-value="selectComposerProject"
               @create="composerCreateProjectDialog?.open()"
@@ -1774,35 +2360,93 @@ onBeforeUnmount(() => {
           <div class="composer-tools">
             <ModelSelector
               :model-value="currentModel"
-              :disabled="sending || store.running || store.creating || store.loading || !!store.disconnectedRequest"
+              :disabled="sending || processingHere || store.creating || store.loading || !!store.disconnectedRequest"
               :searchable="false"
               @update:model-value="selectModel"
             />
           </div>
           <AttachmentButton
+            ref="attachmentButton"
             :scope="modelScope"
             :disabled="attachmentDisabled || switchingProject"
             :has-project="!!activeSpaceProjectId"
             @sources="composerContext?.openSources()"
           />
-          <button class="button-primary composer-send" :disabled="!canSend" type="submit" :aria-label="store.running || sending ? bi('正在处理问题', 'Processing question') : bi('发送问题', 'Send question')" :data-tooltip="store.running || sending ? bi('正在处理，请稍候', 'Processing, please wait') : bi('发送问题及附件；Enter 发送，Shift + Enter 换行', 'Send question & attachments (Enter to send, Shift+Enter newline)')">
-            <svg v-if="store.running || sending" class="composer-send-spinner" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
+          <span v-if="queuedRunCount > 0" class="composer-queue-pill" role="status">
+            {{ bi(`排队 × ${queuedRunCount}`, `Queued × ${queuedRunCount}`) }}
+          </span>
+          <button
+            v-if="activeLiveRun && draft.trim()"
+            type="submit"
+            class="button-secondary composer-steer-btn"
+            :disabled="sending"
+          >
+{{ bi('补充当前任务', 'Revise Run') }}
+</button>
+          <button
+            v-if="activeLiveRun && draft.trim()"
+            type="button"
+            class="button-secondary composer-steer-btn"
+            :disabled="sending"
+            @click="queueNextMessage"
+          >
+{{ bi('排队下一条', 'Queue Next') }}
+</button>
+          <button
+            v-if="activeLiveRun || visiblePending"
+            type="button"
+            class="button-danger composer-stop"
+            :disabled="Boolean(activeLiveRun?.stopping)"
+            :aria-label="bi('停止当前任务', 'Stop active run')"
+            :data-tooltip="bi('停止当前任务', 'Stop active run') + ' (' + preferences.stopKey + ')'"
+            @click="stopActiveRun"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>
+          </button>
+          <button
+            v-else-if="resumableStoppedRun && !draft.trim() && !attachedFiles.length && !processingHere"
+            type="button"
+            class="button-primary composer-send composer-resume"
+            :disabled="resumingRun"
+            :aria-label="bi('从上次中断处继续任务', 'Continue stopped run')"
+            :data-tooltip="bi('从上次中断处继续任务', 'Continue from where it stopped')"
+            @click="continueStoppedRun"
+          >
+            <svg v-if="resumingRun" class="composer-send-spinner" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none" /></svg>
+          </button>
+          <button v-else class="button-primary composer-send" :disabled="!canSend" type="submit" :aria-label="processingHere ? bi('正在处理问题', 'Processing question') : bi('发送问题', 'Send question')" :data-tooltip="processingHere ? bi('正在处理，请稍候', 'Processing, please wait') : bi('发送问题及附件', 'Send question & attachments') + ' (' + preferences.sendKey + ')'">
+            <svg v-if="processingHere" class="composer-send-spinner" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" /></svg>
             <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5.5 5.5L12 5l5.5 5.5" /></svg>
           </button>
         </div>
         <p>{{ composerHint }}</p>
       </form>
-      <WorkbenchStarters v-if="showStarters && toolMode === 'auto'" @choose="useExample" />
+      <WorkbenchStarters v-if="showStarters && preferences.starters === 'on' && toolMode === 'auto'" @choose="useExample" />
         </div>
       </Transition>
     </main>
+    <div
+      v-if="!compactLayout && !profileMode && store.panel === 'results'"
+      class="workbench-resizer workbench-resizer-right-gap"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="bi('拖拽调整科研画布宽度（双击恢复默认）', 'Drag to resize Research Canvas (double-click to reset)')"
+      :title="bi('拖拽调整科研画布宽度，双击恢复默认', 'Drag to resize Research Canvas; double-click to reset')"
+      tabindex="0"
+      @pointerdown="startResize('right', $event)"
+      @dblclick="resetResize('right')"
+      @keydown.left.prevent="stepResize('right', 20)"
+      @keydown.right.prevent="stepResize('right', -20)"
+      @keydown.home.prevent="resetResize('right')"
+    />
     <ResultPanel
       v-if="resultsMounted"
       id="workbench-results"
       :visible="!profileMode && store.panel === 'results'"
       :inert="profileMode || store.panel !== 'results'"
       :aria-hidden="profileMode || store.panel !== 'results'"
-      :pending="inspectedSnapshot ? false : store.pending"
+      :pending="!inspectedSnapshot && Boolean(activeLiveRun || visiblePending)"
       :turn="inspectedSnapshotTurn || store.selectedTurn"
       :turns="inspectedSnapshot ? [] : store.turns"
       :conversation-id="conversationId"
@@ -1815,6 +2459,9 @@ onBeforeUnmount(() => {
       :focus-nonce="resultFocusNonce"
       :focus-file-id="resultFocusFileId"
       :focus-batch-index="inspectedSnapshot ? null : resultFocusBatchIndex"
+      :focus-run-id="inspectedSnapshot ? '' : resultFocusRunId"
+      :focus-step-id="inspectedSnapshot ? '' : resultFocusStepId"
+      :focus-artifact-id="inspectedSnapshot ? '' : resultFocusArtifactId"
       :compute-task-id="resultComputeTaskId"
       :plot-run-id="resultPlotRunId"
       :plot-title="resultPlotTitle"
@@ -1833,6 +2480,17 @@ onBeforeUnmount(() => {
       @select-table-run="resultTableRunId = $event"
       @close="closeResults"
     />
+    <PreferenceConfirm ref="confirmSend" />
+    <dialog ref="finder" class="project-dialog" :aria-label="bi('搜索项目与会话','Search projects and chats')">
+      <div class="dialog-header">
+        <input v-model="term" autofocus type="search" :placeholder="bi('搜索项目与会话','Search projects and chats')" @keydown.enter.prevent="matches[0] && (finder?.close(), router.push(matches[0].path))" />
+        <button class="dialog-close" :aria-label="bi('关闭','Close')" @click="finder?.close()">×</button>
+      </div>
+      <div class="project-form">
+        <RouterLink v-for="item in matches" :key="item.path" :to="item.path" @click="finder?.close()">{{ item.title }}</RouterLink>
+        <p v-if="!matches.length" class="ui-empty-inline">{{ bi('没有匹配内容','No results') }}</p>
+      </div>
+    </dialog>
     <CreateProjectDialog ref="composerCreateProjectDialog" @created="onComposerProjectCreated" />
     <SaveToProjectDialog ref="saveToProjectDialog" />
       </div>
@@ -1841,11 +2499,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.workbench-shell-root {
-  width: 100%;
-  min-height: 100dvh;
-}
-
 .chat-panel-body {
   display: flex;
   flex-direction: column;
@@ -1963,35 +2616,124 @@ onBeforeUnmount(() => {
   padding: clamp(18px, 4dvh, 48px) clamp(12px, 3vw, 36px);
   background: radial-gradient(ellipse at center, color-mix(in srgb, var(--bg) 74%, transparent), transparent 76%);
 }
-.starter-heading {
-  margin: auto auto 24px;
-  text-align: center;
-  flex: none;
-}
-.starter-heading h2 {
-  margin: 0;
-  font-family: var(--font-editorial, Georgia, "Noto Serif SC", serif);
-  font-size: clamp(26px, 4cqi, 36px);
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--ink);
-  text-wrap: balance;
-}
-.starter-heading p {
-  margin: 10px 0 0;
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--muted);
-  text-wrap: balance;
-}
 .chat-panel-body.is-starting > .composer {
   width: 100%;
   max-width: min(820px, var(--reading-max-width, 880px));
   margin: 0 auto;
 }
 .chat-panel-body.is-starting > .composer:last-child { margin-bottom: auto; }
-@container starter (max-width: 540px) {
-  .starter-heading { margin-bottom: 16px; }
-  .starter-heading p { font-size: 13px; }
+.jump-latest-wrap {
+  position: relative;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  z-index: 6;
+  pointer-events: none;
+}
+.jump-latest-btn {
+  position: absolute;
+  bottom: 12px;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-glass-float, var(--surface-card));
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
+  color: var(--ink);
+  box-shadow:
+    0 6px 20px -6px rgb(15 27 24 / 22%),
+    0 2px 6px -1px rgb(15 27 24 / 8%),
+    inset 0 1px 0 var(--inset-highlight);
+  cursor: pointer;
+  transition:
+    transform 180ms var(--ease-spring, var(--ease-out)),
+    border-color 160ms var(--ease-out),
+    color 160ms var(--ease-out),
+    background-color 160ms var(--ease-out),
+    box-shadow 180ms var(--ease-out);
+}
+.jump-latest-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 180ms var(--ease-out);
+}
+.jump-latest-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: var(--surface-card);
+  color: var(--accent);
+  box-shadow:
+    0 10px 24px -8px color-mix(in srgb, var(--accent) 32%, transparent),
+    0 3px 8px -2px rgb(15 27 24 / 10%),
+    inset 0 1px 0 var(--inset-highlight);
+  transform: translateY(-1.5px);
+}
+.jump-latest-btn:hover svg {
+  transform: translateY(1.5px);
+}
+.jump-latest-btn:active {
+  transform: translateY(0) scale(0.95);
+}
+.jump-latest-btn.has-updates {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+  color: var(--accent);
+}
+.jump-latest-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+.jump-latest-enter-active,
+.jump-latest-leave-active {
+  transition: opacity 180ms var(--ease-out), transform 220ms var(--ease-spring, var(--ease-out));
+}
+.jump-latest-enter-from,
+.jump-latest-leave-to {
+  opacity: 0;
+  transform: translateY(8px) scale(0.88);
+}
+.composer-stop {
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+}
+.composer-stop svg {
+  width: 14px;
+  height: 14px;
+}
+.composer-steer-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 12px;
+  border-radius: var(--radius-pill);
+}
+.composer-queue-pill {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 </style>

@@ -1,3 +1,4 @@
+import { notifyTask } from './workspacePreferences'
 import { defineStore } from 'pinia'
 import { computeApi, type ComputeResult, type ComputeTask } from '../api/compute'
 import { identityUser } from '../identity-state'
@@ -236,6 +237,7 @@ export const useComputeTasks = defineStore('computeTasks', {
             for (const sub of [...entry.subscribers]) {
               sub.onUpdate?.(latest)
             }
+            if (prev && isComputeTaskActive(prev) && latest.state === 'failed') notifyTask('计算任务失败', 'Computation failed')
             if (latest.state === 'succeeded') {
               let resultData: ComputeResult | null = null
               try {
@@ -244,6 +246,7 @@ export const useComputeTasks = defineStore('computeTasks', {
               const notifyKey = `${key}:${latest.updated_at}`
               if (prev && isComputeTaskActive(prev) && !notifiedComplete.has(notifyKey)) {
                 notifiedComplete.add(notifyKey)
+                notifyTask('计算任务完成', 'Computation finished')
                 for (const sub of [...entry.subscribers]) {
                   sub.onComplete?.(latest, resultData)
                 }

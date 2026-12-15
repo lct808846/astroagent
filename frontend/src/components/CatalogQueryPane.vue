@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceConfirm from './PreferenceConfirm.vue'
+import { preference, notifyQuery } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import CatalogSearchPanel from './CatalogSearchPanel.vue'
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
@@ -43,10 +45,10 @@ const orderOptions = computed(() => [{ value: 'asc', label: bi('升序', 'Ascend
 const startingQuery = props.initialQuery
 const form = reactive({
   orderBy: startingQuery?.order_by || '', direction: startingQuery?.descending ? 'desc' : 'asc',
-  limit: startingQuery?.row_limit ?? 20000, useCone: Boolean(startingQuery?.cone),
+  limit: startingQuery?.row_limit ?? Number(preference('catalogLimit')), useCone: Boolean(startingQuery?.cone),
   ra: startingQuery?.cone ? String(startingQuery.cone.ra_deg) : '',
   dec: startingQuery?.cone ? String(startingQuery.cone.dec_deg) : '',
-  radius: startingQuery?.cone ? String(startingQuery.cone.radius_deg * 60) : '10',
+  radius: startingQuery?.cone ? String(startingQuery.cone.radius_deg * 60) : String(preference('cone')),
 })
 const selected = ref<string[]>(startingQuery?.columns || [])
 const rules = ref<Rule[]>((startingQuery?.conditions || []).map((rule, index) => ({
@@ -101,7 +103,7 @@ const activeQuery = ref<CatalogQueryInput | null>(null)
 const advanced = ref(false)
 const projectSave = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
 const copiedTarget = ref<{ projectId: string; datasetId: string } | null>(null)
-const format = ref<CatalogFormat>('ecsv')
+const format = ref<CatalogFormat>(preference('catalogExport'))
 const exportOptions = CATALOG_EXPORT_OPTIONS
 const utility = ref<'plots' | 'positions' | ''>('')
 const utilityDialog = ref<HTMLDialogElement | null>(null)
@@ -113,6 +115,22 @@ async function openUtility(kind: typeof utility.value) {
 }
 const { id } = props.detail.entry
 const { version } = props.detail.data
+const queryConfirm = ref<InstanceType<typeof PreferenceConfirm>>()
+const savedKey = 'astroagent.catalog.recent.' + id + '.' + version + (props.projectId ? '.' + props.projectId : '')
+const saved = ref(false)
+function downloadRecord() {
+  try {
+    const record = localStorage.getItem(savedKey)
+    if (!record) return
+    const data = JSON.parse(record)
+    if (!props.detail.entry.policy.allow_download) delete data.page
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+    link.download = 'catalog-' + id + '-' + version + '.json'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  } catch { emit('error', new Error(bi('无法读取查询记录','Cannot read query'))) }
+}
 
 const rangeSummary = computed(() => {
   if (!result.value || !result.value.rows.length) return ''
@@ -155,16 +173,19 @@ function currentQuery(): CatalogQueryInput {
     row_limit: form.limit,
     search: searchState.value,
     offset: 0,
-    page_size: 50,
+    page_size: Number(preference('rows')),
     cone: form.useCone ? { ra_deg: Number(form.ra), dec_deg: Number(form.dec), radius_deg: Number(form.radius) / 60 } : null,
   } }
 }
 
-async function run(request?: CatalogQueryInput, offset = 0) {
+async function run(request?: CatalogQueryInput, offset = 0, initial = false) {
   if (busy.value) return
   busy.value = true
   try {
     const query = request || currentQuery()
+    const limit = query.query?.row_limit ?? 250000
+    if (offset === 0 && (query.statement || props.detail.data.row_count >= 100000) && preference('confirmLarge') === 'on' && limit >= 100000 &&
+        !await queryConfirm.value?.ask(bi('大规模查询可能需要较长时间，继续执行？','Large query may take some time. Continue?'))) return
     const input = query.query ? { offset: 0, query: { ...query.query, offset } } : { ...query, offset }
     try {
       result.value = await catalogsApi.query(id, version, input)
@@ -181,6 +202,19 @@ async function run(request?: CatalogQueryInput, offset = 0) {
         total_rows: offset + data.rows.length + (data.has_more ? 1 : 0), truncated: false,
       }
     }
+    const snapshot = !advanced.value && props.detail.entry.policy.allow_download && preference('saveSnapshot') === 'on'
+    if (!initial && !request && !offset && (preference('saveQuery') === 'on' || snapshot)) {
+      try {
+        localStorage.setItem(savedKey, JSON.stringify({
+          id, version, sha256: props.detail.data.sha256, timestamp: new Date().toISOString(),
+          input: preference('saveQuery') === 'on' ? input : undefined,
+          scope: advanced.value ? 'cross-catalog' : 'catalog', projectId: props.projectId,
+          page: snapshot ? { columns: result.value.columns, rows: result.value.rows, offset } : undefined,
+        }))
+        saved.value = true
+      } catch { emit('error', new Error(bi('本机空间不足，未保存查询记录','Query record not saved'))) }
+    }
+    if (!initial && !offset && !request) notifyQuery()
     activeQuery.value = input
     copiedTarget.value = null
   } catch (failure) {
@@ -254,7 +288,8 @@ async function addResultsToProject() {
 }
 
 onMounted(() => {
-  void run(startingQuery ? { query: startingQuery, offset: 0 } : undefined)
+  try { saved.value = !!localStorage.getItem(savedKey) } catch { /* Storage unavailable. */ }
+  void run(startingQuery ? { query: startingQuery, offset: 0 } : undefined, 0, true)
 })
 </script>
 
@@ -283,6 +318,12 @@ onMounted(() => {
       </div>
     </header>
 
+    <PreferenceConfirm ref="queryConfirm" />
+    <p v-if="preference('estimate') === 'on'" class="small muted">
+      {{ bi('原表行数', 'Source rows') }} {{ detail.data.row_count }} ·
+      {{ mode === 'sql' ? bi('结果规模取决于语句','Size depends on SQL') : bi('最多返回','Up to') + ' ' + Math.min(detail.data.row_count || form.limit, form.limit) }}
+    </p>
+    <button v-if="saved" type="button" class="button-secondary" @click="downloadRecord">{{ bi('下载上次查询记录','Download last query') }}</button>
     <form class="catalog-form" @submit.prevent="run()">
       <div :key="mode" class="catalog-form catalog-query-mode-content">
         <template v-if="mode === 'form'">

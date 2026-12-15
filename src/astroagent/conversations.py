@@ -72,6 +72,8 @@ def storage_error():
 def request_digest(request):
     # Omitted model keeps the digest of pre-selector requests for idempotent recovery.
     payload = request.model_dump(exclude_none=True)
+    if not payload.get("response_preferences"):
+        payload.pop("response_preferences", None)
     if not payload.get("attachments"):
         payload.pop("attachments", None)
     return hashlib.sha256(encode(payload).encode("utf-8")).hexdigest()
@@ -751,9 +753,40 @@ class ConversationRepository:
             turn.context = ContextRecord(warnings=["完整结果超出单条记录的存储上限，未裁剪保存。"])
             turn.execution_status = "failed"
             turn.error = ErrorInfo(
-                code="turn_result_too_large", message="完整结果超出单条记录的存储上限，未保存数据。"
+                code="turn_result_too_large",
+                message=("完整结果超出单条记录的存储上限，未保存数据。"),
             )
         with self.connection() as db, self.transaction(db):
             self._save(db, turn)
         _history_cache_evict(self._cache_scope(), turn.conversation_id)
         return turn
+
+    def rollback_stopped_turn(self, identifier: str, turn_id: str) -> bool:
+        "Remove the last stopped turn so resuming does not duplicate it."
+        with self.connection() as db, self.transaction(db):
+            conversation = self._conversation(db, identifier)
+            row = db.execute(
+                (
+                    "SELECT id, ordinal, state, record FROM turns WHERE "
+                    "conversation_id=? ORDER BY ordinal DESC LIMIT 1"
+                ),
+                (identifier,),
+            ).fetchone()
+            if row is None or str(row[0]) != str(turn_id):
+                return False
+            if int(row[1]) != int(conversation["revision"]):
+                return False
+            turn = Turn.model_validate_json(row[3])
+            if turn.execution_status != "failed" or turn.error is None:
+                return False
+            if turn.error.code not in ("generation_stopped", "run_paused"):
+                return False
+            db.execute("DELETE FROM turns WHERE id=? AND conversation_id=?", (turn_id, identifier))
+            next_rev = max(0, int(conversation["revision"]) - 1)
+            db.execute(
+                "UPDATE conversations SET revision=?, updated_at=? WHERE id=?",
+                (next_rev, utc_now(), identifier),
+            )
+            self._touch_project(db, identifier)
+        _history_cache_evict(self._cache_scope(), identifier)
+        return True

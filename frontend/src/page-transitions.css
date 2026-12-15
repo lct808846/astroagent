@@ -101,13 +101,9 @@
      1. Shared Workbench Chrome (Portal entry vs in-app page switches)
      ------------------------------------------------------------------------ */
 
-  /* Top navigation bar: deeper drop on portal entry, soft settle on inner switch (never pops) */
-  :root:not([data-motion='reduced']):not([data-route-entry='switch']) .workspace-panes > .workspace-header {
+  /* Top navigation bar: drop once on initial / portal entry; stay anchored on in-app switches */
+  :root:not([data-motion='reduced']):not([data-route-entry='switch']) :is(.workbench-shell-root, .workspace-panes) > .workspace-header {
     animation: sf-drop 460ms var(--sf-ease-emerge) 0ms backwards;
-  }
-
-  :root:not([data-motion='reduced'])[data-route-entry='switch'] .workspace-panes > .workspace-header {
-    animation: sf-header-settle 440ms var(--sf-ease-emerge) 0ms backwards;
   }
 
   /* Left sidebars glide in calmly from left-bottom (skip hidden/collapsed drawers) */
@@ -544,32 +540,14 @@
     animation: sf-emerge 500ms var(--sf-ease-emerge) 150ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-label {
-    animation: sf-emerge 460ms var(--sf-ease-emerge) 180ms backwards;
-  }
-
   :root:not([data-motion='reduced']) .settings-navigation .settings-profile-entry {
     animation: sf-emerge 500ms var(--sf-ease-emerge) 200ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-item {
-    animation: sf-emerge 480ms var(--sf-ease-emerge) 520ms backwards;
+  :root:not([data-motion='reduced']) .settings-navigation :is(.settings-nav-item, .settings-nav-label, .settings-nav-footer) {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) calc(180ms + var(--nav-order, 0) * 16ms) backwards;
   }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:first-of-type .settings-nav-item:nth-child(1) { animation-delay: 225ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:first-of-type .settings-nav-item:nth-child(2) { animation-delay: 268ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(1) { animation-delay: 285ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(2) { animation-delay: 322ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(3) { animation-delay: 359ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(4) { animation-delay: 396ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(5) { animation-delay: 433ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(6) { animation-delay: 470ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(7) { animation-delay: 507ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(8) { animation-delay: 544ms; }
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-group:last-of-type .settings-nav-item:nth-child(9) { animation-delay: 580ms; }
 
-  :root:not([data-motion='reduced']) .settings-navigation .settings-nav-footer {
-    animation: sf-emerge 480ms var(--sf-ease-emerge) 460ms backwards;
-  }
 
   /* Alternating sf-pane-a / sf-pane-b replays smooth cascade on every tab switch */
   :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .settings-detail-hero {
@@ -616,6 +594,16 @@
   :root:not([data-motion='reduced']) .settings-detail-reading .account-preferences-group:nth-of-type(5) { animation-delay: 465ms; }
 
   /* Single-group Account Details rows stagger progressively */
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .pref-row {
+    animation: sf-emerge 460ms var(--sf-ease-emerge) backwards;
+  }
+  :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-b .pref-row {
+    animation: sf-emerge-b 460ms var(--sf-ease-emerge) backwards;
+  }
+  :root:not([data-motion='reduced']) .settings-detail-reading .settings-group .pref-row {
+    animation-delay: calc(210ms + var(--pref-order, 0) * 35ms);
+  }
+
   :root:not([data-motion='reduced']) .settings-detail-reading.sf-pane-a .account-preferences-group:only-of-type > .settings-row {
     animation: sf-emerge 520ms var(--sf-ease-emerge) 420ms backwards;
   }

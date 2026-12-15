@@ -10,6 +10,7 @@ import {
   type PaperTemplateInfo,
 } from '../api/papers'
 import { useI18n } from '../stores/locale'
+import { usePaperSettings } from '../stores/paperSettings'
 import { useProjects } from '../stores/projects'
 
 const props = defineProps<{
@@ -69,7 +70,8 @@ async function open(
   initialTemplateKey = '',
 ) {
   mode.value = initialMode
-  selectedTemplate.value = initialTemplateKey || props.templates[0]?.key || 'aa'
+  const preferred = usePaperSettings().settings.defaultTemplate
+  selectedTemplate.value = initialTemplateKey || props.templates.find(tpl => tpl.key === preferred)?.key || props.templates[0]?.key || preferred
   title.value = ''
   description.value = ''
   projectId.value = initialProjectId || props.defaultProjectId || ''

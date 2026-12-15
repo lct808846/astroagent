@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import { computed, ref, watch } from 'vue'
 import { safeLink } from '../api'
 import { literatureApi } from '../api/literature'
@@ -20,7 +21,7 @@ const emit = defineEmits<{
 const { bi } = useI18n()
 
 const kind = ref<'citations' | 'references' | 'similar'>('citations')
-const sort = ref<'citation_count_desc' | 'date_desc' | 'relevance'>('citation_count_desc')
+const sort = ref<'citation_count_desc' | 'date_desc' | 'relevance'>(preferences.litSort === '发表时间' ? 'date_desc' : preferences.litSort === '相关性' ? 'relevance' : 'citation_count_desc')
 const start = ref(0)
 const rows = 10
 const loading = ref(false)

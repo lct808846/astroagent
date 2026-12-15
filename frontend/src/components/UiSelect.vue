@@ -18,6 +18,7 @@ const props = withDefaults(
     ariaLabel?: string
     placeholder?: string
     prefix?: string
+    menuTitle?: string
     disabled?: boolean
     variant?: 'default' | 'compact' | 'pill'
     fullWidth?: boolean
@@ -27,6 +28,7 @@ const props = withDefaults(
     ariaLabel: undefined,
     placeholder: '',
     prefix: '',
+    menuTitle: '',
     disabled: false,
     variant: 'default',
     fullWidth: undefined,
@@ -69,7 +71,11 @@ function position() {
   const rect = trigger.value.getBoundingClientRect()
   const vw = window.innerWidth
   const vh = window.innerHeight
-  const desiredMin = Math.max(Math.round(rect.width), props.variant === 'pill' ? 124 : 168)
+  const hasDescriptions = props.options.some(opt => Boolean(opt.description))
+  const desiredMin = Math.max(
+    Math.round(rect.width),
+    hasDescriptions ? 268 : props.variant === 'pill' ? 124 : 168,
+  )
   const capWidth = Math.min(Math.max(desiredMin, 340), vw - 24)
   minWidth.value = Math.min(desiredMin, vw - 24)
   maxWidth.value = capWidth
@@ -255,6 +261,7 @@ onBeforeUnmount(() => {
         }"
         @keydown="onListKeydown"
       >
+        <div v-if="menuTitle" class="ui-select-menu-title">{{ menuTitle }}</div>
         <button
           v-for="opt in options"
           :key="String(opt.value)"
@@ -268,7 +275,7 @@ onBeforeUnmount(() => {
           @click.stop="choose(opt)"
         >
           <span class="ui-select-option-label">
-            {{ opt.label }}
+            <span class="ui-select-option-title">{{ opt.label }}</span>
             <span v-if="opt.description" class="ui-select-option-description">{{ opt.description }}</span>
           </span>
           <span v-if="opt.value === modelValue" class="ui-select-check" aria-hidden="true">✓</span>
@@ -462,6 +469,14 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
+.ui-select-menu-title {
+  padding: 6px 10px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  user-select: none;
+}
+
 .ui-select-option {
   display: flex;
   align-items: center;
@@ -521,9 +536,13 @@ onBeforeUnmount(() => {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.ui-select-option.has-description .ui-select-option-title {
+  display: block;
+  font-weight: 600;
+}
 .ui-select-option-description {
   display: block;
-  margin-top: 3px;
+  margin-top: 2px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;

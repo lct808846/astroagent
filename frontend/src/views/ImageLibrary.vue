@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import '../catalog-workspace.css'
 import '../image-library.css'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import UiSelect from '../components/UiSelect.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
-import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
 import { catalogsApi } from '../api/catalogs'
@@ -16,6 +15,7 @@ import {
 } from '../api/images'
 
 const { bi } = useI18n()
+const setHeaderInert = inject<((value: boolean) => void) | undefined>('astroagent.set-header-inert', undefined)
 
 const query = reactive<ImageQuery>(defaultQuery())
 const result = ref<ImagePage | null>(null)
@@ -498,6 +498,9 @@ let detailVersion = 0
 let detailTrigger: HTMLElement | null = null
 
 const overlayOpen = computed(() => phoneLayout.value && (filtersOpen.value || !!detail.value || detailLoading.value))
+watch(overlayOpen, value => {
+  setHeaderInert?.(value)
+}, { immediate: true })
 
 function updatePhoneLayout() {
   phoneLayout.value = phoneQuery?.matches ?? false
@@ -546,12 +549,12 @@ onBeforeUnmount(() => {
   resolveVersion++
   phoneQuery?.removeEventListener('change', updatePhoneLayout)
   window.removeEventListener('keydown', onImageEscape)
+  setHeaderInert?.(false)
 })
 </script>
 
 <template>
   <div class="workbench workspace-panes image-library">
-    <WorkspaceHeader :inert="overlayOpen" :title="bi('天文图像库', 'Astronomical Image Library')" />
     <div class="image-body">
       <aside id="image-filter-controls" class="image-filters" :class="{ 'is-mobile-open': filtersOpen }" :aria-label="bi('图像检索与分面筛选', 'Image search and facet filters')">
         <header class="image-mobile-filter-head">

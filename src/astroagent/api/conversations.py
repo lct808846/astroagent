@@ -177,6 +177,20 @@ def submit(
         paper_request_runner.reset(token)
 
 
+# The streaming worker is local to this single-process service.
+_active_streams: dict[tuple[str, UUID, str], set[threading.Event]] = {}
+_stream_lock = threading.Lock()
+
+
+@router.post("/{conversation_id}/streams/{request_id}/stop", status_code=204)
+def stop_stream(conversation_id: UUID, request_id: UUID, service: Service):
+    key = (service.repository.namespace, conversation_id, str(request_id))
+    with _stream_lock:
+        for event in _active_streams.get(key, ()):
+            event.set()
+    return Response(status_code=204)
+
+
 @router.post(
     "/{conversation_id}/turns/stream",
     responses={
@@ -197,7 +211,12 @@ async def submit_stream(
     def push(event: str, payload: dict):
         loop.call_soon_threadsafe(queue.put_nowait, (event, payload))
 
+    stop = threading.Event()
+    key = (service.repository.namespace, conversation_id, request.client_request_id)
+
     def on_event(event: dict):
+        if stop.is_set():
+            raise ServiceError(409, "generation_stopped", "已停止生成。")
         kind = event.get("type")
         if kind == "delta":
             text = event.get("text")
@@ -256,9 +275,15 @@ async def submit_stream(
                 },
             )
         finally:
+            with _stream_lock:
+                _active_streams[key].discard(stop)
+                if not _active_streams[key]:
+                    del _active_streams[key]
             paper_request_runner.reset(token)
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
+    with _stream_lock:
+        _active_streams.setdefault(key, set()).add(stop)
     threading.Thread(target=copy_context().run, args=(worker,), daemon=True).start()
 
     async def stream():

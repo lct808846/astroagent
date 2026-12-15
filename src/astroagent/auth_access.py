@@ -132,7 +132,10 @@ class IdentityAccess:
             cookie.load(headers.get("cookie", ""))
             session = cookie["astroagent_session"].value if "astroagent_session" in cookie else ""
             anonymous = cookie["astroagent_preauth"].value if "astroagent_preauth" in cookie else ""
-            user = await run_in_threadpool(identity.store.authenticate, session)
+            if method == "GET" and path == "/api/v1/workspace-preferences/alerts":
+                user = await run_in_threadpool(identity.store.authenticate, session, False)
+            else:
+                user = await run_in_threadpool(identity.store.authenticate, session)
             if (method, path) not in PUBLIC and not user:
                 return await fail(401, "login_required", "请先登录。")
             if (

@@ -1,7 +1,9 @@
+import { preferences } from '../stores/workspacePreferences'
+import { useI18n } from '../stores/locale'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import MarkdownIt, { type Token } from 'markdown-it'
-import { defineComponent, h, type VNodeChild } from 'vue'
+import { defineComponent, h, onBeforeUnmount, ref, type VNodeChild } from 'vue'
 import { safeLink } from '../api'
 
 type MarkdownInstance = InstanceType<typeof MarkdownIt>
@@ -360,6 +362,93 @@ function splitStableMarkdownBlocks(text: string): { stable: string[]; tail: stri
   return { stable, tail }
 }
 
+async function copyTextToClipboard(value: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value)
+      return true
+    } catch {
+      // Fall through to execCommand fallback.
+    }
+  }
+  if (typeof document === 'undefined') return false
+  const area = document.createElement('textarea')
+  area.value = value
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  area.style.pointerEvents = 'none'
+  document.body.appendChild(area)
+  area.select()
+  let ok: boolean
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  document.body.removeChild(area)
+  return ok
+}
+
+// eslint-disable-next-line vue/one-component-per-file -- private renderer sharing the markdown copy helpers
+const MarkdownCodeBlock = defineComponent({
+  name: 'MarkdownCodeBlock',
+  props: {
+    language: { type: String, required: true },
+    code: { type: String, required: true },
+  },
+  setup(props) {
+    const { bi } = useI18n()
+    const copied = ref(false)
+    let timer: number | null = null
+
+    onBeforeUnmount(() => {
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        timer = null
+      }
+    })
+
+    async function handleCopy() {
+      const ok = await copyTextToClipboard(props.code.replace(/\n$/, ''))
+      if (!ok) return
+      copied.value = true
+      if (timer !== null) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        copied.value = false
+        timer = null
+      }, 1800)
+    }
+
+    return () => {
+      const label = copied.value ? bi('已复制', 'Copied') : bi('复制代码', 'Copy')
+      const icon = copied.value
+        ? h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [h('path', { d: 'M5 13l4 4L19 7' })])
+        : h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, [
+            h('rect', { x: '9', y: '9', width: '11', height: '11', rx: '2.5' }),
+            h('path', { d: 'M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9' }),
+          ])
+      return h('div', { class: 'markdown-code' }, [
+        h('div', { class: 'markdown-code-label' }, [
+          h('span', { class: 'markdown-code-lang' }, props.language),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: ['markdown-code-copy', { 'is-copied': copied.value }],
+              'aria-label': label,
+              title: label,
+              onClick: handleCopy,
+            },
+            [icon],
+          ),
+        ]),
+        h('pre', [h('code', props.code)]),
+      ])
+    }
+  },
+})
+
 // Build Vue text nodes and a finite set of elements. Never insert raw model HTML into the DOM.
 function renderTokens(tokens: Token[], math: Map<string, string>): VNodeChild[] {
   const frames: Frame[] = [{ tag: 'div', attributes: {}, children: [] }]
@@ -367,6 +456,7 @@ function renderTokens(tokens: Token[], math: Map<string, string>): VNodeChild[] 
   for (const token of tokens) {
     if (token.type === 'inline') { renderTokens(token.children || [], math).forEach(append); continue }
     if (token.type === 'math_inline' || token.type === 'math_block') {
+      if (preferences.math === 'off') { append(token.content); continue }
       const displayMode = token.type === 'math_block'
       const key = (displayMode ? 'block:' : 'inline:') + token.content
       let html = getCachedMath(math, key)
@@ -410,8 +500,8 @@ function renderTokens(tokens: Token[], math: Map<string, string>): VNodeChild[] 
       continue
     }
     if (token.type === 'fence' || token.type === 'code_block') {
-      const language = token.info.trim().split(/\s+/)[0] || '代码'
-      append(h('div', { class: 'markdown-code' }, [h('div', { class: 'markdown-code-label' }, language), h('pre', [h('code', token.content)])]))
+      const language = token.info.trim().split(/\s+/)[0] || 'code'
+      append(h(MarkdownCodeBlock, { language, code: token.content }))
       continue
     }
     if (token.type === 'image') { append(`[图片：${token.content || '未提供说明'}]`); continue }
@@ -451,6 +541,7 @@ function renderTokens(tokens: Token[], math: Map<string, string>): VNodeChild[] 
   return frames[0]!.children
 }
 
+// eslint-disable-next-line vue/one-component-per-file -- public renderer owns the private code block
 export default defineComponent({
   name: 'MarkdownAnswer',
   props: {

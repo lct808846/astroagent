@@ -3,10 +3,11 @@
 .catalog-workspace {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1 1 0;
+  height: auto;
   min-height: 0;
-  padding: var(--workspace-padding);
-  gap: var(--workspace-gap);
+  padding: 0;
+  gap: 0;
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -344,43 +345,6 @@
   font-weight: 560;
   text-align: center;
   font-variant-numeric: tabular-nums;
-}
-
-.catalog-tree-more {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  min-height: 26px;
-  padding: 0;
-  flex: none;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-  opacity: 0.45;
-  transition: opacity var(--duration-fast) var(--ease-out), background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
-}
-
-.catalog-tree-project-row:hover .catalog-tree-more,
-.catalog-tree-project-row:focus-within .catalog-tree-more,
-.catalog-tree-more[aria-expanded='true'] {
-  opacity: 1;
-}
-
-.catalog-tree-more:hover:not(:disabled),
-.catalog-tree-more[aria-expanded='true'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  box-shadow: none;
-  transform: none;
-}
-
-.catalog-tree-more svg {
-  width: 15px;
-  height: 15px;
-  fill: currentColor;
 }
 
 .catalog-project-menu {
@@ -4907,10 +4871,10 @@
   .catalog-directory .workspace-account-footer { position: relative; z-index: 1; }
   .catalog-phone-account { min-height: 0; overflow: auto; padding: 12px; }
   .catalog-phone-account > .catalog-phone-btn { margin-bottom: 8px; }
-  .catalog-directory :is(.catalog-tree-project-btn, .catalog-directory-item, .catalog-sidebar-action-btn, .catalog-tree-more, .catalog-tree-toggle) {
+  .catalog-directory :is(.catalog-tree-project-btn, .catalog-directory-item, .catalog-sidebar-action-btn, .catalog-tree-toggle) {
     min-height: 44px;
   }
-  .catalog-directory :is(.catalog-tree-more, .catalog-tree-toggle) { min-width: 40px; }
+  .catalog-directory .catalog-tree-toggle { min-width: 40px; }
 
   .catalog-shell { grid-column: 1; grid-row: 1; }
   .catalog-pane-header { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: 8px; padding: 8px 12px; }

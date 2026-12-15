@@ -55,11 +55,12 @@
 .papers-workspace {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1 1 0;
+  height: auto;
   min-height: 0;
   width: 100%;
   box-sizing: border-box;
-  padding: var(--workspace-padding);
+  padding: 0;
   gap: var(--workspace-gap);
   overflow: hidden;
 }
@@ -4487,12 +4488,8 @@ dialog.paper-settings-dialog {
   flex: none;
   margin-top: 0 !important;
   padding: 12px 24px 16px !important;
-  justify-content: space-between !important;
+  justify-content: flex-end !important;
   background: var(--surface-card);
-}
-
-.ov-settings-reset-btn {
-  margin-right: auto;
 }
 
 /* ==========================================================================
@@ -5359,9 +5356,10 @@ dialog.paper-settings-dialog {
 
 @media (max-width: 980px) {
   .papers-workspace:not(.is-studio) {
+    flex: 1 1 0;
     height: auto;
-    min-height: 100dvh;
-    overflow: visible;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .ov-dashboard {
@@ -5491,7 +5489,7 @@ dialog.paper-settings-dialog {
 
 @media (max-width: 680px) {
   .papers-workspace {
-    padding: 6px;
+    padding: 0;
     gap: 6px;
   }
 

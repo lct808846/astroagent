@@ -1,7 +1,7 @@
 export const BRAND = {
   productName: '苍穹系统',
   productNameEn: 'Firmament',
-  version: '2.6',
+  version: '2.7',
   supportEmail: 'support@siderfolio.com',
   institute: {
     zhName: '大理大学天文与信息研究院',

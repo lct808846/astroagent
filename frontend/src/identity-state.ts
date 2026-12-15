@@ -1,3 +1,4 @@
+import { preferenceKey, startPage, restoreSync, resetAccountPreferences } from './stores/workspacePreferences'
 import { ref } from 'vue'
 import type { LocationQuery, LocationQueryRaw, RouteLocationNormalized } from 'vue-router'
 import { prepareCsrf, resetCsrf, sessionFetch, setCsrf } from './session-http'
@@ -25,9 +26,10 @@ export function safeReturn(value: unknown): string {
   } catch { return '/workbench' }
 }
 
-const preservedDeviceKeys = new Set([APPEARANCE_STORAGE_KEY, LOCALE_STORAGE_KEY])
+const preservedDeviceKeys = new Set([APPEARANCE_STORAGE_KEY, LOCALE_STORAGE_KEY, preferenceKey, 'astroagent.workspace.last', 'astroagent.workspace.collapsed'])
 
 export function clearPrivateBrowserData() {
+  resetAccountPreferences()
   for (const storage of [localStorage, sessionStorage]) {
     try {
       for (const key of Object.keys(storage)) {
@@ -67,6 +69,7 @@ export async function refreshIdentity() {
       lastVerifiedAt = Date.now()
       try {
         if (localStorage.getItem(ownerKey) !== value.user.id) { clearPrivateBrowserData(); localStorage.setItem(ownerKey, value.user.id) }
+        await restoreSync()
       } catch { /* No private state is restored across a full identity navigation. */ }
     } catch (error) {
       identityUser.value = null
@@ -116,6 +119,6 @@ export async function identityGuard(to: Pick<RouteLocationNormalized, 'path' | '
     return '/application-status'
   }
   if (to.path.startsWith('/admin') && !identityUser.value.admin) return '/workbench'
-  if (to.path === '/login' || to.path === '/register') return safeReturn(to.query.next)
+  if (to.path === '/login' || to.path === '/register') return safeReturn(to.query.next ?? startPage())
   return true
 }

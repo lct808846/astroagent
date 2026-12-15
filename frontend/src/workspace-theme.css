@@ -423,6 +423,22 @@ input[type=file]::file-selector-button:hover {
   box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--danger) 55%, transparent);
 }
 
+.workbench-shell-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100dvh;
+  min-height: 0;
+  padding: var(--workspace-padding);
+  gap: var(--workspace-gap);
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--workspace-scene);
+}
+.workbench-shell-root > .workspace-header {
+  flex: 0 0 auto;
+}
+
 .workspace-panes,
 .workspace-panes.workbench,
 .workspace-panes.primary-workspace,
@@ -1799,20 +1815,6 @@ input[type=file]::file-selector-button:hover {
 .provider-price-ref-note {
   font-variant-numeric: tabular-nums;
 }
-.provider-price-reset {
-  min-height: 0;
-  padding: 2px 6px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  font-size: 11.5px;
-  color: var(--accent);
-  cursor: pointer;
-}
-.provider-price-reset:hover:not(:disabled) {
-  background: transparent;
-  text-decoration: underline;
-}
 .provider-picker-search { display: flex; align-items: end; gap: var(--space-3); margin-bottom: var(--space-4); }
 .provider-picker-search label { flex: 1; }
 .provider-picker-list { max-height: min(360px, 45dvh); overflow-y: auto; border-block: 1px solid var(--line); padding-block: var(--space-2); }
@@ -1835,11 +1837,13 @@ input[type=file]::file-selector-button:hover {
 .settings-workflow li + li { margin-top: var(--space-2); }
 .settings-switch-row { cursor: pointer; }
 .settings-switch-row:has(input:disabled) { cursor: default; }
+input.settings-switch,
 .settings-switch {
   appearance: none;
   position: relative;
   flex: 0 0 40px;
   width: 40px;
+  min-width: 40px;
   height: 24px;
   min-height: 24px;
   margin: 0;
@@ -2546,7 +2550,7 @@ input[type=file]::file-selector-button:hover {
   pointer-events: none;
 }
 .pending-turn {
-  animation: surface-fade-in 220ms var(--ease-out);
+  /* Share .turn entrance cadence without replaying a separate fade on live/persisted transitions */
 }
 .streaming-answer-wrap {
   position: relative;
@@ -4777,7 +4781,8 @@ a.ui-pill:hover {
 .workbench-resizer:hover::after,
 .workbench-resizer:focus-visible::after,
 .conversation-layout.workbench[data-resizing="left"] .workbench-resizer-left::after,
-.conversation-layout.workbench[data-resizing="right"] .workbench-resizer-right::after {
+.conversation-layout.workbench[data-resizing="right"] .workbench-resizer-right::after,
+.conversation-layout.workbench[data-resizing="right"] .workbench-resizer-right-gap::after {
   opacity: 1;
   height: 52px;
   background: var(--accent);
@@ -4792,11 +4797,24 @@ a.ui-pill:hover {
   width: var(--workspace-gap);
   height: 100%;
 }
+.workbench-resizer-right-gap {
+  display: none;
+}
+@media (min-width: 1440px) {
+  .workbench-resizer-right-gap {
+    display: flex;
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: start;
+    width: var(--workspace-gap);
+    height: 100%;
+  }
+}
 .workbench-resizer-right {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: -5px;
+  left: 0;
   width: 10px;
 }
 .conversation-layout.workbench[data-resizing],
@@ -4943,6 +4961,7 @@ body.workbench-is-resizing * {
 }
 @media (max-width: 680px) {
   :root { --workspace-padding: 0px; --workspace-gap: 0px; --pane-padding: 16px 14px; }
+  .workbench-shell-root,
   .workspace-panes,
   .workspace-panes.workbench,
   .workspace-panes.primary-workspace,
@@ -5800,6 +5819,7 @@ body.workbench-is-resizing * {
 }
 
 :root[data-astro-backdrop="on"] :is(
+  .workbench-shell-root,
   .workspace-panes,
   .workspace-panes.workbench,
   .workspace-panes.primary-workspace,
@@ -6901,4 +6921,19 @@ textarea {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--ink);
+}
+
+/* Inner workspace views rendered beneath the persistent shell WorkspaceHeader */
+.workbench-shell-root > .workspace-panes {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+.workbench-shell-root > .workspace-panes.primary-workspace.conversation-layout.workbench {
+  grid-template-rows: minmax(0, 1fr);
+}
+.workbench-shell-root > .conversation-layout.workbench > :is(.history-panel, .chat-panel, .results-panel, .workbench-resizer-left, .workbench-resizer-right-gap) {
+  grid-row: 1;
 }

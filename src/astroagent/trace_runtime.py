@@ -388,12 +388,16 @@ class TraceRecorder:
         error_category: ErrorCategory | None = None,
         result_ref: dict[str, str] | None = None,
         usage: ModelUsageSummary | None = None,
+        step_id: str | None = None,
+        attempt: int | None = None,
     ) -> RunSpan:
         ended_at = _now_iso()
         duration_ms = max(0, int((time.monotonic() - started_mono) * 1000))
         span = RunSpan(
             span_id=span_id,
             parent_span_id=self.root_span_id,
+            step_id=step_id,
+            attempt=attempt,
             kind=kind,
             name=name,
             status=status,

@@ -150,3 +150,56 @@ export type ExploreProvenance = components['schemas']['ExploreProvenance']
 export type ApplicationStatusResponse = components['schemas']['ApplicationStatusResponse']
 export type RegistrationApplicationItem = components['schemas']['RegistrationApplicationItem']
 export type RegistrationReviewResponse = components['schemas']['RegistrationReviewResponse']
+
+export type AgentMode = 'chat' | 'research' | 'agent' | 'plan'
+export type AgentRunState =
+  | 'queued'
+  | 'planning'
+  | 'running'
+  | 'verifying'
+  | 'waiting_input'
+  | 'waiting_approval'
+  | 'waiting_job'
+  | 'pausing'
+  | 'paused'
+  | 'cancelling'
+  | 'cancelled'
+  | 'succeeded'
+  | 'partial'
+  | 'failed'
+export type AgentStepKind = 'plan' | 'tool' | 'model' | 'file' | 'sandbox' | 'compute' | 'approval' | 'verify' | 'report'
+export type AgentStepStatus = 'pending' | 'running' | 'waiting_approval' | 'waiting_job' | 'completed' | 'failed' | 'skipped' | 'cancelled' | 'stale'
+export type AgentEventType =
+  | 'plan.updated'
+  | 'step.started'
+  | 'step.progress'
+  | 'step.completed'
+  | 'step.failed'
+  | 'approval.requested'
+  | 'approval.resolved'
+  | 'artifact.created'
+  | 'artifact.changed'
+  | 'message.note'
+  | 'message.delta'
+  | 'message.reset'
+  | 'run.state'
+  | 'run.finished'
+export type AgentControlAction = 'supplement' | 'revise' | 'resume' | 'cancel' | 'retry' | 'mark_read' | 'approve_plan'
+export type DiffStats = components['schemas']['DiffStats']
+export type AgentRunArtifact = components['schemas']['AgentRunArtifact']
+export type AgentStepAttempt = components['schemas']['AgentStepAttempt']
+export type AgentStep = components['schemas']['AgentStep']
+export type AgentEvent = components['schemas']['AgentEvent']
+export type AgentApprovalRecord = components['schemas']['AgentApprovalRecord']
+export type AgentPlanSnapshot = components['schemas']['AgentPlanSnapshot']
+export type AgentRunSummary = components['schemas']['AgentRunSummary']
+export type AgentRunSnapshot = components['schemas']['AgentRunSnapshot']
+export type AgentRunCreateRequest = components['schemas']['AgentRunCreateRequest']
+export type AgentRunControlRequest = components['schemas']['AgentRunControlRequest']
+export type AgentRunControlResponse = components['schemas']['AgentRunControlResponse']
+export type LegacyTurnTimeline = components['schemas']['LegacyTurnTimeline']
+export type ConversationTimelineResponse = components['schemas']['ConversationTimelineResponse']
+export type FrozenSettingEntry = components['schemas']['FrozenSettingEntry']
+export type AgentBudgetSummary = components['schemas']['AgentBudgetSummary']
+export type AgentApprovalDecisionRequest = components['schemas']['AgentApprovalDecisionRequest']
+export type AgentApprovalDecisionResponse = components['schemas']['AgentApprovalDecisionResponse']

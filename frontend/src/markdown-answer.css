@@ -85,7 +85,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 7px 14px;
+  gap: 10px;
+  padding: 6px 10px 6px 14px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface-tint) 82%, var(--paper));
   color: var(--muted);
@@ -94,6 +95,60 @@
   font-weight: 550;
   letter-spacing: 0.03em;
 }
+.markdown-code-lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markdown-code-label button.markdown-code-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  opacity: 0.72;
+  cursor: pointer;
+  transition: color 150ms var(--ease-out, ease), opacity 150ms var(--ease-out, ease), transform 120ms var(--ease-out, ease);
+}
+.markdown-code-label button.markdown-code-copy svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.markdown-code-label button.markdown-code-copy:hover:not(:disabled) {
+  opacity: 1;
+  color: var(--ink);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+.markdown-code-label button.markdown-code-copy:active:not(:disabled) {
+  transform: scale(0.9);
+  box-shadow: none;
+}
+.markdown-code-label button.markdown-code-copy.is-copied,
+.markdown-code-label button.markdown-code-copy.is-copied:hover:not(:disabled) {
+  opacity: 1;
+  color: var(--success);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.chat-scroll.wrap-code .markdown-answer .markdown-code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .markdown-answer .markdown-code pre { margin: 0; padding: 14px 16px; max-height: 420px; overflow: auto; border: 0; border-radius: 0; background: var(--surface-subtle); font-family: var(--font-mono); font-size: 12px; line-height: 1.8; white-space: pre; overflow-wrap: normal; }
 .markdown-answer .markdown-code code { font: inherit; color: var(--ink); background: transparent; border: 0; padding: 0; }
 .markdown-answer .markdown-math-inline {

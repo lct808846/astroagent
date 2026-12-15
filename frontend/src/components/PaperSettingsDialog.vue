@@ -28,11 +28,12 @@ const emit = defineEmits<{
 }>()
 
 const { bi } = useI18n()
-const { settings, reset } = usePaperSettings()
+const { settings } = usePaperSettings()
 const modelsStore = useModels()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const bodyRef = ref<HTMLDivElement | null>(null)
+const editorSwitches = ['commandCompletion', 'citeCompletion', 'synctex'] as const
 const activeTab = ref<PaperSettingsTab>('editor')
 
 function selectTab(tab: PaperSettingsTab) {
@@ -118,11 +119,6 @@ function onSelectMainFile(nextPath: string) {
   if (found) emit('change-main-file', found)
 }
 
-function handleReset() {
-  reset()
-  emit('toast', bi('已恢复论文编辑器默认偏好设置。', 'Restored default paper studio preferences.'))
-}
-
 async function open(tab: PaperSettingsTab = 'editor') {
   activeTab.value = tab
   if (!modelsStore.loaded && !modelsStore.loading) {
@@ -203,6 +199,32 @@ defineExpose({ open, close })
         <!-- 1. EDITOR SETTINGS -->
         <div v-if="activeTab === 'editor'" class="ov-settings-group">
           <div class="ov-setting-row">
+            <div class="ov-setting-copy"><b>{{ bi('源码字体', 'Editor font') }}</b></div>
+            <div class="ov-setting-control">
+              <UiSelect
+v-model="settings.editorFont" variant="compact"
+                :options="[{ value: 'default', label: bi('默认等宽字体', 'Default monospace') }, { value: 'consolas', label: 'Consolas' }, { value: 'courier', label: 'Courier New' }]"
+                :aria-label="bi('源码字体', 'Editor font')" />
+            </div>
+          </div>
+          <div class="ov-setting-row">
+            <div class="ov-setting-copy"><b>{{ bi('新建论文默认模板', 'Default paper template') }}</b></div>
+            <div class="ov-setting-control">
+              <UiSelect
+v-model="settings.defaultTemplate" variant="compact"
+                :options="[{ value: 'aa', label: 'A&A' }, { value: 'zh_astro', label: bi('中文天文论文', 'Chinese astronomy') }]"
+                :aria-label="bi('新建论文默认模板', 'Default paper template')" />
+            </div>
+          </div>
+          <div class="ov-setting-row">
+            <div class="ov-setting-copy"><b>{{ bi('浏览器拼写检查', 'Browser spell check') }}</b></div>
+            <button
+type="button" role="switch" class="ov-switch" :aria-label="bi('浏览器拼写检查', 'Browser spell check')"
+              :aria-checked="settings.spellcheck" @click="settings.spellcheck = !settings.spellcheck">
+              <span class="ov-switch-thumb" />
+            </button>
+          </div>
+          <div class="ov-setting-row">
             <div class="ov-setting-copy">
               <b>{{ bi('自动软换行', 'Word wrap') }}</b>
               <span>{{ bi('长段落 LaTeX 正文按窗口宽度自动折行显示，减少横向滚动。', 'Wrap long LaTeX paragraphs to fit editor width.') }}</span>
@@ -218,6 +240,14 @@ defineExpose({ open, close })
             </button>
           </div>
 
+          <div v-for="key in editorSwitches" :key="key" class="ov-setting-row">
+            <div class="ov-setting-copy">
+              <b>{{ key === 'synctex' ? bi('PDF 双向定位','SyncTeX navigation') : key === 'citeCompletion' ? bi('Tab 补全引用键','Tab to complete citations') : bi('Tab 补全 LaTeX 命令','Tab to complete LaTeX commands') }}</b>
+            </div>
+            <button type="button" role="switch" class="ov-switch" :aria-label="key" :aria-checked="settings[key]" @click="settings[key] = !settings[key]">
+              <span class="ov-switch-thumb" />
+            </button>
+          </div>
           <div class="ov-setting-row">
             <div class="ov-setting-copy">
               <b>{{ bi('自动补全括号与公式定界符', 'Auto-close brackets & math delimiters') }}</b>
@@ -346,6 +376,38 @@ defineExpose({ open, close })
 
         <!-- 2. COMPILER & BUILD SETTINGS -->
         <div v-else-if="activeTab === 'compiler'" class="ov-settings-group">
+          <div class="ov-setting-row">
+            <div class="ov-setting-copy">
+              <b>{{ bi('停止输入后自动编译', 'Compile after typing stops') }}</b>
+              <span>{{ bi('仅在本地编辑已同步后运行。', 'Runs once your edits have synced.') }}</span>
+            </div>
+            <div class="ov-setting-control">
+              <UiSelect
+v-model="settings.compileDelay" variant="compact"
+                :options="[0, 5, 15, 30, 60].map(value => ({ value, label: value ? value + bi(' 秒', ' s') : bi('关闭', 'Off') }))"
+                :aria-label="bi('自动编译延迟', 'Auto-compile delay')" />
+            </div>
+          </div>
+          <div class="ov-setting-row">
+            <div class="ov-setting-copy">
+<b>{{ bi('定时保存版本快照','Version snapshots') }}</b>
+              <span>{{ bi('有本地修改且已同步时，写入共享版本历史。','Save synced edits to shared version history.') }}</span>
+            </div>
+            <div class="ov-setting-control">
+              <UiSelect
+v-model="settings.snapshotMinutes" variant="compact" :aria-label="bi('快照间隔','Snapshot interval')"
+                :options="[0,5,15,30,60].map(value => ({ value, label: value ? value + bi(' 分钟',' min') : bi('关闭','Off') }))" />
+            </div>
+          </div>
+          <div class="ov-setting-row">
+            <div class="ov-setting-copy"><b>{{ bi('PDF 默认缩放', 'Default PDF zoom') }}</b></div>
+            <div class="ov-setting-control">
+              <UiSelect
+v-model="settings.pdfZoom" variant="compact"
+                :options="[75, 90, 100, 125, 150].map(value => ({ value, label: value + '%' }))"
+                :aria-label="bi('PDF 默认缩放', 'Default PDF zoom')" />
+            </div>
+          </div>
           <div class="ov-setting-row">
             <div class="ov-setting-copy">
               <b>{{ bi('主编译入口文档 (.tex)', 'Main compile document (.tex)') }}</b>
@@ -558,9 +620,6 @@ defineExpose({ open, close })
     </div>
 
     <div class="dialog-actions ov-settings-footer">
-      <button type="button" class="ov-settings-reset-btn" @click="handleReset">
-        {{ bi('恢复默认设置', 'Reset Defaults') }}
-      </button>
       <button type="button" class="button-primary" @click="close">
         {{ bi('完成', 'Done') }}
       </button>

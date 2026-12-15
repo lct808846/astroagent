@@ -1,3 +1,4 @@
+import { choices, preferences } from './stores/workspacePreferences'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
@@ -89,7 +90,7 @@ const router = createRouter({
     { path: '/conversations/:id', component: { render: () => null } },
     { path: '/projects', redirect: '/workbench' },
     { path: '/projects/:projectId', component: { render: () => null } },
-    { path: '/projects/:projectId/resources/:resource(knowledge|tables|plot|compute|snapshots)', name: 'project-resources', component: { render: () => null } },
+    { path: '/projects/:projectId/resources/:resource(workspace|knowledge|tables|plot|compute|snapshots|schedules)', name: 'project-resources', component: { render: () => null } },
     { path: '/projects/:projectId/overview', redirect: to => '/projects/' + to.params.projectId },
     { path: '/projects/:projectId/knowledge/:documentId?', redirect: retiredPageRedirect },
     { path: '/projects/:projectId/workflows/:runId?', redirect: retiredPageRedirect },
@@ -117,6 +118,17 @@ router.beforeEach(to => {
   void preloadRouteForPath(to.path)
 })
 router.beforeEach(identityGuard)
+router.afterEach((to, _from, failure) => {
+  if (failure) return
+  try {
+    if (/^\/projects\/[\w-]+/.test(to.path)) localStorage.setItem('astroagent.workspace.recentProject', '/projects/' + to.path.split('/')[2])
+    if (/^\/(workbench|projects|conversations|catalogs|images|literature|papers)(\/|$)/.test(to.path)) localStorage.setItem('astroagent.workspace.resume', to.path)
+  } catch { /* Private browsing. */ }
+  if (preferences.home !== 'last') return
+  const page = to.path.startsWith('/conversations/') ? '/workbench' : '/' + to.path.split('/')[1]
+  if (!choices.home.some(path => path === page)) return
+  try { localStorage.setItem('astroagent.workspace.last', page) } catch { /* Storage disabled. */ }
+})
 router.beforeResolve(async to => {
   await preloadRouteForPath(to.path)
 })

@@ -37,9 +37,11 @@ function position() {
   const rect = trigger.value.getBoundingClientRect()
   const width = popup.value.offsetWidth || 264
   left.value = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))
-  const above = rect.top - 16
-  const below = window.innerHeight - rect.bottom - 16
-  const height = popup.value.offsetHeight || 260
+  const above = rect.top - 20
+  const below = window.innerHeight - rect.bottom - 20
+  // Measure the layout before the opening transition scales the panel.
+  popup.value.style.maxHeight = `${Math.max(above, below, 0)}px`
+  const height = popup.value.offsetHeight
   placement.value = above >= height || above >= below ? 'above' : 'below'
   top.value = Math.max(
     12,
@@ -73,7 +75,7 @@ function close(restoreFocus = false) {
 
 function choose(projectId: string) {
   close(true)
-  emit('update:modelValue', projectId)
+  emit('update:modelValue', projectId === props.modelValue ? '' : projectId)
 }
 
 function requestCreate() {
@@ -110,10 +112,12 @@ watch(() => props.disabled, value => { if (value) close(false) })
 onMounted(() => {
   document.addEventListener('pointerdown', outside)
   window.addEventListener('resize', onResize)
+  window.addEventListener('scroll', onResize, true)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', outside)
   window.removeEventListener('resize', onResize)
+  window.removeEventListener('scroll', onResize, true)
 })
 </script>
 
@@ -129,7 +133,7 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       :aria-controls="listId"
       :aria-label="selectedProject ? bi(`当前项目空间：${selectedProject.name}`, `Active project: ${selectedProject.name}`) : bi('选择项目或保存空间', 'Select project or space')"
-      :data-tooltip="open ? '' : selectedProject ? bi(`当前空间：${selectedProject.name}（切换项目会打开新对话）`, `Project: ${selectedProject.name} (switching opens a new chat)`) : bi('选择项目后打开新对话', 'Choose a project for a new chat')"
+      :data-tooltip="open ? '' : selectedProject ? bi(`再次选择「${selectedProject.name}」可取消选择`, `Select ${selectedProject.name} again to clear`) : bi('为新对话选择项目', 'Choose a project for a new chat')"
       @click="open ? close(true) : show()"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -168,26 +172,9 @@ onBeforeUnmount(() => {
             <span>{{ bi('新建项目', 'New Project') }}</span>
           </button>
 
-          <div class="project-picker-divider" />
+          <div v-if="projectsStore.customProjects.length" class="project-picker-divider" />
 
-          <div class="project-picker-list" role="listbox" :aria-label="bi('可用项目空间', 'Available spaces')">
-            <button
-              type="button"
-              role="option"
-              class="project-picker-item"
-              :aria-selected="!selectedProject"
-              @click="choose('')"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="8.5" />
-                <path d="M12 7.5v4.5l3 1.8" />
-              </svg>
-              <span class="project-picker-name">{{ bi('独立对话', 'Independent chat') }}</span>
-              <svg v-if="!selectedProject" class="project-picker-check" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m5 12 4 4L19 6" />
-              </svg>
-            </button>
-
+          <div v-if="projectsStore.customProjects.length" class="project-picker-list" role="listbox" :aria-label="bi('可选项目', 'Available projects')">
             <button
               v-for="project in projectsStore.customProjects"
               :key="project.id"
@@ -236,6 +223,17 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.composer-task-tools .composer-project-trigger:is(:hover, :active, [aria-expanded="true"]):not(:disabled) {
+  transform: none;
+  box-shadow: var(--control-shadow), var(--specular-top);
+}
+
+.composer-task-tools .composer-project-trigger[aria-expanded="true"]:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .composer-project-trigger.active {
   color: var(--accent);
   font-weight: 550;
@@ -248,7 +246,6 @@ onBeforeUnmount(() => {
   color: var(--accent);
   background: linear-gradient(155deg, #fff 0%, color-mix(in srgb, var(--accent) 16%, var(--paper)) 100%);
   border-color: var(--accent);
-  box-shadow: 0 8px 22px -6px color-mix(in srgb, var(--accent) 42%, transparent), inset 0 1px 0 0 #fff;
 }
 
 .composer-project-label {
@@ -277,13 +274,14 @@ onBeforeUnmount(() => {
   inset: auto;
   z-index: 9050;
   width: min(280px, calc(100vw - 24px));
+  overflow-y: auto;
   margin: 0;
   padding: 6px;
   border: 1px solid var(--line-strong);
   border-radius: calc(var(--radius-control, 8px) + 6px);
   background: var(--specular-spot, none), var(--surface-glass-float, var(--surface-float));
   color: var(--ink);
-  box-shadow: var(--shadow-float, var(--shadow-card-hover));
+  box-shadow: var(--shadow-card);
   -webkit-backdrop-filter: blur(28px) saturate(190%);
   backdrop-filter: blur(28px) saturate(190%);
   font-family: var(--font-ui);

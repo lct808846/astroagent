@@ -10,6 +10,7 @@ import {
 } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import type { PaperSynctexBox } from '../api/papers'
+import { usePaperSettings } from '../stores/paperSettings'
 import { useI18n } from '../stores/locale'
 
 GlobalWorkerOptions.workerSrc = workerUrl
@@ -38,7 +39,9 @@ const loading = ref(true)
 const loadError = ref(false)
 const currentPage = ref(1)
 const pageInput = ref('1')
-const customScale = ref(1)
+const { settings } = usePaperSettings()
+const customScale = ref(settings.pdfZoom / 100)
+watch(() => settings.pdfZoom, zoom => { customScale.value = zoom / 100 })
 const scrollerRef = ref<HTMLElement | null>(null)
 
 // Active forward-jump highlight boxes (auto-clear after pulse)

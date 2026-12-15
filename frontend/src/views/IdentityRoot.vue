@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { useRoute } from 'vue-router'
 import InteractionHints from '../components/InteractionHints.vue'
 import AstroBackdrop from '../components/AstroBackdrop.vue'
+import ResearchAlerts from '../components/ResearchAlerts.vue'
 import { clearPrivateBrowserData, identityReady, identityUser, isIdentityPage } from '../identity-state'
 import { useAppearance } from '../stores/appearance'
 import { useI18n } from '../stores/locale'
@@ -119,6 +120,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
+  <ResearchAlerts v-if="identityUser && identityReady && identityUser.approval_status === 'approved'" :key="identityUser.id" :owner="identityUser.id" />
   <AstroBackdrop v-if="showAstroBackdrop" />
   <div v-if="portalVeilActive" class="route-portal-veil" :class="{ 'is-soft': portalVeilSoft }" aria-hidden="true" />
   <Transition :name="transitionName" mode="out-in">

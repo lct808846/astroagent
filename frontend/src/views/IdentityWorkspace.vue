@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { startPage } from '../stores/workspacePreferences'
 import '../identity.css'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -96,7 +97,7 @@ async function enterPasswordStep(targetEmail: string, totp = false) {
 }
 function onStorageSignal(event: StorageEvent) {
   if (event.key === 'astroagent.identity.logged_in' && event.newValue) {
-    window.location.replace(safeReturn(route.query.next))
+    window.location.replace(safeReturn(route.query.next ?? startPage()))
     return
   }
   if (event.key !== 'astroagent.identity.password_ready' || !event.newValue) return
@@ -111,7 +112,7 @@ onMounted(() => {
     authChannel = new BroadcastChannel('astroagent.identity.channel')
     authChannel.onmessage = (event: MessageEvent<{ type?: string; email?: string; totp_enabled?: boolean }>) => {
       if (event.data?.type === 'logged_in') {
-        window.location.replace(safeReturn(route.query.next))
+        window.location.replace(safeReturn(route.query.next ?? startPage()))
       } else if (event.data?.type === 'password_ready') {
         window.focus()
         setTimeout(() => window.focus(), 120)
@@ -305,7 +306,7 @@ async function submit() {
         localStorage.setItem('astroagent.identity.logged_in', String(Date.now()))
         localStorage.removeItem('astroagent.identity.logged_in')
       } catch { /* ignore storage quota errors */ }
-      window.location.replace(safeReturn(route.query.next))
+      window.location.replace(safeReturn(route.query.next ?? startPage()))
     } else if (mode.value === 'activate' && !setupToken.value) {
       const value = await identityRequest<{ setup_token: string }>('auth/activate/confirm', 'POST', { token: linkToken.value })
       linkToken.value = ''; setupToken.value = value.setup_token

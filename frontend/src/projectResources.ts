@@ -4,6 +4,8 @@ import type { ProjectSummary } from './types'
 export function projectResources(summary: ProjectSummary | null) {
   const counts: Record<string, number> = summary?.counts || {}
   return [
+    { icon: 'data', label: bi('文件工作区', 'Workspace'), count: counts.workspace_files, id: 'workspace' },
+    { icon: 'clock', label: bi('定时研究', 'Schedules'), count: counts.schedules, id: 'schedules' },
     { icon: 'book', label: bi('知识库', 'Knowledge'), count: counts.documents, id: 'knowledge' },
     { icon: 'table', label: bi('数据表', 'Tables'), count: counts.tables, id: 'tables' },
     { icon: 'plot', label: bi('绘图', 'Plots'), count: counts.plots, id: 'plot' },

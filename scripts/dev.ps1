@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Update', 'Start', 'Status', 'Logs', 'Stop', 'Account', 'MigrateResources', 'ResetDevBusiness', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26', 'BuildPlot', 'Config')]
+    [ValidateSet('Update', 'Start', 'Status', 'Logs', 'Stop', 'Account', 'MigrateResources', 'ResetDevBusiness', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26', 'InitV27', 'BuildPlot', 'BuildSandbox', 'Config')]
     [string]$Action = 'Update',
     [ValidateSet('frontend', 'backend', 'postgres', 'compute-worker', 'latex-compiler', 'ollama', 'plot-executor')]
     [string]$Service,
@@ -247,7 +247,7 @@ try {
         foreach ($id in $networks) { Confirm-DevResource 'network' $id }
     }
 
-    if ($Action -in @('Status', 'Logs', 'Stop', 'Account', 'MigrateResources', 'ResetDevBusiness', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26') -and
+    if ($Action -in @('Status', 'Logs', 'Stop', 'Account', 'MigrateResources', 'ResetDevBusiness', 'InitCompute', 'InitFeedback', 'InitCatalogs', 'InitPapers', 'InitV26', 'InitV27') -and
         -not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
         throw 'No configured development stack. Run scripts/dev.ps1 -Action Start first.'
     }
@@ -392,6 +392,14 @@ try {
                 'install-v26', '--expect-database', 'astroagent_dev')
             return
         }
+        'InitV27' {
+            if ((Invoke-DevSql 'SELECT current_database()') -ne 'astroagent_dev') {
+                throw 'V2.7 incremental migration requires the verified astroagent_dev database.'
+            }
+            Invoke-DevCompose @('exec', '-T', 'backend', 'python', '-m', 'astroagent.identity_cli',
+                'install-v27', '--expect-database', 'astroagent_dev')
+            return
+        }
         { $_ -in @('MigrateResources', 'ResetDevBusiness') } {
             Confirm-ComputeIdle
             $file = if ($Action -eq 'MigrateResources') { 'dev_resource_scope.sql' } else { 'dev_reset_business.sql' }
@@ -422,6 +430,15 @@ try {
                 }
             }
             Write-Host 'Plotting images built. Starting the plot broker requires an independent executor boundary.'
+            return
+        }
+        'BuildSandbox' {
+            $sandboxKey = Get-InputKey @('containers/sandbox/Dockerfile', 'containers/sandbox/sandbox_worker.py') 'sandbox'
+            $sandboxRef = "astroagent-dev-sandbox:$sandboxKey"
+            Write-Host "Building V2.7 multi-language scientific sandbox image: $sandboxRef"
+            Invoke-DevDocker @('build', '-f', (Join-Path $repo 'containers/sandbox/Dockerfile'),
+                '-t', $sandboxRef, '-t', 'astroagent-dev-sandbox:local', (Join-Path $repo 'containers/sandbox'))
+            Write-Host "Sandbox image built: $sandboxRef"
             return
         }
     }
@@ -474,6 +491,15 @@ try {
             Invoke-DevDocker @('build', '-f', (Join-Path $repo 'containers/plotting/gnuplot.Dockerfile'),
                 '-t', $gnuplotPlotRef, '-t', 'astroagent-dev-plot-gnuplot:local', (Join-Path $repo 'containers/plotting'))
         } else { Write-Host 'Using cached development plot image: gnuplot' }
+        $sandboxKey = Get-InputKey @('containers/sandbox/Dockerfile', 'containers/sandbox/sandbox_worker.py') 'sandbox'
+        $sandboxRef = "astroagent-dev-sandbox:$sandboxKey"
+        if (@(Invoke-DevDocker @('image', 'ls', '--quiet', '--filter', "reference=$sandboxRef")).Count) {
+            Write-Host 'Using cached development sandbox image'
+            $env:ASTRO_DEV_SANDBOX_IMAGE = Invoke-DevDocker @('image', 'inspect', '--format', '{{.Id}}', $sandboxRef)
+        } elseif (@(Invoke-DevDocker @('image', 'ls', '--quiet', '--filter', 'reference=astroagent-dev-sandbox:local')).Count) {
+            Write-Host 'Using local development sandbox image'
+            $env:ASTRO_DEV_SANDBOX_IMAGE = Invoke-DevDocker @('image', 'inspect', '--format', '{{.Id}}', 'astroagent-dev-sandbox:local')
+        }
         Ensure-DevImage 'plot-executor' "astroagent-dev-plot-executor:$env:ASTRO_DEV_EXECUTOR_KEY"
         $env:ASTRO_DEV_PLOT_PYTHON_IMAGE = Invoke-DevDocker @('image', 'inspect', '--format', '{{.Id}}', $pythonPlotRef)
         $env:ASTRO_DEV_PLOT_GNUPLOT_IMAGE = Invoke-DevDocker @('image', 'inspect', '--format', '{{.Id}}', $gnuplotPlotRef)

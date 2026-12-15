@@ -19,7 +19,7 @@ from astroagent.mcp_client import McpAdsAdapter
 from astroagent.model_providers import configured_pricing_snapshot
 from astroagent.skill_schemas import SkillPreferences
 from astroagent.skill_store import merge_confirmations_into_turn
-from astroagent.skills import resolve_workbench_tool_selection
+from astroagent.skills import resolve_turn_skills, resolve_workbench_tool_selection
 from astroagent.tool_catalog import build_turn_tool_catalog
 from astroagent.tool_schemas import (
     ExternalMcpConfirmationRecord,
@@ -664,6 +664,7 @@ class ConversationService:
                 history,
                 request.message,
                 attachments=request.attachments,
+                response_preferences=getattr(request, "response_preferences", ""),
                 project_sources=project_sources,
                 tool_mode=request.tool_mode,
                 memory_items=memory_bundle.memories if memory_bundle is not None else None,
@@ -727,12 +728,34 @@ class ConversationService:
             external_entries = (
                 self.external_mcp.approved_tool_entries() if self.external_mcp is not None else []
             )
-            max_tool_calls = getattr(getattr(agent, "settings", None), "agent_max_tool_calls", 6)
+            from astroagent.agent_policy import wants_no_web_search
+            from astroagent.agent_runtime_hooks import active_run_hooks
+            from astroagent.web_search import WEB_TOOL_NAMES
+
+            run_hooks = active_run_hooks.get()
+            include_agent_tools = bool(
+                run_hooks is not None and run_hooks.mode in ("agent", "research", "plan")
+            )
+            web_search_disabled = wants_no_web_search(request.message) or bool(
+                run_hooks is not None
+                and any(c.code == "no_web_search" for c in run_hooks.constraints)
+            )
+            include_web_search = not web_search_disabled
+            max_tool_calls = (
+                max(
+                    getattr(getattr(agent, "settings", None), "agent_max_tool_calls", 6),
+                    run_hooks.budget.max_tool_calls,
+                )
+                if run_hooks is not None
+                else getattr(getattr(agent, "settings", None), "agent_max_tool_calls", 6)
+            )
             base_catalog = build_turn_tool_catalog(
                 astronomy_transport=astro_transport,
                 include_literature_save=literature_saver is not None,
                 include_shared_catalogs=self.catalog_agent is not None,
                 include_paper_collab=self.paper_agent is not None,
+                include_agent_tools=include_agent_tools,
+                include_web_search=include_web_search,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
             )
@@ -742,10 +765,36 @@ class ConversationService:
                 preferences=skill_prefs,
                 available_tool_ids=set(base_catalog.tool_ids),
             )
+            explicit_skill_selection = skill_resolution.selection_mode == "explicit"
+            if (
+                not explicit_skill_selection
+                and skill_resolution.selection_mode != "disabled"
+                and skill_prefs.auto_match
+            ):
+                auto_defs, auto_res = resolve_turn_skills(
+                    request.message,
+                    preferences=skill_prefs,
+                    available_tool_ids=set(base_catalog.tool_ids),
+                    tool_mode=getattr(request, "tool_mode", None),
+                    has_attachments=bool(request.attachments),
+                )
+                if auto_defs:
+                    skill_defs = auto_defs[:2]
+                    skill_resolution = auto_res
             recorder.memory_context = context.memory_trace
             skill_allowed_tools = (
-                list(dict.fromkeys(tool for skill in skill_defs for tool in skill.allowed_tools))
-                if skill_defs
+                list(
+                    dict.fromkeys(
+                        [
+                            *(tool for skill in skill_defs for tool in skill.allowed_tools),
+                            "load_skill",
+                            "astronomy_calculator",
+                            *(("update_plan",) if include_agent_tools else ()),
+                            *(tuple(WEB_TOOL_NAMES) if include_web_search else ()),
+                        ]
+                    )
+                )
+                if (explicit_skill_selection and skill_defs)
                 else None
             )
             turn_catalog = build_turn_tool_catalog(
@@ -753,6 +802,8 @@ class ConversationService:
                 include_literature_save=literature_saver is not None,
                 include_shared_catalogs=self.catalog_agent is not None,
                 include_paper_collab=self.paper_agent is not None,
+                include_agent_tools=include_agent_tools,
+                include_web_search=include_web_search,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
                 external_max_calls_per_turn=getattr(
@@ -1078,6 +1129,7 @@ class ConversationService:
             turn.execution_status = "failed"
             turn.error = exc.error
         except Exception:
+            LOGGER.exception("Unhandled error during turn execution (turn_id=%s)", turn.turn_id)
             failure = ServiceError(
                 502, "conversation_execution_failed", "回答未能完成，请查看已保存的状态。"
             )

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import CatalogSearchPanel from './CatalogSearchPanel.vue'
 import CatalogMultiMatch from './CatalogMultiMatch.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
@@ -62,10 +63,10 @@ const emit = defineEmits<{
 
 const busy = ref(false)
 const selectedEntries = ref<CatalogEntry[]>([])
-const sky = reactive({ ra: '', dec: '', radius: '10' })
+const sky = reactive({ ra: '', dec: '', radius: String(preferences.cone) })
 const regionEntries = reactive<Record<string, CatalogEntry>>({})
 const regional = ref<CatalogRegionItem[]>([])
-const regionFormat = ref<CatalogFormat>('ecsv')
+const regionFormat = ref<CatalogFormat>(preferences.catalogExport)
 const regionColumns = reactive<Record<string, string[]>>({})
 const statusLabels = computed(() => ({
   success: bi('查询完成', 'Done'),
@@ -73,7 +74,7 @@ const statusLabels = computed(() => ({
   invalid_coordinates: bi('星表未登记坐标', 'Coordinates not registered'),
   timeout: bi('查询超时', 'Query timed out'),
 }))
-const match = reactive({ radius: 2, useCone: false })
+const match = reactive({ radius: Number(preferences.match), useCone: false })
 const radiusPresets = [1, 2, 5, 10] as const
 const coneRadiusPresets = ['3', '10', '30'] as const
 
@@ -86,7 +87,7 @@ const right = reactive(newSide())
 const result = ref<CatalogMatchResult | null>(null)
 const activeMatch = ref<CatalogMatchRequest | null>(null)
 const matchPolicies = ref<{ download: boolean; copy: boolean } | null>(null)
-const format = ref<CatalogFormat>('ecsv')
+const format = ref<CatalogFormat>(preferences.catalogExport)
 const formatOptions = CATALOG_EXPORT_OPTIONS
 const copiedTarget = ref<CopiedConversationTarget | null>(null)
 
@@ -218,11 +219,13 @@ async function perform(action: () => Promise<void>) {
 }
 
 function applyCenterPreset(preset: CenterPreset) {
+  regionFrame.value = 'icrs'
   sky.ra = preset.ra
   sky.dec = preset.dec
 }
 
 function fillCenterIfEmpty(entries: CatalogEntry[], force = false) {
+  if (props.mode === 'region' && regionFrame.value !== 'icrs') return
   if (!force && sky.ra && sky.dec) return
   for (const entry of entries) {
     const coords = extractCoords(entry.description)
@@ -304,7 +307,7 @@ function regionFilterActive(): boolean {
 }
 
 type RegionFrame = CatalogPosition['frame']
-const regionFrame = ref<RegionFrame>('icrs')
+const regionFrame = ref<RegionFrame>(props.mode === 'region' ? preferences.frame : 'icrs')
 const regionSearches = ref<Record<string, CatalogSearch>>({})
 const regionFrameOptions: Array<{ value: RegionFrame; label: string; hint: string }> = [
   { value: 'icrs', label: '赤道 ICRS', hint: '赤经 / 赤纬' },
@@ -539,7 +542,10 @@ defineExpose({ applyProject, toggleFromSidebar })
 
 watch(
   () => props.mode,
-  () => {
+  mode => {
+    const nextFrame = mode === 'region' ? preferences.frame : 'icrs'
+    if (regionFrame.value !== nextFrame) Object.assign(sky, { ra: '', dec: '' })
+    regionFrame.value = nextFrame
     regional.value = []
     result.value = null
     activeMatch.value = null
@@ -563,10 +569,11 @@ watch(
 onMounted(async () => {
   const region = props.initialRegion
   if (props.mode === 'region' && region) {
+    regionFrame.value = region.position?.frame ?? 'icrs'
     Object.assign(sky, {
-      ra: String(region.cone.ra_deg),
-      dec: String(region.cone.dec_deg),
-      radius: String(region.cone.radius_deg * 60),
+      ra: String(region.position?.lon ?? region.cone.ra_deg),
+      dec: String(region.position?.lat ?? region.cone.dec_deg),
+      radius: String(region.position?.radius_arcmin ?? region.cone.radius_deg * 60),
     })
     await perform(async () => {
       const details = await Promise.all(region.catalogs.map(item => catalogsApi.detail(item.catalog_id, item.version)))
@@ -767,11 +774,11 @@ onMounted(async () => {
 
           <div class="cmp-cone-grid">
             <label>
-              <span>{{ bi('中心赤经 (°)', 'Center RA (deg)') }}</span>
+              <span>{{ regionFrame === 'icrs' ? bi('中心赤经 (°)', 'Center RA (deg)') : bi('中心经度 (°)', 'Longitude (deg)') }}</span>
               <input v-model="sky.ra" inputmode="decimal" :placeholder="bi('如 132.83', 'e.g. 132.83')" required />
             </label>
             <label>
-              <span>{{ bi('中心赤纬 (°)', 'Center Dec (deg)') }}</span>
+              <span>{{ regionFrame === 'icrs' ? bi('中心赤纬 (°)', 'Center Dec (deg)') : bi('中心纬度 (°)', 'Latitude (deg)') }}</span>
               <input v-model="sky.dec" inputmode="decimal" :placeholder="bi('如 11.82', 'e.g. 11.82')" required />
             </label>
             <label class="cmp-cone-radius-field">

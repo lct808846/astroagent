@@ -26,7 +26,10 @@ def upstream_failure(protocol, status, content):
     if status == 402:
         if protocol == "gemini":
             detail = (
-                "当前 Gemini 项目的预付费余额已耗尽，请在 Google AI Studio 的项目结算中充值后重试。"
+                (
+                    "当前 Gemini 项目的预付费余额已耗尽，请在 Google AI Studio "
+                    "的项目结算中充值后重试。"
+                )
                 if "prepayment credits" in message and "depleted" in message
                 else "Gemini 服务需要处理余额或计费问题，"
                 "请在 Google AI Studio 检查当前项目的结算状态。"
@@ -221,19 +224,32 @@ def _extract_chunk_text(content) -> str:
     return ""
 
 
-def invoke_model(model, messages, on_delta=None):
+def invoke_model(model, messages, on_delta=None, on_tool_start=None):
     reserve_request("model_requests")
-    if on_delta is None:
+    if on_delta is None and on_tool_start is None:
         return model.invoke(messages)
     if isinstance(model, ProtocolModel):
-        return model.invoke_streaming(messages, on_delta)
+        return model.invoke_streaming(messages, on_delta, on_tool_start=on_tool_start)
     if hasattr(model, "stream"):
         combined = None
+        tool_started = False
         for chunk in model.stream(messages):
             combined = chunk if combined is None else combined + chunk
-            delta = _extract_chunk_text(getattr(chunk, "content", ""))
-            if delta:
-                on_delta(delta)
+            if not tool_started and on_tool_start is not None:
+                tcc = getattr(chunk, "tool_call_chunks", None) or getattr(chunk, "tool_calls", None)
+                if tcc:
+                    tool_started = True
+                    first = tcc[0]
+                    first_name = (
+                        first.get("name", "")
+                        if isinstance(first, dict)
+                        else getattr(first, "name", "")
+                    ) or ""
+                    on_tool_start(str(first_name))
+            if on_delta is not None:
+                delta = _extract_chunk_text(getattr(chunk, "content", ""))
+                if delta:
+                    on_delta(delta)
         if combined is None:
             return AIMessage(content="")
         return AIMessage(
@@ -246,9 +262,16 @@ def invoke_model(model, messages, on_delta=None):
             id=getattr(combined, "id", None),
         )
     response = model.invoke(messages)
-    text = _extract_chunk_text(getattr(response, "content", ""))
-    if text:
-        on_delta(text)
+    if on_delta is not None:
+        text = _extract_chunk_text(getattr(response, "content", ""))
+        if text:
+            on_delta(text)
+    if on_tool_start is not None and getattr(response, "tool_calls", None):
+        first = response.tool_calls[0]
+        first_name = (
+            first.get("name", "") if isinstance(first, dict) else getattr(first, "name", "")
+        ) or ""
+        on_tool_start(str(first_name))
     return response
 
 
@@ -340,7 +363,7 @@ class ProtocolModel:
                 502, "model_invalid_response", "模型响应与所选协议不符，或返回了无效的工具参数。"
             ) from exc
 
-    def invoke_streaming(self, messages, on_delta):
+    def invoke_streaming(self, messages, on_delta, on_tool_start=None):
         protocol = self.settings.model_protocol
         try:
             path, body = getattr(self, protocol + "_request")(messages)
@@ -366,12 +389,28 @@ class ProtocolModel:
                                 raise ValueError("Response exceeds limit")
                         parsed = json.loads(content)
                         if protocol == "gemini" and isinstance(parsed, list):
-                            return self._consume_gemini_chunks(parsed, on_delta)
+                            return self._consume_gemini_chunks(
+                                parsed, on_delta, on_tool_start=on_tool_start
+                            )
                         message = getattr(self, protocol + "_response")(parsed)
-                        if isinstance(message.content, str) and message.content:
+                        if (
+                            on_delta is not None
+                            and isinstance(message.content, str)
+                            and message.content
+                        ):
                             on_delta(message.content)
+                        if on_tool_start is not None and message.tool_calls:
+                            first = message.tool_calls[0]
+                            first_name = (
+                                first.get("name", "")
+                                if isinstance(first, dict)
+                                else getattr(first, "name", "")
+                            ) or ""
+                            on_tool_start(str(first_name))
                         return message
-                    return getattr(self, protocol + "_stream_response")(response, on_delta)
+                    return getattr(self, protocol + "_stream_response")(
+                        response, on_delta, on_tool_start=on_tool_start
+                    )
         except ServiceError:
             raise
         except httpx.TimeoutException as exc:
@@ -387,15 +426,29 @@ class ProtocolModel:
                 502, "model_invalid_response", "模型响应与所选协议不符，或返回了无效的工具参数。"
             ) from exc
 
-    def openai_responses_stream_response(self, response, on_delta):
+    def openai_responses_stream_response(self, response, on_delta, on_tool_start=None):
         completed = None
+        tool_started = False
         for _, payload in _iter_sse_events(response):
             event = json.loads(payload)
             event_type = event.get("type", "")
             if event_type == "response.output_text.delta":
                 delta = event.get("delta")
-                if isinstance(delta, str) and delta:
+                if on_delta is not None and isinstance(delta, str) and delta:
                     on_delta(delta)
+            elif event_type == "response.output_item.added":
+                item = event.get("item") or {}
+                if (
+                    not tool_started
+                    and on_tool_start is not None
+                    and item.get("type") == "function_call"
+                ):
+                    tool_started = True
+                    on_tool_start(str(item.get("name") or ""))
+            elif event_type == "response.function_call_arguments.delta":
+                if not tool_started and on_tool_start is not None:
+                    tool_started = True
+                    on_tool_start("")
             elif event_type in {
                 "response.completed",
                 "response.incomplete",
@@ -417,12 +470,13 @@ class ProtocolModel:
             )
         return self.openai_responses_response(completed)
 
-    def anthropic_stream_response(self, response, on_delta):
+    def anthropic_stream_response(self, response, on_delta, on_tool_start=None):
         blocks: dict[int, dict] = {}
         tool_buffers: dict[int, list[str]] = {}
         model_name = None
         usage: dict[str, int] = {}
         stop_reason = None
+        tool_started = False
         for event_name, payload in _iter_sse_events(response):
             event = json.loads(payload)
             kind = event.get("type") or event_name
@@ -437,6 +491,9 @@ class ProtocolModel:
                 blocks[index] = block
                 if block.get("type") == "tool_use":
                     tool_buffers[index] = []
+                    if not tool_started and on_tool_start is not None:
+                        tool_started = True
+                        on_tool_start(str(block.get("name") or ""))
             elif kind == "content_block_delta":
                 index = int(event["index"])
                 delta = event.get("delta") or {}
@@ -446,7 +503,8 @@ class ProtocolModel:
                     text = delta.get("text", "")
                     if text:
                         block["text"] = block.get("text", "") + text
-                        on_delta(text)
+                        if on_delta is not None:
+                            on_delta(text)
                 elif delta_type == "input_json_delta":
                     tool_buffers.setdefault(index, []).append(delta.get("partial_json", ""))
                 elif delta_type == "thinking_delta":
@@ -478,19 +536,21 @@ class ProtocolModel:
             }
         )
 
-    def gemini_stream_response(self, response, on_delta):
+    def gemini_stream_response(self, response, on_delta, on_tool_start=None):
         return self._consume_gemini_chunks(
             (json.loads(payload) for _, payload in _iter_sse_events(response)),
             on_delta,
+            on_tool_start=on_tool_start,
         )
 
-    def _consume_gemini_chunks(self, chunks, on_delta):
+    def _consume_gemini_chunks(self, chunks, on_delta, on_tool_start=None):
         blocks: list[dict] = []
         texts: list[str] = []
         calls: list[dict] = []
         usage: dict = {}
         model_version = None
         finish_reason = None
+        tool_started = False
         for data in chunks:
             if data.get("modelVersion"):
                 model_version = data["modelVersion"]
@@ -508,7 +568,8 @@ class ProtocolModel:
                 if "text" in part and not part.get("thought"):
                     text = part["text"]
                     if text:
-                        on_delta(text)
+                        if on_delta is not None:
+                            on_delta(text)
                         texts.append(text)
                     if (
                         blocks
@@ -531,6 +592,9 @@ class ProtocolModel:
                 else:
                     blocks.append(dict(part))
                 if "functionCall" in part:
+                    if not tool_started and on_tool_start is not None:
+                        tool_started = True
+                        on_tool_start(str(part["functionCall"].get("name") or ""))
                     calls.append(
                         tool_call(
                             part["functionCall"]["name"],

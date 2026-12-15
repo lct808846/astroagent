@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preference } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -152,6 +153,8 @@ watch(yCol, nextY => {
   }
 }, { flush: 'sync' })
 
+const figureSize = computed(() => preference('size').split(' × ').map(Number))
+const plotDpi = computed(() => Math.min(Number(preference('dpi')), Math.floor(2400 / Math.max(...figureSize.value))))
 function buildPythonScript(): { script: string; columns: string[]; axes: Record<string, string>; explanation: string } {
   const py = (v: unknown) => JSON.stringify(v)
   const plotTitle = title.value.trim() || `${dataset.value?.name || bi('数据表', 'Table')} · ${bi('科研图形', 'Figure')}`
@@ -276,7 +279,7 @@ if not xs:
     raise RuntimeError('所选列无有效配对数值可供绘制。')
 
 if c_col:
-    sc = ax.scatter(xs, ys, c=cs, cmap='viridis', s=32, alpha=0.88, edgecolors='#1e293b', linewidths=0.35)
+    sc = ax.scatter(xs, ys, c=cs, cmap='${preference('colorSafe') === 'on' ? 'cividis' : preference('palette')}', s=32, alpha=0.88, edgecolors='#1e293b', linewidths=0.35)
     cbar = fig.colorbar(sc, ax=ax, pad=0.02)
     cbar.set_label(${py(colorCol.value ? axisLabel(colorCol.value) : '')}, fontsize=11)
 else:
@@ -298,6 +301,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 plt.rcParams['font.sans-serif'] = ['WenQuanYi Zen Hei', 'DejaVu Sans']
+${preference('plotFont') === 'auto' ? '' : "plt.rcParams['font.family'] = ['" + preference('plotFont') + "', 'WenQuanYi Zen Hei']"}
+${preference('embedFonts') === 'on' ? "plt.rcParams['pdf.fonttype'] = 42" : ''}
+plt.rcParams['axes.linewidth'] = ${preference('lineWidth')}
 plt.rcParams['axes.unicode_minus'] = False
 
 def to_float(raw):
@@ -312,15 +318,18 @@ def to_float(raw):
     except ValueError:
         return None
 
-fig, ax = plt.subplots(figsize=(8.0, 6.0), dpi=200)
+fig, ax = plt.subplots(figsize=(${preference('size').replace(' × ', ', ')}), dpi=${plotDpi.value})
 fig.patch.set_facecolor('white')
 ax.set_facecolor('white')
 ${body}
-ax.grid(True, linestyle='--', linewidth=0.6, alpha=0.35)
-ax.tick_params(labelsize=10.5)
+${preference('grid') === 'on' ? "ax.grid(True, linestyle='--', linewidth=0.6, alpha=0.35)" : 'ax.grid(False)'}
+ax.tick_params(labelsize=10.5, direction='${preference('ticks')}')
+ax.xaxis.label.set_size(${preference('plotFontSize')})
+ax.yaxis.label.set_size(${preference('plotFontSize')})
+${preference('legend') === 'none' ? '' : "ax.legend([" + py(plotTitle) + "], loc='" + preference('legend') + "')"}
 fig.subplots_adjust(left=0.12, right=0.94, top=0.90, bottom=0.20)
 fig.text(0.5, 0.025, footnote, ha='center', va='bottom', fontsize=10, color='#475569')
-fig.savefig('/output/figure.png', dpi=200)
+fig.savefig('/output/figure.png', dpi=${plotDpi.value})
 fig.savefig('/output/figure.pdf')
 `
   const explanation = bi(
@@ -496,6 +505,9 @@ defineExpose({ open, close })
           </button>
         </div>
 
+        <small class="muted">{{ preference('size') }} in · PNG {{ plotDpi }} DPI · PDF
+          <template v-if="plotDpi < Number(preference('dpi'))">{{ bi('（最长边限制 2400 px）',' (2400 px limit)') }}</template>
+        </small>
         <footer class="direct-plot-footer">
           <button type="button" class="button-secondary" :disabled="initializing" @click="close">{{ bi('取消', 'Cancel') }}</button>
           <button v-if="!needsStorageInit" type="submit" class="button-primary" :disabled="!canSubmit">

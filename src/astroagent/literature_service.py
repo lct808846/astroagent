@@ -967,7 +967,9 @@ class LiteratureService:
                 limit=1000,
             )
         if not items:
-            raise ServiceError(404, "literature_export_empty", "当前筛选或勾选中没有可导出的文献。")
+            raise ServiceError(
+                404, "literature_export_empty", ("当前筛选或勾选中没有可导出的文献。")
+            )
         if request.format == "ris":
             content = export_ris(items, include_abstract=request.include_abstract)
             return (
@@ -977,6 +979,7 @@ class LiteratureService:
             )
         content, _ = export_bibtex(
             items,
+            key_style=request.key_style,
             journal_style=request.journal_style,
             include_abstract=request.include_abstract,
         )

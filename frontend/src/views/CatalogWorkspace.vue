@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import '../catalog-workspace.css'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { activeDomain, isDefaultCollection } from '../domains'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { bandLabel as localizeBandLabel, bandOptions, catalogsApi } from '../api/catalogs'
 import type {
@@ -30,11 +31,11 @@ import UiDatePicker from '../components/UiDatePicker.vue'
 import UiSelect from '../components/UiSelect.vue'
 import CatalogFilterChoices from '../components/CatalogFilterChoices.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
-import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { useSidebarResize } from '../utils/useSidebarResize'
 import { sourceQueryRadiusArcmin } from '../utils/catalogScope'
 
 const { bi, locale, intlLocale } = useI18n()
+const setHeaderInert = inject<((value: boolean) => void) | undefined>('astroagent.set-header-inert', undefined)
 const bandOptionItems = computed(() => bandOptions(locale.value))
 
 type WorkspaceMode = 'directory' | 'sql' | 'region' | 'match'
@@ -182,6 +183,10 @@ const activeTaskCount = ref(0)
 
 function formatSkyRadius(radiusDeg: number | null | undefined): string {
   if (radiusDeg === null || radiusDeg === undefined || !Number.isFinite(radiusDeg)) return ''
+  if (radiusDeg < 175 && preferences.angle !== 'auto') {
+    const [factor, symbol] = { deg: [1, '°'], arcmin: [60, '′'], arcsec: [3600, '″'] }[preferences.angle] as [number, string]
+    return String(Number((radiusDeg * factor).toPrecision(5))) + symbol
+  }
   if (radiusDeg < 1) return `${(radiusDeg * 60).toFixed(1)}′`
   if (radiusDeg >= 175) return bi(`${radiusDeg.toFixed(1)}° · 全天`, `${radiusDeg.toFixed(1)}° · All-sky`)
   if (radiusDeg >= 10) return `${radiusDeg.toFixed(1)}°`
@@ -212,7 +217,7 @@ const projectActionBusy = ref(false)
 const projectMenuRef = ref<HTMLElement | null>(null)
 const projectMenuId = ref('')
 const projectMenuPosition = ref<{ left: string; top: string }>({ left: '0px', top: '0px' })
-let projectMenuTrigger: HTMLButtonElement | null = null
+let projectMenuTrigger: HTMLElement | null = null
 
 const catalogId = computed(() => typeof route.params.catalogId === 'string' ? route.params.catalogId : '')
 const isAdmin = computed(() => Boolean(identityUser.value?.admin))
@@ -278,6 +283,9 @@ const projectMenuTarget = computed(() =>
 
 const phoneMode = ref(false)
 const phoneDirectoryOpen = ref(false)
+watch(() => phoneMode.value && phoneDirectoryOpen.value, value => {
+  setHeaderInert?.(value)
+}, { immediate: true })
 const phoneAccountOpen = ref(false)
 const phoneFiltersOpen = ref(false)
 const phoneToolsOpen = ref(false)
@@ -813,44 +821,48 @@ function clearAllFilters() {
   clearAdvancedFilters()
 }
 
+function canOpenProjectMenu(project: ProjectTreeNode): boolean {
+  return project.id !== uncategorizedId.value
+    && (isAdmin.value || (isAstro.value && ((!indexComplete.value && !indexedGroups.value.has(project.id)) || project.items.length > 0)))
+}
+
 function closeProjectMenu(restoreFocus = false) {
   if (!projectMenuId.value) return
   projectMenuId.value = ''
-  if (restoreFocus && projectMenuTrigger) {
+  if (restoreFocus && projectMenuTrigger?.isConnected) {
     const trigger = projectMenuTrigger
     void nextTick(() => trigger.focus({ preventScroll: true }))
   }
 }
 
-async function openProjectMenu(event: MouseEvent, id: string) {
-  const trigger = event.currentTarget as HTMLButtonElement
-  if (projectMenuId.value === id) {
-    closeProjectMenu(true)
-    return
-  }
+async function openProjectContextMenu(event: MouseEvent, project: ProjectTreeNode) {
+  if (!canOpenProjectMenu(project)) return
+  event.preventDefault()
+  const row = event.currentTarget as HTMLElement
+  const trigger = row.querySelector<HTMLButtonElement>('.catalog-tree-project-btn') ?? row
+  const rect = trigger.getBoundingClientRect()
+  const keyboard = !event.clientX && !event.clientY
+  const x = keyboard ? rect.left + 12 : event.clientX
+  const y = keyboard ? rect.bottom : event.clientY
+  const id = project.id
   projectMenuTrigger = trigger
   projectMenuId.value = id
-  const rect = trigger.getBoundingClientRect()
-  const approxW = 196
-  const approxH = 180
-  const left = Math.max(10, Math.min(rect.right - approxW, window.innerWidth - approxW - 10))
-  const top = rect.bottom + approxH + 12 <= window.innerHeight
-    ? rect.bottom + 6
-    : Math.max(10, rect.top - approxH - 6)
-  projectMenuPosition.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` }
+  projectMenuPosition.value = { left: `${Math.round(x)}px`, top: `${Math.round(y)}px` }
   await loadEntries(id)
   if (projectMenuId.value !== id) return
   await nextTick()
   const menuEl = projectMenuRef.value
-  if (menuEl) {
-    const mRect = menuEl.getBoundingClientRect()
-    const adjLeft = Math.max(10, Math.min(rect.right - mRect.width, window.innerWidth - mRect.width - 10))
-    const adjTop = rect.bottom + mRect.height + 12 <= window.innerHeight
-      ? rect.bottom + 6
-      : Math.max(10, rect.top - mRect.height - 6)
-    projectMenuPosition.value = { left: `${Math.round(adjLeft)}px`, top: `${Math.round(adjTop)}px` }
-    menuEl.querySelector<HTMLButtonElement>('button[role="menuitem"]')?.focus({ preventScroll: true })
+  if (!menuEl) return
+  const items = menuEl.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')
+  if (!items.length) {
+    closeProjectMenu(false)
+    return
   }
+  projectMenuPosition.value = {
+    left: `${Math.max(8, Math.min(x, window.innerWidth - menuEl.offsetWidth - 8))}px`,
+    top: `${Math.max(8, Math.min(y, window.innerHeight - menuEl.offsetHeight - 8))}px`,
+  }
+  items[0]?.focus({ preventScroll: true })
 }
 
 function handleProjectMenuKey(event: KeyboardEvent) {
@@ -863,20 +875,30 @@ function handleProjectMenuKey(event: KeyboardEvent) {
     closeProjectMenu(false)
     return
   }
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
     event.preventDefault()
     const items = Array.from(projectMenuRef.value?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]') || [])
     if (!items.length) return
     const idx = items.indexOf(document.activeElement as HTMLButtonElement)
-    const next = event.key === 'ArrowDown' ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length
+    const next = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : (idx + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
     items[next]?.focus({ preventScroll: true })
+  }
+}
+
+function handleProjectMenuBlur(event: FocusEvent) {
+  if (!(event.relatedTarget instanceof Node) || !projectMenuRef.value?.contains(event.relatedTarget)) {
+    closeProjectMenu(false)
   }
 }
 
 function handleOutsideMenuPointer(event: PointerEvent) {
   if (!projectMenuId.value) return
   const target = event.target as Node | null
-  if (target && !projectMenuRef.value?.contains(target) && !projectMenuTrigger?.contains(target)) {
+  if (target && !projectMenuRef.value?.contains(target)) {
     closeProjectMenu(false)
   }
 }
@@ -909,6 +931,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', handleOutsideMenuPointer, true)
   window.removeEventListener('resize', handleViewportDismiss)
   window.removeEventListener('scroll', handleViewportDismiss, true)
+  setHeaderInert?.(false)
 })
 
 function goOverview(projectFilterId = '') {
@@ -1132,7 +1155,6 @@ function bandLabel(band: string): string {
 
 <template>
   <div class="workbench workspace-panes catalog-workspace">
-    <WorkspaceHeader :inert="phoneMode && phoneDirectoryOpen" :title="isAstro ? bi('天文数据库', 'Astronomical Catalogs') : domainLabel + '数据库'" />
     <div
       class="catalog-layout"
       :style="sidebarWidth === null ? undefined : { '--catalog-sidebar-width': `${sidebarWidth}px` }"
@@ -1214,6 +1236,7 @@ function bandLabel(band: string): string {
                     @dragover="allowCategoryDrop($event, project.id)"
                     @dragleave="leaveDropTarget($event, () => { categoryDropTarget = '' })"
                     @drop="moveToCategory($event, project, 'sidebar')"
+                    @contextmenu="openProjectContextMenu($event, project)"
                   >
                     <button
                       type="button"
@@ -1231,28 +1254,14 @@ function bandLabel(band: string): string {
                       type="button"
                       class="catalog-tree-project-btn"
                       :aria-pressed="!catalogId && mode === 'directory' && selectedProjectId === project.id"
+                      :aria-haspopup="canOpenProjectMenu(project) ? 'menu' : undefined"
+                      :aria-expanded="canOpenProjectMenu(project) ? projectMenuId === project.id : undefined"
                       @click="focusProject(project.id)"
                     >
                       <svg class="catalog-tree-folder-icon" viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M3 7V5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
                       </svg>
                       <span class="catalog-tree-project-name">{{ project.name }}</span>
-                    </button>
-
-                    <button
-                      v-if="project.id !== uncategorizedId && (isAdmin || (isAstro && ((!indexComplete && !indexedGroups.has(project.id)) || project.items.length)))"
-                      type="button"
-                      class="catalog-tree-more"
-                      :aria-label="bi(`分类操作：${project.name}`, `Group actions: ${project.name}`)"
-                      aria-haspopup="menu"
-                      :aria-expanded="projectMenuId === project.id"
-                      @click.stop="openProjectMenu($event, project.id)"
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="5" cy="12" r="1.6" />
-                        <circle cx="12" cy="12" r="1.6" />
-                        <circle cx="19" cy="12" r="1.6" />
-                      </svg>
                     </button>
                   </div>
 
@@ -1971,6 +1980,7 @@ function bandLabel(band: string): string {
         :aria-label="bi(`分类操作：${projectMenuTarget.name}`, `Group actions: ${projectMenuTarget.name}`)"
         :style="projectMenuPosition"
         @keydown="handleProjectMenuKey"
+        @focusout="handleProjectMenuBlur"
       >
         <template v-if="isAdmin">
           <button

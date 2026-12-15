@@ -18,7 +18,7 @@ export const useModels = defineStore('models', {
   state: () => ({ options: [] as ChatModelOption[], defaultModel: '', configured: false, loading: false, loaded: false, error: '', preferences: preferences() }),
   getters: {
     modelFor: state => (scope: string, previous?: string | null): string => {
-      const preferred = state.preferences.get(scope) || previous
+      const preferred = state.preferences.get(scope) || previous || (scope.startsWith('draft:') ? state.preferences.get('draft') : undefined)
       if (preferred && state.options.some(model => model.id === preferred)) return preferred
       return state.defaultModel
     },

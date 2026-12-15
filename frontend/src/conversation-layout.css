@@ -131,7 +131,7 @@
   padding: 0;
   border-color: var(--line);
 }
-.conversation-layout .chat-scroll { padding: 22px clamp(20px, 4vw, 64px) 24px; }
+.conversation-layout .chat-scroll { padding: 22px clamp(20px, 4vw, 64px) 44px; }
 .conversation-layout .chat-scroll > .turn { width: 100%; max-width: 1120px; margin: 0 auto 26px; }
 .conversation-layout .chat-scroll-empty { display: flex; flex-direction: column; justify-content: center; }
 .conversation-loading { width: 100%; max-width: 1120px; margin: 0 auto; padding-top: 6px; }

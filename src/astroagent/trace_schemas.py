@@ -39,6 +39,10 @@ SpanKind = Literal[
     "tool_nbody_proposal",
     "tool_plot_proposal",
     "tool_external_mcp",
+    "tool_web_search",
+    "tool_workspace",
+    "tool_sandbox",
+    "tool_schedule",
     "compute_task",
     "plot_run",
 ]
@@ -75,6 +79,8 @@ ErrorCategory = Literal[
 class RunSpan(BaseModel):
     span_id: str
     parent_span_id: str | None = None
+    step_id: str | None = None
+    attempt: int | None = Field(default=None, ge=1)
     kind: SpanKind
     name: str
     status: SpanStatus

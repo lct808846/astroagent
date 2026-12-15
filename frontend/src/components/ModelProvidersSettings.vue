@@ -132,11 +132,6 @@ function hasCustomPrice(model: ProviderModel): boolean {
     && model.output_price_per_1m !== null && model.output_price_per_1m !== undefined
     && String(model.output_price_per_1m) !== ''
 }
-function clearModelPrice(model: ProviderModel) {
-  model.input_price_per_1m = null
-  model.output_price_per_1m = null
-  model.price_currency = model.reference_price_currency === 'CNY' ? 'CNY' : 'USD'
-}
 async function edit(provider?: ModelProvider) {
   if (busy.value || !catalog.value) return
   error.value = ''; apiKey.value = ''; editing.value = !!provider; storedKey.value = !!provider?.key_configured
@@ -400,7 +395,6 @@ onMounted(() => { void load() })
             <div v-if="hasCustomPrice(model) || model.reference_input_price_per_1m != null" class="provider-model-price-hint">
               <template v-if="hasCustomPrice(model)">
                 <span class="ui-pill ui-pill-accent">{{ bi('自定义单价', 'Custom Price') }}</span>
-                <button type="button" class="provider-price-reset" :disabled="busy" @click="clearModelPrice(model)">{{ bi('恢复默认', 'Reset') }}</button>
               </template>
               <span v-else class="provider-price-ref-note">
                 {{ bi('留空自动使用官方参考价：', 'Reference: ') }}{{ currencySymbol(model.reference_price_currency) }}{{ model.reference_input_price_per_1m }} / {{ currencySymbol(model.reference_price_currency) }}{{ model.reference_output_price_per_1m }} {{ bi('每百万', '/1M') }}

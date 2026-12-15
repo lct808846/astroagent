@@ -62,23 +62,94 @@ _INTENT_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
             r"\b(?:vizier|2mass|allwise|pan-?starrs|lamost|fits|votable|ecsv|crossmatch)\b", re.I
         ),
         re.compile(
-            r"(?:交叉匹配|坐标转换|银道坐标|线性拟合|高斯拟合|幂律拟合|多项式拟合|ks\s*检验|相关性|派生列|数据表)"
+            "(?:交叉匹配|坐标转换|银道坐标|线性拟合|高斯拟合|幂律拟合|多项式拟合|"
+            "ks\\s*检验|相关性|派生列|数据表)"
         ),
     ),
     "paper-manuscript-sync": (
         re.compile(r"\b(?:bibtex|references\.bib|latex|tex|overleaf)\b", re.I),
         re.compile(
-            r"(?:同步到论文|写入论文|导入论文|写进论文|论文协作|入稿|插图代码|新建.{0,6}论文|起草.{0,6}论文)"
+            "(?:同步到论文|写入论文|导入论文|写进论文|论文协作|入稿|插图代码|新建"
+            ".{0,6}论文|起草.{0,6}论文)"
         ),
     ),
     "paper-scientific-review": (
         re.compile(
-            r"(?:论文写了什么|谁.{0,6}修改.{0,4}论文|修改记录|版本差异|论文体检|检查.{0,6}论文|核查.{0,6}论文|审阅批注|缺漏引用|引文检查)"
+            "(?:论文写了什么|谁.{0,6}修改.{0,4}论文|修改记录|版本差异|论文体检|检"
+            "查.{0,6}论文|核查.{0,6}论文|审阅批注|缺漏引用|引文检查)"
         ),
     ),
     "latex-table-and-bib-authoring": (
         re.compile(r"\b(?:booktabs|toprule|midrule|bottomrule|bibtex|tabular)\b", re.I),
         re.compile(r"(?:三线表|latex\s*表|论文表格|生成表格|生成\s*bib|参考文献格式|a&a\s*格式)"),
+    ),
+    "presentation-pptx": (
+        re.compile(
+            r"(?<![A-Za-z0-9])(?:pptx?|powerpoint|slides?|slide\s*deck)(?![A-Za-z0-9])", re.I
+        ),
+        re.compile(
+            (
+                "(?:(?:做|制作|生成|创建|写).{0,32}(?:ppt|幻灯片|演示文稿|slides)|幻"
+                "灯片|演示文稿|组会\\s*ppt)"
+            ),
+            re.I,
+        ),
+    ),
+    "document-docx-pdf": (
+        re.compile(r"(?<![A-Za-z0-9])(?:docx|word|pdf)(?![A-Za-z0-9])", re.I),
+        re.compile(
+            (
+                "(?:(?:生成|导出|制作|撰写|输出).{0,24}(?:word|docx|pdf|正式报告|调研"
+                "报告|实验报告|白皮书))"
+            ),
+            re.I,
+        ),
+    ),
+    "spreadsheet-xlsx-analysis": (
+        re.compile(
+            r"(?<![A-Za-z0-9])(?:xlsx|excel|openpyxl|spreadsheet|workbook)(?![A-Za-z0-9])", re.I
+        ),
+        re.compile(
+            r"(?:(?:生成|导出|制作|整理).{0,24}(?:excel|xlsx|电子表格|工作簿|公式表))", re.I
+        ),
+    ),
+    "web-research-synthesis": (
+        re.compile(
+            (
+                "(?<![A-Za-z0-9])(?:latest\\s+news|web\\s+research|recent\\s+release|off"
+                "icial\\s+docs?)(?![A-Za-z0-9])"
+            ),
+            re.I,
+        ),
+        re.compile(
+            "(?:联网.{0,8}(?:查|搜|调研)|网上.{0,8}(?:查|搜)|最新(?:进展|动态|新"
+            "闻|消息|发布|版本)|官方公告)"
+        ),
+    ),
+    "interactive-html-canvas": (
+        re.compile(
+            (
+                "(?<![A-Za-z0-9])(?:interactive\\s+html|html\\s+dashboard|canvas\\s+demo"
+                ")(?![A-Za-z0-9])"
+            ),
+            re.I,
+        ),
+        re.compile(
+            r"(?:交互式?网页|互动(?:网页|演示)|单文件\s*html|可视化网页|动态演示页面)", re.I
+        ),
+    ),
+    "astrophysics-computation-observing": (
+        re.compile(
+            (
+                "(?<![A-Za-z0-9])(?:planck18|airmass|blackbody|wien|sympy|observabili"
+                "ty)(?![A-Za-z0-9])"
+            ),
+            re.I,
+        ),
+        re.compile(
+            "(?:红移距离|宇宙学距离|光度距离|角直径距离|回溯时间|距离模数|黑体辐"
+            "射|维恩峰值|大气质量|可观测性|观测规划|单位换算)"
+        ),
     ),
 }
 

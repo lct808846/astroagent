@@ -13,6 +13,7 @@ class ErrorInfo(BaseModel):
 
 
 class Source(BaseModel):
-    name: Literal["SIMBAD", "ADS", "Gaia", "VizieR"] = "SIMBAD"
+    name: Literal["SIMBAD", "ADS", "Gaia", "VizieR", "Web"] = "SIMBAD"
     url: str
     retrieved_at: datetime
+    title: str | None = None

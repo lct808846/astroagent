@@ -39,10 +39,15 @@ from astroagent.api.papers import router as papers_router
 from astroagent.api.plotting import router as plotting_router
 from astroagent.api.profile import router as profile_router
 from astroagent.api.projects import router as projects_router
+from astroagent.api.runs import router as runs_router
+from astroagent.api.sandbox import router as sandbox_router
+from astroagent.api.schedules import router as schedules_router
 from astroagent.api.setup import router as setup_router
 from astroagent.api.skills import router as skills_router
 from astroagent.api.tables import router as tables_router
 from astroagent.api.workflows import router as workflows_router
+from astroagent.api.workspace import router as workspace_router
+from astroagent.api.workspace_preferences import router as preferences_router
 from astroagent.auth_access import IdentityAccess
 from astroagent.catalog_domain import mount_domain
 from astroagent.config import LocalSettings, Settings
@@ -61,12 +66,19 @@ from astroagent.mcp_client import (
 
 @asynccontextmanager
 async def lifespan(app):
+    import asyncio
+
+    app.state.event_loop = asyncio.get_running_loop()
     app.state.conversation_service = None
     app.state.repository = None
     app.state.identity = None
     app.state.digest_scheduler = None
+    app.state.agent_worker = None
+    app.state.agent_scheduler = None
     dispatcher = None
     digest_scheduler = None
+    agent_worker = None
+    agent_scheduler = None
     local = None
     try:
         local = LocalSettings()
@@ -88,6 +100,8 @@ async def lifespan(app):
         except Exception:
             pass
     try:
+        from astroagent.agent_scheduler import AgentScheduler, agent_scheduler_enabled
+        from astroagent.agent_worker import AgentWorker, agent_worker_enabled
         from astroagent.compute_tasks import Dispatcher, enabled
         from astroagent.digest_scheduler import DigestScheduler, digest_scheduler_enabled
 
@@ -98,9 +112,23 @@ async def lifespan(app):
             digest_scheduler = DigestScheduler(app.state.identity)
             digest_scheduler.start()
             app.state.digest_scheduler = digest_scheduler
+        if app.state.identity is not None and agent_worker_enabled():
+            agent_worker = AgentWorker(app.state.identity, app=app)
+            agent_worker.start()
+            app.state.agent_worker = agent_worker
+        if app.state.identity is not None and agent_scheduler_enabled():
+            agent_scheduler = AgentScheduler(app.state.identity)
+            agent_scheduler.start()
+            app.state.agent_scheduler = agent_scheduler
         yield
     finally:
         close_mcp_runtime()
+        if agent_scheduler is not None:
+            agent_scheduler.close()
+        app.state.agent_scheduler = None
+        if agent_worker is not None:
+            agent_worker.close()
+        app.state.agent_worker = None
         if digest_scheduler is not None:
             digest_scheduler.close()
         app.state.digest_scheduler = None
@@ -128,6 +156,10 @@ app.include_router(chat_router)
 app.include_router(attachments_router)
 app.include_router(exports_router)
 app.include_router(conversations_router)
+app.include_router(runs_router)
+app.include_router(workspace_router)
+app.include_router(sandbox_router)
+app.include_router(schedules_router)
 app.include_router(artifacts_router)
 app.include_router(projects_router)
 app.include_router(compute_status_router)
@@ -136,6 +168,7 @@ app.include_router(workflows_router)
 app.include_router(knowledge_router)
 app.include_router(setup_router)
 app.include_router(skills_router)
+app.include_router(preferences_router)
 app.include_router(memory_router)
 app.include_router(models_router)
 app.include_router(plotting_router)
@@ -296,6 +329,50 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
                 "error": {
                     "code": "invalid_paper_request",
                     "message": "论文协作请求参数无效，请核对路径、角色或输入内容。",
+                    "retryable": False,
+                }
+            },
+        )
+    if request.url.path.startswith("/api/v1/runs"):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "invalid_run_request",
+                    "message": "任务运行或控制参数无效，请核对输入。",
+                    "retryable": False,
+                }
+            },
+        )
+    if "/workspace/" in request.url.path:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "invalid_workspace_request",
+                    "message": "工作区文件路径、版本或内容参数无效，请核对输入。",
+                    "retryable": False,
+                }
+            },
+        )
+    if request.url.path.startswith("/api/v1/sandbox") or "/sandbox/" in request.url.path:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "invalid_sandbox_request",
+                    "message": "沙箱执行语言、代码或输入参数无效，请核对输入。",
+                    "retryable": False,
+                }
+            },
+        )
+    if "/schedules" in request.url.path:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "invalid_schedule_request",
+                    "message": "定时研究任务频率、时区或参数无效，请核对输入。",
                     "retryable": False,
                 }
             },

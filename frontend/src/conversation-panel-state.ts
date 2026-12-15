@@ -26,6 +26,11 @@ const viewStorageKey = 'astroagent.conversations.results-view.v1'
 
 export type SavedResultViewKey =
   | 'overview'
+  | 'plan'
+  | 'run'
+  | 'diff'
+  | 'workspace'
+  | 'terminal'
   | 'compute'
   | 'plot'
   | 'tables'
@@ -39,6 +44,9 @@ export type SavedResultViewKey =
 export interface SavedResultViewState {
   view: SavedResultViewKey
   turnId?: string
+  runId?: string
+  stepId?: string
+  artifactId?: string
   gaiaIndex?: number
   vizierIndex?: number
   activeFileId?: string
@@ -56,6 +64,11 @@ export interface SavedResultViewState {
 
 const VALID_VIEWS = new Set<SavedResultViewKey>([
   'overview',
+  'plan',
+  'run',
+  'diff',
+  'workspace',
+  'terminal',
   'compute',
   'plot',
   'tables',
@@ -88,6 +101,9 @@ function normalizeViewState(raw: unknown): SavedResultViewState | null {
   return {
     view: item.view as SavedResultViewKey,
     turnId: optionalString(item.turnId),
+    runId: optionalString(item.runId),
+    stepId: optionalString(item.stepId),
+    artifactId: optionalString(item.artifactId),
     gaiaIndex: optionalNonNegativeInt(item.gaiaIndex),
     vizierIndex: optionalNonNegativeInt(item.vizierIndex),
     activeFileId: optionalString(item.activeFileId),

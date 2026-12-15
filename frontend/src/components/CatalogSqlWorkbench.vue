@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
@@ -54,7 +55,7 @@ const elapsedMs = ref<number | null>(null)
 const history = ref<SqlHistoryItem[]>([])
 const inspectorTab = ref<'schema' | 'history'>('schema')
 const columnFilter = ref('')
-const format = ref<CatalogFormat>('ecsv')
+const format = ref<CatalogFormat>(preferences.catalogExport)
 const copiedTarget = ref<CopiedConversationTarget | null>(null)
 const copiedKey = ref(false)
 

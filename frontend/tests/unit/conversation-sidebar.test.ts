@@ -36,7 +36,8 @@ it('shows the archive confirmation in the top toast, not inline in the sidebar',
   const results = document.createElement('section')
   document.body.append(results)
   try {
-    await wrapper.get('.conversation-more').trigger('click')
+    await wrapper.get('.sidebar-recent-toggle').trigger('click')
+    await wrapper.get('.conversation-item').trigger('contextmenu')
     results.dispatchEvent(new Event('scroll'))
     await flushPromises()
     expect(wrapper.find('[role="menu"]').exists()).toBe(true)
@@ -46,11 +47,11 @@ it('shows the archive confirmation in the top toast, not inline in the sidebar',
     const scroller = wrapper.get('.history-scroll').element
     const bounds = new DOMRect(0, 50, 200, 500)
     vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(bounds)
-    vi.spyOn(wrapper.get('.conversation-more').element, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 24, 24))
+    vi.spyOn(wrapper.get('.conversation-item').element, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 24, 24))
     scroller.dispatchEvent(new Event('scroll'))
     await flushPromises()
     expect(wrapper.find('[role="menu"]').exists()).toBe(false)
-    await wrapper.get('.conversation-more').trigger('click')
+    await wrapper.get('.conversation-item').trigger('contextmenu')
     const menu = wrapper.get('[role="menu"]')
     expect(menu.text()).not.toMatch(/移入科研项目|Move to Project/)
     expect(menu.text()).toMatch(/重命名|Rename/)

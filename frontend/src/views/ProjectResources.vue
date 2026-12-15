@@ -13,6 +13,9 @@ const TableResultPanel = defineAsyncComponent(() => import('../components/TableR
 const PlotResultPanel = defineAsyncComponent(() => import('../components/PlotResultPanel.vue'))
 const ComputeResultPanel = defineAsyncComponent(() => import('../components/ComputeResultPanel.vue'))
 const ResultPanel = defineAsyncComponent(() => import('../components/ResultPanel.vue'))
+const WorkspaceFileTree = defineAsyncComponent(() => import('../components/WorkspaceFileTree.vue'))
+const SandboxTerminalPanel = defineAsyncComponent(() => import('../components/SandboxTerminalPanel.vue'))
+const ProjectSchedulesPanel = defineAsyncComponent(() => import('../components/ProjectSchedulesPanel.vue'))
 
 const props = defineProps<{ projectId: string }>()
 const route = useRoute()
@@ -116,8 +119,13 @@ v-for="tool in tools" :key="tool.id" :to="resourceLink(projectId, tool.id)"
       </nav>
       <section :key="category" class="resource-body" aria-labelledby="resource-title">
         <h2 id="resource-title"><ProjectIcon :name="current.icon" />{{ current.label }}</h2>
+        <div v-if="category === 'workspace'" class="resource-workspace-stack">
+          <WorkspaceFileTree scope-kind="project" :scope-id="projectId" />
+          <SandboxTerminalPanel scope-kind="project" :scope-id="projectId" />
+        </div>
+        <ProjectSchedulesPanel v-else-if="category === 'schedules'" :project-id="projectId" @changed="loadSummary(generation)" />
         <TableResultPanel
-v-if="category === 'tables'" project-page :project-id="projectId" :dataset-id="item"
+v-else-if="category === 'tables'" project-page :project-id="projectId" :dataset-id="item"
           :run-id="run" @select-dataset="select($event)" @select-run="select(undefined, $event)"
           @changed="loadSummary(generation)" />
         <PlotResultPanel
@@ -127,7 +135,7 @@ v-else-if="category === 'plot'" :project-id="projectId"
 v-else-if="category === 'compute'" :project-id="projectId"
           :task-id="item" @select-task="select($event)" @changed="loadSummary(generation)" />
         <ProjectSections
-v-else-if="detail" :project="detail" :resource="category"
+v-else-if="detail && (category === 'knowledge' || category === 'snapshots')" :project="detail" :resource="category"
           :tab="category === 'knowledge' ? 'data' : 'experiments'" :prompt-delete="false"
           :snapshot-id="category === 'snapshots' ? item : undefined"
           @updated="updated" @snapshot-selected="select($event)" @inspect-snapshot="inspect" />
@@ -213,6 +221,11 @@ h2 .project-icon { color: var(--accent); width: 23px; height: 23px; }
   min-width: 0;
   --plot-preview-height: clamp(320px, 58dvh, 760px);
 }
+.resource-workspace-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
 .workflow-results { margin-top: var(--space-4); border: 0; background: transparent; }
 .workflow-results :deep(.results-panel) { display: block; }
 .resource-body :deep(:is(.compute-empty-card, .plot-empty-card, .table-result-panel > .ui-empty-inline)) {
@@ -221,8 +234,8 @@ h2 .project-icon { color: var(--accent); width: 23px; height: 23px; }
 }
 @container project-page (max-width: 900px) {
   .resource-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  nav { position: static; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
-  nav a { flex-direction: column; padding: 10px 0; font-size: 12px; text-align: center; gap: 4px; }
+  nav { position: static; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 4px; }
+  nav a { flex-direction: column; padding: 10px 4px; font-size: 12px; text-align: center; gap: 4px; }
   small { margin: 0; }
 }
 @media (prefers-reduced-motion: no-preference) {

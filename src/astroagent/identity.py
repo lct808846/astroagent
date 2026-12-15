@@ -110,6 +110,7 @@ class TenantServices:
                 service.traces.initialize()
                 service.skills.initialize()
                 service.memory.initialize()
+                service.runs.initialize()
                 service.external_mcp = self.external_mcp
 
                 def submit_simulation(project_id, turn_id, proposal):
@@ -346,6 +347,16 @@ def purge_user_account(
         compute_tasks.lock(db)
         db.execute(
             "DELETE FROM public.compute_tasks WHERE account_id=%s OR namespace=%s",
+            (user_id, namespace),
+        )
+    if _table_exists(db, "public.agent_run_queue"):
+        db.execute(
+            "DELETE FROM public.agent_run_queue WHERE user_id=%s OR user_namespace=%s",
+            (user_id, namespace),
+        )
+    if _table_exists(db, "public.agent_schedule_index"):
+        db.execute(
+            "DELETE FROM public.agent_schedule_index WHERE user_id=%s OR user_namespace=%s",
             (user_id, namespace),
         )
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { literatureApi } from '../api/literature'
@@ -202,11 +203,11 @@ function resetForm() {
   zoteroUserIdInput.value = ''
   zoteroApiKeyInput.value = ''
   zoteroCollectionKey.value = ''
-  zoteroLimit.value = 100
+  zoteroLimit.value = Number(preferences.zoteroLimit)
   zoteroPreview.value = null
   zoteroSelectedKeys.value = []
-  zoteroAddCollectionTag.value = true
-  zoteroDefaultResolution.value = 'update_metadata'
+  zoteroAddCollectionTag.value = preferences.zoteroTag === 'on'
+  zoteroDefaultResolution.value = preferences.zoteroConflict
   zoteroTagsInput.value = ''
   error.value = ''
   notFoundHint.value = ''

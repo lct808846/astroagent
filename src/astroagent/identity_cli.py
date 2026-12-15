@@ -8,6 +8,10 @@ from uuid import uuid4
 
 from psycopg import sql
 
+from astroagent.agent_schema import (
+    install_v27_all_existing_tenants,
+    install_v27_control_plane,
+)
 from astroagent.auth_config import AuthSettings
 from astroagent.auth_security import email_address
 from astroagent.auth_store import AUTH_LOCK, AuthStore
@@ -90,6 +94,7 @@ def main():
         "catalog-manifest",
         "install-papers",
         "install-v26",
+        "install-v27",
         "migrate-resource-scope",
         "inventory-default-projects",
     ):
@@ -128,6 +133,7 @@ def main():
         "catalog-manifest",
         "install-papers",
         "install-v26",
+        "install-v27",
         "migrate-resource-scope",
         "inventory-default-projects",
         "migrate-default-projects",
@@ -203,6 +209,16 @@ def main():
                     f"V2.6 增量结构已就绪（digest_schedule_index: "
                     f"{'新建' if digest_created else '已存在'}, "
                     f"paper_collab: {'新建' if paper_created else '已增量校验'}）。"
+                )
+                return
+            if args.action == "install-v27":
+                db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+                cp_created = install_v27_control_plane(db)
+                tenants_updated = install_v27_all_existing_tenants(db)
+                print(
+                    f"V2.7 增量结构已就绪（控制面调度表: "
+                    f"{'新建' if cp_created else '已存在'}, "
+                    f"已校验租户命名空间: {tenants_updated}）。"
                 )
                 return
             if not db.execute(

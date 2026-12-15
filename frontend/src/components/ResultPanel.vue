@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { api, apiUrl, download, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
+import type { SandboxLanguage } from '../api/sandbox'
 import { tablesApi } from '../api/tables'
+import { workspaceApi, type WorkspaceFileItem } from '../api/workspace'
+import { sessionFetch } from '../session-http'
 import { useAttachments } from '../stores/attachments'
+import { useAgentRuns } from '../stores/agentRuns'
 import { useDirectPlots } from '../stores/directPlots'
 import { useI18n } from '../stores/locale'
 import { getConversationResultView, readStoredTool, setConversationResultView, type SavedResultViewState } from '../conversation-panel-state'
 import type { AnalysisDataset, ArtifactInfo, ChatAttachment, Manifest, PlotSpec, Turn } from '../types'
 import type { ArtifactPreviewItem } from './ArtifactFileViewer.vue'
+import MarkdownAnswer from './MarkdownAnswer'
 import SaveToProjectDialog from './SaveToProjectDialog.vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -19,9 +24,13 @@ import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 const ArtifactFileViewer = defineAsyncComponent(() => import('./ArtifactFileViewer.vue'))
 const ComputeResultPanel = defineAsyncComponent(() => import('./ComputeResultPanel.vue'))
 const PlotResultPanel = defineAsyncComponent(() => import('./PlotResultPanel.vue'))
+const AgentPlanPanel = defineAsyncComponent(() => import('./AgentPlanPanel.vue'))
+const RunDetailInspector = defineAsyncComponent(() => import('./RunDetailInspector.vue'))
 const TableResultPanel = defineAsyncComponent(() => import('./TableResultPanel.vue'))
+const WorkspaceFileTree = defineAsyncComponent(() => import('./WorkspaceFileTree.vue'))
+const SandboxTerminalPanel = defineAsyncComponent(() => import('./SandboxTerminalPanel.vue'))
 
-export type ResultViewKey = 'overview' | 'compute' | 'plot' | 'tables' | 'gaia' | 'vizier' | 'ads' | 'simbad' | 'files' | 'export'
+export type ResultViewKey = 'overview' | 'plan' | 'run' | 'diff' | 'workspace' | 'terminal' | 'compute' | 'plot' | 'tables' | 'gaia' | 'vizier' | 'ads' | 'simbad' | 'files' | 'export'
 
 interface ScopedComputeEntry {
   key: string
@@ -76,10 +85,13 @@ const props = withDefaults(defineProps<{
   visible?: boolean
   projectId?: string
   projectScopedBrowse?: boolean
-  focusKind?: 'turn' | 'compute' | 'plot' | 'tables' | 'files' | 'gaia' | 'vizier' | 'ads' | 'simbad'
+  focusKind?: 'turn' | 'canvas' | 'plan' | 'run' | 'diff' | 'workspace' | 'terminal' | 'compute' | 'plot' | 'tables' | 'files' | 'gaia' | 'vizier' | 'ads' | 'simbad'
   focusNonce?: number
   focusFileId?: string
   focusBatchIndex?: number | null
+  focusRunId?: string
+  focusStepId?: string
+  focusArtifactId?: string
   computeTaskId?: string
   plotRunId?: string
   plotTitle?: string
@@ -98,6 +110,9 @@ const props = withDefaults(defineProps<{
   focusNonce: undefined,
   focusFileId: undefined,
   focusBatchIndex: undefined,
+  focusRunId: undefined,
+  focusStepId: undefined,
+  focusArtifactId: undefined,
   computeTaskId: undefined,
   plotRunId: undefined,
   plotTitle: undefined,
@@ -119,12 +134,16 @@ const emit = defineEmits<{
 }>()
 
 const attachmentsStore = useAttachments()
+const agentRunsStore = useAgentRuns()
 const directPlotsStore = useDirectPlots()
 const { bi, intlLocale } = useI18n()
 const directPlotToast = ref('')
 const saveDialog = ref<InstanceType<typeof SaveToProjectDialog> | null>(null)
 
 const view = ref<ResultViewKey>('overview')
+const activeAgentRunId = ref('')
+const activeAgentStepId = ref('')
+const activeAgentArtifactId = ref('')
 const vizierIndex = ref(0)
 const vizierPage = ref(0)
 const activeFileId = ref('')
@@ -415,19 +434,22 @@ const conversationPlotEntries = computed<ScopedPlotEntry[]>(() => {
   void props.focusNonce
   const list: ScopedPlotEntry[] = []
   const seenRuns = new Set<string>()
-  for (const direct of directPlotsStore.completedFor(activeConversationScope.value)) {
-    if (!direct.runId || seenRuns.has(direct.runId)) continue
-    seenRuns.add(direct.runId)
-    list.push({
-      key: `plot-direct:${direct.runId}`,
-      turnId: props.turn?.turn_id || '',
-      title: direct.title || bi('科研绘图产物', 'Plot Outputs'),
-      engine: 'Python',
-      chart: 'figure',
-      projectId: direct.projectId || props.projectId || '',
-      runId: direct.runId,
-      files: direct.files || [],
-    })
+  // Do not leak historical draft-scope direct plots into a fresh New Chat canvas.
+  if (activeConversationScope.value !== 'draft') {
+    for (const direct of directPlotsStore.completedFor(activeConversationScope.value)) {
+      if (!direct.runId || seenRuns.has(direct.runId)) continue
+      seenRuns.add(direct.runId)
+      list.push({
+        key: `plot-direct:${direct.runId}`,
+        turnId: props.turn?.turn_id || '',
+        title: direct.title || bi('科研绘图产物', 'Plot Outputs'),
+        engine: 'Python',
+        chart: 'figure',
+        projectId: direct.projectId || props.projectId || '',
+        runId: direct.runId,
+        files: direct.files || [],
+      })
+    }
   }
   for (let i = conversationTurns.value.length - 1; i >= 0; i--) {
     const t = conversationTurns.value[i]!
@@ -602,19 +624,8 @@ const turnDataTabs = computed<Array<{ key: ResultViewKey; label: string; count?:
   return list
 })
 
-const hasAnyConversationItems = computed(() =>
-  conversationUploads.value.length > 0 ||
-  conversationComputeEntries.value.some(item => !!item.taskId) ||
-  conversationPlotEntries.value.some(item => !!item.runId) ||
-  runningDirectPlots.value.length > 0 ||
-  conversationTableEntries.value.length > 0 ||
-  conversationDatasets.value.length > 0 ||
-  conversationQueryEntries.value.length > 0 ||
-  Boolean(artifact.value?.figures?.length),
-)
-
-const canShowBackToOverview = computed(() =>
-  !isStandaloneSnapshot.value && !props.projectScopedBrowse && view.value !== 'overview',
+const conversationAgentRuns = computed(() =>
+  props.conversationId ? agentRunsStore.runsForConversation(props.conversationId).map(item => item.snapshot) : [],
 )
 
 const effectiveComputeProjectId = computed(() => activeComputeProjectId.value || props.projectId || ACCOUNT_SCOPE)
@@ -638,6 +649,598 @@ const conversationDatasets = computed(() => {
     return !!ds.lineage.run_id && runIds.has(ds.lineage.run_id)
   })
 })
+
+const workspaceScope = computed<{ kind: 'project' | 'conversation'; id: string } | null>(() => {
+  if (props.projectId && props.projectId !== ACCOUNT_SCOPE) {
+    return { kind: 'project', id: props.projectId }
+  }
+  const cid = props.conversationId || props.turn?.conversation_id || ''
+  if (cid && !isStandaloneSnapshot.value) {
+    return { kind: 'conversation', id: cid }
+  }
+  return null
+})
+
+// --- Research Canvas live workspace sync & visual Spotlight ---
+const workspaceFiles = ref<WorkspaceFileItem[]>([])
+const workspaceRefreshKey = ref(0)
+const selectedWorkspaceFileId = ref('')
+const selectedWorkspacePath = ref('')
+const sandboxHandoffLanguage = ref<SandboxLanguage | undefined>(undefined)
+const sandboxHandoffPath = ref<string | undefined>(undefined)
+const sandboxHandoffCode = ref<string | undefined>(undefined)
+const sandboxHandoffNonce = ref(0)
+
+const spotlightDocFile = ref<WorkspaceFileItem | null>(null)
+const spotlightDocContent = ref('')
+const selectedSpotlightKey = ref('')
+const figureBlobUrls = ref<Record<string, string>>({})
+const lightboxDialog = ref<HTMLDialogElement | null>(null)
+const lightboxItem = ref<{ title: string; subtitle: string; imageUrl: string; downloadUrl: string; pdfUrl?: string } | null>(null)
+
+let wsSyncSeq = 0
+let docSyncSeq = 0
+const loadedBlobKeys = new Set<string>()
+
+function revokeAllFigureBlobs() {
+  for (const url of Object.values(figureBlobUrls.value)) {
+    URL.revokeObjectURL(url)
+  }
+  figureBlobUrls.value = {}
+  loadedBlobKeys.clear()
+}
+
+onBeforeUnmount(() => {
+  revokeAllFigureBlobs()
+})
+
+interface CanvasFigureItem {
+  key: string
+  kind: 'sandbox_image' | 'plot_run' | 'quick_export'
+  title: string
+  subtitle: string
+  path?: string
+  previewUrl?: string
+  downloadUrl?: string
+  pdfUrl?: string
+  pptxUrl?: string
+  pptxName?: string
+  plotEntry?: ScopedPlotEntry
+  quickFileId?: string
+}
+
+const sandboxRunArtifacts = computed(() => {
+  const byPath = new Map<string, { runId: string; artifact: (typeof conversationAgentRuns.value)[number]['artifacts'][number] }>()
+  for (const run of conversationAgentRuns.value) {
+    for (const art of run.artifacts || []) {
+      const key = art.path || art.id
+      byPath.set(key, { runId: run.id, artifact: art })
+    }
+  }
+  return [...byPath.values()].reverse()
+})
+
+const canvasFigures = computed<CanvasFigureItem[]>(() => {
+  const list: CanvasFigureItem[] = []
+  const pdfByStem = new Map<string, string>()
+  const pptxByStem = new Map<string, { url: string; name: string }>()
+
+  for (const { artifact: art } of sandboxRunArtifacts.value) {
+    const rawName = (art.path || art.title || '').split('/').pop() || ''
+    const lower = rawName.toLowerCase()
+    if (lower.endsWith('.pdf') && art.preview_url) {
+      pdfByStem.set(lower.replace(/\.pdf$/, ''), art.preview_url)
+    } else if (lower.endsWith('.pptx') && art.preview_url) {
+      pptxByStem.set(lower.replace(/\.pptx$/, ''), { url: art.preview_url, name: rawName })
+    }
+  }
+
+  for (const { artifact: art } of sandboxRunArtifacts.value) {
+    const rawName = (art.path || art.title || '').split('/').pop() || ''
+    const lower = rawName.toLowerCase()
+    const isImage = art.mime_type?.startsWith('image/')
+      || lower.endsWith('.png')
+      || lower.endsWith('.svg')
+      || lower.endsWith('.jpg')
+      || lower.endsWith('.jpeg')
+      || lower.endsWith('.webp')
+    if (!isImage || !art.preview_url) continue
+    const stem = lower.replace(/\.(png|svg|jpe?g|webp)$/, '')
+    const pptStem = stem.endsWith('_preview') ? stem.slice(0, -8) : stem
+    const matchedPptx = pptxByStem.get(pptStem)
+    list.push({
+      key: `sandbox-fig:${art.id}`,
+      kind: 'sandbox_image',
+      title: matchedPptx
+        ? bi(`${matchedPptx.name} · 页面总览`, `${matchedPptx.name} · Slide Preview`)
+        : (art.title || rawName || bi('沙箱图件', 'Sandbox Figure')),
+      subtitle: matchedPptx
+        ? bi('PowerPoint 演示文稿视觉总览 · 点击下载 .pptx', 'Presentation visual overview · Download .pptx')
+        : (art.path || bi('Python 隔离沙箱输出', 'Sandbox output')),
+      path: art.path,
+      previewUrl: art.preview_url,
+      downloadUrl: `${art.preview_url}?download=1`,
+      pdfUrl: pdfByStem.get(stem) ? `${pdfByStem.get(stem)}?download=1` : undefined,
+      pptxUrl: matchedPptx ? `${matchedPptx.url}?download=1` : undefined,
+      pptxName: matchedPptx?.name,
+    })
+  }
+
+  for (const entry of conversationPlotEntries.value.filter(i => i.runId)) {
+    list.push({
+      key: `plot-fig:${entry.runId}`,
+      kind: 'plot_run',
+      title: entry.title,
+      subtitle: `${entry.engine} · ${bi('PNG / PDF / 复现脚本', 'PNG / PDF / Script')}`,
+      plotEntry: entry,
+    })
+  }
+
+  for (const fig of quickExportFigureFiles.value) {
+    list.push({
+      key: `quick-fig:${fig.id}`,
+      kind: 'quick_export',
+      title: fig.name,
+      subtitle: bi('快速诊断图', 'Quick diagnostic figure'),
+      previewUrl: fig.url,
+      downloadUrl: fig.url,
+      quickFileId: fig.id,
+    })
+  }
+
+  return list
+})
+
+const canvasDeliverableArtifacts = computed(() =>
+  sandboxRunArtifacts.value.filter(({ artifact: art }) => {
+    const lower = (art.path || art.title || '').toLowerCase()
+    return Boolean(art.preview_url) && (
+      lower.endsWith('.pptx')
+      || lower.endsWith('.docx')
+      || lower.endsWith('.xlsx')
+      || lower.endsWith('.pdf')
+      || lower.endsWith('.zip')
+      || art.mime_type === 'application/pdf'
+    )
+  }),
+)
+
+const canvasHtmlArtifacts = computed(() =>
+  sandboxRunArtifacts.value.filter(({ artifact: art }) => {
+    const lower = (art.path || art.title || '').toLowerCase()
+    return Boolean(art.preview_url) && (lower.endsWith('.html') || lower.endsWith('.htm'))
+  }),
+)
+
+function deliverableMeta(art: (typeof conversationAgentRuns.value)[number]['artifacts'][number]): { tag: string; cls: string; desc: string } {
+  const lower = (art.path || art.title || '').toLowerCase()
+  if (lower.endsWith('.pptx')) {
+    return { tag: 'PPTX', cls: 'is-pptx', desc: bi('PowerPoint 演示文稿 · 点击下载', 'PowerPoint deck · Download') }
+  }
+  if (lower.endsWith('.docx')) {
+    return { tag: 'DOCX', cls: 'is-docx', desc: bi('Word 正式文档 · 点击下载', 'Word document · Download') }
+  }
+  if (lower.endsWith('.xlsx')) {
+    return { tag: 'XLSX', cls: 'is-xlsx', desc: bi('Excel 数据工作簿 · 点击下载', 'Excel workbook · Download') }
+  }
+  if (lower.endsWith('.zip')) {
+    return { tag: 'ZIP', cls: 'is-file', desc: bi('归档文件 · 点击下载', 'Archive · Download') }
+  }
+  return { tag: 'PDF', cls: 'is-pdf', desc: bi('PDF 报告 / 矢量图件 · 点击下载', 'PDF document · Download') }
+}
+
+const primaryMarkdownFile = computed<WorkspaceFileItem | null>(() => {
+  const mds = workspaceFiles.value.filter(f => /\.(md|markdown)$/i.test(f.path))
+  if (!mds.length) return null
+  const score = (f: WorkspaceFileItem) => {
+    const p = f.path.toLowerCase()
+    if (p.includes('report') || p.includes('summary') || p.includes('综述') || p.includes('报告')) return 3
+    if (p.startsWith('results/') || p.startsWith('manuscript/')) return 2
+    return 1
+  }
+  return [...mds].sort((a, b) => score(b) - score(a) || b.updated_at.localeCompare(a.updated_at))[0] || null
+})
+
+interface SpotlightCandidate {
+  key: string
+  kind: 'figure' | 'plot' | 'markdown' | 'html'
+  label: string
+  badge: string
+  figure?: CanvasFigureItem
+  docFile?: WorkspaceFileItem
+  htmlTitle?: string
+  htmlUrl?: string
+  htmlDownloadUrl?: string
+}
+
+const spotlightCandidates = computed<SpotlightCandidate[]>(() => {
+  const items: SpotlightCandidate[] = []
+  for (const fig of canvasFigures.value) {
+    if (fig.kind === 'sandbox_image' || fig.kind === 'quick_export') {
+      items.push({
+        key: fig.key,
+        kind: 'figure',
+        label: fig.title,
+        badge: fig.pptxUrl ? 'PPTX' : (fig.title.toLowerCase().endsWith('.svg') ? 'SVG' : 'PNG'),
+        figure: fig,
+      })
+    } else if (fig.kind === 'plot_run') {
+      items.push({
+        key: fig.key,
+        kind: 'plot',
+        label: fig.title,
+        badge: 'PLOT',
+        figure: fig,
+      })
+    }
+  }
+  for (const { artifact: htmlArt } of canvasHtmlArtifacts.value) {
+    if (!htmlArt.preview_url) continue
+    items.push({
+      key: `html:${htmlArt.id}`,
+      kind: 'html',
+      label: htmlArt.title || htmlArt.path.split('/').pop() || 'interactive.html',
+      badge: 'HTML',
+      htmlTitle: htmlArt.path || htmlArt.title || 'interactive.html',
+      htmlUrl: apiUrl(htmlArt.preview_url),
+      htmlDownloadUrl: `${htmlArt.preview_url}?download=1`,
+    })
+  }
+  if (primaryMarkdownFile.value) {
+    const name = primaryMarkdownFile.value.path.split('/').pop() || primaryMarkdownFile.value.path
+    items.push({
+      key: `doc:${primaryMarkdownFile.value.id}`,
+      kind: 'markdown',
+      label: name,
+      badge: 'MD',
+      docFile: primaryMarkdownFile.value,
+    })
+  }
+  return items
+})
+
+const activeSpotlight = computed<SpotlightCandidate | null>(() => {
+  if (!spotlightCandidates.value.length) return null
+  if (selectedSpotlightKey.value) {
+    const match = spotlightCandidates.value.find(c => c.key === selectedSpotlightKey.value)
+    if (match) return match
+  }
+  return spotlightCandidates.value[0] || null
+})
+
+interface ProvenanceChip {
+  key: string
+  tone: 'simbad' | 'gaia' | 'vizier' | 'ads' | 'compute' | 'table'
+  badge: string
+  label: string
+  action: () => void
+}
+
+const provenanceChips = computed<ProvenanceChip[]>(() => {
+  const chips: ProvenanceChip[] = []
+  const simbadNames: string[] = []
+  let simbadEntry: ScopedQueryEntry | null = null
+  let gaiaRows = 0
+  let gaiaEntry: ScopedQueryEntry | null = null
+  let vizierRows = 0
+  let vizierCat = ''
+  let vizierEntry: ScopedQueryEntry | null = null
+  let adsPapers = 0
+  let adsEntry: ScopedQueryEntry | null = null
+
+  for (const t of conversationTurns.value) {
+    const res = t.response
+    if (!res) continue
+    for (const obj of res.results || []) {
+      if (obj.object_name && !simbadNames.includes(obj.object_name)) simbadNames.push(obj.object_name)
+    }
+    for (const g of res.gaia_results || []) gaiaRows += g.returned_count || 0
+    for (const v of res.vizier_results || []) {
+      vizierRows += v.returned_count || 0
+      if (!vizierCat && v.catalog_id) vizierCat = v.catalog_id
+    }
+    for (const l of res.literature_results || []) adsPapers += l.papers?.length || 0
+  }
+
+  for (const q of conversationQueryEntries.value) {
+    if (q.kind === 'simbad' && !simbadEntry) simbadEntry = q
+    if (q.kind === 'gaia' && !gaiaEntry) gaiaEntry = q
+    if (q.kind === 'vizier' && !vizierEntry) vizierEntry = q
+    if (q.kind === 'ads' && !adsEntry) adsEntry = q
+  }
+
+  if (simbadEntry) {
+    const head = simbadNames[0] || bi('目标天体', 'Target')
+    chips.push({
+      key: 'prov:simbad',
+      tone: 'simbad',
+      badge: 'SIMBAD',
+      label: simbadNames.length > 1 ? `${head} +${simbadNames.length - 1}` : head,
+      action: () => openQueryEntry(simbadEntry!),
+    })
+  }
+  if (gaiaEntry) {
+    chips.push({
+      key: 'prov:gaia',
+      tone: 'gaia',
+      badge: 'Gaia DR3',
+      label: bi(`${gaiaRows} 颗源`, `${gaiaRows} sources`),
+      action: () => openQueryEntry(gaiaEntry!),
+    })
+  }
+  if (vizierEntry) {
+    chips.push({
+      key: 'prov:vizier',
+      tone: 'vizier',
+      badge: 'VizieR',
+      label: vizierCat ? `${vizierCat} · ${vizierRows}` : bi(`${vizierRows} 行`, `${vizierRows} rows`),
+      action: () => openQueryEntry(vizierEntry!),
+    })
+  }
+  if (adsEntry) {
+    chips.push({
+      key: 'prov:ads',
+      tone: 'ads',
+      badge: 'ADS',
+      label: bi(`${adsPapers} 篇文献`, `${adsPapers} papers`),
+      action: () => openQueryEntry(adsEntry!),
+    })
+  }
+  const firstCompute = conversationComputeEntries.value.find(c => c.taskId)
+  if (firstCompute) {
+    chips.push({
+      key: 'prov:compute',
+      tone: 'compute',
+      badge: 'N-Body',
+      label: firstCompute.title,
+      action: () => openComputeEntry(firstCompute),
+    })
+  }
+  if (conversationTableEntries.value.length || conversationDatasets.value.length) {
+    const total = conversationTableEntries.value.length + conversationDatasets.value.length
+    chips.push({
+      key: 'prov:tables',
+      tone: 'table',
+      badge: bi('数据表', 'Tables'),
+      label: bi(`${total} 份`, `${total}`),
+      action: () => {
+        if (conversationTableEntries.value[0]) openTableEntry(conversationTableEntries.value[0])
+        else if (conversationDatasets.value[0]) void openTablesView(conversationDatasets.value[0].project_id ?? ACCOUNT_SCOPE, conversationDatasets.value[0].id)
+      },
+    })
+  }
+  return chips
+})
+
+const hasEvidenceItems = computed(() =>
+  conversationQueryEntries.value.length > 0
+  || conversationTableEntries.value.length > 0
+  || conversationDatasets.value.length > 0
+  || conversationComputeEntries.value.some(c => Boolean(c.taskId)),
+)
+
+const isEvidenceView = computed(() =>
+  ['gaia', 'vizier', 'ads', 'simbad', 'tables', 'compute', 'export'].includes(view.value),
+)
+
+const activeDockKey = computed<'canvas' | 'workspace' | 'evidence' | 'terminal'>(() => {
+  if (view.value === 'workspace') return 'workspace'
+  if (view.value === 'terminal') return 'terminal'
+  if (isEvidenceView.value) return 'evidence'
+  return 'canvas'
+})
+
+const showCanvasDock = computed(() =>
+  !isStandaloneSnapshot.value
+  && !props.projectScopedBrowse
+  && Boolean(workspaceScope.value || hasAnyConversationItems.value || hasEvidenceItems.value),
+)
+
+function openEvidenceDefault() {
+  if (conversationQueryEntries.value.length) {
+    openQueryEntry(conversationQueryEntries.value[0]!)
+    return
+  }
+  if (conversationTableEntries.value.length) {
+    openTableEntry(conversationTableEntries.value[0]!)
+    return
+  }
+  if (conversationDatasets.value.length) {
+    const ds = conversationDatasets.value[0]!
+    void openTablesView(ds.project_id ?? ACCOUNT_SCOPE, ds.id)
+    return
+  }
+  const comp = conversationComputeEntries.value.find(c => c.taskId)
+  if (comp) {
+    openComputeEntry(comp)
+  }
+}
+
+function selectDockTab(tab: 'canvas' | 'workspace' | 'evidence' | 'terminal') {
+  if (tab === 'canvas') {
+    backToOverview()
+  } else if (tab === 'workspace') {
+    view.value = 'workspace'
+  } else if (tab === 'terminal') {
+    view.value = 'terminal'
+  } else if (tab === 'evidence') {
+    if (!isEvidenceView.value) openEvidenceDefault()
+  }
+}
+
+function openWorkspaceFileInCanvas(file: WorkspaceFileItem) {
+  selectedWorkspaceFileId.value = file.id
+  selectedWorkspacePath.value = file.path
+  view.value = 'workspace'
+}
+
+function handleRunWorkspaceScript(payload: { language: SandboxLanguage; entryPath: string; code: string }) {
+  sandboxHandoffLanguage.value = payload.language
+  sandboxHandoffPath.value = payload.entryPath
+  sandboxHandoffCode.value = payload.code
+  sandboxHandoffNonce.value++
+  view.value = 'terminal'
+}
+
+function workspaceFileBadge(path: string): { tag: string; cls: string } {
+  const ext = (path.split('.').pop() || '').toLowerCase()
+  if (ext === 'py') return { tag: 'PY', cls: 'is-compute' }
+  if (ext === 'md' || ext === 'markdown') return { tag: 'MD', cls: 'is-ads' }
+  if (ext === 'csv' || ext === 'tsv') return { tag: ext.toUpperCase(), cls: 'is-gaia' }
+  if (ext === 'ipynb') return { tag: 'NB', cls: 'is-compute' }
+  if (['png', 'svg', 'jpg', 'jpeg', 'webp'].includes(ext)) return { tag: 'IMG', cls: 'is-image' }
+  if (ext === 'pptx') return { tag: 'PPTX', cls: 'is-pptx' }
+  if (ext === 'docx') return { tag: 'DOCX', cls: 'is-docx' }
+  if (ext === 'xlsx') return { tag: 'XLSX', cls: 'is-xlsx' }
+  if (ext === 'html' || ext === 'htm') return { tag: 'HTML', cls: 'is-html' }
+  if (ext === 'pdf') return { tag: 'PDF', cls: 'is-pdf' }
+  if (ext === 'json') return { tag: 'JSON', cls: 'is-simbad' }
+  return { tag: (ext || 'FILE').slice(0, 4).toUpperCase(), cls: 'is-file' }
+}
+
+function formatBytesShort(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function openFigureLightbox(fig: CanvasFigureItem) {
+  const resolved = figureBlobUrls.value[fig.key] || (fig.kind === 'quick_export' ? fig.previewUrl : '')
+  if (!resolved) return
+  lightboxItem.value = {
+    title: fig.title,
+    subtitle: fig.subtitle,
+    imageUrl: resolved,
+    downloadUrl: fig.downloadUrl || fig.previewUrl || resolved,
+    pdfUrl: fig.pdfUrl,
+  }
+  lightboxDialog.value?.showModal()
+}
+
+function closeFigureLightbox() {
+  if (lightboxDialog.value?.open) void closeDialogWithMotion(lightboxDialog.value)
+}
+
+async function triggerAuthenticatedDownload(url: string, filename?: string) {
+  try {
+    const res = await sessionFetch(url.startsWith('http') ? url : apiUrl(url))
+    if (!res.ok) throw new Error(`${res.status}`)
+    const blob = await res.blob()
+    const blobUrl = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = blobUrl
+    a.download = filename || 'artifact'
+    a.click()
+    URL.revokeObjectURL(blobUrl)
+  } catch {
+    error.value = bi('产物下载失败，请稍后重试。', 'Failed to download artifact.')
+  }
+}
+
+async function syncCanvasWorkspace() {
+  if (!props.visible || !workspaceScope.value) {
+    if (!workspaceScope.value) {
+      workspaceFiles.value = []
+      spotlightDocFile.value = null
+      spotlightDocContent.value = ''
+    }
+    return
+  }
+  const seq = ++wsSyncSeq
+  try {
+    const res = await workspaceApi.tree(workspaceScope.value.kind, workspaceScope.value.id)
+    if (seq !== wsSyncSeq) return
+    workspaceFiles.value = res.files || []
+    workspaceRefreshKey.value++
+  } catch {
+    // Non-blocking background sync.
+  }
+}
+
+const runActivityFingerprint = computed(() =>
+  conversationAgentRuns.value
+    .map(r => `${r.id}:${r.state}:${r.artifacts.length}:${r.steps.length}`)
+    .join('|'),
+)
+
+watch(
+  [workspaceScope, () => props.visible, () => props.focusNonce, () => props.pending, runActivityFingerprint],
+  () => {
+    void syncCanvasWorkspace()
+  },
+  { immediate: true },
+)
+
+watch(
+  [primaryMarkdownFile, workspaceScope, () => props.visible],
+  async ([doc, scope, vis]) => {
+    const seq = ++docSyncSeq
+    if (!vis || !doc || !scope) {
+      spotlightDocFile.value = null
+      spotlightDocContent.value = ''
+      return
+    }
+    if (spotlightDocFile.value?.id === doc.id && spotlightDocFile.value?.current_version === doc.current_version && spotlightDocContent.value) {
+      return
+    }
+    try {
+      const detail = await workspaceApi.getFile(scope.kind, scope.id, doc.id)
+      if (seq !== docSyncSeq) return
+      spotlightDocFile.value = doc
+      spotlightDocContent.value = detail.content || ''
+    } catch {
+      if (seq === docSyncSeq) {
+        spotlightDocFile.value = null
+        spotlightDocContent.value = ''
+      }
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  [canvasFigures, () => props.visible],
+  async ([figs, vis]) => {
+    if (!vis) return
+    for (const fig of figs) {
+      if (!fig.previewUrl || loadedBlobKeys.has(fig.key)) continue
+      loadedBlobKeys.add(fig.key)
+      try {
+        const targetUrl = fig.previewUrl.startsWith('http') ? fig.previewUrl : apiUrl(fig.previewUrl)
+        const res = await sessionFetch(targetUrl)
+        if (!res.ok) continue
+        const blob = await res.blob()
+        const objUrl = URL.createObjectURL(blob)
+        figureBlobUrls.value = { ...figureBlobUrls.value, [fig.key]: objUrl }
+      } catch {
+        loadedBlobKeys.delete(fig.key)
+      }
+    }
+  },
+  { immediate: true },
+)
+
+const hasAnyConversationItems = computed(() =>
+  workspaceFiles.value.length > 0 ||
+  canvasFigures.value.length > 0 ||
+  canvasDeliverableArtifacts.value.length > 0 ||
+  canvasHtmlArtifacts.value.length > 0 ||
+  conversationUploads.value.length > 0 ||
+  conversationComputeEntries.value.some(item => !!item.taskId) ||
+  conversationPlotEntries.value.some(item => !!item.runId) ||
+  runningDirectPlots.value.length > 0 ||
+  conversationTableEntries.value.length > 0 ||
+  conversationDatasets.value.length > 0 ||
+  conversationQueryEntries.value.length > 0 ||
+  Boolean(artifact.value?.figures?.length),
+)
+
+const canShowBackToOverview = computed(() =>
+  !isStandaloneSnapshot.value
+  && !props.projectScopedBrowse
+  && !['overview', 'workspace', 'terminal'].includes(view.value)
+  && !isEvidenceView.value,
+)
 
 async function refreshProjectDatasets() {
   if (!props.visible) return
@@ -722,21 +1325,26 @@ function saveCurrentVizierToProject() {
 
 const dynamicHeading = computed(() => {
   if (props.heading) return props.heading
-  if (view.value === 'compute') return props.projectScopedBrowse ? bi('空间 N 体模拟记录', 'Space N-Body Runs') : bi('N 体模拟结果', 'N-Body Simulation Results')
-  if (view.value === 'plot') return activePlotTitle.value || props.plotTitle || bi('科研绘图产物', 'Plot Outputs')
+  if (view.value === 'plan') return bi('任务计划与约束', 'Research Plan & Constraints')
+  if (view.value === 'run') return bi('执行记录详情', 'Run Details')
+  if (view.value === 'diff') return bi('文件与脚本差异', 'File & Script Diff')
+  if (view.value === 'workspace') return bi('科研画布 · 工作区', 'Research Canvas · Files')
+  if (view.value === 'terminal') return bi('科研画布 · 沙箱', 'Research Canvas · Sandbox')
+  if (view.value === 'compute') return props.projectScopedBrowse ? bi('空间 N 体模拟记录', 'Space N-Body Runs') : bi('N 体模拟结果', 'N-Body Simulation')
+  if (view.value === 'plot') return activePlotTitle.value || props.plotTitle || bi('科研绘图画布', 'Scientific Plot')
   if (view.value === 'tables') return props.projectScopedBrowse ? bi('空间数据表与分析', 'Space Tables & Analysis') : bi('数据表与分析', 'Tables & Analysis')
-  if (view.value === 'gaia') return bi('Gaia DR3 查询数据', 'Gaia DR3 Query Data')
-  if (view.value === 'vizier') return bi('VizieR 星表检索', 'VizieR Catalog Results')
-  if (view.value === 'ads') return bi('ADS 学术文献', 'NASA ADS Literature')
+  if (view.value === 'gaia') return bi('Gaia DR3 观测证据', 'Gaia DR3 Evidence')
+  if (view.value === 'vizier') return bi('VizieR 星表证据', 'VizieR Catalog')
+  if (view.value === 'ads') return bi('NASA ADS 学术文献', 'NASA ADS Literature')
   if (view.value === 'simbad') return bi('SIMBAD 天体目标', 'SIMBAD Objects')
   if (view.value === 'files') {
     if (activeFileScope.value === 'figures' || activeFileId.value.startsWith('fig:')) {
-      return bi('快速导出图表', 'Quick Export Figures')
+      return bi('快速诊断图表', 'Diagnostic Figures')
     }
     return bi('文件预览', 'File Preview')
   }
   if (view.value === 'export') return bi('快速图表与导出', 'Quick Figures & Export')
-  return bi('文件与产物', 'Files & Artifacts')
+  return bi('科研画布', 'Research Canvas')
 })
 
 function fileKindTag(item: ArtifactPreviewItem) {
@@ -949,6 +1557,17 @@ function applySavedView(cid: string, saved: SavedResultViewState): 'applied' | '
     view.value = 'overview'
     return 'applied'
   }
+  if (saved.view === 'plan' || saved.view === 'run' || saved.view === 'diff') {
+    activeAgentRunId.value = saved.runId || ''
+    activeAgentStepId.value = saved.stepId || ''
+    activeAgentArtifactId.value = saved.artifactId || ''
+    view.value = saved.view
+    return 'applied'
+  }
+  if (saved.view === 'workspace' || saved.view === 'terminal') {
+    view.value = saved.view
+    return 'applied'
+  }
   if (saved.view === 'tables') {
     activeTableProjectId.value = saved.tableProjectId || props.projectId || ACCOUNT_SCOPE
     activeTableDatasetId.value = saved.tableDatasetId || ''
@@ -1009,6 +1628,9 @@ function persistCurrentView() {
   setConversationResultView(cid, {
     view: view.value,
     turnId: props.turn?.conversation_id === cid ? props.turn.turn_id : undefined,
+    runId: activeAgentRunId.value || undefined,
+    stepId: activeAgentStepId.value || undefined,
+    artifactId: activeAgentArtifactId.value || undefined,
     gaiaIndex: index.value,
     vizierIndex: vizierIndex.value,
     activeFileId: activeFileId.value || undefined,
@@ -1038,6 +1660,29 @@ function backToOverview() {
 }
 
 function syncDefaultView() {
+  if (props.focusKind === 'canvas') {
+    view.value = 'overview'
+    if (props.focusArtifactId) {
+      const target = spotlightCandidates.value.find(c =>
+        c.key === props.focusArtifactId
+        || c.key === `sandbox-fig:${props.focusArtifactId}`
+        || c.key === `html:${props.focusArtifactId}`,
+      )
+      if (target) selectedSpotlightKey.value = target.key
+    }
+    return
+  }
+  if (props.focusKind === 'plan' || props.focusKind === 'run' || props.focusKind === 'diff') {
+    activeAgentRunId.value = props.focusRunId || conversationAgentRuns.value[conversationAgentRuns.value.length - 1]?.id || ''
+    activeAgentStepId.value = props.focusStepId || ''
+    activeAgentArtifactId.value = props.focusArtifactId || ''
+    view.value = props.focusKind
+    return
+  }
+  if (props.focusKind === 'workspace' || props.focusKind === 'terminal') {
+    view.value = props.focusKind
+    return
+  }
   if (props.focusKind === 'compute' && (props.projectScopedBrowse || props.computeTaskId || executedComputeTaskIds.value.length)) {
     activeComputeProjectId.value = props.projectId || ''
     activeComputeTaskId.value = props.computeTaskId || executedComputeTaskIds.value[0] || ''
@@ -1133,6 +1778,13 @@ watch(
     activeTableProjectId.value = ''
     activeTableDatasetId.value = ''
     activeTableRunId.value = ''
+    activeAgentRunId.value = ''
+    activeAgentStepId.value = ''
+    activeAgentArtifactId.value = ''
+    selectedSpotlightKey.value = ''
+    selectedWorkspaceFileId.value = ''
+    selectedWorkspacePath.value = ''
+    revokeAllFigureBlobs()
 
     const cid = persistScopeId.value
     if (cid) {
@@ -1259,6 +1911,9 @@ watch(
     activeTableProjectId,
     activeTableDatasetId,
     activeTableRunId,
+    activeAgentRunId,
+    activeAgentStepId,
+    activeAgentArtifactId,
   ],
   () => {
     persistCurrentView()
@@ -1306,14 +1961,14 @@ async function save() {
 </script>
 
 <template>
-  <aside class="results-panel" :aria-label="bi('结果与文件', 'Results & Files')">
+  <aside class="results-panel research-canvas-panel" :aria-label="bi('科研画布', 'Research Canvas')">
     <div
       v-if="resizable"
       class="workbench-resizer workbench-resizer-right"
       role="separator"
       aria-orientation="vertical"
-      :aria-label="bi('拖拽调整右侧边栏宽度（双击恢复默认）', 'Drag to resize right sidebar (double-click to reset)')"
-      :title="bi('拖拽调整右侧边栏宽度，双击恢复默认', 'Drag to resize right sidebar; double-click to reset')"
+      :aria-label="bi('拖拽调整科研画布宽度（双击恢复默认）', 'Drag to resize Research Canvas (double-click to reset)')"
+      :title="bi('拖拽调整科研画布宽度，双击恢复默认', 'Drag to resize Research Canvas; double-click to reset')"
       tabindex="0"
       @pointerdown="emit('resize-start', $event)"
       @dblclick="emit('resize-reset')"
@@ -1322,19 +1977,74 @@ async function save() {
       @keydown.home.prevent="emit('resize-reset')"
     />
     <div class="results-sheet-handle" aria-hidden="true"><span /></div>
-    <header class="pane-heading workspace-pane-header results-header">
+    <header class="pane-heading workspace-pane-header results-header canvas-header">
       <div class="results-title-block">
         <h2>{{ dynamicHeading }}</h2>
+        <span
+          v-if="pending || runningDirectPlots.length"
+          class="canvas-live-indicator"
+          role="status"
+          :title="bi('任务运行中，产物实时同步至科研画布', 'Run active — deliverables sync live')"
+        >
+          <span class="live-dot" aria-hidden="true" />
+        </span>
       </div>
       <div class="results-header-actions">
         <span v-if="historical && view !== 'overview'" class="tag">{{ bi('历史', 'Historical') }}</span>
-        <button v-if="dismissible" type="button" class="result-icon-action result-close" :aria-label="bi('收起结果面板', 'Collapse results panel')" :title="bi('收起结果栏', 'Close results panel')" @click="emit('close')">
+        <button v-if="dismissible" type="button" class="result-icon-action result-close" :aria-label="bi('收起科研画布', 'Close Research Canvas')" :title="bi('收起科研画布', 'Close Research Canvas')" @click="emit('close')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
     </header>
 
-    <div class="workspace-pane-body results-body">
+    <!-- Top Magnetic Segmented Dock: Canvas | Files | Evidence | Sandbox -->
+    <nav v-if="showCanvasDock" class="canvas-dock-wrap" :aria-label="bi('科研画布视图切换', 'Research Canvas sections')">
+      <div class="ui-segmented canvas-dock" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeDockKey === 'canvas'"
+          :class="{ active: activeDockKey === 'canvas' }"
+          @click="selectDockTab('canvas')"
+        >
+          <span>{{ bi('画布', 'Canvas') }}</span>
+        </button>
+        <button
+          v-if="workspaceScope"
+          type="button"
+          role="tab"
+          :aria-selected="activeDockKey === 'workspace'"
+          :class="{ active: activeDockKey === 'workspace' }"
+          @click="selectDockTab('workspace')"
+        >
+          <span>{{ bi('文件', 'Files') }}</span>
+          <em v-if="workspaceFiles.length" class="canvas-dock-count">{{ workspaceFiles.length }}</em>
+        </button>
+        <button
+          v-if="hasEvidenceItems"
+          type="button"
+          role="tab"
+          :aria-selected="activeDockKey === 'evidence'"
+          :class="{ active: activeDockKey === 'evidence' }"
+          @click="selectDockTab('evidence')"
+        >
+          <span>{{ bi('证据', 'Evidence') }}</span>
+          <em v-if="provenanceChips.length" class="canvas-dock-count">{{ provenanceChips.length }}</em>
+        </button>
+        <button
+          v-if="workspaceScope"
+          type="button"
+          role="tab"
+          :aria-selected="activeDockKey === 'terminal'"
+          :class="{ active: activeDockKey === 'terminal' }"
+          @click="selectDockTab('terminal')"
+        >
+          <span>{{ bi('沙箱', 'Sandbox') }}</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="workspace-pane-body results-body canvas-body">
       <SuccessToast v-model:message="directPlotToast" />
       <SaveToProjectDialog ref="saveDialog" />
       <StatusNotice
@@ -1343,20 +2053,42 @@ async function save() {
         :message="activeDirectPlotError.message"
         @dismiss="directPlotsStore.dismissError()"
       />
-      <p v-if="pending" class="results-live-banner" role="status">
-        <span class="live-dot" aria-hidden="true" />
-        <span>{{ bi('正在处理当前对话，生成的文件与数据会实时同步到这里。', 'Processing current turn; files and datasets sync here automatically.') }}</span>
-      </p>
       <p v-for="job in runningDirectPlots" :key="job.id" class="results-live-banner" role="status">
         <span class="live-dot" aria-hidden="true" />
-        <span>{{ bi(`正在后台渲染「${job.title}」，完成后将自动展示在此处…`, `Rendering "${job.title}" in background; results appear here automatically…`) }}</span>
+        <span>{{ bi(`正在渲染「${job.title}」…`, `Rendering "${job.title}"…`) }}</span>
       </p>
 
-      <!-- Top Utility Strip: Back to Overview + Clean Formatted UTC Timestamp -->
+      <!-- Inline Evidence Source Switcher (when inside Evidence mode) -->
+      <div v-if="isEvidenceView && !isStandaloneSnapshot && provenanceChips.length > 1" class="canvas-evidence-rail" role="navigation" :aria-label="bi('切换观测证据', 'Switch evidence source')">
+        <button
+          v-for="chip in provenanceChips"
+          :key="chip.key"
+          type="button"
+          class="canvas-prov-pill"
+          :class="[
+            `is-${chip.tone}`,
+            {
+              'is-active':
+                (chip.tone === 'simbad' && view === 'simbad')
+                || (chip.tone === 'gaia' && view === 'gaia')
+                || (chip.tone === 'vizier' && view === 'vizier')
+                || (chip.tone === 'ads' && view === 'ads')
+                || (chip.tone === 'compute' && view === 'compute')
+                || (chip.tone === 'table' && view === 'tables'),
+            },
+          ]"
+          @click="chip.action()"
+        >
+          <span class="canvas-prov-badge">{{ chip.badge }}</span>
+          <span class="canvas-prov-label">{{ chip.label }}</span>
+        </button>
+      </div>
+
+      <!-- Top Utility Strip: Back to Canvas (for deep drilldowns like Plot / Diff / Run / File Viewer) + UTC Timestamp -->
       <div v-if="canShowBackToOverview || showTurnTimestamp" class="results-nav-strip">
         <button v-if="canShowBackToOverview" type="button" class="results-back-btn" @click="backToOverview">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-          <span>{{ bi('本次对话概览', 'Conversation Overview') }}</span>
+          <span>{{ bi('返回画布', 'Back to Canvas') }}</span>
         </button>
         <span v-else />
         <time
@@ -1369,52 +2101,256 @@ async function save() {
         </time>
       </div>
 
-      <!-- OVERVIEW MODE: Strictly scoped to THIS conversation's uploads & generated artifacts -->
+      <!-- RESEARCH CANVAS STAGE (Default Overview) -->
       <template v-if="view === 'overview'">
-        <div v-if="!hasAnyConversationItems" class="results-empty-studio">
+        <div v-if="!hasAnyConversationItems" class="canvas-empty-stage">
           <slot name="empty">
-            <div class="empty-icon-ring" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6M9 13h6M9 17h4" /></svg>
+            <div class="canvas-reticle" aria-hidden="true">
+              <svg viewBox="0 0 56 56">
+                <circle cx="28" cy="28" r="21" stroke-dasharray="3 4" opacity="0.45" />
+                <circle cx="28" cy="28" r="12" opacity="0.72" />
+                <path d="M28 3v8M28 45v8M3 28h8M45 28h8" opacity="0.55" />
+                <circle cx="28" cy="28" r="2.4" fill="currentColor" stroke="none" />
+              </svg>
             </div>
-            <h3>{{ bi('暂无文件与产物', 'No Files or Artifacts Yet') }}</h3>
-            <p>{{ bi('上传的附件与生成的图表、数据将显示在此。', 'Uploaded attachments, figures, and query datasets appear here.') }}</p>
+            <h3>{{ pending ? bi('正在生成研究产物…', 'Generating Research Artifacts…') : bi('科研画布', 'Research Canvas') }}</h3>
+            <p class="canvas-empty-sub">
+              {{
+                pending
+                  ? bi('图表、报告、脚本与星表将随执行进度实时呈现。', 'Figures, reports, scripts, and catalogs stream here live.')
+                  : bi('发送科研问题或拖入数据文件，产物将自动汇聚于此。', 'Ask a research question or drop data files to populate the canvas.')
+              }}
+            </p>
+            <div class="canvas-cap-grid" aria-hidden="true">
+              <span class="canvas-cap-item"><i class="cap-dot is-plot" />{{ bi('科学图表与报告预览', 'Figures & reports') }}</span>
+              <span class="canvas-cap-item"><i class="cap-dot is-file" />{{ bi('版本化脚本与差异', 'Versioned workspace') }}</span>
+              <span class="canvas-cap-item"><i class="cap-dot is-gaia" />{{ bi('星表与文献溯源', 'Catalogs & papers') }}</span>
+              <span class="canvas-cap-item"><i class="cap-dot is-compute" />{{ bi('无网计算沙箱', 'Isolated sandbox') }}</span>
+            </div>
           </slot>
         </div>
 
-        <div v-else class="overview-sections">
-          <!-- Model-Generated Artifacts & Tasks in THIS conversation -->
-          <section
-            v-if="conversationComputeEntries.some(i => i.taskId) || conversationPlotEntries.some(i => i.runId) || runningDirectPlots.length || conversationTableEntries.length || conversationQueryEntries.length || artifact?.figures?.length"
-            class="overview-group"
-          >
-            <header class="overview-group-head">
-              <span>{{ bi('模型生成与任务产物', 'Generated Outputs & Runs') }}</span>
+        <div v-else class="canvas-stage">
+          <!-- 1. HERO SPOTLIGHT STAGE (Instant Figure / Report Preview) -->
+          <section v-if="activeSpotlight" class="canvas-spotlight">
+            <!-- Figure Image Spotlight -->
+            <template v-if="activeSpotlight.kind === 'figure' && activeSpotlight.figure">
+              <div class="spotlight-media-frame" @click="openFigureLightbox(activeSpotlight.figure)">
+                <img
+                  v-if="figureBlobUrls[activeSpotlight.figure.key]"
+                  :src="figureBlobUrls[activeSpotlight.figure.key]"
+                  :alt="activeSpotlight.figure.title"
+                  class="spotlight-img"
+                >
+                <div v-else class="spotlight-media-placeholder">
+                  <span>{{ bi('正在加载图像…', 'Loading figure…') }}</span>
+                </div>
+                <span class="spotlight-zoom-hint" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+                </span>
+              </div>
+              <footer class="spotlight-foot">
+                <div class="spotlight-meta">
+                  <strong :title="activeSpotlight.figure.title">{{ activeSpotlight.figure.title }}</strong>
+                  <small :title="activeSpotlight.figure.subtitle">{{ activeSpotlight.figure.subtitle }}</small>
+                </div>
+                <div class="spotlight-actions">
+                  <button
+                    v-if="activeSpotlight.figure.pptxUrl"
+                    type="button"
+                    class="spotlight-btn is-accent"
+                    @click="triggerAuthenticatedDownload(activeSpotlight.figure.pptxUrl!, activeSpotlight.figure.pptxName || 'presentation.pptx')"
+                  >
+{{ bi('下载 PPTX', 'Download PPTX') }}
+</button>
+                  <button
+                    v-if="activeSpotlight.figure.downloadUrl"
+                    type="button"
+                    class="spotlight-btn"
+                    @click="triggerAuthenticatedDownload(activeSpotlight.figure.downloadUrl!, activeSpotlight.figure.title)"
+                  >
+{{ activeSpotlight.figure.pptxUrl ? bi('预览图', 'PNG') : bi('下载', 'Download') }}
+</button>
+                  <button
+                    v-if="activeSpotlight.figure.pdfUrl"
+                    type="button"
+                    class="spotlight-btn"
+                    @click="triggerAuthenticatedDownload(activeSpotlight.figure.pdfUrl!, activeSpotlight.figure.title.replace(/\.[^.]+$/, '.pdf'))"
+                  >
+PDF
+</button>
+                  <button
+                    type="button"
+                    class="spotlight-btn"
+                    :class="{ 'is-accent': !activeSpotlight.figure.pptxUrl }"
+                    @click="openFigureLightbox(activeSpotlight.figure)"
+                  >
+{{ bi('放大', 'Zoom') }}
+</button>
+                </div>
+              </footer>
+            </template>
+
+            <!-- Interactive HTML Sandboxed Preview -->
+            <template v-else-if="activeSpotlight.kind === 'html' && activeSpotlight.htmlUrl">
+              <header class="spotlight-doc-head">
+                <div class="spotlight-meta">
+                  <strong :title="activeSpotlight.htmlTitle">{{ activeSpotlight.htmlTitle }}</strong>
+                  <small>{{ bi('沙箱隔离交互网页预览', 'Sandboxed interactive HTML preview') }}</small>
+                </div>
+                <div class="spotlight-actions">
+                  <button
+                    v-if="activeSpotlight.htmlDownloadUrl"
+                    type="button"
+                    class="spotlight-btn is-accent"
+                    @click="triggerAuthenticatedDownload(activeSpotlight.htmlDownloadUrl!, activeSpotlight.label)"
+                  >
+{{ bi('下载 HTML', 'Download HTML') }}
+</button>
+                </div>
+              </header>
+              <iframe
+                class="spotlight-html-frame"
+                :src="activeSpotlight.htmlUrl"
+                :title="activeSpotlight.label"
+                sandbox="allow-scripts"
+              />
+            </template>
+
+            <!-- PlotResultPanel Run Hero Card -->
+            <template v-else-if="activeSpotlight.kind === 'plot' && activeSpotlight.figure?.plotEntry">
+              <div class="spotlight-plot-banner">
+                <span class="spotlight-plot-tag">{{ activeSpotlight.figure.plotEntry.engine }}</span>
+                <h4>{{ activeSpotlight.figure.plotEntry.title }}</h4>
+                <p>{{ bi('300 DPI 科研图形、矢量 PDF 与可复现绘图脚本已就绪。', '300 DPI figure, vector PDF, and reproducible script ready.') }}</p>
+                <div class="spotlight-actions">
+                  <button type="button" class="spotlight-btn is-accent" @click="openPlotEntry(activeSpotlight.figure.plotEntry!)">
+                    {{ bi('打开绘图画布', 'Open Plot Canvas') }}
+                  </button>
+                </div>
+              </div>
+            </template>
+
+            <!-- Markdown Research Report Editorial Preview -->
+            <template v-else-if="activeSpotlight.kind === 'markdown' && activeSpotlight.docFile">
+              <header class="spotlight-doc-head">
+                <div class="spotlight-meta">
+                  <strong :title="activeSpotlight.docFile.path">{{ activeSpotlight.docFile.path }}</strong>
+                  <small>v{{ activeSpotlight.docFile.current_version }} · {{ formatBytesShort(activeSpotlight.docFile.size_bytes) }}</small>
+                </div>
+                <div class="spotlight-actions">
+                  <button type="button" class="spotlight-btn is-accent" @click="openWorkspaceFileInCanvas(activeSpotlight.docFile!)">
+                    {{ bi('打开画布', 'Open Canvas') }}
+                  </button>
+                </div>
+              </header>
+              <div class="spotlight-doc-body" @click="openWorkspaceFileInCanvas(activeSpotlight.docFile!)">
+                <MarkdownAnswer v-if="spotlightDocContent" class="answer-text" :text="spotlightDocContent" />
+                <p v-else class="ui-empty-inline">{{ bi('正在加载报告预览…', 'Loading report preview…') }}</p>
+                <div class="spotlight-doc-fade" aria-hidden="true" />
+              </div>
+            </template>
+
+            <!-- Multi-Spotlight Switcher Pills -->
+            <div v-if="spotlightCandidates.length > 1" class="spotlight-switcher" role="tablist" :aria-label="bi('切换焦点产物', 'Switch spotlight item')">
+              <button
+                v-for="cand in spotlightCandidates"
+                :key="cand.key"
+                type="button"
+                role="tab"
+                class="spotlight-chip"
+                :class="{ active: activeSpotlight.key === cand.key }"
+                :aria-selected="activeSpotlight.key === cand.key"
+                @click="selectedSpotlightKey = cand.key"
+              >
+                <span class="spotlight-chip-badge">{{ cand.badge }}</span>
+                <span class="spotlight-chip-label">{{ cand.label }}</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 2. ASTRONOMY PROVENANCE STRIP (Unique AstroAgent Observatory Context) -->
+          <section v-if="provenanceChips.length" class="canvas-section">
+            <header class="canvas-section-head">
+              <span>{{ bi('观测与文献溯源', 'Astronomical Provenance') }}</span>
+            </header>
+            <div class="canvas-prov-grid">
+              <button
+                v-for="chip in provenanceChips"
+                :key="chip.key"
+                type="button"
+                class="canvas-prov-pill"
+                :class="`is-${chip.tone}`"
+                @click="chip.action()"
+              >
+                <span class="canvas-prov-badge">{{ chip.badge }}</span>
+                <span class="canvas-prov-label">{{ chip.label }}</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 3. GENERATED DELIVERABLES & WORKSPACE FILES (PPTX, DOCX, XLSX, PDF, Scripts, Datasets) -->
+          <section v-if="canvasDeliverableArtifacts.length || workspaceFiles.length" class="canvas-section">
+            <header class="canvas-section-head">
+              <span>{{ bi('交付文档与工作区文件', 'Deliverables & Workspace Files') }}</span>
+              <em>{{ canvasDeliverableArtifacts.length + workspaceFiles.length }}</em>
             </header>
             <div class="overview-list">
-              <div
-                v-for="job in runningDirectPlots"
-                :key="`running:${job.id}`"
-                class="overview-row is-running"
-                role="status"
-              >
-                <span class="overview-row-badge is-plot">{{ bi('图表', 'PLOT') }}</span>
-                <span class="overview-row-copy">
-                  <strong>{{ job.title }}</strong>
-                  <small>{{ bi('后台隔离容器渲染中…', 'Rendering in isolated container…') }}</small>
-                </span>
-                <span class="live-dot" aria-hidden="true" />
-              </div>
               <button
-                v-for="item in conversationTableEntries"
+                v-for="{ artifact: delivArt } in canvasDeliverableArtifacts"
+                :key="`deliv:${delivArt.id}`"
+                type="button"
+                class="overview-row"
+                @click="triggerAuthenticatedDownload(`${delivArt.preview_url}?download=1`, delivArt.title || delivArt.path.split('/').pop() || 'deliverable')"
+              >
+                <span class="overview-row-badge" :class="deliverableMeta(delivArt).cls">
+                  {{ deliverableMeta(delivArt).tag }}
+                </span>
+                <span class="overview-row-copy">
+                  <strong>{{ delivArt.title || delivArt.path }}</strong>
+                  <small>{{ formatBytesShort(delivArt.size_bytes) }} · {{ deliverableMeta(delivArt).desc }}</small>
+                </span>
+                <span class="overview-row-arrow" aria-hidden="true">↓</span>
+              </button>
+              <button
+                v-for="file in workspaceFiles"
+                :key="file.id"
+                type="button"
+                class="overview-row"
+                @click="openWorkspaceFileInCanvas(file)"
+              >
+                <span class="overview-row-badge" :class="workspaceFileBadge(file.path).cls">
+                  {{ workspaceFileBadge(file.path).tag }}
+                </span>
+                <span class="overview-row-copy">
+                  <strong>{{ file.path }}</strong>
+                  <small>v{{ file.current_version }} · {{ formatBytesShort(file.size_bytes) }}{{ file.author_kind === 'agent' ? ' · Agent' : '' }}</small>
+                </span>
+                <span class="overview-row-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- 4. PLOTS, SIMULATIONS & TABLE RUNS -->
+          <section
+            v-if="conversationPlotEntries.some(i => i.runId) || conversationComputeEntries.some(i => i.taskId) || conversationTableEntries.length || conversationDatasets.length"
+            class="canvas-section"
+          >
+            <header class="canvas-section-head">
+              <span>{{ bi('绘图、模拟与数据表', 'Plots, Simulations & Tables') }}</span>
+            </header>
+            <div class="overview-list">
+              <button
+                v-for="item in conversationPlotEntries.filter(i => i.runId)"
                 :key="item.key"
                 type="button"
                 class="overview-row"
-                @click="openTableEntry(item)"
+                @click="openPlotEntry(item)"
               >
-                <span class="overview-row-badge is-gaia">{{ bi('表', 'TBL') }}</span>
+                <span class="overview-row-badge is-plot">{{ bi('图表', 'PLOT') }}</span>
                 <span class="overview-row-copy">
                   <strong>{{ item.title }}</strong>
-                  <small>{{ bi('天文数据表', 'Astronomy table') }} · {{ item.operator }}</small>
+                  <small>{{ item.engine }} · {{ bi('PNG / PDF / 复现脚本', 'PNG / PDF / Script') }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
@@ -1432,57 +2368,41 @@ async function save() {
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
-
               <button
-                v-for="item in conversationPlotEntries.filter(i => i.runId)"
+                v-for="item in conversationTableEntries"
                 :key="item.key"
                 type="button"
                 class="overview-row"
-                @click="openPlotEntry(item)"
+                @click="openTableEntry(item)"
               >
-                <span class="overview-row-badge is-plot">{{ bi('图表', 'PLOT') }}</span>
+                <span class="overview-row-badge is-gaia">{{ bi('表', 'TBL') }}</span>
                 <span class="overview-row-copy">
                   <strong>{{ item.title }}</strong>
-                  <small>{{ item.engine }} · {{ bi('PNG / PDF / 复现脚本', 'PNG / PDF / Script') }}</small>
+                  <small>{{ bi('天文数据表', 'Astronomy table') }} · {{ item.operator }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
-
               <button
-                v-for="item in conversationQueryEntries"
-                :key="item.key"
+                v-for="ds in conversationDatasets"
+                :key="ds.id"
                 type="button"
                 class="overview-row"
-                @click="openQueryEntry(item)"
+                @click="openTablesView(ds.project_id ?? ACCOUNT_SCOPE, ds.id)"
               >
-                <span class="overview-row-badge" :class="`is-${item.kind}`">{{ item.kind === 'gaia' ? 'DR3' : item.kind === 'vizier' ? 'VIZ' : item.kind === 'ads' ? 'ADS' : 'OBJ' }}</span>
+                <span class="overview-row-badge is-gaia">{{ bi('表', 'TBL') }}</span>
                 <span class="overview-row-copy">
-                  <strong>{{ item.title }}</strong>
-                  <small>{{ item.subtitle }}</small>
-                </span>
-                <span class="overview-row-arrow" aria-hidden="true">›</span>
-              </button>
-
-              <button
-                v-if="artifact?.figures?.length"
-                type="button"
-                class="overview-row"
-                @click="openFile(`fig:${artifact.figures[0]!.figure_id}`, 'figures')"
-              >
-                <span class="overview-row-badge is-image">PNG</span>
-                <span class="overview-row-copy">
-                  <strong>{{ bi(`快速导出图表 (${artifact.figures.length})`, `Quick Export Figures (${artifact.figures.length})`) }}</strong>
-                  <small>{{ artifact.figures.map(fig => names[fig.kind] || fig.kind).join(' · ') }}</small>
+                  <strong>{{ ds.name }}</strong>
+                  <small>{{ ds.row_count.toLocaleString(intlLocale) }} {{ bi('行', 'rows') }} · {{ ds.column_count }} {{ bi('列', 'cols') }} · {{ ds.format.toUpperCase() }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
             </div>
           </section>
 
-          <!-- User Uploads in THIS conversation -->
-          <section v-if="conversationUploads.length" class="overview-group">
-            <header class="overview-group-head">
-              <span>{{ bi('本次对话上传的文件', 'Uploaded Files') }}</span>
+          <!-- 5. USER UPLOADS -->
+          <section v-if="conversationUploads.length" class="canvas-section">
+            <header class="canvas-section-head">
+              <span>{{ bi('上传的附件', 'Uploaded Attachments') }}</span>
               <em>{{ conversationUploads.length }}</em>
             </header>
             <div class="overview-list">
@@ -1504,31 +2424,55 @@ async function save() {
               </button>
             </div>
           </section>
-
-          <section v-if="conversationDatasets.length" class="overview-group">
-            <header class="overview-group-head">
-              <span>{{ bi('本对话数据表', 'Conversation Datasets') }}</span>
-              <em>{{ conversationDatasets.length }}</em>
-            </header>
-            <div class="overview-list">
-              <button
-                v-for="ds in conversationDatasets"
-                :key="ds.id"
-                type="button"
-                class="overview-row"
-                @click="openTablesView(ds.project_id ?? ACCOUNT_SCOPE, ds.id)"
-              >
-                <span class="overview-row-badge is-gaia">{{ bi('表', 'TBL') }}</span>
-                <span class="overview-row-copy">
-                  <strong>{{ ds.name }}</strong>
-                  <small>{{ ds.row_count.toLocaleString(intlLocale) }} {{ bi('行', 'rows') }} · {{ ds.column_count }} {{ bi('列', 'cols') }} · {{ ds.format.toUpperCase() }}</small>
-                </span>
-                <span class="overview-row-arrow" aria-hidden="true">›</span>
-              </button>
-            </div>
-          </section>
         </div>
       </template>
+
+      <!-- V2.7 PLAN, RUN DETAIL & FILE DIFF VIEWS -->
+      <section v-else-if="view === 'plan'" class="source-section">
+        <AgentPlanPanel
+          :conversation-id="conversationId"
+          :run-id="activeAgentRunId || focusRunId"
+          @inspect-run="payload => { activeAgentRunId = payload.runId; activeAgentStepId = payload.stepId || ''; view = 'run' }"
+        />
+      </section>
+
+      <section v-else-if="view === 'run' || view === 'diff'" class="source-section">
+        <RunDetailInspector
+          :mode="view"
+          :conversation-id="conversationId"
+          :run-id="activeAgentRunId || focusRunId"
+          :step-id="activeAgentStepId || focusStepId"
+          :artifact-id="activeAgentArtifactId || focusArtifactId"
+          @select-mode="payload => {
+            if (payload.runId) activeAgentRunId = payload.runId
+            activeAgentStepId = payload.stepId || ''
+            activeAgentArtifactId = payload.artifactId || ''
+            view = payload.mode
+          }"
+        />
+      </section>
+
+      <section v-else-if="view === 'workspace' && workspaceScope" class="source-section">
+        <WorkspaceFileTree
+          :scope-kind="workspaceScope.kind"
+          :scope-id="workspaceScope.id"
+          :initial-file-id="selectedWorkspaceFileId"
+          :initial-path="selectedWorkspacePath"
+          :refresh-key="workspaceRefreshKey"
+          @run-in-sandbox="handleRunWorkspaceScript"
+        />
+      </section>
+
+      <section v-else-if="view === 'terminal' && workspaceScope" class="source-section">
+        <SandboxTerminalPanel
+          :scope-kind="workspaceScope.kind"
+          :scope-id="workspaceScope.id"
+          :initial-language="sandboxHandoffLanguage"
+          :initial-entry-path="sandboxHandoffPath"
+          :initial-code="sandboxHandoffCode"
+          :handoff-nonce="sandboxHandoffNonce"
+        />
+      </section>
 
       <!-- PROJECT TABLES & DETERMINISTIC ANALYSIS VIEW -->
       <section v-else-if="view === 'tables' && effectiveTableProjectId" class="source-section">
@@ -2088,6 +3032,44 @@ async function save() {
         </div>
       </div>
     </dialog>
+
+    <!-- Full-Resolution Scientific Figure Lightbox -->
+    <dialog
+      ref="lightboxDialog"
+      class="project-dialog canvas-lightbox-dialog"
+      :aria-label="lightboxItem?.title || bi('图像放大审阅', 'Figure inspection')"
+      @click="e => { if (e.target === lightboxDialog) closeFigureLightbox() }"
+    >
+      <template v-if="lightboxItem">
+        <header class="canvas-lightbox-head">
+          <div class="spotlight-meta">
+            <strong>{{ lightboxItem.title }}</strong>
+            <small>{{ lightboxItem.subtitle }}</small>
+          </div>
+          <div class="canvas-lightbox-actions">
+            <button
+              type="button"
+              class="spotlight-btn"
+              @click="triggerAuthenticatedDownload(lightboxItem.downloadUrl, lightboxItem.title)"
+            >
+{{ bi('下载图像', 'Download') }}
+</button>
+            <button
+              v-if="lightboxItem.pdfUrl"
+              type="button"
+              class="spotlight-btn"
+              @click="triggerAuthenticatedDownload(lightboxItem.pdfUrl, lightboxItem.title.replace(/\.[^.]+$/, '.pdf'))"
+            >
+{{ bi('下载 PDF', 'Download PDF') }}
+</button>
+            <button type="button" class="catalog-export-close" :aria-label="bi('关闭', 'Close')" @click="closeFigureLightbox">×</button>
+          </div>
+        </header>
+        <div class="canvas-lightbox-stage">
+          <img :src="lightboxItem.imageUrl" :alt="lightboxItem.title" class="canvas-lightbox-img">
+        </div>
+      </template>
+    </dialog>
   </aside>
 </template>
 
@@ -2419,6 +3401,34 @@ async function save() {
 .overview-row-badge.is-pdf {
   background: rgba(239, 68, 68, 0.12);
   color: #dc2626;
+}
+
+.overview-row-badge.is-pptx {
+  background: rgba(234, 88, 12, 0.14);
+  color: #c2410c;
+}
+
+.overview-row-badge.is-docx {
+  background: rgba(37, 99, 235, 0.13);
+  color: #1d4ed8;
+}
+
+.overview-row-badge.is-xlsx {
+  background: rgba(22, 163, 74, 0.13);
+  color: #15803d;
+}
+
+.overview-row-badge.is-html {
+  background: rgba(124, 58, 237, 0.13);
+  color: #6d28d9;
+}
+
+.spotlight-html-frame {
+  display: block;
+  width: 100%;
+  height: 360px;
+  border: 0;
+  background: #ffffff;
 }
 
 .overview-row-badge.is-image,
@@ -3137,6 +4147,575 @@ async function save() {
   font-size: 11.5px;
   line-height: 1.55;
   color: var(--muted);
+}
+
+/* ==========================================================================
+   Research Canvas (科研画布) — Observatory Stage, Dock, Spotlight & Provenance
+   ========================================================================== */
+
+.canvas-header .results-title-block {
+  gap: 8px;
+}
+
+.canvas-live-indicator {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+}
+
+.canvas-dock-wrap {
+  padding: 8px 14px 6px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.canvas-dock {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.canvas-dock > button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 560;
+  white-space: nowrap;
+}
+
+.canvas-dock-count {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  padding: 0 5px;
+  line-height: 16px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--muted);
+}
+
+.canvas-dock > button.active .canvas-dock-count {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.canvas-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: surface-fade-in 220ms var(--ease-out, ease) backwards;
+}
+
+.canvas-spotlight {
+  border-radius: var(--radius-card, 12px);
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.spotlight-media-frame {
+  position: relative;
+  background: #ffffff;
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  max-height: 300px;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.spotlight-img {
+  display: block;
+  max-width: 100%;
+  max-height: 278px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.spotlight-media-placeholder {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 40px 0;
+}
+
+.spotlight-zoom-hint {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgb(15 27 24 / 68%);
+  color: #ffffff;
+  opacity: 0;
+  transition: opacity 150ms ease, transform 150ms ease;
+  pointer-events: none;
+}
+
+.spotlight-zoom-hint svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.spotlight-media-frame:hover .spotlight-zoom-hint {
+  opacity: 1;
+}
+
+.spotlight-foot,
+.spotlight-doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.spotlight-doc-head {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+
+.spotlight-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spotlight-meta strong {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spotlight-meta small {
+  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spotlight-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.spotlight-btn {
+  padding: 4px 10px;
+  min-height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-card);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 560;
+  cursor: pointer;
+  box-shadow: none;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.spotlight-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line-strong));
+  color: var(--accent);
+}
+
+.spotlight-btn.is-accent {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+  color: var(--accent);
+}
+
+.spotlight-btn.is-accent:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-card));
+}
+
+.spotlight-plot-banner {
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent-soft) 68%, var(--surface-card)) 0%,
+    var(--surface-card) 75%
+  );
+}
+
+.spotlight-plot-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.spotlight-plot-banner h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 620;
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.spotlight-plot-banner p {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.spotlight-doc-body {
+  position: relative;
+  padding: 12px 14px 16px;
+  max-height: 220px;
+  overflow: hidden;
+  cursor: pointer;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.spotlight-doc-fade {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 58px;
+  background: linear-gradient(180deg, transparent 0%, var(--surface-card) 92%);
+  pointer-events: none;
+}
+
+.spotlight-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-subtle);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.spotlight-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 170px;
+  padding: 3px 9px 3px 5px;
+  min-height: 25px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+  box-shadow: none;
+  flex: none;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.spotlight-chip.active {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 560;
+}
+
+.spotlight-chip-badge {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--surface-tint);
+  color: var(--muted);
+}
+
+.spotlight-chip.active .spotlight-chip-badge {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.spotlight-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.canvas-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 3px;
+  font-size: 11.5px;
+  font-weight: 640;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.canvas-section-head em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-tint);
+  color: var(--muted);
+}
+
+.canvas-prov-grid,
+.canvas-evidence-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.canvas-evidence-rail {
+  padding-bottom: 4px;
+}
+
+.canvas-prov-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px 5px 6px;
+  min-height: 29px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-card);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: none;
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.canvas-prov-pill:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+}
+
+.canvas-prov-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.canvas-prov-label {
+  font-size: 11.5px;
+  font-weight: 540;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-prov-pill.is-gaia .canvas-prov-badge,
+.canvas-prov-pill.is-table .canvas-prov-badge {
+  background: var(--badge-gaia-bg);
+  color: var(--badge-gaia-fg);
+}
+.canvas-prov-pill.is-gaia.is-active,
+.canvas-prov-pill.is-table.is-active {
+  border-color: var(--badge-gaia-border);
+  background: var(--badge-gaia-bg);
+  color: var(--badge-gaia-fg);
+}
+
+.canvas-prov-pill.is-simbad .canvas-prov-badge,
+.canvas-prov-pill.is-vizier .canvas-prov-badge {
+  background: var(--badge-simbad-bg);
+  color: var(--badge-simbad-fg);
+}
+.canvas-prov-pill.is-simbad.is-active,
+.canvas-prov-pill.is-vizier.is-active {
+  border-color: var(--badge-simbad-border);
+  background: var(--badge-simbad-bg);
+  color: var(--badge-simbad-fg);
+}
+
+.canvas-prov-pill.is-ads .canvas-prov-badge {
+  background: var(--badge-ads-bg);
+  color: var(--badge-ads-fg);
+}
+.canvas-prov-pill.is-ads.is-active {
+  border-color: var(--badge-ads-border);
+  background: var(--badge-ads-bg);
+  color: var(--badge-ads-fg);
+}
+
+.canvas-prov-pill.is-compute .canvas-prov-badge {
+  background: var(--badge-compute-bg);
+  color: var(--badge-compute-fg);
+}
+.canvas-prov-pill.is-compute.is-active {
+  border-color: var(--badge-compute-border);
+  background: var(--badge-compute-bg);
+  color: var(--badge-compute-fg);
+}
+
+.canvas-empty-stage {
+  margin: auto 0;
+  padding: 44px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.canvas-reticle {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.canvas-reticle svg {
+  width: 52px;
+  height: 52px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.canvas-empty-stage h3 {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 620;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.canvas-empty-sub {
+  margin: 0;
+  max-width: 268px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.canvas-cap-grid {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  max-width: 296px;
+  width: 100%;
+  text-align: left;
+}
+
+.canvas-cap-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.cap-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+}
+
+.cap-dot.is-plot { background: var(--accent); }
+.cap-dot.is-file { background: var(--badge-ads-fg, #284a7c); }
+.cap-dot.is-gaia { background: var(--badge-simbad-fg, #7d501b); }
+.cap-dot.is-compute { background: var(--badge-compute-fg, #4f397a); }
+
+/* Scientific Figure Lightbox Dialog */
+.canvas-lightbox-dialog {
+  width: min(94vw, 1080px);
+  max-width: 1080px;
+  max-height: 92vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.canvas-lightbox-dialog:not([open]) {
+  display: none;
+}
+
+.canvas-lightbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.canvas-lightbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.canvas-lightbox-stage {
+  padding: 18px;
+  background: #ffffff;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  max-height: calc(92vh - 72px);
+}
+
+.canvas-lightbox-img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(92vh - 108px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
 }
 
 @media (max-width: 980px) {

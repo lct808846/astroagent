@@ -1,5 +1,7 @@
 """Compose services only after the PostgreSQL repository is ready."""
 
+from astroagent.agent_runs import AgentRunService
+from astroagent.agent_schedules import AgentScheduleService
 from astroagent.artifacts import ArtifactCache
 from astroagent.conversation_service import ConversationService
 from astroagent.literature_service import LiteratureService
@@ -10,10 +12,12 @@ from astroagent.postgres_knowledge import PostgresKnowledgeService
 from astroagent.project_links import ProjectLinks
 from astroagent.project_service import ProjectService
 from astroagent.rag_service import RagService
+from astroagent.sandbox_service import SandboxService
 from astroagent.skill_store import SkillStore
 from astroagent.table_service import TableService
 from astroagent.trace_store import TraceStore
 from astroagent.workflow_service import WorkflowService
+from astroagent.workspace_files import WorkspaceFileService
 
 
 def compose(repository, settings):
@@ -31,4 +35,8 @@ def compose(repository, settings):
     service.traces = TraceStore(repository)
     service.skills = SkillStore(repository)
     service.memory = MemoryService(service, settings)
+    service.workspace = WorkspaceFileService(service)
+    service.sandbox = SandboxService(service, settings)
+    service.schedules = AgentScheduleService(service)
+    service.runs = AgentRunService(service)
     return service

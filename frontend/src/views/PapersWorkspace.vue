@@ -18,7 +18,6 @@ import PaperVersionsPanel from '../components/PaperVersionsPanel.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
-import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import {
   PaperApiError,
   papersApi,
@@ -324,7 +323,10 @@ function formatRelativeTime(iso: string): string {
 // Lobby Loading & Actions
 // ------------------------------------------------------------------
 
+let lobbyRequestSeq = 0
+
 async function loadLobby() {
+  const seq = ++lobbyRequestSeq
   lobbyLoading.value = true
   error.value = ''
   try {
@@ -333,25 +335,44 @@ async function loadLobby() {
       project_id: projectFilter.value || undefined,
       scope: apiScope,
     })
+    if (seq !== lobbyRequestSeq) return
     papers.value = res.papers
     pendingInvitations.value = res.pending_invitations
     templates.value = res.templates
     compilerReady.value = res.compiler_ready
   } catch (err) {
+    if (seq !== lobbyRequestSeq) return
     error.value = err instanceof Error ? err.message : bi('读取论文列表失败。', 'Failed to load papers.')
   } finally {
-    lobbyLoading.value = false
+    if (seq === lobbyRequestSeq) lobbyLoading.value = false
   }
 }
 
-function selectNavSection(section: 'all' | 'owned' | 'shared' | 'invites') {
+function clearProjectFilter() {
+  projectFilter.value = ''
+  if (typeof route.query.project === 'string' && route.query.project) {
+    const rest = { ...route.query }
+    delete rest.project
+    void router.replace({ path: route.path, query: rest })
+  }
+}
+
+function selectNavSection(section: LobbySection) {
   navSection.value = section
-  if (section !== 'all') projectFilter.value = ''
+  if (projectFilter.value) clearProjectFilter()
 }
 
 function selectProjectFilter(pid: string) {
-  projectFilter.value = projectFilter.value === pid ? '' : pid
+  const next = projectFilter.value === pid ? '' : pid
   navSection.value = 'all'
+  if (!next) {
+    clearProjectFilter()
+    return
+  }
+  projectFilter.value = next
+  if (typeof route.query.project === 'string' && route.query.project !== next) {
+    void router.replace({ path: route.path, query: { ...route.query, project: next } })
+  }
 }
 
 async function respondInvite(inv: PaperInvitationSummary, accept: boolean) {
@@ -671,13 +692,63 @@ async function loadStudio(pid: string) {
 // IDE Actions
 // ------------------------------------------------------------------
 
-async function triggerCompile() {
+const pendingEdit = ref('')
+let compileTimer: ReturnType<typeof setTimeout> | undefined
+function cancelAutoCompile() {
+  clearTimeout(compileTimer)
+  pendingEdit.value = ''
+}
+let dirtyVersion = 0
+watch([() => paper.value?.id, () => paperSettings.snapshotMinutes, historyMode], ([id, minutes, history], _, cleanup) => {
+  dirtyVersion = 0
+  if (!id || !minutes || history) return
+  let saving = false
+  const timer = setInterval(async () => {
+    if (!dirtyVersion || saving || syncStatus.value !== 'synced' || !canWrite.value || paper.value?.id !== id) return
+    const revision = dirtyVersion
+    saving = true
+    try {
+      await papersApi.createVersion(id, bi('定时快照','Scheduled snapshot'))
+      if (id === paper.value?.id) {
+        if (dirtyVersion === revision) dirtyVersion = 0
+        void refreshVersions()
+      }
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : bi('定时快照保存失败','Snapshot failed')
+    } finally { saving = false }
+  }, minutes * 60000)
+  cleanup(() => clearInterval(timer))
+}, { immediate: true })
+function scheduleAutoCompile() {
+  dirtyVersion++
+  if (!paperSettings.compileDelay || !paper.value) return
+  pendingEdit.value = paper.value.id
+  armAutoCompile()
+}
+function armAutoCompile() {
+  clearTimeout(compileTimer)
+  if (!pendingEdit.value || compiling.value || syncStatus.value !== 'synced') return
+  compileTimer = setTimeout(() => {
+    if (pendingEdit.value !== paper.value?.id || historyMode.value || syncStatus.value !== 'synced'
+      || !paperSettings.compileDelay || compiling.value || !canWrite.value) return
+    void compilePaper(true)
+  }, paperSettings.compileDelay * 1000)
+}
+watch([syncStatus, compiling], armAutoCompile)
+watch([() => paper.value?.id, () => paperSettings.compileDelay, historyMode], cancelAutoCompile)
+function triggerCompile() {
+  return compilePaper(false)
+}
+async function compilePaper(automatic: boolean) {
   if (!paper.value || !canWrite.value || compiling.value) return
+  cancelAutoCompile()
   compiling.value = true
   error.value = ''
-  if (historyMode.value) historyMode.value = false
-  if (layoutMode.value === 'editor') layoutMode.value = 'split'
-  if (window.innerWidth <= 980) compactPane.value = 'pdf'
+  if (!automatic) {
+    if (historyMode.value) historyMode.value = false
+    if (layoutMode.value === 'editor') layoutMode.value = 'split'
+    if (window.innerWidth <= 980) compactPane.value = 'pdf'
+  }
   try {
     const job = await papersApi.triggerCompile(paper.value.id)
     applyCompileEvent(job)
@@ -1006,6 +1077,7 @@ function isStaleCompiledPdf(): boolean {
 }
 
 async function handleSynctexForward(payload?: { filePath: string; line: number; column: number }) {
+  if (!paperSettings.synctex) return
   const p = paper.value
   const compiled = detail.value?.last_successful_compile
   if (!p || !compiled || !compiled.has_synctex) {
@@ -1035,6 +1107,7 @@ async function handleSynctexForward(payload?: { filePath: string; line: number; 
 }
 
 async function handleSynctexInverse(payload: { page: number; x: number; y: number }) {
+  if (!paperSettings.synctex) return
   const p = paper.value
   const compiled = detail.value?.last_successful_compile
   if (!p || !compiled || !compiled.has_synctex) return
@@ -1239,6 +1312,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelAutoCompile()
   document.removeEventListener('click', onGlobalClick)
   resizeCleanup?.()
   teardownCollab()
@@ -1247,8 +1321,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="workspace-panes papers-workspace" :class="{ 'is-studio': isStudio }">
-    <WorkspaceHeader :title="bi('论文协作', 'Paper Studio')" />
-
     <StatusNotice v-if="error" :title="bi('操作未完成', 'Action Incomplete')" :message="error" @dismiss="error = ''" />
     <SuccessToast v-if="toast" :message="toast" @dismiss="toast = ''" />
 
@@ -1264,7 +1336,6 @@ onBeforeUnmount(() => {
             </span>
             <div class="ov-rail-title-copy">
               <span class="ov-rail-heading">{{ bi('论文协作', 'Paper Studio') }}</span>
-              <span class="ov-rail-sub">{{ bi(`${papers.length} 篇论文`, `${papers.length} papers`) }}</span>
             </div>
           </div>
           <button
@@ -1287,12 +1358,11 @@ onBeforeUnmount(() => {
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1Z" /></svg>
               <span>{{ bi('所有论文', 'All papers') }}</span>
-              <span v-if="papers.length" class="ov-nav-count">{{ papers.length }}</span>
             </button>
             <button
               type="button"
               class="ov-dash-nav-item"
-              :class="{ active: navSection === 'owned' }"
+              :class="{ active: navSection === 'owned' && !projectFilter }"
               @click="selectNavSection('owned')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></svg>
@@ -1301,7 +1371,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="ov-dash-nav-item"
-              :class="{ active: navSection === 'shared' }"
+              :class="{ active: navSection === 'shared' && !projectFilter }"
               @click="selectNavSection('shared')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2 20a7 7 0 0 1 14 0" /><circle cx="17.5" cy="9.5" r="2.5" /><path d="M18 14.5a5 5 0 0 1 4 5.5" /></svg>
@@ -1310,7 +1380,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="ov-dash-nav-item"
-              :class="{ active: navSection === 'invites' }"
+              :class="{ active: navSection === 'invites' && !projectFilter }"
               @click="selectNavSection('invites')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
@@ -1322,7 +1392,6 @@ onBeforeUnmount(() => {
           <div class="ov-dash-group">
             <div class="ov-dash-group-head">
               <span>{{ bi('科研项目', 'PROJECTS') }}</span>
-              <span v-if="projectsStore.customProjects.length" class="ov-group-count">{{ projectsStore.customProjects.length }}</span>
             </div>
             <div v-if="!projectsStore.customProjects.length" class="ov-dash-empty-note">
               {{ bi('在工作台创建科研项目后，可在此按课题一键归类筛选论文。', 'Research projects created in Workbench appear here for quick filtering.') }}
@@ -1350,16 +1419,13 @@ onBeforeUnmount(() => {
         <header class="ov-main-bar">
           <div class="ov-main-bar-left">
             <h1>{{ lobbyHeading }}</h1>
-            <span class="ov-count-pill">
-              {{ navSection === 'invites' ? bi(`${pendingInvitations.length} 条邀请`, `${pendingInvitations.length} pending`) : bi(`${filteredLobbyPapers.length} 篇`, `${filteredLobbyPapers.length}`) }}
-            </span>
             <span v-if="!compilerReady && !lobbyLoading" class="ui-pill ui-pill-warning">
               <span class="ui-dot" aria-hidden="true" />
               {{ bi('XeLaTeX 编译容器未就绪', 'XeLaTeX Sandbox Offline') }}
             </span>
             <span v-if="projectFilter" class="ui-pill ui-pill-accent">
               {{ projectsStore.customProjects.find(p => p.id === projectFilter)?.name }}
-              <button type="button" class="ov-pill-x" :aria-label="bi('清除项目筛选', 'Clear project filter')" @click="projectFilter = ''">×</button>
+              <button type="button" class="ov-pill-x" :aria-label="bi('清除项目筛选', 'Clear project filter')" @click="clearProjectFilter">×</button>
             </span>
           </div>
 
@@ -2022,10 +2088,12 @@ PDF
               :comments="comments"
               :diagnostics="latestDiagnostics"
               :sync-ready="activeFileSynced"
-              :has-synctex="Boolean(detail.last_successful_compile?.has_synctex)"
+              :bibliographies="files.filter(f => f.path.toLowerCase().endsWith('.bib'))"
+              :has-synctex="paperSettings.synctex && Boolean(detail.last_successful_compile?.has_synctex)"
               @create-review="onCreateReviewDraft"
               @ask-ai="onAskAiFromEditor"
               @awareness="onEditorAwareness"
+              @local-edit="scheduleAutoCompile"
               @compile="triggerCompile"
               @snapshot="onManualSnapshotShortcut"
               @synctex-forward="handleSynctexForward"

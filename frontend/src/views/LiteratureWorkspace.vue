@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -14,7 +15,6 @@ import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
 import UiSelect, { type UiSelectOption } from '../components/UiSelect.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
-import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import { useI18n } from '../stores/locale'
 import type {
   LiteratureItem,
@@ -61,14 +61,14 @@ function jumpToDetailSection(section: 'abstract' | 'origin' | 'personal') {
   heading?.scrollIntoView({ block: 'start' })
 }
 const selectedYear = ref<number | ''>('')
-const selectedTag = ref('')
+const selectedTag = ref(typeof route.query.tag === 'string' ? route.query.tag : '')
 const refinedFilterCount = computed(() => Number(selectedYear.value !== '') + Number(Boolean(selectedTag.value)))
 const yearOptions = computed<UiSelectOption<number | ''>[]>(() => [
   { value: '', label: '全部' },
   ...(listing.value.available_years || []).map(yr => ({ value: yr, label: String(yr) })),
 ])
 const page = ref(1)
-const pageSize = 20
+const pageSize = Number(preferences.literatureRows)
 
 const listing = ref<LiteratureListResponse>({
   items: [],
@@ -340,7 +340,8 @@ async function exportLiterature(format: 'bibtex' | 'ris', explicitIds?: string[]
       q: ids.length ? '' : searchText.value.trim(),
       year: ids.length || selectedYear.value === '' ? null : Number(selectedYear.value),
       tag: ids.length ? '' : selectedTag.value,
-      journal_style: 'ads_macro',
+      key_style: preferences.bibKey,
+      journal_style: preferences.journalName,
       include_abstract: false,
     })
     const url = URL.createObjectURL(blob)
@@ -501,6 +502,10 @@ watch(routeItemId, id => {
 }, { immediate: true })
 
 onMounted(() => {
+  if (route.query.import === 'zotero') {
+    void openImportDialog('zotero')
+    void router.replace({ path: route.path, query: { ...route.query, import: undefined } })
+  }
   void fetchList(false)
 })
 
@@ -512,8 +517,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="workbench workspace-panes literature-workspace" :data-mobile-pane="mobilePane">
-    <WorkspaceHeader :title="bi('天文文献', 'Literature')" />
-
     <div class="lit-layout" :style="sidebarWidth === null ? undefined : { '--literature-sidebar-width': `${sidebarWidth}px` }" :data-resizing="resizingSidebar || undefined">
       <!-- Left Frosted Rail -->
       <aside ref="sidebar" class="lit-list-pane" aria-label="文献列表与筛选">
@@ -525,7 +528,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="button-primary lit-header-import-btn"
-            @click="openImportDialog('identifier')"
+            @click="openImportDialog(preferences.importMode)"
           >
             + {{ bi('导入', 'Import') }}
           </button>
@@ -804,9 +807,9 @@ onBeforeUnmount(() => {
                 type="button"
                 class="lit-bar-link"
                 :disabled="exporting"
-                @click="exportLiterature('bibtex', [activeItem.id])"
+                @click="exportLiterature(preferences.citationExport, [activeItem.id])"
               >
-                {{ bi('导出 .bib', 'Export .bib') }}
+                {{ preferences.citationExport === 'ris' ? bi('导出 .ris', 'Export .ris') : bi('导出 .bib', 'Export .bib') }}
               </button>
               <a
                 v-if="activeItem.arxiv_id"
@@ -1140,10 +1143,11 @@ onBeforeUnmount(() => {
 .literature-workspace {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  flex: 1 1 0;
+  height: auto;
   min-height: 0;
-  padding: var(--workspace-padding);
-  gap: var(--workspace-gap);
+  padding: 0;
+  gap: 0;
   box-sizing: border-box;
   overflow: hidden;
 }

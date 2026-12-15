@@ -1,0 +1,62 @@
+---
+name: document-docx-pdf
+description: 当用户需要生成可下载的 Word 文档（.docx）、正式 PDF 报告（.pdf）、技术白皮书、实验总结或科研调研报告时使用。
+metadata:
+  title: Word / PDF 正式报告生成
+  version: "1.0.0"
+  category: deliverables
+  allowed_tools:
+    - create_document
+    - sandbox_execute
+    - search_web
+    - fetch_web_page
+    - query_simbad
+    - query_gaia
+    - query_vizier
+    - search_ads
+    - astronomy_calculator
+    - workspace_list_files
+    - workspace_read_file
+    - workspace_create_file
+  intent_keywords:
+    - word
+    - docx
+    - pdf报告
+    - 生成pdf
+    - 生成word
+    - 导出docx
+    - 导出pdf
+    - 调研报告
+    - 实验报告
+    - 白皮书
+    - 技术方案文档
+  example_prompts:
+    - 把本次 M45 星团的分析结果与色星等图整理成一份正式的 Word 和 PDF 科研报告
+    - 帮我调研近期系外行星宜居带研究进展并输出一份可下载的 PDF 综述报告
+    - 为这套 Python 数据处理流水线撰写一份结构化的 Word 技术文档 (.docx)
+  delivery_summary: 在隔离沙箱中生成排版清晰、支持中文无乱码字体、含摘要、着色表格、嵌入式插图与参考文献的 Word（.docx）和/或 PDF（.pdf）文档，并归档至右侧科研画布一键下载。
+  boundaries: 必须实际生成真实可打开的 .docx / .pdf 文件并确认 exit_code == 0；如遇 PDF/DOCX 复杂排版需用 sandbox_execute 定制，确保中文字体显式注册 WenQuanYi Zen Hei，避免方框乱码。
+---
+
+# Word / PDF 正式报告生成规范
+
+本技能借鉴开源 Agent Skills（`anthropics/skills/docx`、`anthropics/skills/pdf`）的文档工程最佳实践，兼顾可读性、结构层次与科研溯源。
+
+## 1. 内容筹备与结构规划
+
+1. 若报告依赖实测天文数据、文献或最新动态，先完成真实查询（SIMBAD / Gaia / VizieR / ADS / 联网搜索）与沙箱统计/绘图，避免空泛泛谈。
+2. 文档标准结构：
+   - **标题、副标题、作者与日期**
+   - **摘要（Abstract）**：3–5 句交代研究目标、数据来源、核心发现与定量结论。
+   - **主体章节（3–7 章）**：背景与目标 → 数据与方法 → 核心结果（配着色统计表与嵌入图件）→ 讨论与局限性 → 结论与后续建议。
+   - **要点提示（Callout）**：关键章节附 1 句醒目的核心结论或物理限制提醒。
+   - **参考文献与来源（References）**：列出真实 bibcode、DOI 或网页 URL。
+
+## 2. 执行生成与中文排版保障
+
+1. 标准结构化报告优先调用 `create_document`：
+   - `format="docx"` 生成 `.docx`（`python-docx`，`Microsoft YaHei` 中文字体、深蓝标题层级、着色表头与斑马纹表格、居中插图与图注）。
+   - `format="pdf"` 生成 `.pdf`（`ReportLab`，自动注册沙箱内置 `/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc` 中文字体，彻底杜绝中文乱码）。
+   - `format="both"` 一次同时交付 `.docx` 与 `.pdf` 两份文件。
+2. 如需对已有 PDF 执行合并、拆分、提取页文本或定制复杂封面/页眉页脚，使用 `sandbox_execute` 调用 `pypdf`、`reportlab` 或 `python-docx`。
+3. 核验 `exit_code == 0` 与产物字节数非零后，在答复中概括核心结论并指引用户在右侧「科研画布」直接下载。

@@ -412,7 +412,9 @@ def _validate_raw_text(raw: str | bytes) -> str:
             )
         if b"\x00" in raw:
             raise ServiceError(
-                422, "literature_import_binary", "导入文件包含非法二进制空字节，仅支持 UTF-8 文本。"
+                422,
+                "literature_import_binary",
+                ("导入文件包含非法二进制空字节，仅支持 UTF-8 文本。"),
             )
         try:
             text = raw.decode("utf-8-sig")
@@ -950,12 +952,12 @@ def _base_manual_citekey(item: LiteratureItem) -> str:
     return f"{surname}{year_str}{word or item.id[:6]}"
 
 
-def assign_citekeys(items: list[LiteratureItem]) -> dict[str, str]:
+def assign_citekeys(items: list[LiteratureItem], key_style: str = "bibcode") -> dict[str, str]:
     """Deterministically assign collision-safe citekeys keyed by item.id."""
     used: set[str] = set()
     mapping: dict[str, str] = {}
     for item in items:
-        if item.bibcode and not item.bibcode.startswith("MANUAL-"):
+        if key_style == "bibcode" and item.bibcode and not item.bibcode.startswith("MANUAL-"):
             base = re.sub(r"[\s,{}\"%#\\]", "", item.bibcode)
         else:
             base = _base_manual_citekey(item)
@@ -974,11 +976,12 @@ def assign_citekeys(items: list[LiteratureItem]) -> dict[str, str]:
 def export_bibtex(
     items: list[LiteratureItem],
     *,
+    key_style: str = "bibcode",
     journal_style: Literal["ads_macro", "full_name"] = "ads_macro",
     include_abstract: bool = False,
 ) -> tuple[str, dict[str, str]]:
     """Export LiteratureItems to clean, compilable UTF-8 BibTeX."""
-    citekeys = assign_citekeys(items)
+    citekeys = assign_citekeys(items, key_style)
     blocks: list[str] = []
     for item in items:
         key = citekeys[item.id]
@@ -1070,7 +1073,10 @@ _PDF_FILENAME_ARXIV_RE = re.compile(
     r"(?:^|[_\-\s/])(\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?$", re.IGNORECASE
 )
 _PDF_ADS_BIB_RE = re.compile(
-    r"(?:ui\.adsabs\.harvard\.edu/abs/|bibcode\s*[:=]\s*)((?:18|19|20)\d{2}[A-Za-z&.\+]{5}[0-9A-Za-z.]{9}[A-Za-z])",
+    (
+        "(?:ui\\.adsabs\\.harvard\\.edu/abs/|bibcode\\s*[:=]\\s*)((?:18|19|20)\\d{2"
+        "}[A-Za-z&.\\+]{5}[0-9A-Za-z.]{9}[A-Za-z])"
+    ),
     re.IGNORECASE,
 )
 _PDF_YEAR_RE = re.compile(r"\b((?:19|20)\d{2})\b")
@@ -1124,7 +1130,8 @@ _PDF_JOURNAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"Publications\s+of\s+the\s+Astronomical\s+Society\s+of\s+Japan|\bPASJ\b", re.IGNORECASE
+            ("Publications\\s+of\\s+the\\s+Astronomical\\s+Society\\s+of\\s+Japan|\\bPASJ\\b"),
+            re.IGNORECASE,
         ),
         "Publications of the Astronomical Society of Japan",
     ),
@@ -1137,7 +1144,10 @@ _PDF_ABSTRACT_START_RE = re.compile(
     re.MULTILINE,
 )
 _PDF_ABSTRACT_STOP_RE = re.compile(
-    r"(?:\n\s*(?:Key\s*words|Keywords|Subject\s+headings|Unified\s+Astronomy|1[\.\s]+Introduction|I[\.\s]+INTRODUCTION|引言|关键词)\b)",
+    (
+        "(?:\\n\\s*(?:Key\\s*words|Keywords|Subject\\s+headings|Unified\\s+Astrono"
+        "my|1[\\.\\s]+Introduction|I[\\.\\s]+INTRODUCTION|引言|关键词)\\b)"
+    ),
     re.IGNORECASE,
 )
 
@@ -1269,7 +1279,9 @@ def _extract_first_page_title_and_authors(page1_text: str) -> tuple[str | None, 
         for j in range(idx, min(idx + 3, len(lines))):
             cand = lines[j]
             low = cand.lower()
-            if re.match(r"^(?:abstract|key\s*words|received|accepted|1[\.\s]+introduction)\b", low):
+            if re.match(
+                ("^(?:abstract|key\\s*words|received|accepted|1[\\.\\s]+introduction)\\b"), low
+            ):
                 break
             if re.search(r"@|university|institute|observatory|department", low):
                 break

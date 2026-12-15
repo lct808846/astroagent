@@ -129,13 +129,6 @@ onMounted(() => {
           </div>
           <p class="small muted">{{ bi('以下卡片直接呈现当前配色、字号、圆角、阅读字体与界面密度的实际效果。', 'Preview current palette, scale, corner radius, reading font, and density live.') }}</p>
         </div>
-        <button
-          type="button"
-          :disabled="appearance.isDefault"
-          @click="appearance.resetDefaults()"
-        >
-          {{ bi('恢复默认外观', 'Reset Defaults') }}
-        </button>
       </div>
 
       <div class="appearance-live-stage">

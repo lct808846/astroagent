@@ -17,7 +17,11 @@ from astroagent.errors import ServiceError
 from astroagent.local_model_client import strict_json
 from astroagent.plot_data import table
 from astroagent.plot_executor_client import MAX_REQUEST, decoded, encoded
-from astroagent.plot_executor_daemon import DockerDesktopSandbox, RootlessDockerSandbox
+from astroagent.plot_executor_daemon import (
+    SANDBOX_LANGUAGES,
+    DockerDesktopSandbox,
+    RootlessDockerSandbox,
+)
 from astroagent.plot_sandbox import DESKTOP_BOUNDARY, IMAGE, ROOTLESS_BOUNDARY, unavailable
 
 SANDBOXES = {DESKTOP_BOUNDARY: DockerDesktopSandbox, ROOTLESS_BOUNDARY: RootlessDockerSandbox}
@@ -50,15 +54,20 @@ class Executor:
         )
         if not all(IMAGE.fullmatch(image) for image in (python_image, gnuplot_image)):
             raise ValueError("Pinned protocol 2 images are required")
+        sandbox_image = os.getenv("ASTROAGENT_SANDBOX_IMAGE", "").strip()
+        if sandbox_image and not IMAGE.fullmatch(sandbox_image):
+            raise ValueError("Pinned sandbox image digest is required")
         settings = SimpleNamespace(
             data_dir=self.root,
             plot_execution_enabled=True,
             plot_python_image=python_image,
             plot_gnuplot_image=gnuplot_image,
+            sandbox_image=sandbox_image,
             plot_timeout_seconds=30,
             plot_docker_host="unix:///var/run/docker.sock",
         )
         self.sandbox = SANDBOXES[self.boundary](settings, owner)
+        self._sandbox_versions_cache = None
         self.slot = threading.BoundedSemaphore(1)
         self.records = {}
         paths = list(self.root.glob("*.json"))
@@ -176,6 +185,115 @@ class Executor:
             self.sandbox.deadline = None
             self.slot.release()
 
+    def sandbox_status(self):
+        if not getattr(self.sandbox.settings, "sandbox_image", ""):
+            return {
+                "ready": False,
+                "image_id": "",
+                "isolation": self.boundary,
+                "versions": {},
+            }
+        if not self.slot.acquire(blocking=False):
+            raise ServiceError(409, "plot_executor_busy", "隔离执行器正在处理任务。")
+        try:
+            self.retry_cleanup()
+            admitted = self.sandbox.admit_sandbox()
+            image_id = admitted[1]
+            if self._sandbox_versions_cache and self._sandbox_versions_cache[0] == image_id:
+                versions = self._sandbox_versions_cache[1]
+            else:
+                versions = self.sandbox.probe_sandbox_versions(admitted)
+                self._sandbox_versions_cache = (image_id, versions)
+            return {
+                "ready": True,
+                "image_id": image_id,
+                "isolation": self.boundary,
+                "versions": versions,
+            }
+        finally:
+            self.slot.release()
+
+    def run_sandbox(self, identifier, payload):
+        if set(payload) != {"language", "code", "code_sha256", "inputs"}:
+            raise ValueError("Unexpected fields")
+        language = payload["language"]
+        code = payload["code"]
+        if (
+            language not in SANDBOX_LANGUAGES
+            or not isinstance(code, str)
+            or not 1 <= len(code) <= 200_000
+            or "\x00" in code
+        ):
+            raise ValueError("Invalid sandbox code")
+        code_bytes = code.encode("utf-8")
+        if payload["code_sha256"] != hashlib.sha256(code_bytes).hexdigest():
+            raise ValueError("Code digest mismatch")
+        raw_inputs = payload["inputs"]
+        if not isinstance(raw_inputs, dict) or len(raw_inputs) > 20:
+            raise ValueError("Invalid sandbox inputs")
+        extra_files = {}
+        total_in = 0
+        for fname, b64val in raw_inputs.items():
+            if not isinstance(fname, str):
+                raise ValueError("Invalid filename")
+            raw = decoded(b64val, 2 * 1024**2)
+            total_in += len(raw)
+            if total_in > 4 * 1024**2:
+                raise ValueError("Input total limit")
+            extra_files[fname] = raw
+        if not self.slot.acquire(blocking=False):
+            raise ServiceError(
+                409, "plot_executor_busy", "已有沙箱或绘图任务正在执行，请稍后再试。"
+            )
+        recorded = False
+        request_hash = hashlib.sha256(encode(payload).encode()).hexdigest()
+        try:
+            self.retry_cleanup()
+            if identifier in self.records:
+                raise ServiceError(409, "plot_executor_duplicate", "该编号已记录，不会重复执行。")
+            if len(self.records) >= 1000:
+                # Prune oldest completed records above 900 so long dev sessions stay healthy.
+                terminal = sorted(
+                    (
+                        (r.get("updated_at", ""), k)
+                        for k, r in self.records.items()
+                        if r["state"] != "running" and not r.get("cleanup_pending")
+                    )
+                )
+                for _, old_id in terminal[:200]:
+                    (self.root / (old_id + ".json")).unlink(missing_ok=True)
+                    self.records.pop(old_id, None)
+            self.save(identifier, request_hash, "running", cleanup_pending=True)
+            recorded = True
+            self.sandbox.deadline = time.monotonic() + 65
+            admitted = self.sandbox.admit_sandbox()
+            status, stdout_text, stderr_text, files, image_id = self.sandbox.run_sandbox(
+                language, code_bytes, extra_files, identifier, admitted
+            )
+            if not self.sandbox.cleanup_owned(identifier):
+                raise unavailable()
+            self.save(identifier, request_hash, "completed")
+            return {
+                "run_id": identifier,
+                "image_id": image_id,
+                "isolation": self.boundary,
+                "status": status,
+                "stdout": stdout_text,
+                "stderr": stderr_text,
+                "files": {
+                    name: {"base64": encoded(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+                    for name, raw in files.items()
+                },
+            }
+        except BaseException:
+            if recorded:
+                clean = self.sandbox.cleanup_owned(identifier)
+                self.save(identifier, request_hash, "failed", cleanup_pending=not clean)
+            raise
+        finally:
+            self.sandbox.deadline = None
+            self.slot.release()
+
     def cleanup(self, identifier):
         if not self.slot.acquire(blocking=False):
             raise ServiceError(409, "plot_executor_busy", "任务正在运行，不会在运行中清理。")
@@ -230,10 +348,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(403, {"error": {"code": "executor_forbidden"}})
             if self.path == "/v1/status" and self.command == "GET":
                 return self.reply(200, self.server.executor.status())
+            if self.path == "/v1/sandbox/status" and self.command == "GET":
+                return self.reply(200, self.server.executor.sandbox_status())
+            sandbox_match = re.fullmatch(r"/v1/sandbox/runs/([0-9a-f-]{36})", self.path)
             match = re.fullmatch(r"/v1/runs/([0-9a-f-]{36})", self.path)
-            if not match or self.command not in ("POST", "DELETE"):
+            if not (
+                (match and self.command in ("POST", "DELETE"))
+                or (sandbox_match and self.command == "POST")
+            ):
                 return self.reply(404, {"error": {"code": "executor_not_found"}})
-            identifier = str(UUID(match[1]))
+            identifier = str(UUID((sandbox_match or match)[1]))
             if (
                 self.headers.get("Transfer-Encoding")
                 or self.headers.get("Content-Encoding", "identity") != "identity"
@@ -261,6 +385,8 @@ class Handler(BaseHTTPRequestHandler):
                 if payload:
                     raise ValueError("No cleanup parameters")
                 value = self.server.executor.cleanup(identifier)
+            elif sandbox_match:
+                value = self.server.executor.run_sandbox(identifier, payload)
             else:
                 value = self.server.executor.run(identifier, payload)
             self.reply(200, value)

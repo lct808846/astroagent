@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preference, preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { isDefaultCollection } from '../domains'
@@ -60,9 +61,11 @@ const selectedDatasetId = ref('')
 const activeRunId = ref('')
 const activeSubView = ref<'preview' | 'explore' | 'runs'>('preview')
 
+import { displayColumn } from '../utils/scientificDisplay'
+const displayColumns = computed(() => preview.value?.columns.map(col => displayColumn(col)) ?? [])
 const preview = ref<TablePreviewResponse | null>(null)
 const previewOffset = ref(0)
-const previewLimit = ref(50)
+const previewLimit = ref(Number(preference('rows')))
 const exportFormats = ['csv', 'ecsv', 'fits'] as const
 
 const deleteDialog = ref<HTMLDialogElement | null>(null)
@@ -78,6 +81,10 @@ const currentPage = computed(() => Math.floor(previewOffset.value / previewLimit
 const previewGrid = ref<HTMLElement>()
 const previewLoading = ref(false)
 const highlightedColumn = ref(-1)
+const hoverColumn = ref(-1)
+watch(() => props.projectId, () => {
+  previewLimit.value = Number(preference('rows'))
+})
 
 function jumpToPage(event: Event) {
   const input = event.target as HTMLInputElement
@@ -135,6 +142,12 @@ const pageSizeOptions = computed<UiSelectOption<number>[]>(() => [
 
 function formatNum(value: unknown, digits = 4): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
+  const precision = preference('digits')
+  if (preference('notation') === 'scientific') {
+    return value.toExponential(precision === 'auto' ? digits : Number(precision) - 1)
+  }
+  if (preference('notation') === 'decimal') return value.toLocaleString('en-US', {useGrouping: false, maximumSignificantDigits: precision === 'auto' ? 15 : Number(precision)})
+  if (precision !== 'auto') return value.toPrecision(Number(precision))
   if (Math.abs(value) >= 1e5 || (value !== 0 && Math.abs(value) < 1e-3)) {
     return value.toExponential(digits)
   }
@@ -606,15 +619,15 @@ v-for="fmt in exportFormats" :key="fmt" type="button" :disabled="busy"
             </div>
 
             <div v-if="preview" ref="previewGrid" class="table-data-scroll" :aria-busy="previewLoading" tabindex="0" :aria-label="bi('数据表分页预览', 'Paginated table preview')">
-              <table class="table-compact">
+              <table class="table-compact" :class="{ 'with-crosshair': preferences.crosshair === 'on' }" @mouseleave="hoverColumn = -1">
                 <thead>
                   <tr>
                     <th v-if="projectPage" class="row-number" scope="col">{{ bi('行号', 'Row') }}</th>
                     <th
 v-for="(col, index) in preview.columns" :key="col.name" scope="col" :title="col.description || col.dtype"
-                      :class="{ 'selected-column': highlightedColumn === index }">
+                      :class="{ 'selected-column': highlightedColumn === index, 'hover-column': hoverColumn === index }">
                       <span>{{ col.name }}</span>
-                      <small v-if="col.unit">{{ col.unit }}</small>
+                      <small v-if="col.unit">{{ displayColumns[index]?.label }}</small>
                     </th>
                   </tr>
                 </thead>
@@ -623,8 +636,9 @@ v-for="(col, index) in preview.columns" :key="col.name" scope="col" :title="col.
                     <th v-if="projectPage" class="row-number" scope="row">{{ preview.offset + rIdx + 1 }}</th>
                     <td
 v-for="(cell, cIdx) in row" :key="cIdx" class="num"
-                      :class="{ 'selected-column': highlightedColumn === cIdx }">
-                      {{ cell === null || cell === '' ? '—' : cell }}
+                      :class="{ 'selected-column': highlightedColumn === cIdx, 'hover-column': hoverColumn === cIdx }"
+                      @mouseenter="preferences.crosshair === 'on' && (hoverColumn = cIdx)">
+                      <span :title="String(cell ?? '')">{{ displayColumns[cIdx]?.format(cell) }}</span>
                     </td>
                   </tr>
                 </tbody>
@@ -923,6 +937,14 @@ v-if="projectPage" type="number" min="1" :max="pageCount" :value="currentPage"
 </template>
 
 <style scoped>
+.table-data-scroll .table-compact.with-crosshair tbody tr:hover td:not(.selected-column),
+.table-data-scroll .table-compact.with-crosshair .hover-column:not(.selected-column) {
+  background-color: var(--accent-soft);
+}
+.table-data-scroll .table-compact.with-crosshair td:hover {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
 .table-result-panel {
   display: grid;
   gap: 12px;

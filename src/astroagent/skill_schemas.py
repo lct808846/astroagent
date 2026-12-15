@@ -78,6 +78,16 @@ class ExternalToolPreview(BaseModel):
     requires_confirmation: bool = True
 
 
+class LoadSkillQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skill_id: str = Field(
+        default="",
+        max_length=64,
+        description="要加载的内置技能 ID（留空则返回全部可用内置技能清单及简介）。",
+    )
+
+
 class SkillsCatalogResponse(BaseModel):
     skills: list[SkillMetadataSummary] = Field(default_factory=list)
     preferences: SkillPreferences = Field(default_factory=SkillPreferences)

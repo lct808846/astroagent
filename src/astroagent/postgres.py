@@ -460,6 +460,7 @@ class PostgresRepository(ConversationRepository):
 
     @staticmethod
     def _used(db):
+        from astroagent.agent_schema import used_bytes as agent_used
         from astroagent.literature_store import used as literature_used
         from astroagent.local_model_store import used as local_used
         from astroagent.memory_store import used as memory_used
@@ -477,6 +478,7 @@ class PostgresRepository(ConversationRepository):
             + trace_used(db)
             + memory_used(db)
             + table_used(db)
+            + agent_used(db)
         )
 
     def close(self):

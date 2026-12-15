@@ -7,6 +7,15 @@ export type PaperLineHeight = 1.5 | 1.7 | 1.9
 
 export interface PaperStudioSettings {
   // Editor
+  editorFont: 'default' | 'consolas' | 'courier'
+  snapshotMinutes: number
+  synctex: boolean
+  commandCompletion: boolean
+  citeCompletion: boolean
+  compileDelay: number
+  pdfZoom: number
+  defaultTemplate: 'aa' | 'zh_astro'
+  spellcheck: boolean
   wordWrap: boolean
   autoCloseBrackets: boolean
   showLineNumbers: boolean
@@ -33,6 +42,15 @@ export interface PaperStudioSettings {
 const STORAGE_KEY = 'astroagent.paper_studio.settings.v1'
 
 export const DEFAULT_PAPER_SETTINGS: PaperStudioSettings = {
+  editorFont: 'default',
+  snapshotMinutes: 0,
+  synctex: true,
+  commandCompletion: false,
+  citeCompletion: false,
+  compileDelay: 0,
+  pdfZoom: 100,
+  defaultTemplate: 'aa',
+  spellcheck: false,
   wordWrap: true,
   autoCloseBrackets: true,
   showLineNumbers: true,
@@ -59,6 +77,15 @@ function loadInitialSettings(): PaperStudioSettings {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return base
     const parsed = JSON.parse(raw) as Partial<PaperStudioSettings>
+    if (parsed.editorFont === 'consolas' || parsed.editorFont === 'courier') base.editorFont = parsed.editorFont
+    if (typeof parsed.snapshotMinutes === 'number' && [0, 5, 15, 30, 60].includes(parsed.snapshotMinutes)) base.snapshotMinutes = parsed.snapshotMinutes
+    for (const key of ['commandCompletion', 'citeCompletion', 'synctex'] as const) {
+      if (typeof parsed[key] === 'boolean') base[key] = parsed[key]
+    }
+    if (typeof parsed.compileDelay === 'number' && [0, 5, 15, 30, 60].includes(parsed.compileDelay)) base.compileDelay = parsed.compileDelay
+    if (typeof parsed.pdfZoom === 'number' && [75, 90, 100, 125, 150].includes(parsed.pdfZoom)) base.pdfZoom = parsed.pdfZoom
+    if (parsed.defaultTemplate === 'zh_astro') base.defaultTemplate = 'zh_astro'
+    if (typeof parsed.spellcheck === 'boolean') base.spellcheck = parsed.spellcheck
     if (typeof parsed.wordWrap === 'boolean') base.wordWrap = parsed.wordWrap
     if (typeof parsed.autoCloseBrackets === 'boolean') base.autoCloseBrackets = parsed.autoCloseBrackets
     if (typeof parsed.showLineNumbers === 'boolean') base.showLineNumbers = parsed.showLineNumbers

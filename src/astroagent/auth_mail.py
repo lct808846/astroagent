@@ -2,9 +2,11 @@
 
 import html
 import json
+import logging
 import smtplib
 import ssl
 import threading
+import time
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 from functools import lru_cache
@@ -18,6 +20,7 @@ LOGO_PATH = Path(__file__).parent / "auth_data" / "siderfolio-logo.png"
 LOGO_CID = "siderfolio-logo@siderfolio"
 
 NOTICE_SUBJECTS = {
+    "workspace_summary": "苍穹系统 · 科研动态汇总",
     "security": "Firmament 安全通知",
     "feedback_received": "Firmament 收到新反馈",
     "feedback_reply": "Firmament 反馈已回复",
@@ -270,7 +273,7 @@ class MailWorker:
             valid = user and not user["disabled"]
             if purpose.startswith("feedback_"):
                 valid = valid and user["active"] and self.settings.feedback_mail_ready
-            elif purpose == "literature_digest":
+            elif purpose in {"literature_digest", "workspace_summary"}:
                 valid = valid and user["active"] and self.settings.mail_ready
             elif purpose not in NOTICE_SUBJECTS:
                 token = parse_qs(urlsplit(payload["url"]).fragment).get("token", [""])[0]
@@ -293,7 +296,9 @@ class MailWorker:
                     (row["id"],),
                 )
                 return
-        if purpose == "literature_digest" and not digest_mail_allowed(self.store):
+        if purpose in {"literature_digest", "workspace_summary"} and not digest_mail_allowed(
+            self.store
+        ):
             with self.store.connect() as db:
                 db.execute(
                     (
@@ -366,11 +371,20 @@ class MailWorker:
             )
 
     def run(self):
+        from astroagent.workspace_alerts import dispatch_summaries
+
+        next_summary = 0.0
         while not self.stop.is_set():
             row = None
             try:
                 self.control_guard()
                 if self.settings.mail_ready:
+                    if time.monotonic() >= next_summary:
+                        next_summary = time.monotonic() + 60
+                        try:
+                            dispatch_summaries(self.store)
+                        except Exception:
+                            logging.getLogger(__name__).warning("Workspace summary scan failed")
                     row = self.take()
                     if row:
                         self.deliver(row)

@@ -84,9 +84,11 @@ class ProjectRepository:
 
     @staticmethod
     def _idle(db, project_id):
+        from astroagent.agent_schema import assert_project_agent_idle
         from astroagent.plot_store import assert_idle
 
         assert_idle(db, project_id)
+        assert_project_agent_idle(db, project_id)
         if getattr(db, "dialect", None) == "postgresql":
             if db.execute(
                 (
@@ -370,6 +372,21 @@ class ProjectRepository:
                                 "created_at": ds["created_at"],
                             }
                         )
+                if db.execute("SELECT to_regclass('workspace_files')").fetchone()[0]:
+                    counts["workspace_files"] = int(
+                        db.execute(
+                            "SELECT count(*) FROM workspace_files "
+                            "WHERE scope_kind='project' AND scope_id=? AND NOT deleted",
+                            (identifier,),
+                        ).fetchone()[0]
+                    )
+                if db.execute("SELECT to_regclass('agent_schedules')").fetchone()[0]:
+                    counts["schedules"] = int(
+                        db.execute(
+                            "SELECT count(*) FROM agent_schedules WHERE project_id=?",
+                            (identifier,),
+                        ).fetchone()[0]
+                    )
                 if plot_ready(db):
                     counts["plots"] = int(
                         db.execute(
@@ -754,7 +771,7 @@ class ProjectRepository:
         memories_to_pause = 0
         candidates_to_remove = 0
         summary_to_remove = False
-        blocking: list[str] = []
+        blocking: list[str] = ["会话所属项目在创建时确定，无法更改。"]
         if db.execute(
             "SELECT 1 FROM turns WHERE conversation_id=? AND state='running'", (conversation_id,)
         ).fetchone():
@@ -844,66 +861,11 @@ class ProjectRepository:
             return self._compute_move_preview(db, identifier, conversation_id, remove=remove)
 
     def membership(self, identifier, conversation_id, request, *, remove=False):
-        with self.repo.connection() as db, self.repo.transaction(db):
-            self._project(db, identifier, request.expected_revision)
-            conversation = self.repo._conversation(db, conversation_id)
-            self.repo._idle(db, conversation_id)
-            if (
-                conversation["revision"] != request.expected_conversation_revision
-                or conversation["metadata_revision"] != request.expected_metadata_revision
-            ):
-                raise conflict("会话已更新，请刷新后移动。")
-            row = db.execute(
-                "SELECT project_id FROM project_conversations WHERE conversation_id=?",
-                (conversation_id,),
-            ).fetchone()
-            source = row[0] if row else None
-            if source != request.expected_source_project_id or (remove and source != identifier):
-                raise conflict("会话归属已变化，请刷新。")
-            if source and source != identifier:
-                self._project(db, source, request.expected_source_revision)
-                if request.expected_source_revision is None:
-                    raise conflict("移动会话需要原项目修订号。")
-            if getattr(request, "expected_preview_digest", None):
-                fresh = self._compute_move_preview(db, identifier, conversation_id, remove=remove)
-                if fresh["preview_digest"] != request.expected_preview_digest:
-                    raise conflict("预览后会话或项目依赖已变化，请重新核对移动影响。")
-            if source:
-                self._idle(db, source)
-            self._idle(db, identifier)
-            destination = None if remove else identifier
-            if source != destination:
-                from astroagent.table_store import move_conversation_tables
-
-                move_conversation_tables(db, conversation_id, source, destination)
-            if source and (remove or source != identifier):
-                from astroagent.project_links import invalidate_conversation
-
-                invalidate_conversation(
-                    db, source, conversation_id, "conversation_moved_or_removed"
-                )
-                if getattr(db, "dialect", None) == "postgresql":
-                    from astroagent.memory_store import MemoryStore
-
-                    MemoryStore(self.repo).on_conversation_moved_with_db(
-                        db, source, conversation_id
-                    )
-            db.execute(
-                "DELETE FROM project_conversations WHERE conversation_id=?", (conversation_id,)
-            )
-            if not remove:
-                db.execute(
-                    "INSERT INTO project_conversations VALUES (?,?)", (conversation_id, identifier)
-                )
-            db.execute(
-                "UPDATE conversations SET metadata_revision=metadata_revision+1 WHERE id=?",
-                (conversation_id,),
-            )
-            if source and source != identifier:
-                self._touch(db, source)
-            self._touch(db, identifier)
-            self._budget(db)
-        return self.detail(identifier)
+        # Keep legacy PUT/DELETE clients from changing a chat's original scope.
+        with self.repo.connection() as db:
+            self._project(db, identifier)
+            self.repo._conversation(db, conversation_id)
+        raise conflict("会话所属项目在创建时确定，无法更改。")
 
     def experiments(self, identifier: str) -> list[dict]:
         items: list[dict] = []

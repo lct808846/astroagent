@@ -62,6 +62,7 @@ const props = defineProps<{
   comments: PaperCommentItem[]
   diagnostics: PaperCompileDiagnostic[]
   syncReady: boolean
+  bibliographies?: PaperFileEntry[]
   hasSynctex?: boolean
 }>()
 
@@ -70,6 +71,7 @@ const emit = defineEmits<{
   'ask-ai': [payload: PaperAiSelectionContext]
   awareness: [payload: { file_id: string; cursor_line: number | null; cursor_col: number | null; selection_from: number | null; selection_to: number | null }]
   compile: []
+  'local-edit': []
   snapshot: []
   'synctex-forward': [payload: { filePath: string; line: number; column: number }]
   'select-comment': [commentId: string]
@@ -80,6 +82,46 @@ const emit = defineEmits<{
 
 const { bi } = useI18n()
 const { settings: paperSettings } = usePaperSettings()
+const bibKeys = ref<string[]>([])
+watch(() => [paperSettings.citeCompletion, props.paperId, props.bibliographies?.map(f => f.id + f.sha256).join(',')] as const,
+  async ([enabled, id], _, cleanup) => {
+    let stale = false
+    cleanup(() => { stale = true })
+    bibKeys.value = []
+    if (!enabled) return
+    const keys = new Set<string>()
+    for (const file of props.bibliographies || []) {
+      if (stale) return
+      try {
+        const { text_content } = await papersApi.getFile(id, file.id)
+        for (const m of (text_content || '').matchAll(/@\w+\s*[{(]\s*([^,\s]+)\s*,/g)) keys.add(m[1]!)
+      } catch { /* Keep completion available for readable bibliographies. */ }
+    }
+    if (!stale) bibKeys.value = [...keys]
+  }, { immediate: true })
+function completePrefix(editor: EditorView) {
+  const { state } = editor
+  if (state.readOnly || state.selection.ranges.length !== 1 || !state.selection.main.empty) return false
+  const pos = state.selection.main.head
+  const line = state.sliceDoc(state.doc.lineAt(pos).from, pos)
+  const cite = paperSettings.citeCompletion && line.match(/\\(?:cite\w*|nocite)\{(?:[^}]*,\s*)?([^,{}\s]+)$/)
+  const command = paperSettings.commandCompletion && line.match(/\\([a-zA-Z]+)$/)
+  const prefix = cite ? cite[1] : command && command[1]
+  if (!prefix) return false
+  const list = cite ? bibKeys.value : ['begin','end','section','subsection','paragraph','caption','label','ref','eqref','cite','citep','citet','includegraphics','textbf','textit','frac','sqrt','mathrm','mathbf','alpha','beta','gamma','delta','lambda','sigma','theta','Omega']
+  const candidates = list.filter(key => key.startsWith(prefix))
+  if (!candidates.length) return false
+  let insert = candidates[0]!
+  while (!candidates.every(key => key.startsWith(insert))) insert = insert.slice(0, -1)
+  if (insert === prefix) return false
+  editor.dispatch({ changes: { from: pos, insert: insert.slice(prefix.length) }, selection: { anchor: pos + insert.length - prefix.length } })
+  return true
+}
+const editorFonts = {
+  default: 'var(--font-mono)',
+  consolas: 'Consolas, monospace',
+  courier: '"Courier New", monospace',
+}
 
 const editorHost = ref<HTMLElement | null>(null)
 const wrapRef = ref<HTMLElement | null>(null)
@@ -194,6 +236,7 @@ class RemoteCaretWidget extends WidgetType {
 const readOnlyCompartment = new Compartment()
 const editableCompartment = new Compartment()
 const lineNumbersCompartment = new Compartment()
+const spellcheckCompartment = new Compartment()
 const wordWrapCompartment = new Compartment()
 const activeLineCompartment = new Compartment()
 const tabSizeCompartment = new Compartment()
@@ -610,6 +653,7 @@ function mountEditor() {
       activeLineCompartment.of(
         paperSettings.highlightActiveLine ? [highlightActiveLine(), highlightActiveLineGutter()] : [],
       ),
+      spellcheckCompartment.of(EditorView.contentAttributes.of({ spellcheck: String(paperSettings.spellcheck) })),
       wordWrapCompartment.of(paperSettings.wordWrap ? EditorView.lineWrapping : []),
       tabSizeCompartment.of([
         EditorState.tabSize.of(paperSettings.tabSize),
@@ -630,6 +674,7 @@ function mountEditor() {
         ...defaultKeymap,
         ...historyKeymap,
         ...searchKeymap,
+        { key: 'Tab', run: completePrefix },
         indentWithTab,
         {
           key: 'Mod-Enter',
@@ -679,6 +724,7 @@ function mountEditor() {
                   adjust += insText.length - delLen
                 })
               }, 'cm-local')
+              emit('local-edit')
             }
           }
         }
@@ -811,6 +857,7 @@ watch(
   () => ({
     showLineNumbers: paperSettings.showLineNumbers,
     highlightActiveLine: paperSettings.highlightActiveLine,
+    spellcheck: paperSettings.spellcheck,
     wordWrap: paperSettings.wordWrap,
     tabSize: paperSettings.tabSize,
     autoCloseBrackets: paperSettings.autoCloseBrackets,
@@ -826,6 +873,7 @@ watch(
         activeLineCompartment.reconfigure(
           next.highlightActiveLine ? [highlightActiveLine(), highlightActiveLineGutter()] : [],
         ),
+        spellcheckCompartment.reconfigure(EditorView.contentAttributes.of({ spellcheck: String(next.spellcheck) })),
         wordWrapCompartment.reconfigure(next.wordWrap ? EditorView.lineWrapping : []),
         tabSizeCompartment.reconfigure([
           EditorState.tabSize.of(next.tabSize),
@@ -1040,6 +1088,7 @@ defineExpose({ jumpToLine, openSearch, triggerReview, getCurrentText, getCursorP
           class="paper-cm-host"
           :class="{ 'is-solid-caret': paperSettings.nonBlinkingCursor }"
           :style="{
+            '--paper-editor-font': editorFonts[paperSettings.editorFont],
             '--paper-editor-font-size': `${paperSettings.fontSize}px`,
             '--paper-editor-line-height': String(paperSettings.lineHeight),
           }"

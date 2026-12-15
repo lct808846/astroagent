@@ -46,6 +46,7 @@ export async function request<T>(path: string, method = 'GET', payload?: unknown
 }
 
 export interface TurnExtraOptions {
+  response_preferences?: string
   knowledge_scope?: 'none' | 'auto' | 'selected'
   knowledge_document_ids?: string[]
   knowledge_version_ids?: string[]

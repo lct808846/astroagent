@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import { computed, ref } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogPositionRequest, CatalogRows } from '../api/catalogs'
@@ -10,7 +11,7 @@ const { bi } = useI18n()
 
 const props = defineProps<{ detail: CatalogDetail }>()
 const emit = defineEmits<{ error: [unknown] }>()
-const positions = ref(''), radius = ref(2)
+const positions = ref(''), radius = ref(Number(preferences.match))
 const mode = ref<CatalogPositionRequest['mode']>('nearest')
 const keep = ref(true), loading = ref(false)
 const result = ref<CatalogRows | null>(null)

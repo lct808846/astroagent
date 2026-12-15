@@ -10,12 +10,35 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from astroagent.agent_tool_schemas import (
+    AGENT_V27_TOOL_NAMES,
+    ProposeResearchScheduleQuery,
+    SandboxCapabilitiesQuery,
+    SandboxExecuteToolQuery,
+    SandboxRunNotebookQuery,
+    UpdatePlanQuery,
+    WorkspaceApplyPatchQuery,
+    WorkspaceCreateFileQuery,
+    WorkspaceEditFileQuery,
+    WorkspaceFileDiffQuery,
+    WorkspaceListFilesQuery,
+    WorkspaceReadFileQuery,
+    WorkspaceRestoreVersionQuery,
+    WorkspaceSearchFilesQuery,
+)
+from astroagent.astro_calc import ASTRO_CALC_TOOL_NAMES, AstronomyCalculatorQuery
 from astroagent.catalog_schemas import CATALOG_TOOL_NAMES, CatalogFindTool, CatalogWorkbenchTool
 from astroagent.database_schemas import (
     DATABASE_TOOL_NAMES,
     CatalogReadTool,
     DatabaseOverviewTool,
     ImageLibraryTool,
+)
+from astroagent.deliverable_tools import (
+    DELIVERABLE_TOOL_NAMES,
+    CreateDocumentInput,
+    CreatePresentationInput,
+    CreateSpreadsheetInput,
 )
 from astroagent.literature_schemas import (
     ExploreAdsCitationsQuery,
@@ -35,6 +58,7 @@ from astroagent.schemas import (
     ObjectQuery,
     PlotProposalQuery,
 )
+from astroagent.skill_schemas import LoadSkillQuery
 from astroagent.table_schemas import (
     ProjectTablesListQuery,
     TableAnalysisProposalQuery,
@@ -47,6 +71,7 @@ from astroagent.tool_schemas import (
     ToolSideEffectLevel,
     ToolSource,
 )
+from astroagent.web_search import WEB_TOOL_NAMES, WebFetchQuery, WebSearchQuery
 
 BUILTIN_TOOL_NAMES = frozenset(
     {
@@ -61,9 +86,14 @@ BUILTIN_TOOL_NAMES = frozenset(
         "prepare_nbody_simulation",
         "prepare_scientific_plot",
         "save_literature",
+        "load_skill",
+        *ASTRO_CALC_TOOL_NAMES,
+        *DELIVERABLE_TOOL_NAMES,
+        *WEB_TOOL_NAMES,
         *CATALOG_TOOL_NAMES,
         *DATABASE_TOOL_NAMES,
         *PAPER_TOOL_NAMES,
+        *AGENT_V27_TOOL_NAMES,
     }
 )
 
@@ -171,6 +201,8 @@ def builtin_tool_entries(
     include_literature_save: bool = True,
     include_shared_catalogs: bool = False,
     include_paper_collab: bool = False,
+    include_agent_tools: bool = False,
+    include_web_search: bool = True,
     max_calls_per_turn: int = 6,
 ) -> list[ToolCatalogEntry]:
     astro_source: ToolSource = "local_mcp" if astronomy_transport == "mcp" else "builtin"
@@ -301,6 +333,73 @@ def builtin_tool_entries(
             ("validation", "not_found", "timeout", "upstream", "mcp_subprocess", "mcp_protocol"),
             "正在检索 CDS VizieR 星表…",
             astro_proto,
+        ),
+        (
+            "search_web",
+            "实时联网搜索",
+            "在公开互联网实时检索最新资讯、技术文档、通用事实、新闻动态或天文公告；"
+            "返回带标题、摘要和原始链接的检索结果。查询精确天体坐标/星表/正"
+            "式天文论文仍优先用 SIMBAD/Gaia/VizieR/ADS"
+            "。",
+            "builtin",
+            "account_readonly",
+            "readonly",
+            WebSearchQuery,
+            False,
+            ("未明确禁用联网搜索",),
+            ("validation", "not_found", "timeout", "upstream"),
+            "正在联网搜索…",
+            None,
+        ),
+        (
+            "fetch_web_page",
+            "读取公开网页正文",
+            "安全读取指定公开 http/https 网页的提取正文与标题，用"
+            "于核实 search_web 命中链接或用户提供链接中的详细内容"
+            "。",
+            "builtin",
+            "account_readonly",
+            "readonly",
+            WebFetchQuery,
+            False,
+            ("未明确禁用联网搜索", "仅限公开 http/https 网页"),
+            ("validation", "timeout", "upstream"),
+            "正在阅读网页内容…",
+            None,
+        ),
+        (
+            "astronomy_calculator",
+            "精确天文物理计算器",
+            "基于 Astropy 执行精确的天文计算：ICRS/银道/黄道坐标转换（coordinate_transform）、"
+            "两目标角距与方位角（angular_separation）、视差/距离/距离模数/绝对星等换算（distance_modulus）、"
+            "Planck18 宇宙学红移距离与回溯时间（cosmology）"
+            "、光谱与天文物理单位换算（unit_convert）、"
+            "黑体维恩峰值与光度计算（blackbody）以及指定台址/时间的高度角、大气质量与月距可观测性评估（observability）。",
+            "builtin",
+            "account_readonly",
+            "readonly",
+            AstronomyCalculatorQuery,
+            False,
+            ("输入合法物理量或坐标",),
+            ("validation",),
+            "正在执行天文物理计算…",
+            None,
+        ),
+        (
+            "load_skill",
+            "加载内置专业技能指南",
+            "按需读取项目内置的专业 SKILL.md 工作流规范（如 PPT 制作、Word/PDF 报告、Excel 工作簿、"
+            "科研绘图、天文星表分析、联网调研、互动网页可视化等）。skill"
+            "_id 留空可查看全部内置技能清单。",
+            "builtin",
+            "account_readonly",
+            "readonly",
+            LoadSkillQuery,
+            False,
+            ("始终可用",),
+            ("not_found",),
+            "正在加载专业技能规范…",
+            None,
         ),
         (
             "get_database_overview",
@@ -558,6 +657,257 @@ def builtin_tool_entries(
                 None,
             )
         )
+    if include_agent_tools:
+        specs.extend(
+            [
+                (
+                    "workspace_list_files",
+                    "列出工作区文件树",
+                    "只读列出当前项目或会话文件工作区的目录与文件清单、版本号和大小。",
+                    "builtin",
+                    "account_readonly",
+                    "readonly",
+                    WorkspaceListFilesQuery,
+                    False,
+                    ("当前对话或项目工作区可用",),
+                    ("validation", "not_found"),
+                    "正在查看工作区文件目录…",
+                    None,
+                ),
+                (
+                    "workspace_read_file",
+                    "读取工作区文件",
+                    "按 file_id 或路径只读读取工作区文件内容、指定历史版本及行号切片。",
+                    "builtin",
+                    "account_readonly",
+                    "readonly",
+                    WorkspaceReadFileQuery,
+                    False,
+                    ("目标文件存在且在当前工作区范围内",),
+                    ("validation", "not_found"),
+                    "正在读取工作区文件…",
+                    None,
+                ),
+                (
+                    "workspace_search_files",
+                    "搜索工作区文本",
+                    "在当前项目或会话工作区中按文件名或关键词执行只读文本搜索。",
+                    "builtin",
+                    "account_readonly",
+                    "readonly",
+                    WorkspaceSearchFilesQuery,
+                    False,
+                    ("工作区可用",),
+                    ("validation",),
+                    "正在搜索工作区文件…",
+                    None,
+                ),
+                (
+                    "workspace_create_file",
+                    "创建工作区文件",
+                    "在项目或会话工作区新建脚本、数据笔记或报告文件，自动生成不可变版本号与差异记录。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    WorkspaceCreateFileQuery,
+                    False,
+                    ("遵守受保护路径与只读约束",),
+                    ("validation", "authorization", "conflict"),
+                    "正在创建工作区文件…",
+                    None,
+                ),
+                (
+                    "workspace_edit_file",
+                    "编辑工作区文件",
+                    "覆盖更新工作区已有文件，支持 expected_version "
+                    "乐观锁并保留完整历史版本与 diff。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    WorkspaceEditFileQuery,
+                    False,
+                    ("遵守受保护路径、乐观锁与只读约束",),
+                    ("validation", "authorization", "conflict"),
+                    "正在更新工作区文件…",
+                    None,
+                ),
+                (
+                    "workspace_apply_patch",
+                    "应用文件差异补丁",
+                    "按 expected_version 对工作区文件执行精确文本片"
+                    "段替换，生成新版本并记录行级 diff。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    WorkspaceApplyPatchQuery,
+                    False,
+                    ("old_text 须与当前版本完全匹配",),
+                    ("validation", "authorization", "conflict"),
+                    "正在应用工作区文件补丁…",
+                    None,
+                ),
+                (
+                    "workspace_file_diff",
+                    "查看文件版本差异",
+                    "只读比较同一工作区文件两个版本号之间的行级统一差异（unified diff）。",
+                    "builtin",
+                    "account_readonly",
+                    "readonly",
+                    WorkspaceFileDiffQuery,
+                    False,
+                    ("目标文件与版本号存在",),
+                    ("validation", "not_found"),
+                    "正在计算文件版本差异…",
+                    None,
+                ),
+                (
+                    "workspace_restore_version",
+                    "恢复工作区历史版本",
+                    "将工作区文件恢复为指定历史版本（作为新版本写入，不覆盖历史版本）。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    WorkspaceRestoreVersionQuery,
+                    False,
+                    ("目标历史版本存在",),
+                    ("validation", "authorization", "conflict"),
+                    "正在恢复文件历史版本…",
+                    None,
+                ),
+                (
+                    "sandbox_capabilities",
+                    "查询沙箱可用环境",
+                    "只读查询隔离科研计算沙箱当前已构建的语言与引擎版本（Python"
+                    "/Jupyter/R/C/C++/Fortran/LaTeX/N"
+                    "-body 等）。",
+                    "builtin",
+                    "account_readonly",
+                    "readonly",
+                    SandboxCapabilitiesQuery,
+                    False,
+                    ("已登录有效账号",),
+                    ("unavailable",),
+                    "正在检测隔离科研沙箱环境…",
+                    None,
+                ),
+                (
+                    "sandbox_execute",
+                    "隔离沙箱运行代码",
+                    "在无网非 root 隔离容器中运行 Python/R/C/C++"
+                    "/Fortran 代码，只读挂载指定工作区输入文件并归档 /ou"
+                    "tput 产物与日志。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    SandboxExecuteToolQuery,
+                    False,
+                    ("隔离沙箱镜像已就绪且通过策略闸门",),
+                    ("validation", "timeout", "unavailable"),
+                    "正在隔离沙箱中执行科研脚本…",
+                    None,
+                ),
+                (
+                    "sandbox_run_notebook",
+                    "隔离沙箱执行 Notebook",
+                    "在全新无网隔离容器中按顺序从头执行 Jupyter Notebo"
+                    "ok（.ipynb），写回带输出单元格的 executed.ip"
+                    "ynb 与产物。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    SandboxRunNotebookQuery,
+                    False,
+                    ("隔离沙箱镜像已就绪且通过策略闸门",),
+                    ("validation", "timeout", "unavailable"),
+                    "正在隔离沙箱中顺序执行 Notebook…",
+                    None,
+                ),
+                (
+                    "create_presentation",
+                    "生成 PowerPoint 演示文稿 (.pptx)",
+                    "在隔离沙箱中生成视觉精良的 16:9 PowerPoint 演示"
+                    "文稿（.pptx）与高清页面总览预览图（*_preview.pn"
+                    "g），"
+                    "内置程序化氛围背景、中英混排字体绑定、**关键词加粗**与专业细线表格，支持深空天文/深浅三明治/星云/学术象牙四套主题、"
+                    "封面/章节/卡片网格(cards_grid)/时间轴(timeline)/大图特写(hero_image)/图文混排(image_text)/指标卡(metrics)/对比(comparison)/双栏/数据表/要点卡/总结十二种版式、"
+                    "底部洞察条(callout)、嵌入高分辨率科研配图以及演讲者备注。产物自动显示在对话卡片与右侧科研画布中供直接预览与下载。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    CreatePresentationInput,
+                    False,
+                    ("隔离沙箱镜像已就绪",),
+                    ("validation", "timeout", "unavailable"),
+                    "正在生成 PowerPoint 演示文稿…",
+                    None,
+                ),
+                (
+                    "create_document",
+                    "生成 Word / PDF 正式报告",
+                    "在隔离沙箱中生成排版精良的 Word（.docx）和/或中文安全"
+                    " PDF（.pdf）科研与通用报告，"
+                    "支持摘要、多级章节、要点提示框、着色表格、嵌入科研插图及编号参考文献，产物归档到科研画布可直接下载。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    CreateDocumentInput,
+                    False,
+                    ("隔离沙箱镜像已就绪",),
+                    ("validation", "timeout", "unavailable"),
+                    "正在生成正式文档报告…",
+                    None,
+                ),
+                (
+                    "create_spreadsheet",
+                    "生成 Excel 数据工作簿 (.xlsx)",
+                    "在隔离沙箱中生成多工作表 Excel 工作簿（.xlsx），支持"
+                    "真实 Excel 公式（如 =AVERAGE(...)）、"
+                    "直接导入工作区 Gaia/VizieR CSV 数据表、表头着色"
+                    "、冻结首行、筛选器与原生柱状/折线图表。",
+                    "builtin",
+                    "project_draft",
+                    "internal_write",
+                    CreateSpreadsheetInput,
+                    False,
+                    ("隔离沙箱镜像已就绪",),
+                    ("validation", "timeout", "unavailable"),
+                    "正在生成 Excel 数据工作簿…",
+                    None,
+                ),
+                (
+                    "update_plan",
+                    "创建或更新执行计划",
+                    "仅当你判断任务属于较长的多阶段任务（通常含 4 个及以上阶段，如"
+                    "多步调研+编写运行脚本+绘图/报告流水线），"
+                    "或用户明确要求开启计划模式时，才调用此工具在当前执行位置展示或更新阶段执行计划。"
+                    "普通问答或 1–3 次常规查询不要调用此工具。可在初步探索确认任"
+                    "务复杂度后再中途调用，并在推进时同步最新步骤状态。",
+                    "builtin",
+                    "account_readonly",
+                    "readonly",
+                    UpdatePlanQuery,
+                    False,
+                    ("仅用于较长多阶段任务或用户主动要求开启计划模式",),
+                    ("validation",),
+                    "正在更新执行计划…",
+                    None,
+                ),
+                (
+                    "propose_research_schedule",
+                    "提议长期定时科研任务",
+                    "为当前项目创建一条待用户显式确认的定时文献追踪、星表监测或定期研究报告草稿（不会未经确认自动开启）。",
+                    "builtin",
+                    "project_draft",
+                    "draft_only",
+                    ProposeResearchScheduleQuery,
+                    True,
+                    ("关联有效科研项目", "须经用户确认启用"),
+                    ("validation", "authorization"),
+                    "正在生成定时研究任务方案…",
+                    None,
+                ),
+            ]
+        )
 
     entries: list[ToolCatalogEntry] = []
     for (
@@ -577,6 +927,8 @@ def builtin_tool_entries(
         if tool_id in (CATALOG_TOOL_NAMES | DATABASE_TOOL_NAMES) and not include_shared_catalogs:
             continue
         if tool_id in PAPER_TOOL_NAMES and not include_paper_collab:
+            continue
+        if tool_id in WEB_TOOL_NAMES and not include_web_search:
             continue
         schema = model_cls.model_json_schema()
         digest = compute_tool_definition_sha256(
@@ -671,6 +1023,8 @@ def build_turn_tool_catalog(
     include_literature_save: bool = False,
     include_shared_catalogs: bool = False,
     include_paper_collab: bool = False,
+    include_agent_tools: bool = False,
+    include_web_search: bool = True,
     max_calls_per_turn: int = 6,
     external_entries: list[ToolCatalogEntry] | None = None,
     external_max_calls_per_turn: int = 2,
@@ -682,6 +1036,8 @@ def build_turn_tool_catalog(
         include_literature_save=include_literature_save,
         include_shared_catalogs=include_shared_catalogs,
         include_paper_collab=include_paper_collab,
+        include_agent_tools=include_agent_tools,
+        include_web_search=include_web_search,
         max_calls_per_turn=max_calls_per_turn,
     )
     if skill_allowed_tools is not None:

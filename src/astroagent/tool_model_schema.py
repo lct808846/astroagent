@@ -22,6 +22,16 @@ _FIELD_GUIDANCE: dict[str, dict[str, str]] = {
         "relation": "citations=施引；references=参考；similar=相似。",
     },
     "search_personal_literature": {"query": "标题、作者、标识、标签或笔记；空值看最近收藏。"},
+    "search_web": {
+        "query": "联网搜索关键词（中英文均可，精炼准确）。",
+        "max_results": "返回条数（1–10，默认 6）。",
+        "domain": "可选限定站点域名，如 nasa.gov、docs.python.org。",
+        "freshness": "时效：any/day/week/month/year。",
+    },
+    "fetch_web_page": {
+        "url": "要阅读正文内容的公开 http/https 网页链接。",
+        "max_chars": "最多返回字符数（500–16000，默认 8000）。",
+    },
     "query_gaia": {
         "mode": "source_id 仅编号；cone 必填中心坐标和半径，可以加过滤条件。",
         "source_id": "DR3 正 64 位十进制字符串，不转数值。",

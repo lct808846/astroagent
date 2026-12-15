@@ -4,7 +4,10 @@ import { useI18n } from '../stores/locale'
 
 const { bi } = useI18n()
 
-defineProps<{ columns: CatalogColumn[]; rows: (string | null)[][]; label: string }>()
+import { computed } from 'vue'
+import { displayColumn } from '../utils/scientificDisplay'
+const display = computed(() => props.columns.map(col => displayColumn(col)))
+const props = defineProps<{ columns: CatalogColumn[]; rows: (string | null)[][]; label: string }>()
 </script>
 
 <template>
@@ -13,14 +16,14 @@ defineProps<{ columns: CatalogColumn[]; rows: (string | null)[][]; label: string
     <table class="catalog-data-table">
       <thead>
 <tr>
-<th v-for="column in columns" :key="column.name" scope="col">
-        {{ column.name }} <small v-if="column.unit">{{ column.unit }}</small>
+<th v-for="(column, index) in columns" :key="column.name" scope="col">
+        {{ column.name }} <small v-if="column.unit">{{ display[index]?.label }}</small>
       </th>
 </tr>
 </thead>
       <tbody>
 <tr v-for="(row, number) in rows" :key="number">
-        <td v-for="(cell, index) in row" :key="index">{{ cell ?? '—' }}</td>
+        <td v-for="(cell, index) in row" :key="index" :title="cell ?? ''">{{ display[index]?.format(cell) }}</td>
       </tr>
 </tbody>
     </table>

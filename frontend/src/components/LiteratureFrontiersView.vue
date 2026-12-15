@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { safeLink } from '../api'
@@ -189,11 +190,11 @@ async function openSubDialog(existing?: LiteratureSubscriptionItem) {
   } else {
     editingSubId.value = ''
     formName.value = ''
-    formSourceType.value = 'arxiv'
+    formSourceType.value = preferences.litSource === 'ADS' ? 'ads' : 'arxiv'
     formCategories.value = ['astro-ph.GA']
     formKeywords.value = ''
     formAdsQuery.value = ''
-    formCadence.value = 'daily'
+    formCadence.value = preferences.cadence
     formHourUtc.value = (8 + Math.round(new Date().getTimezoneOffset() / 60) + 24) % 24
     formWeekdayUtc.value = 0
     formEmailEnabled.value = false

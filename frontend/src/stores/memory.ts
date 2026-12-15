@@ -71,20 +71,20 @@ export const useMemory = defineStore('memory', {
         this.saving = false
       }
     },
-    async setEnabled(enabled: boolean) {
+    async setEnabled(enabled: boolean, field?: 'auto_extract' | 'cross_session_injection' | 'history_retrieval') {
       this.ensureOwner()
       this.saving = true
       this.error = ''
       try {
         const saved = await memoryApi.updatePreferences({
-          auto_extract: enabled,
-          cross_session_injection: enabled,
-          history_retrieval: enabled,
+          auto_extract: !field || field === 'auto_extract' ? enabled : this.preferences.auto_extract,
+          cross_session_injection: !field || field === 'cross_session_injection' ? enabled : this.preferences.cross_session_injection,
+          history_retrieval: !field || field === 'history_retrieval' ? enabled : this.preferences.history_retrieval,
           expected_revision: this.preferences.revision,
         })
         this.preferences = saved
         if (this.overview) {
-          this.overview = { ...this.overview, enabled, preferences: saved }
+          this.overview = { ...this.overview, enabled: this.enabled, preferences: saved }
         }
         return true
       } catch (e) {

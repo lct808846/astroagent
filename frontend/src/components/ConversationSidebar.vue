@@ -6,12 +6,12 @@ import { api } from '../api'
 import { projectsApi } from '../api/projects'
 import { conversationExport, orderedConversations, readPinnedConversations, saveConversationExport, savePinnedConversations } from '../conversation-tools'
 import { useProjects } from '../stores/projects'
+import { useAgentRuns } from '../stores/agentRuns'
 import { useI18n } from '../stores/locale'
 import { useWorkbench } from '../stores/workbench'
 import type { Conversation, Project } from '../types'
 import BrandMark from './BrandMark.vue'
 import CreateProjectDialog from './CreateProjectDialog.vue'
-import MoveConversationDialog from './MoveConversationDialog.vue'
 import ProjectDeleteDialog from './ProjectDeleteDialog.vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -26,7 +26,7 @@ const emit = defineEmits<{
   'manage-project': [projectId: string, tab: 'context' | 'snapshots' | 'manage']
   'project-deleted': [projectId: string]
 }>()
-const store = useWorkbench(), projectsStore = useProjects(), router = useRouter(), route = useRoute()
+const store = useWorkbench(), agentRuns = useAgentRuns(), projectsStore = useProjects(), router = useRouter(), route = useRoute()
 const { bi, intlLocale } = useI18n()
 const recentKey = 'astroagent.workbench.sidebar.recent.v1'
 const projectsKey = 'astroagent.workbench.sidebar.projects.v1'
@@ -173,12 +173,33 @@ const menuId = ref(''), menu = ref<HTMLElement | null>(null), menuPosition = ref
 const projectMenuId = ref(''), projectMenu = ref<HTMLElement | null>(null), projectMenuPosition = ref({ left: '0px', top: '0px' })
 const dialog = ref<HTMLDialogElement | null>(null), action = ref<'' | 'rename' | 'delete' | 'export'>('')
 const createProjectDialog = ref<InstanceType<typeof CreateProjectDialog> | null>(null)
-const moveDialog = ref<InstanceType<typeof MoveConversationDialog> | null>(null)
 const projectDeleteDialog = ref<InstanceType<typeof ProjectDeleteDialog> | null>(null)
 const targets = ref<Conversation[]>([]), title = ref('')
-let menuTrigger: HTMLButtonElement | null = null
+let menuTrigger: HTMLElement | null = null
 let projectMenuTrigger: HTMLButtonElement | null = null
 const conversations = computed(() => orderedConversations(store.conversations, pins.value))
+function activity(id: string) {
+  const runActivity = agentRuns.conversationActivity(id)
+  if (runActivity) return runActivity
+  if (store.pendingTurn?.conversationId === id) return 'running'
+  return store.unreadReplies.has(id) ? 'unread' : ''
+}
+const recentActivity = computed(() => {
+  const states = conversations.value.map(item => activity(item.id))
+  if (states.includes('waiting_approval')) return 'waiting_approval'
+  if (states.includes('waiting_input')) return 'waiting_input'
+  if (states.includes('running') || store.pendingTurn) return 'running'
+  if (states.includes('failed')) return 'failed'
+  if (states.includes('unread')) return 'unread'
+  return ''
+})
+function activityLabel(status: string) {
+  if (status === 'running') return bi('任务执行中', 'Task running')
+  if (status === 'waiting_approval') return bi('等待授权确认', 'Waiting for approval')
+  if (status === 'waiting_input') return bi('等待补充信息', 'Waiting for input')
+  if (status === 'failed') return bi('任务执行失败', 'Task failed')
+  return bi('有新结果', 'New result')
+}
 const menuTarget = computed(() => store.conversations.find(item => item.id === menuId.value))
 const projectMenuTarget = computed(() => projectsStore.customProjects.find(item => item.id === projectMenuId.value))
 const locked = computed(() => busy.value || store.creating)
@@ -215,6 +236,7 @@ watch(
   { immediate: true },
 )
 
+import { localDate } from '../utils/scientificDisplay'
 const orderedProjects = computed(() => {
   const order = new Map(projectOrder.value.map((id, index) => [id, index]))
   return [...projectsStore.customProjects].sort((a, b) =>
@@ -309,7 +331,8 @@ async function moveDroppedConversation(conversationId: string, targetProjectId: 
     projectsStore.memberships = { ...projectsStore.memberships, [conversationId]: targetProjectId }
     if (sourceProjectId) projectsStore.invalidateProject(sourceProjectId)
     projectsStore.invalidateProject(targetProjectId)
-    onConversationMoved({ conversationId, sourceProjectId, targetProjectId })
+    expandedProjects.value = { ...expandedProjects.value, [targetProjectId]: true }
+    actionToast.value = bi('已将对话移入所选项目。', 'Moved conversation into project.')
   } catch (failure) {
     if (projectsStore.ownerId === owner) {
       error.value = failure instanceof Error ? failure.message : bi('未能移动对话。', 'Could not move the chat.')
@@ -329,25 +352,32 @@ function closeProjectMenu(focus = true) {
   projectMenuId.value = ''
   if (focus && trigger?.isConnected) trigger.focus({ preventScroll: true })
 }
-async function openMenu(event: MouseEvent, id: string) {
-  closeProjectMenu(false)
-  if (menuId.value === id) { closeMenu(); return }
-  menuTrigger = event.currentTarget as HTMLButtonElement
-  menuId.value = id
-  const rect = menuTrigger.getBoundingClientRect()
-  menuPosition.value = { left: `${Math.max(8, Math.min(rect.right - 210, window.innerWidth - 218))}px`, top: `${Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 300))}px` }
-  await nextTick()
-  menu.value?.querySelector<HTMLElement>('button:not(:disabled), a')?.focus({ preventScroll: true })
-}
-async function openProjectMenu(event: MouseEvent, id: string) {
+async function openContextMenu(event: MouseEvent, id: string, project: boolean) {
+  if (locked.value || selecting.value) return
+  const trigger = event.currentTarget as HTMLElement
+  const rect = trigger.getBoundingClientRect()
+  const keyboard = !event.clientX && !event.clientY
+  const x = keyboard ? rect.left + 12 : event.clientX
+  const y = keyboard ? rect.bottom : event.clientY
   closeMenu(false)
-  if (projectMenuId.value === id) { closeProjectMenu(); return }
-  projectMenuTrigger = event.currentTarget as HTMLButtonElement
-  projectMenuId.value = id
-  const rect = projectMenuTrigger.getBoundingClientRect()
-  projectMenuPosition.value = { left: `${Math.max(8, Math.min(rect.right - 216, window.innerWidth - 224))}px`, top: `${Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 400))}px` }
+  closeProjectMenu(false)
+  if (project) {
+    projectMenuTrigger = trigger as HTMLButtonElement
+    projectMenuId.value = id
+  } else {
+    menuTrigger = trigger
+    menuId.value = id
+  }
+  const position = project ? projectMenuPosition : menuPosition
+  position.value = { left: '0px', top: '0px' }
   await nextTick()
-  projectMenu.value?.querySelector<HTMLElement>('button:not(:disabled), a')?.focus({ preventScroll: true })
+  const popup = project ? projectMenu.value : menu.value
+  if (!popup) return
+  position.value = {
+    left: Math.max(8, Math.min(x, window.innerWidth - popup.offsetWidth - 8)) + 'px',
+    top: Math.max(8, Math.min(y, window.innerHeight - popup.offsetHeight - 8)) + 'px',
+  }
+  popup.querySelector<HTMLElement>('button:not(:disabled), a')?.focus({ preventScroll: true })
 }
 function menuKey(event: KeyboardEvent) {
   if (event.key === 'Escape') { event.preventDefault(); closeMenu(); return }
@@ -484,22 +514,6 @@ watch(
   },
   { immediate: true },
 )
-
-async function openMoveConversation(conv?: Conversation) {
-  const target = conv || menuTarget.value
-  if (!target || locked.value) return
-  closeMenu(false)
-  await moveDialog.value?.open(target)
-}
-
-function onConversationMoved(payload: { conversationId: string; sourceProjectId: string | null; targetProjectId: string | null }) {
-  if (payload.targetProjectId) {
-    expandedProjects.value = { ...expandedProjects.value, [payload.targetProjectId]: true }
-    actionToast.value = bi('已将对话移入所选项目。', 'Moved conversation into project.')
-  } else {
-    actionToast.value = bi('已将对话移出项目，转为独立对话。', 'Removed conversation from project.')
-  }
-}
 
 function deleteProjectFromMenu() {
   const target = projectMenuTarget.value
@@ -772,8 +786,11 @@ onBeforeUnmount(() => {
                         :draggable="!locked && !selecting"
                         data-tooltip-truncated
                         :aria-current="route.path === `/projects/${project.id}` ? 'page' : undefined"
+                        aria-haspopup="menu"
+                        :aria-expanded="projectMenuId === project.id"
                         @dragstart="beginSidebarDrag($event, 'project', project.id)"
                         @dragend="clearSidebarDrag"
+                        @contextmenu.prevent="openContextMenu($event, project.id, true)"
                         @click="chooseProject(project.id)"
                       >
                         <span data-tooltip-source>{{ project.name }}</span>
@@ -787,18 +804,6 @@ onBeforeUnmount(() => {
                         @click="startProjectChat(project.id)"
                       >
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                      </button>
-                      <button
-                        type="button"
-                        class="history-icon-button sidebar-project-action"
-                        :disabled="locked"
-                        :aria-label="bi(`项目操作：${project.name}`, `Project options: ${project.name}`)"
-                        aria-haspopup="menu"
-                        :aria-expanded="projectMenuId === project.id"
-                        :data-tooltip="bi('项目指令、知识、快照与管理', 'Instructions, knowledge, snapshots & settings')"
-                        @click="openProjectMenu($event, project.id)"
-                      >
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
                       </button>
                     </div>
                     <div
@@ -818,28 +823,21 @@ onBeforeUnmount(() => {
                                 :href="href"
                                 class="sidebar-project-chat-link"
                                 :draggable="!locked && !selecting && !store.running"
+                                aria-haspopup="menu"
+                                :aria-expanded="menuId === chat.id"
                                 :class="{ selected: activeConversationEntry(chat.id, 'project') }"
                                 :aria-current="activeConversationEntry(chat.id, 'project') ? 'page' : undefined"
                                 data-tooltip-truncated
+                                @contextmenu.prevent="openContextMenu($event, chat.id, false)"
                                 @dragstart="beginSidebarDrag($event, 'chat', chat.id)"
                                 @dragend="clearSidebarDrag"
                                 @pointerenter="store.prefetch(chat.id)"
                                 @click="openProjectConversation($event, chat.id); navigate($event)"
                               >
+                                <i v-if="activity(chat.id)" class="chat-activity" :class="activity(chat.id)" role="img" :aria-label="activityLabel(activity(chat.id))" />
                                 <span data-tooltip-source>{{ chat.title }}</span>
                               </a>
                             </RouterLink>
-                            <button
-                              type="button"
-                              class="history-icon-button sidebar-project-chat-more-btn"
-                              :aria-label="bi(`会话操作：${chat.title}`, `Chat actions: ${chat.title}`)"
-                              aria-haspopup="menu"
-                              :aria-expanded="menuId === chat.id"
-                              :disabled="locked"
-                              @click.stop="openMenu($event, chat.id)"
-                            >
-                              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" /></svg>
-                            </button>
                           </div>
                           <button
                             v-if="projectConversations(project.id).length > 6 && !expandedAllProjects[project.id]"
@@ -861,6 +859,7 @@ onBeforeUnmount(() => {
           <div class="history-list-heading sidebar-recent-heading">
             <button type="button" class="sidebar-section-toggle sidebar-recent-toggle" :aria-expanded="recentVisible" aria-controls="recent-conversations" :disabled="selecting" @click="toggleRecent">
               <span class="history-label">{{ bi('最近', 'Recent') }}</span>
+              <i v-if="!recentVisible && recentActivity" class="chat-activity" :class="recentActivity" role="img" :aria-label="activityLabel(recentActivity)" />
               <svg class="sidebar-chevron sidebar-section-chevron" :class="{ open: recentVisible }" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
             </button>
             <Transition name="history-control"><button v-if="store.conversations.length && !selecting" ref="selectionToggle" class="history-icon-button history-manage" :inert="selecting" :disabled="locked" :aria-label="bi('多选管理会话', 'Manage conversations')" :data-tooltip="bi('多选管理会话', 'Select conversations')" @click="enterSelection()"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="1.5" /><circle cx="5" cy="12" r="1.5" /><circle cx="5" cy="18" r="1.5" /><path d="M11 6h9M11 12h9M11 18h9" /></svg></button></Transition>
@@ -872,14 +871,10 @@ onBeforeUnmount(() => {
               <nav class="conversation-list" :aria-label="bi('本地会话', 'Local conversations')">
             <div v-for="conversation in conversations" :key="conversation.id" class="conversation-row" :class="{selected:selecting ? selected.includes(conversation.id) : activeConversationEntry(conversation.id, 'recent')}">
               <div class="conversation-choice-slot" :inert="!selecting" :aria-hidden="!selecting"><input v-model="selected" type="checkbox" :value="conversation.id" :aria-label="bi(`选择会话 ${conversation.title}`, `Select ${conversation.title}`)" :disabled="locked || !selecting"></div>
-              <button class="conversation-item" :draggable="!locked && !selecting && !store.running" :class="{selected:activeConversationEntry(conversation.id, 'recent')}" :aria-current="activeConversationEntry(conversation.id, 'recent') ? 'page' : undefined" :aria-pressed="selecting ? selected.includes(conversation.id) : undefined" :disabled="locked" data-tooltip-truncated @dragstart="beginSidebarDrag($event, 'chat', conversation.id)" @dragend="clearSidebarDrag" @pointerenter="!selecting && store.prefetch(conversation.id)" @click="chooseConversation(conversation.id)">
-                <span><b data-tooltip-source>{{ conversation.title }}</b><small><span v-if="pins.includes(conversation.id)" class="conversation-pinned">{{ bi('置顶 · ', 'Pinned · ') }}</span>{{ new Date(conversation.updated_at).toLocaleDateString(intlLocale) }}</small></span>
+              <button class="conversation-item" :draggable="!locked && !selecting && !store.running" aria-haspopup="menu" :aria-expanded="menuId === conversation.id" :class="{selected:activeConversationEntry(conversation.id, 'recent')}" :aria-current="activeConversationEntry(conversation.id, 'recent') ? 'page' : undefined" :aria-pressed="selecting ? selected.includes(conversation.id) : undefined" :disabled="locked" data-tooltip-truncated @dragstart="beginSidebarDrag($event, 'chat', conversation.id)" @dragend="clearSidebarDrag" @contextmenu.prevent="openContextMenu($event, conversation.id, false)" @pointerenter="!selecting && store.prefetch(conversation.id)" @click="chooseConversation(conversation.id)">
+                <i v-if="activity(conversation.id)" class="chat-activity" :class="activity(conversation.id)" role="img" :aria-label="activityLabel(activity(conversation.id))" />
+                <span><b data-tooltip-source>{{ conversation.title }}</b><small><span v-if="pins.includes(conversation.id)" class="conversation-pinned">{{ bi('置顶 · ', 'Pinned · ') }}</span>{{ localDate(conversation.updated_at, intlLocale) }}</small></span>
               </button>
-              <div class="conversation-more-slot" :inert="selecting" :aria-hidden="selecting">
-                <button class="conversation-more" data-tooltip="" :aria-label="bi(`会话操作：${conversation.title}`, `Chat actions: ${conversation.title}`)" aria-haspopup="menu" :aria-expanded="menuId===conversation.id" :disabled="locked || selecting" @click="openMenu($event, conversation.id)">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
-                </button>
-              </div>
             </div>
               </nav>
               <p v-if="!store.conversations.length" class="sidebar-empty sidebar-recent-empty">{{ bi('暂无最近会话', 'No recent chats') }}</p>
@@ -904,13 +899,6 @@ onBeforeUnmount(() => {
       <div v-if="menuTarget" ref="menu" class="conversation-menu" role="menu" :aria-label="bi('会话操作', 'Chat actions')" :style="menuPosition" @keydown="menuKey" @focusout="menuBlur">
         <button role="menuitem" @click="openDialog('rename')"><span aria-hidden="true">✎</span>{{ bi('重命名', 'Rename') }}</button>
         <button role="menuitem" :title="bi('置顶顺序保存在当前浏览器', 'Pin order is stored locally in this browser')" @click="togglePin"><span aria-hidden="true">↟</span>{{ pins.includes(menuId) ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin') }}</button>
-        <button
-          role="menuitem"
-          :disabled="(store.running && store.current?.id===menuId) || (!projectsStore.memberships[menuId] && !projectsStore.customProjects.length)"
-          @click="openMoveConversation()"
-        >
-          <span aria-hidden="true">⇄</span>{{ projectsStore.memberships[menuId] ? bi('调整所属项目 / 移出', 'Move / Remove from Project') : bi('移入项目', 'Move to Project') }}
-        </button>
         <button role="menuitem" :disabled="store.running && store.current?.id===menuId" @click="archiveOne()"><span aria-hidden="true">⌸</span>{{ bi('归档会话', 'Archive') }}</button>
         <button role="menuitem" @click="openDialog('export')"><span aria-hidden="true">↓</span>{{ bi('导出会话 JSON', 'Export JSON') }}</button>
         <button role="menuitem" @click="startSelection"><span aria-hidden="true">☷</span>{{ bi('多选整理', 'Select Multiple') }}</button>
@@ -931,7 +919,6 @@ onBeforeUnmount(() => {
     </Teleport>
     <CreateProjectDialog ref="createProjectDialog" @created="onProjectCreated" />
     <ProjectDeleteDialog ref="projectDeleteDialog" @deleted="emit('project-deleted', $event)" @busy="busy = $event" />
-    <MoveConversationDialog ref="moveDialog" @moved="onConversationMoved" />
     <dialog ref="dialog" class="project-dialog conversation-dialog" :aria-label="action==='rename' ? bi('重命名会话', 'Rename chat') : action==='export' ? bi('导出会话', 'Export chat') : bi('删除会话', 'Delete chat')" @cancel="busy && $event.preventDefault()" @close="action=''">
       <div class="dialog-header">
         <div class="dialog-header-copy">
@@ -967,6 +954,39 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.chat-activity {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-inline: 2px;
+}
+.sidebar-project-chat-link .chat-activity, .conversation-item .chat-activity {
+  order: 1;
+  margin-inline: auto 4px;
+}
+.sidebar-project-chat-link span { padding-inline-end: 6px; }
+.chat-activity.running {
+  width: 12px;
+  height: 12px;
+  background: conic-gradient(from 30deg, color-mix(in srgb, var(--muted) 18%, transparent), var(--muted) 80%, var(--ink));
+  mask: radial-gradient(closest-side, transparent 65%, black 77%);
+}
+.chat-activity.waiting_approval,
+.chat-activity.waiting_input {
+  background: var(--warning);
+  box-shadow: 0 0 0 2px var(--warning-soft);
+}
+.chat-activity.failed {
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="reduced"]) .chat-activity.running { animation: reply-spin 850ms linear infinite; }
+}
+@keyframes reply-spin { to { transform: rotate(1turn); } }
+
 /* Only this middle region scrolls; fixed controls never share its scrollbar. */
 aside.history-panel.history-panel { overflow: hidden; --selection-duration: 200ms; --selection-easing: cubic-bezier(.2, .7, .3, 1); }
 .mobile-drawer-head {
@@ -1027,6 +1047,7 @@ aside.history-panel.history-panel { overflow: hidden; --selection-duration: 200m
     backdrop-filter: none;
   }
   /* Keep mobile chrome on the same paint path before and after opening. */
+  :global(.workbench-shell-root > .workspace-header),
   :global(.conversation-layout.workbench > .workspace-header),
   :global(.conversation-layout.workbench > .chat-panel .chat-heading),
   :global(.conversation-layout.workbench > .chat-panel .composer) {
@@ -1193,10 +1214,8 @@ aside.history-panel.history-panel { overflow: hidden; --selection-duration: 200m
 .sidebar-project-chat-link:hover {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
+.sidebar-project-item[draggable="true"]:active { cursor: grabbing; }
 .sidebar-project-row.on-overview,
-.sidebar-project-item[draggable="true"]:active,
-.sidebar-project-chat-link[draggable="true"]:active,
-.conversation-item[draggable="true"]:active { cursor: grabbing; }
 .sidebar-project-chat-link.selected {
   background: color-mix(in srgb, var(--ink) 9%, transparent);
 }
@@ -1262,13 +1281,11 @@ aside.history-panel.history-panel { overflow: hidden; --selection-duration: 200m
 .history-icon-button:hover:not(:disabled), .history-icon-button:active:not(:disabled) { color: var(--accent); background: var(--accent-soft); border: 0; box-shadow: none; transform: none; }
 .history-icon-button svg, .history-batch-actions svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .conversation-item { padding-left: 10px; }
-.conversation-row { display: grid; grid-template-columns: 0px minmax(0, 1fr) 34px; align-items: center; transition: grid-template-columns var(--selection-duration) var(--selection-easing), background-color 150ms ease, box-shadow 150ms ease; }
-.is-selecting .conversation-row { grid-template-columns: 34px minmax(0, 1fr) 0px; }
-.conversation-choice-slot, .conversation-more-slot { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; transition: opacity var(--selection-duration) ease, transform var(--selection-duration) var(--selection-easing); }
+.conversation-row { display: grid; grid-template-columns: 0px minmax(0, 1fr); align-items: center; transition: grid-template-columns var(--selection-duration) var(--selection-easing), background-color 150ms ease, box-shadow 150ms ease; }
+.is-selecting .conversation-row { grid-template-columns: 34px minmax(0, 1fr); }
+.conversation-choice-slot { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; transition: opacity var(--selection-duration) ease, transform var(--selection-duration) var(--selection-easing); }
 .conversation-choice-slot { opacity: 0; transform: translateX(-6px); pointer-events: none; }
 .is-selecting .conversation-choice-slot { opacity: 1; transform: translateX(0); pointer-events: auto; }
-.conversation-more-slot { opacity: 1; transform: translateX(0); padding-right: 3px; }
-.is-selecting .conversation-more-slot { opacity: 0; transform: translateX(6px); pointer-events: none; }
 .conversation-choice-slot > input { display: block; appearance: none; width: 18px; height: 18px; margin: 0 0 0 6px; border: 1px solid var(--line-strong); border-radius: 50%; padding: 0; background: var(--paper); cursor: pointer; transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease; }
 .conversation-choice-slot > input:checked { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 4px var(--paper); }
 .history-bottom { position: relative; display: grid; flex: none; min-height: 54px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -1294,23 +1311,14 @@ aside.history-panel.history-panel { overflow: hidden; --selection-duration: 200m
 .is-dragging-scrollbar .history-scroll-thumb { background: var(--scrollbar-active); }
 .sidebar-project-chat-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 2px;
-}
-.sidebar-project-chat-more-btn {
-  width: 26px;
-  height: 26px;
-  opacity: 0.72;
-}
-.sidebar-project-chat-row:hover .sidebar-project-chat-more-btn,
-.sidebar-project-chat-more-btn[aria-expanded="true"] {
-  opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .sidebar-disclosure, .sidebar-disclosure:not([inert]), .sidebar-chevron,
   .sidebar-disclosure-body, .sidebar-disclosure:not([inert]) > .sidebar-disclosure-body,
-  .history-scrollbar, .conversation-row, .conversation-choice-slot, .conversation-more-slot,
+  .history-scrollbar, .conversation-row, .conversation-choice-slot,
   .conversation-choice-slot > input, .history-mode-enter-active, .history-mode-leave-active,
   .history-control-enter-active, .history-control-leave-active { transition: none; }
 }

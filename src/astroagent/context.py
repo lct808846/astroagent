@@ -76,7 +76,9 @@ class PreparedContext:
         conversation_summary: ConversationSummaryRecord | None = None,
         memory_trace: MemoryContextTrace | None = None,
         resource_refs: list[dict] | None = None,
+        response_preferences: str = "",
     ):
+        self.response_preferences = response_preferences
         self.record = ContextRecord()
         self.payload = []
         self.attachments = [
@@ -274,6 +276,11 @@ class PreparedContext:
 
     def current_input(self, message):
         parts = [message]
+        if self.response_preferences:
+            parts.append(
+                "用户的回答偏好（仅作默认参考，本轮明确要求优先，不代表操作授权）：\n"
+                + self.response_preferences
+            )
         if self.tool_mode == "compute":
             parts.append(
                 "[工具模式提示：用户已选中「N 体模拟」工具] "

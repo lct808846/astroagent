@@ -670,6 +670,7 @@ class LiteratureBatchConfirmRequest(BaseModel):
 
 
 class LiteratureExportRequest(BaseModel):
+    key_style: Literal["bibcode", "author_year_title"] = "bibcode"
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     format: Literal["bibtex", "ris"] = "bibtex"
@@ -889,7 +890,9 @@ class ExploreAdsCitationsQuery(BaseModel):
     )
     relation: Literal["citations", "references", "similar"] = Field(
         default="citations",
-        description="关系类型：citations（施引文献）、references（参考文献）、similar（主题相似/协同阅读）",
+        description=(
+            "关系类型：citations（施引文献）、references（参考文献）、similar（主题相似/协同阅读）"
+        ),
     )
     rows: StrictInt = Field(
         default=5,
@@ -905,7 +908,10 @@ class ExploreAdsCitationsQuery(BaseModel):
     )
     sort: Literal["citation_count_desc", "date_desc", "relevance"] = Field(
         default="citation_count_desc",
-        description="排序方式：citation_count_desc（被引降序，默认）、date_desc（日期降序）、relevance（相关性）",
+        description=(
+            "排序方式：citation_count_desc（被引降序，默认）、"
+            "date_desc（日期降序）、relevance（相关性）"
+        ),
     )
 
     @field_validator("bibcode")

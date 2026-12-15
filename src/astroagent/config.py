@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     ads_timeout_seconds: float = Field(default=20, gt=0, le=120)
     gaia_timeout_seconds: float = Field(default=45, gt=0, le=120)
     vizier_timeout_seconds: float = Field(default=30, gt=0, le=120)
+    web_search_timeout_seconds: float = Field(default=12, gt=0, le=60)
+    tavily_api_key: SecretStr = SecretStr("")
+    brave_search_api_key: SecretStr = SecretStr("")
+    searxng_base_url: str = ""
     agent_max_rounds: int = Field(default=6, ge=1, le=8)
     agent_max_tool_calls: int = Field(default=6, ge=1, le=12)
 

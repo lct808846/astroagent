@@ -63,6 +63,7 @@ class TurnRequest(BaseModel):
     tool_mode: Literal["auto", "plot", "compute"] | None = Field(default=None)
     skill_id: str | None = Field(default=None, min_length=1, max_length=64)
     skill_ids: list[str] = Field(default_factory=list, max_length=8)
+    response_preferences: str = Field(default="", max_length=2000)
     knowledge_scope: Literal["none", "auto", "selected"] = "auto"
     knowledge_document_ids: list[str] = Field(default_factory=list, max_length=20)
     knowledge_version_ids: list[str] = Field(default_factory=list, max_length=20)

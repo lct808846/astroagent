@@ -30,7 +30,6 @@ import { useI18n } from '../stores/locale'
 import { useProjects } from '../stores/projects'
 import BrandMark from './BrandMark.vue'
 import LiteraturePushPaperDialog from './LiteraturePushPaperDialog.vue'
-import MoveConversationDialog from './MoveConversationDialog.vue'
 import ProjectIcon from './ProjectIcon.vue'
 import ProjectDeleteDialog from './ProjectDeleteDialog.vue'
 import type {
@@ -100,9 +99,7 @@ const editName = ref('')
 const editDescription = ref('')
 const editInstructions = ref('')
 const editMemoryScope = ref<'project_and_global' | 'project_only'>('project_and_global')
-const moveDialog = ref<InstanceType<typeof MoveConversationDialog> | null>(null)
 const chatQuery = ref('')
-const moveId = ref('')
 const saveConversation = ref('')
 const saveTurn = ref('')
 const snapshotName = ref('')
@@ -134,8 +131,7 @@ const knowledgeModeOptions = computed<UiSelectOption<'metadata' | 'full'>[]>(() 
 const pending = ref<{ project: string; snapshot: string; payload: RerunRequest } | null>(null)
 
 const confirmDialog = ref<HTMLDialogElement | null>(null)
-const pendingMove = ref<{ id: string; remove: boolean; source: string | null; title: string } | null>(null)
-const confirmAction = ref<'move' | 'snapshot-delete' | 'rerun' | 'archive' | ''>('')
+const confirmAction = ref<'snapshot-delete' | 'rerun' | 'archive' | ''>('')
 const projectDeleteDialog = ref<InstanceType<typeof ProjectDeleteDialog> | null>(null)
 const sourceFileInput = ref<HTMLInputElement | null>(null)
 const pushPaperDialog = ref<InstanceType<typeof LiteraturePushPaperDialog> | null>(null)
@@ -167,7 +163,6 @@ const filteredMembers = computed(() => {
   if (!term) return members.value
   return members.value.filter(c => c.title.toLowerCase().includes(term))
 })
-const movable = computed(() => conversations.value.filter(c => memberships.value[c.id] !== current.value?.id))
 const deliverable = computed(() => conversationDetail.value?.turns.filter(t => t.response_status) || [])
 const experimentKinds = computed<Record<string, string>>(() => ({
   snapshot: bi('快照', 'Snapshot'), rerun: bi('重跑', 'Rerun'), compute: bi('模拟', 'Simulation'),
@@ -492,49 +487,6 @@ function onSourceDrop(event: DragEvent) {
   if (event.dataTransfer?.files?.length) void addSources(event.dataTransfer.files)
 }
 
-async function move(id: string, remove = false) {
-  const p = current.value
-  const c = conversations.value.find(item => item.id === id)
-  if (!p || !c) return
-  await moveDialog.value?.open(c, remove ? '' : p.id)
-}
-
-async function onMovedViaDialog() {
-  moveId.value = ''
-  conversationDetail.value = null
-  saveConversation.value = ''
-  saveTurn.value = ''
-  message.value = bi('已更新对话所属项目。', 'Updated conversation project membership.')
-  await refresh()
-}
-
-async function confirmMove() {
-  const p = current.value
-  const target = pendingMove.value
-  if (!target || !p) return
-  const { id, remove, source: sourceId } = target
-  const c = conversations.value.find(item => item.id === id)
-  if (!c || (memberships.value[id] || null) !== sourceId) {
-    error.value = bi('会话归属已变化，请重新选择。', 'Chat membership changed. Select the chat again.')
-    return
-  }
-  await act(async () => {
-    const source = sourceId && sourceId !== p.id ? await projectsApi.detail(sourceId) : null
-    await projectsApi.move(p.id, id, {
-      expected_revision: p.revision,
-      expected_conversation_revision: c.revision,
-      expected_metadata_revision: c.metadata_revision,
-      expected_source_project_id: sourceId,
-      expected_source_revision: source?.revision ?? null,
-    }, remove)
-    moveId.value = ''
-    conversationDetail.value = null
-    saveConversation.value = ''
-    saveTurn.value = ''
-    message.value = remove ? bi('已将会话移出此项目。', 'Removed conversation from project.') : bi('已将会话归入此项目。', 'Added conversation to project.')
-  })
-}
-
 watch(saveConversation, async id => {
   const token = ++conversationSelection
   conversationDetail.value = null
@@ -634,9 +586,7 @@ async function executeConfirm() {
   if (!p) return
   confirmDialog.value?.close()
   confirmAction.value = ''
-  if (kind === 'move') {
-    await confirmMove()
-  } else if (kind === 'archive') {
+  if (kind === 'archive') {
     await act(() => exportProject(p, archiveFormat.value, 'full', true))
   } else if (kind === 'snapshot-delete' && s) {
     await act(async () => {
@@ -761,31 +711,13 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
               <b :title="c.title">{{ c.title }}</b>
               <small>{{ formatShortDate(c.updated_at) }}</small>
             </button>
-            <button type="button" class="drawer-inline-btn" :disabled="busy" @click="move(c.id, true)">
-              <ProjectIcon name="move" />{{ bi('调整归属', 'Move chat') }}
-            </button>
           </div>
         </div>
         <div v-else class="ui-empty-inline drawer-task-empty">
           <strong>{{ members.length ? bi('没有匹配的会话', 'No matching conversations') : bi('还没有会话', 'No conversations yet') }}</strong>
-          <p>{{ members.length ? bi('试试换个关键词。', 'Try a different search term.') : bi('新建对话，或把已有会话归入这个项目。', 'Start a chat or add an existing conversation to this project.') }}</p>
+          <p>{{ members.length ? bi('试试换个关键词。', 'Try a different search term.') : bi('在这个项目中新建对话。', 'Start a new chat in this project.') }}</p>
         </div>
-
-        <form v-if="movable.length" class="drawer-assign-strip" @submit.prevent="move(moveId)">
-          <label class="sr-only" for="drawer-move-conversation">{{ bi('选择要加入的会话', 'Select conversation to add') }}</label>
-          <UiSelect
-            id="drawer-move-conversation"
-            v-model="moveId"
-            :aria-label="bi('选择要加入的会话', 'Select conversation to add')"
-            :disabled="busy"
-            :options="[
-              { value: '', label: bi('将已有会话归入本项目…', 'Move existing chat into project…') },
-              ...movable.map(c => ({ value: c.id, label: `${c.title}${memberships[c.id] ? bi('（从其他项目移动）', ' (from another project)') : bi('（独立对话）', ' (standalone)')}` })),
-            ]"
-          />
-          <button type="submit" :disabled="busy || !moveId"><ProjectIcon name="move" />{{ bi('预览并移入', 'Preview & Move') }}</button>
-        </form>
-      </section>
+</section>
     </div>
 
     <!-- TAB 3: Data, Knowledge Base, Tables -->
@@ -1028,7 +960,7 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
           </div>
         </div>
         <div class="drawer-snapshot-actions">
-          <button type="button" class="button-primary" :aria-controls="resource ? 'snapshot-preview' : 'workbench-results'" @click="$emit('inspect-snapshot', snapshot)">{{ resource ? bi('查看快照数据', 'View snapshot data') : bi('在结果栏查看数据', 'Inspect in Results Panel') }}</button>
+          <button type="button" class="button-primary" :aria-controls="resource ? 'snapshot-preview' : 'workbench-results'" @click="$emit('inspect-snapshot', snapshot)">{{ resource ? bi('查看快照数据', 'View snapshot data') : bi('在科研画布查看数据', 'Inspect in Research Canvas') }}</button>
           <button
             v-if="snapshot.response?.gaia_results?.length"
             type="button"
@@ -1268,19 +1200,14 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
     <dialog ref="confirmDialog" class="project-dialog" @close="confirmAction = ''" @cancel="confirmAction = ''">
       <div class="dialog-header">
         <div class="dialog-header-copy">
-          <h2>{{ confirmAction === 'move' ? bi('确认移动对话？', 'Move chat?') : confirmAction === 'archive' ? bi('导出含文献原文的项目资料？', 'Export archive with full source files?') : confirmAction === 'rerun' ? bi('确认执行这条工具查询？', 'Confirm tool rerun?') : bi('删除这份命名快照？', 'Delete this snapshot?') }}</h2>
+          <h2>{{ confirmAction === 'archive' ? bi('导出含文献原文的项目资料？', 'Export archive with full source files?') : confirmAction === 'rerun' ? bi('确认执行这条工具查询？', 'Confirm tool rerun?') : bi('删除这份命名快照？', 'Delete this snapshot?') }}</h2>
         </div>
         <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="closeDialogWithMotion(confirmDialog)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
       <form class="project-form" @submit.prevent="executeConfirm">
-        <template v-if="confirmAction === 'move' && pendingMove">
-          <p>{{ pendingMove.title }}</p>
-          <p>{{ pendingMove.source ? projectsStore.labelFor(pendingMove.source) : bi('未归属项目', 'Unassigned') }} → {{ pendingMove.remove ? bi('未归属项目', 'Unassigned') : current?.name }}</p>
-          <p v-if="pendingMove.source">{{ bi('表和绘图留在原项目。相关证据链接将失效，项目记忆暂停，摘要和待确认记忆将清除。', 'Tables and plots stay in the original project. Related evidence links become invalid, project memories pause, and the chat summary and pending memories are removed.') }}</p>
-        </template>
-        <template v-else-if="confirmAction === 'archive'">
+        <template v-if="confirmAction === 'archive'">
           <p>{{ bi(`将复制 ${current?.document_count || 0} 份文档、${current?.document_version_count || 0} 个版本，原文件合计 ${current?.document_bytes || 0} 字节，连同项目记录写入 ZIP。文件将包含你的文献原文，请自行管理下载副本。`, `This will copy ${current?.document_count || 0} document(s) and ${current?.document_version_count || 0} version(s) (${current?.document_bytes || 0} bytes) into the ZIP archive. Manage downloaded files carefully.`) }}</p>
         </template>
         <template v-else-if="confirmAction === 'rerun'">
@@ -1295,14 +1222,13 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
             :class="confirmAction === 'snapshot-delete' ? 'button-danger' : 'button-primary'"
             type="submit"
           >
-            {{ confirmAction === 'move' ? bi('确认移动', 'Move chat') : confirmAction === 'archive' ? bi('确认导出全部原文', 'Export All Sources') : confirmAction === 'rerun' ? bi('确认访问数据源并重跑', 'Confirm & Rerun') : bi('确认删除', 'Delete') }}
+            {{ confirmAction === 'archive' ? bi('确认导出全部原文', 'Export All Sources') : confirmAction === 'rerun' ? bi('确认访问数据源并重跑', 'Confirm & Rerun') : bi('确认删除', 'Delete') }}
           </button>
         </div>
       </form>
     </dialog>
 
     <ProjectDeleteDialog ref="projectDeleteDialog" @deleted="emit('deleted', $event)" @busy="busy = $event" />
-    <MoveConversationDialog ref="moveDialog" @moved="onMovedViaDialog" />
     <LiteraturePushPaperDialog ref="pushPaperDialog" @pushed="onPushedToPaper" />
   </Teleport>
 </template>

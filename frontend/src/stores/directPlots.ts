@@ -1,3 +1,4 @@
+import { notifyTask } from './workspacePreferences'
 import { readResultLink, saveResultLink } from '../conversation-panel-state'
 import { defineStore } from 'pinia'
 import { plottingApi } from '../api/plotting'
@@ -145,6 +146,7 @@ export const useDirectPlots = defineStore('directPlots', {
         const current = findJob()
         if (!current) return
         if (runOp.state === 'completed') {
+          notifyTask('绘图完成', 'Plot ready')
           current.status = 'completed'
           current.runId = runOp.id
           current.files = [...(runOp.files || [])]
@@ -158,6 +160,7 @@ export const useDirectPlots = defineStore('directPlots', {
           this.lastCompleted = { seq: ++eventSeq, job: { ...current, files: [...current.files] } }
         } else {
           const msg = runOp.error || '隔离容器执行绘图脚本失败。'
+          notifyTask('绘图失败', 'Plot failed')
           current.status = 'failed'
           current.error = msg
           this.revision++
@@ -170,6 +173,7 @@ export const useDirectPlots = defineStore('directPlots', {
         }
       } catch (e) {
         const current = findJob()
+        if (current) notifyTask('绘图失败', 'Plot failed')
         const msg = e instanceof Error ? e.message : '后台绘图失败，请核对所选列后重试。'
         if (current) {
           current.status = 'failed'

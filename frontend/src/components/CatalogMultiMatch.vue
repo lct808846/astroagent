@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import { computed, reactive, ref } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogEntry, CatalogMultiMatchRequest, CatalogMultiMatchResult, CatalogMultiMatchSide } from '../api/catalogs'
@@ -23,7 +24,7 @@ const operators: Array<{ value: Operator; label: string }> = [
   { value: 'between', label: '介于' }, { value: 'contains', label: '包含文本' },
   { value: 'is_null', label: '为空' }, { value: 'is_not_null', label: '不为空' },
 ]
-const radius = ref<number | string>(2)
+const radius = ref<number | string>(Number(preferences.match))
 const sides = reactive<Side[]>([newSide(), newSide()])
 const busy = ref(false)
 const error = ref('')

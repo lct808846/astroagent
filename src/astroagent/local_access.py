@@ -161,7 +161,10 @@ class LocalAccess:
         avatar_uploading = scope["method"] == "POST" and scope["path"] == "/api/v1/profile/avatar"
         feedback_uploading = scope["method"] == "POST" and scope["path"] == "/api/v1/feedback"
         plot_uploading = scope["method"] == "PUT" and re.fullmatch(
-            r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/plotting/datasets/[0-9a-fA-F-]{36}/upload",
+            (
+                "/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/plotting/datasets/"
+                "[0-9a-fA-F-]{36}/upload"
+            ),
             scope["path"],
         )
         catalog_uploading = scope["method"] == "POST" and re.fullmatch(
@@ -264,6 +267,7 @@ class LocalAccess:
         if scope["path"].startswith(
             (
                 "/api/v1/conversations",
+                "/api/v1/runs",
                 "/api/v1/projects",
                 "/api/v1/account/",
                 "/api/v1/setup",
@@ -281,7 +285,10 @@ class LocalAccess:
                 return await self.app(scope, receive, with_headers)
             bodyless_delete = scope["method"] == "DELETE" and (
                 re.fullmatch(
-                    r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/(?:rag/previews|compute-tasks|tables)/[0-9a-fA-F-]{36}",
+                    (
+                        "/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/(?:rag/"
+                        "previews|compute-tasks|tables)/[0-9a-fA-F-]{36}"
+                    ),
                     scope["path"],
                 )
                 is not None
@@ -295,6 +302,11 @@ class LocalAccess:
                     scope["path"],
                 )
                 is not None
+                or re.fullmatch(
+                    r"/api/v1/projects/[0-9a-fA-F-]{36}/schedules/[0-9a-fA-F-]{36}",
+                    scope["path"],
+                )
+                is not None
             )
             bodyless_action = scope["method"] == "POST" and (
                 re.fullmatch(r"/api/v1/catalogs/[0-9a-fA-F-]{36}/archive", scope["path"])
@@ -304,17 +316,34 @@ class LocalAccess:
                 )
                 is not None
                 or re.fullmatch(
-                    r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/compute-tasks/[0-9a-fA-F-]{36}/(?:cancel|copy)",
+                    (
+                        "/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/compute-tasks/"
+                        "[0-9a-fA-F-]{36}/(?:cancel|copy)"
+                    ),
                     scope["path"],
                 )
                 is not None
                 or re.fullmatch(
-                    r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/tables/[0-9a-fA-F-]{36}/retain",
+                    (
+                        "/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/tables/"
+                        "[0-9a-fA-F-]{36}/retain"
+                    ),
                     scope["path"],
                 )
                 is not None
                 or re.fullmatch(
-                    r"/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/plotting/datasets/[0-9a-fA-F-]{36}/retain",
+                    (
+                        "/api/v1/(?:projects/[0-9a-fA-F-]{36}|account)/plotting/datasets/"
+                        "[0-9a-fA-F-]{36}/retain"
+                    ),
+                    scope["path"],
+                )
+                is not None
+                or re.fullmatch(
+                    (
+                        "/api/v1/projects/[0-9a-fA-F-]{36}/schedules/[0-9a-fA-F-]{36}/"
+                        "(?:pause|resume|run-now|confirm)"
+                    ),
                     scope["path"],
                 )
                 is not None
@@ -333,8 +362,12 @@ class LocalAccess:
                 )
             body = bytearray()
             turn_upload = scope["method"] == "POST" and re.fullmatch(
-                r"/api/v1/conversations/[0-9a-fA-F-]{36}/turns(?:/stream)?", scope["path"]
+                r"/api/v1/conversations/[0-9a-fA-F-]{36}/(?:turns(?:/stream)?|runs)", scope["path"]
             )
+            run_mutation = scope["path"].startswith("/api/v1/runs")
+            workspace_mutation = "/workspace/" in scope["path"]
+            sandbox_mutation = "/sandbox/" in scope["path"]
+            schedule_mutation = "/schedules" in scope["path"]
             literature_import = scope["method"] == "POST" and scope["path"] in {
                 "/api/v1/literature/items",
                 "/api/v1/literature/import/preview",
@@ -348,6 +381,14 @@ class LocalAccess:
                 if turn_upload
                 else LITERATURE_IMPORT_BODY_LIMIT
                 if literature_import
+                else 4 * 1024**2
+                if workspace_mutation
+                else 1024**2
+                if sandbox_mutation
+                else 512 * 1024
+                if run_mutation
+                else 256 * 1024
+                if schedule_mutation
                 else 1024**2
                 if scope["path"]
                 in {

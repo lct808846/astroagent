@@ -561,7 +561,7 @@ onBeforeUnmount(() => {
       <figure v-if="plotSrc && !plotFailed" class="tool-figure">
         <img :src="plotSrc" :alt="`${draftName} - ${selectedPlot}`" @error="plotFailed = true">
       </figure>
-      <p v-else-if="plotFailed" class="tool-inline-alert is-info">{{ bi('图像暂未能加载，可打开右上角结果栏或下载实验 ZIP 查看。', 'Figure preview unavailable; open Results panel or download the experiment ZIP.') }}</p>
+      <p v-else-if="plotFailed" class="tool-inline-alert is-info">{{ bi('图像暂未能加载，可打开右上角科研画布或下载实验 ZIP 查看。', 'Figure preview unavailable; open Research Canvas or download the experiment ZIP.') }}</p>
 
       <div v-if="result" class="tool-kpi-bar is-conservation">
         <div class="tool-kpi-cell"><small>{{ bi('积分器', 'Integrator') }}</small><b>{{ result.integrator }}</b></div>

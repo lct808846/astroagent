@@ -1,3 +1,4 @@
+import { notifyReply } from './workspacePreferences'
 import { defineStore } from 'pinia'
 import { api, ApiError, type BundlePageOptions, type TurnExtraOptions } from '../api'
 import { identityUser } from '../identity-state'
@@ -33,11 +34,17 @@ function fetchBundlePageDeduped(
   id: string,
   options: BundlePageOptions = { limit: DEFAULT_BUNDLE_LIMIT },
 ): Promise<{ bundle: ConversationBundle | null; etag?: string; notModified: boolean }> {
-  ensureCacheOwner()
+  const owner = ensureCacheOwner()
   const key = `${id}|${options.limit ?? ''}|${options.beforeOrdinal ?? ''}|${options.aroundTurnId ?? ''}|${options.ifNoneMatch ?? ''}`
   const existing = inFlightBundles.get(key)
   if (existing) return existing
-  const promise = api.bundlePage(id, options).then(result => result.notModified ? { ...result, bundle: null } : result).finally(() => {
+  // A stream may finish while a route switch is fetching a running snapshot.
+  const promise: ReturnType<typeof fetchBundlePageDeduped> = api.bundlePage(id, options).then(result => {
+    if (owner === ensureCacheOwner() && inFlightBundles.get(key) !== promise) {
+      return fetchBundlePageDeduped(id, options)
+    }
+    return result.notModified ? { ...result, bundle: null } : result
+  }).finally(() => {
     if (inFlightBundles.get(key) === promise) inFlightBundles.delete(key)
   })
   inFlightBundles.set(key, promise)
@@ -80,9 +87,13 @@ function writeCached(
 
 function evictCached(id: string) {
   conversationCache.delete(id)
+  for (const key of inFlightBundles.keys()) {
+    if (key.startsWith(id + '|')) inFlightBundles.delete(key)
+  }
 }
 
 export interface PendingTurnState {
+  requestId: string
   conversationId: string
   message: string
   attachments: ChatAttachment[]
@@ -134,6 +145,7 @@ export const useWorkbench = defineStore('workbench', {
     loadingOlder: false,
     selectedTurnId: '',
     pending: false,
+    unreadReplies: new Map<string, string>(),
     pendingTurn: null as null | PendingTurnState,
     creating: false,
     loading: false,
@@ -159,6 +171,26 @@ export const useWorkbench = defineStore('workbench', {
     running: state => state.pending || state.turns.some(t => t.execution_status === 'running'),
   },
   actions: {
+    finishStream(turn: Turn) {
+      const id = turn.conversation_id
+      evictCached(id)
+      if (turn.execution_status === 'completed') {
+        this.unreadReplies.set(id, turn.turn_id)
+        try {
+          if (localStorage.getItem('astroagent.access.enabled') === 'on') {
+            const list = JSON.parse(localStorage.getItem('astroagent.access.events') || '[]')
+            const entry = {
+              id, at: turn.received_at, model: turn.model, files: turn.attachments?.length || 0,
+              citations: turn.context?.knowledge_citations?.length || 0,
+              memories: turn.context?.memory_context?.memory_count || 0,
+              history: turn.context?.memory_context?.history_count || 0,
+            }
+            localStorage.setItem('astroagent.access.events', JSON.stringify([entry, ...list].slice(0, 100)))
+          }
+        } catch { /* Storage is optional. */ }
+        notifyReply()
+      }
+    },
     clearError() { this.error = ''; this.errorCode = ''; this.errorTurnId = '' },
     report(error: unknown) {
       this.error = error instanceof Error ? error.message : '操作未完成，请重试。'
@@ -209,7 +241,7 @@ export const useWorkbench = defineStore('workbench', {
       return restored
     },
     prefetch(id: string) {
-      if (!id || readCached(id)) return
+      if (!id || this.pendingTurn?.conversationId === id || readCached(id)) return
       const owner = ensureCacheOwner()
       if (!owner) return
       void fetchBundlePageDeduped(id, { limit: DEFAULT_BUNDLE_LIMIT })
@@ -246,8 +278,8 @@ export const useWorkbench = defineStore('workbench', {
           this.oldestOrdinal = null
           this.totalTurns = 0
           this.selectedTurnId = ''
+          this.loading = true
         }
-        this.loading = true
         this.clearError()
       }
       try {
@@ -400,7 +432,7 @@ export const useWorkbench = defineStore('workbench', {
         skillId: skillId ?? null,
         extra,
       }
-      this.pendingTurn = { conversationId: id, message: request.message, attachments: request.attachments, model: request.model, toolMode: request.toolMode, skillId: request.skillId, sentAt: new Date().toISOString(), streamedText: '', statusLabel: '正在处理，请稍候…', statusPhase: 'thinking' }
+      this.pendingTurn = { requestId: request.requestId, conversationId: id, message: request.message, attachments: request.attachments, model: request.model, toolMode: request.toolMode, skillId: request.skillId, sentAt: new Date().toISOString(), streamedText: '', statusLabel: '正在处理，请稍候…', statusPhase: 'thinking' }
       let submitted = false
       const stream = streamEvents(this.pendingTurn)
       try {
@@ -414,6 +446,7 @@ export const useWorkbench = defineStore('workbench', {
           onReset: stream.onReset,
         }, request.skillId, request.extra).finally(stream.flush)
         submitted = true
+        this.finishStream(turn)
         this.archived = this.archived.filter(item => item.id !== id)
         if (this.current?.id === id) {
           const existingIdx = this.turns.findIndex(item => item.turn_id === turn.turn_id)
@@ -449,8 +482,6 @@ export const useWorkbench = defineStore('workbench', {
           })
           this.selectedTurnId = turn.turn_id
           this.pendingTurn = null
-        } else {
-          evictCached(id)
         }
         void this.refreshList().catch(() => undefined)
       } catch (error) {
@@ -460,6 +491,7 @@ export const useWorkbench = defineStore('workbench', {
           if (error instanceof ApiError && error.turnId) this.selectedTurnId = error.turnId
           await this.load(id, true)
         }
+        if (error instanceof ApiError && error.code === 'generation_stopped') return
         if (unconfirmed && !this.disconnectedRequest) return
         this.report(error)
         if (!submitted && !unconfirmed) return 'rejected'
@@ -475,7 +507,7 @@ export const useWorkbench = defineStore('workbench', {
       const saved = this.disconnectedRequest
       if (!saved || this.pending) return
       this.pending = true
-      this.pendingTurn = { conversationId: saved.id, message: saved.message, attachments: saved.attachments || [], model: saved.model, toolMode: saved.toolMode, sentAt: new Date().toISOString(), streamedText: '', statusLabel: '正在处理，请稍候…', statusPhase: 'thinking' }
+      this.pendingTurn = { requestId: saved.requestId, conversationId: saved.id, message: saved.message, attachments: saved.attachments || [], model: saved.model, toolMode: saved.toolMode, sentAt: new Date().toISOString(), streamedText: '', statusLabel: '正在处理，请稍候…', statusPhase: 'thinking' }
       const stream = streamEvents(this.pendingTurn)
       try {
         // Explicit user action reuses the original key and revision, never generates a duplicate.
@@ -488,12 +520,15 @@ export const useWorkbench = defineStore('workbench', {
           onDelta: stream.onDelta,
           onReset: stream.onReset,
         }, saved.skillId, saved.extra).finally(stream.flush)
-        this.selectedTurnId = turn.turn_id; this.disconnectedRequest = null
-        if (this.current?.id === saved.id && !this.turns.some(item => item.turn_id === turn.turn_id)) {
-          this.turns = [...this.turns, turn]
+        this.finishStream(turn)
+        this.disconnectedRequest = null
+        if (this.current?.id === saved.id) {
+          this.selectedTurnId = turn.turn_id
+          this.turns = [...this.turns.filter(item => item.turn_id !== turn.turn_id), turn]
+          this.pendingTurn = null
+          await this.load(saved.id, true)
         }
-        this.pendingTurn = null
-        await this.load(saved.id, true)
+        void this.refreshList().catch(() => undefined)
       } catch (error) { this.report(error) } finally { this.pending = false; this.pendingTurn = null }
     },
     async rename(title: string) {
@@ -505,6 +540,7 @@ export const useWorkbench = defineStore('workbench', {
       const targetId = this.current.id
       try {
         await api.delete(targetId)
+        this.unreadReplies.delete(targetId)
         evictCached(targetId)
         this.current = null
         this.turns = []

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { preferences } from '../stores/workspacePreferences'
 import { computed } from 'vue'
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
@@ -11,7 +12,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'jump-result': [target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string; paperId?: string }]
+  'jump-result': [target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string; paperId?: string; stepId?: string }]
 }>()
 
 const { bi, intlLocale } = useI18n()
@@ -192,7 +193,7 @@ const hasErrorSpan = computed(() =>
 </script>
 
 <template>
-  <details v-if="visible" class="turn-trace-panel">
+  <details v-if="visible" :open="preferences.trace === 'on'" class="turn-trace-panel">
     <summary class="turn-trace-summary">
       <span class="turn-trace-summary-left">
         <span class="turn-trace-dot" :class="{ 'is-error': hasErrorSpan, 'is-muted': !trace }" aria-hidden="true" />
@@ -319,6 +320,9 @@ const hasErrorSpan = computed(() =>
               <span v-if="span.transport && span.transport !== 'internal'" class="ui-pill" :class="span.transport === 'mcp' || span.transport === 'external_mcp' ? 'ui-pill-compute' : 'ui-pill-neutral'">
                 {{ transportLabel(span.transport) }}
               </span>
+              <span v-if="span.step_id" class="ui-pill ui-pill-mono">
+                {{ span.step_id }}
+              </span>
               <span v-if="span.protocol_version" class="ui-pill ui-pill-mono">
                 {{ span.protocol_version }}
               </span>
@@ -336,6 +340,14 @@ const hasErrorSpan = computed(() =>
             <span v-if="span.error_code" class="turn-trace-err">
               {{ categoryLabel(span.error_category) ? `${categoryLabel(span.error_category)} · ` : '' }}<code>{{ span.error_code }}</code>
             </span>
+            <button
+              v-if="span.step_id"
+              type="button"
+              class="turn-trace-jump"
+              @click="emit('jump-result', { type: 'run', stepId: span.step_id })"
+            >
+              {{ bi('定位时间线步骤 →', 'Locate timeline step →') }}
+            </button>
             <button
               v-if="jumpLabel(span)"
               type="button"
