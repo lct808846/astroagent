@@ -311,6 +311,15 @@ class SyntheticModel:
                     }
                 ],
             )
+        if "__qa_artifact_links__" in message:
+            content_path = (
+                "/api/v1/runs/3e007237-c5e1-46d6-96af-81e845fbe9d9"
+                "/artifacts/f2ea5a6b-7526-48b9-89ad-267062944776/content"
+            )
+            return AIMessage(
+                content=f"[Artifact preview]( {content_path} ) · "
+                f"[Download PNG]( {content_path}?download=1 )"
+            )
         if "__qa_inline_plot__" in message:
             return AIMessage(
                 content="",

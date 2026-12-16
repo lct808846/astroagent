@@ -221,8 +221,10 @@ const databaseFilePaths = [
   new RegExp(`^/api/v1/images/${databaseId}/(?:download|preview|thumb|cutout\\?[a-z0-9_=&+%.\\-]+)$`, 'i'),
 ]
 
+const runArtifactContentPath = new RegExp(`^/api/v1/runs/${databaseId}/artifacts/${databaseId}/content(?:\\?download=1)?$`)
+
 function answerLink(value: string): string | null {
-  if (linkedResultPath.test(value) || databasePages.has(value) || databaseDetailPath.test(value) || databaseFilePaths.some(path => path.test(value))) {
+  if (runArtifactContentPath.test(value) || linkedResultPath.test(value) || databasePages.has(value) || databaseDetailPath.test(value) || databaseFilePaths.some(path => path.test(value))) {
     return value
   }
   return safeLink(value)

@@ -47,3 +47,27 @@ it('renders only the exact read-only conversation result links', () => {
   expect(links.map(link => link.attributes('href'))).toEqual(allowed)
   expect(links.every(link => !link.attributes('target'))).toBe(true)
 })
+
+it('links to exact run artifact previews and downloads even with Markdown padding', () => {
+  const run = '3e007237-c5e1-46d6-96af-81e845fbe9d9'
+  const artifact = 'f2ea5a6b-7526-48b9-89ad-267062944776'
+  const path = `/api/v1/runs/${run}/artifacts/${artifact}/content`
+  const download = `${path}?download=1`
+  const text = [
+    `[Preview]( ${path} ) · [Download PNG]( ${download} )`,
+    `[Not an artifact]( /api/v1/runs/bad/artifacts/${artifact}/content )`,
+    `[Wrong endpoint]( ${path}/edit )`,
+    `[Extra query]( ${download}&extra=1 )`,
+    `[Fragment]( ${path}#another )`,
+    '[An arbitrary API link]( /api/v1/users/me )',
+    '[A malicious link]( javascript:alert%281%29 )',
+  ].join('\n\n')
+  const wrapper = mount(MarkdownAnswer, { props: { text } })
+  const links = wrapper.findAll('a')
+  expect(links.map(link => [link.text(), link.attributes('href')])).toEqual([
+    ['Preview', path],
+    ['Download PNG', download],
+  ])
+  expect(links.every(link => link.attributes('rel') === 'noopener noreferrer')).toBe(true)
+  expect(wrapper.text()).toContain('[Wrong endpoint]')
+})

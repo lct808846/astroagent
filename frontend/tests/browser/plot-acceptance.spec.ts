@@ -27,3 +27,19 @@ test('explicit scatter plot executes the safe template and persists its receipt'
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   expect(browserSubmissions).toBe(0)
 })
+
+test('the workbench renders padded artifact links and downloads through the body link', async ({ page, context }) => {
+  const artifactPath = '/api/v1/runs/3e007237-c5e1-46d6-96af-81e845fbe9d9/artifacts/f2ea5a6b-7526-48b9-89ad-267062944776/content'
+  await context.route(url => url.pathname === artifactPath && url.search === '?download=1', route =>
+    route.fulfill({ status: 200, headers: { 'content-disposition': 'attachment; filename="qa-plot.png"' }, contentType: 'image/png', body: 'synthetic artifact download' }),
+  )
+  await page.goto('/workbench')
+  await page.getByRole('textbox', { name: '\u8f93\u5165\u95ee\u9898\u6216\u4efb\u52a1' }).fill('__qa_artifact_links__')
+  await page.getByRole('button', { name: '\u53d1\u9001\u95ee\u9898', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Artifact preview' })).toHaveAttribute('href', artifactPath)
+  const link = page.getByRole('link', { name: 'Download PNG' })
+  await expect(link).toHaveAttribute('href', artifactPath + '?download=1')
+  const response = context.waitForEvent('response', item => new URL(item.url()).pathname === artifactPath && item.request().method() === 'GET')
+  await link.click()
+  expect((await response).headers()['content-disposition']).toContain('qa-plot.png')
+})
