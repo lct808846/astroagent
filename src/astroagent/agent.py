@@ -955,6 +955,7 @@ class AstroAgent:
         # Preserve cross-tool execution order for source aggregation and every executed result.
         results = []
         nbody_proposals: list[NBodyProposalResult] = []
+        nbody_attempted = False
         plot_proposals: list[PlotProposalResult] = []
         table_analysis_proposals: list[TableAnalysisProposalResult] = []
         literature_receipts: list[LiteratureSaveReceipt] = []
@@ -1013,6 +1014,7 @@ class AstroAgent:
                     )
                 )
             results = _deserialize_run_results(list(rs.get("results") or ()))
+            nbody_attempted = rs.get("nbody_attempted") is True
             for raw_item in rs.get("nbody_proposals") or ():
                 try:
                     nbody_proposals.append(NBodyProposalResult.model_validate(raw_item))
@@ -1069,6 +1071,7 @@ class AstroAgent:
                 "messages": _serialize_run_messages(messages[run_msg_start:]),
                 "results": _serialize_run_results(results),
                 "nbody_proposals": [p.model_dump(mode="json") for p in nbody_proposals],
+                "nbody_attempted": nbody_attempted,
                 "plot_proposals": [p.model_dump(mode="json") for p in plot_proposals],
                 "table_analysis_proposals": [
                     p.model_dump(mode="json") for p in table_analysis_proposals
@@ -1850,6 +1853,21 @@ class AstroAgent:
 
             for call, entry, arguments in _iter_validated_steps(validated, prestarted_steps):
                 name = call["name"]
+                if name == "prepare_nbody_simulation" and nbody_attempted:
+                    messages.append(
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "status": "not_repeated",
+                                    "summary": "不重复请求确认或提交，请以上一次处理回执为准",
+                                },
+                                ensure_ascii=False,
+                            ),
+                            tool_call_id=call["id"],
+                            name=name,
+                        )
+                    )
+                    continue
                 if hooks is not None:
                     if hooks.stop_event.is_set():
                         _capture_resume_state(round_index)
@@ -1869,6 +1887,8 @@ class AstroAgent:
                         arguments=raw_arg_dict,
                     )
                     if not allowed:
+                        if name == "prepare_nbody_simulation":
+                            nbody_attempted = True
                         messages.append(
                             ToolMessage(
                                 content=json.dumps(
@@ -2249,6 +2269,7 @@ class AstroAgent:
                     )
                     proposal = NBodyProposalResult(**arguments.model_dump())
                     if nbody_executor is not None:
+                        nbody_attempted = True
                         try:
                             receipt = nbody_executor(proposal)
                         except ServiceError as exc:

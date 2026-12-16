@@ -45,9 +45,22 @@ def _requests_derived_table(message: str) -> bool:
 
 
 def _requests_simulation(message: str) -> bool:
-    text = message.strip()
+    # Separate restrictions on browsing/plots must not veto local computation.
+    restriction = re.compile(
+        r"(?:(?:不要|不必|无需|不需要|不用|别)\s*"
+        r"(?:联网(?:搜索|查询|检索)?|上网|绘图|画图|生成图表)|"
+        r"(?:do not|don't|no need to)\s+"
+        r"(?:browse(?: the web)?|search the web|plot|draw a plot))",
+        re.I,
+    )
+    text = "\n".join(
+        clause.strip()
+        for clause in re.split(r"[。；;、，,！!】\]\n]", message)
+        if not restriction.fullmatch(clause.strip())
+    )
     if re.search(
-        r"不要|不必|无需|不运行|不执行|先别|只.{0,5}(?:方案|参数)|怎么|如何|能否|能不能|[?？]|"
+        r"不要|不必|无需|不需要|不运行|不执行|先别|禁止(?:运行|提交|执行|模拟)|"
+        r"只.{0,5}(?:方案|参数)|先.{0,16}(?:供我|等我|由我)确认|怎么|如何|能否|能不能|[?？]|"
         r"\b(?:do not|don't|how|would|could|proposal only)\b",
         text,
         re.I,
@@ -55,7 +68,7 @@ def _requests_simulation(message: str) -> bool:
         return False
     return bool(
         re.search(
-            r"(?:运行|执行|开始|启动|提交|跑).{0,18}(?:模拟|仿真|n\s*体|n-body)|"
+            r"(?:运行|执行|开始|启动|提交|跑).{0,24}(?:模拟|仿真|n\s*体|n-body)|"
             r"(?:模拟|仿真|n\s*体|n-body).{0,12}(?:运行|执行|跑一下)|"
             r"^(?:请|帮我)?模拟一下|\b(?:run|start)\b.{0,40}\b(?:simulation|n-body)\b",
             text,
@@ -1009,6 +1022,7 @@ class ConversationService:
                         task = self.submit_simulation(project_id, turn.turn_id, proposal)
                         simulation_receipt = {
                             "status": task["state"],
+                            "task_id": str(task["id"]),
                             "name": task["name"],
                             "url": f"/conversations/{identifier}?result=compute&compute_task={task['id']}",  # noqa: E501
                             "note": "报告实际排队状态和查看链接；不要声称已生成结果。",

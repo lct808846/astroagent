@@ -381,6 +381,26 @@ def build_step_finished_events(
             )
         result_summary = result_summary or f"已生成 {engine} 绘图方案：{title}"
 
+    if name == "prepare_nbody_simulation":
+        if status_str == "not_submitted":
+            result_summary = "仅生成参数方案，未提交计算任务"
+        elif msg_payload.get("task_id"):
+            result_ref = {"type": "compute", "id": str(msg_payload["task_id"])}
+            result_summary = {
+                "queued": "已提交计算任务，正在排队",
+                "running": "计算任务正在运行",
+                "succeeded": "计算任务已完成",
+                "cancelling": "计算任务正在取消",
+                "cancelled": "计算任务已取消",
+                "interrupted": "计算任务已中断",
+                "failed": "计算任务失败",
+            }.get(status_str, "已返回计算任务回执，请查看任务状态")
+            if status_str in {"cancelled", "interrupted"}:
+                failed = True
+                error_code = error_code or status_str
+        elif status_str == "error":
+            result_summary = error_message or "提交计算任务失败"
+
     if new_nbodies:
         nbody = new_nbodies[-1]
         result_summary = (
