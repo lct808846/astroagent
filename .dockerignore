@@ -49,3 +49,9 @@ tests
 **/*.zip
 **/test-results
 **/playwright-report
+# Ship only the tracked sample figures needed by the built-in LaTeX templates.
+!src/astroagent/paper_templates/aa/Fig1.pdf
+!src/astroagent/paper_templates/apj/Fig1.pdf
+!src/astroagent/paper_templates/mnras/Fig1.pdf
+!src/astroagent/paper_templates/raa/Fig1.pdf
+!src/astroagent/paper_templates/zh_astro/Fig1.pdf

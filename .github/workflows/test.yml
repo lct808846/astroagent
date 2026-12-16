@@ -148,6 +148,21 @@ jobs:
           set: |
             ${{ matrix.target }}.cache-from=type=gha,scope=ci-${{ matrix.target }}
             ${{ matrix.target }}.cache-to=type=gha,scope=ci-${{ matrix.target }},mode=max
+      - name: Verify the installed backend exposes the built-in LaTeX figures
+        if: matrix.target == 'backend'
+        run: |
+          docker run --rm -i --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --tmpfs /tmp:rw,nosuid,nodev,size=32m,mode=1777 \
+            --entrypoint python astroagent-ci-backend:local - <<'PY'
+          from astroagent.paper_archive import load_builtin_template
+
+          for key in ("aa", "apj", "mnras", "raa", "zh_astro"):
+              template, files = load_builtin_template(key)
+              assert "Fig1.pdf" in template.files, key
+              figure = next(file for file in files if file.path == "Fig1.pdf")
+              assert figure.kind == "binary" and figure.binary_content.startswith(b"%PDF-"), key
+          PY
       - name: Verify real REBOUND and PeTar execution with a circular binary
         if: matrix.target == 'compute-worker'
         run: |
@@ -189,14 +204,16 @@ jobs:
               assert bundle.extractfile("files/result.txt").read().strip() == b"42"
           PY
           done
-      - name: Verify isolated XeLaTeX produces a PDF
+      - name: Verify isolated XeLaTeX compiles the built-in A&A template
         if: matrix.target == 'latex-compiler'
         run: |
           docker run --rm -i --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges:true --memory 1536m --cpus 2 --pids-limit 64 \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777 \
+            --mount "type=bind,src=$PWD/src/astroagent/paper_templates/aa,dst=/aa-template,readonly" \
             --entrypoint python astroagent-ci-latex-compiler:local - <<'PY'
           import json
+          import shutil
           import sys
           from pathlib import Path
 
@@ -205,11 +222,7 @@ jobs:
 
           spool = Path("/tmp/latex-smoke")
           job = spool / "jobs" / ("a" * 32)
-          (job / "src").mkdir(parents=True)
-          (job / "src/main.tex").write_text(
-              r"\documentclass{article}\begin{document}Siderfolio\end{document}",
-              encoding="utf-8",
-          )
+          shutil.copytree("/aa-template", job / "src")
           (job / "spec.json").write_text(
               json.dumps({"main_file": "main.tex", "engine": "xelatex", "timeout_seconds": 30}),
               encoding="utf-8",
