@@ -298,6 +298,13 @@ async function refresh(token = generation, showLoader = false) {
     error.value = ''
     const pool = visibleTasks.value
     let targetId = selectedTaskId.value || props.taskId || ''
+    if (props.taskId && !pool.some(item => item.id === targetId)) {
+      // Never show a different run when an explicitly linked run isn't in this scope.
+      task.value = null
+      result.value = null
+      error.value = bi('当前空间无法访问链接中的模拟任务。', 'The linked simulation is unavailable in this space.')
+      return
+    }
     if (!targetId || !pool.some(item => item.id === targetId)) {
       targetId = pool[0]?.id || ''
       selectedTaskId.value = targetId
@@ -481,6 +488,11 @@ watch(
     compareDiff.value = null
     deleteArmed.value = false
     if (incomingTaskId) selectedTaskId.value = incomingTaskId
+    if (detailProject !== project) {
+      listing.value = null
+      task.value = null
+      result.value = null
+    }
     if (!project) {
       listing.value = null
       task.value = null

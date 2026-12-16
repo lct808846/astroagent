@@ -1684,7 +1684,8 @@ function syncDefaultView() {
     return
   }
   if (props.focusKind === 'compute' && (props.projectScopedBrowse || props.computeTaskId || executedComputeTaskIds.value.length)) {
-    activeComputeProjectId.value = props.projectId || ''
+    // A conversation result follows its hydrated membership; do not freeze a provisional scope.
+    activeComputeProjectId.value = props.projectScopedBrowse ? props.projectId || '' : ''
     activeComputeTaskId.value = props.computeTaskId || executedComputeTaskIds.value[0] || ''
     view.value = 'compute'
     return
@@ -1787,7 +1788,11 @@ watch(
     revokeAllFigureBlobs()
 
     const cid = persistScopeId.value
-    if (cid) {
+    if (cid && props.focusKind === 'compute' && props.computeTaskId) {
+      syncDefaultView()
+      hydratedConversationId = cid
+      if (props.turn?.conversation_id === cid) lastAppliedTurnCid = cid
+    } else if (cid) {
       const saved = getConversationResultView(cid)
       if (saved) {
         const outcome = applySavedView(cid, saved)

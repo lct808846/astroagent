@@ -248,6 +248,10 @@ const resultsToggle = ref<HTMLButtonElement | null>(null)
 const resultsPanelStates = readResultsPanelStates()
 const restoringResults = ref(true)
 const conversationId = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
+const linkedConversationComputeTask = computed(() =>
+  conversationId.value && route.query.result === 'compute' && typeof route.query.compute_task === 'string'
+    ? route.query.compute_task : '',
+)
 const currentProject = computed(() => conversationId.value ? projectsStore.projectFor(conversationId.value) : null)
 const effectiveProject = computed(() => {
   if (currentProject.value) return currentProject.value
@@ -1736,7 +1740,10 @@ watch(() => route.params.id, async id => {
     void agentRuns.hydrateConversation(id, snapshot => { void handleAgentRunFinished(snapshot) })
     if (revision !== restoreRevision) return
     if (store.current?.id === id) {
-      if (isCompactNow) {
+      if (linkedConversationComputeTask.value) {
+        // The explicit handoff, not saved panel preferences, owns opening this link.
+        store.panel = resultComputeTaskId.value === linkedConversationComputeTask.value ? 'results' : 'chat'
+      } else if (isCompactNow) {
         store.panel = 'chat'
       } else {
         const open = preferences.rightPanel === 'remember'
@@ -1779,6 +1786,28 @@ async function applyWorkbenchHandoff() {
   const requestedTool = q.tool === 'plot' || q.mode === 'plot' ? 'plot' : q.tool === 'compute' ? 'compute' : null
   const requestedResult = q.result === 'compute' || q.result === 'plot' || q.result === 'tables' ? q.result : null
   const requestedComputeTask = typeof q.compute_task === 'string' ? q.compute_task : ''
+  if (linkedConversationComputeTask.value) {
+    // Resolve a conversation's membership before opening its compute result.
+    // Never pin the personal-space fallback or accept a query-string project override.
+    const targetPath = route.fullPath
+    try {
+      await projectsStore.load()
+    } catch (error) {
+      if (route.fullPath === targetPath) store.report(error)
+      return
+    }
+    if (route.fullPath !== targetPath || !projectsStore.loaded) return
+    inspectedSnapshot.value = null
+    resultProjectId.value = ''
+    resultProjectScoped.value = false
+    resultFocusKind.value = 'compute'
+    resultComputeTaskId.value = requestedComputeTask
+    resultFocusNonce.value++
+    rememberResults(true)
+    store.panel = 'results'
+    // Keep the resource locator on reload instead of relying on local canvas history.
+    return
+  }
   const requestedPlotRun = typeof q.plot_run === 'string' ? q.plot_run : ''
   const requestedTableDataset = typeof q.table_dataset === 'string' ? q.table_dataset : ''
   const requestedTableRun = typeof q.table_run === 'string' ? q.table_run : ''
