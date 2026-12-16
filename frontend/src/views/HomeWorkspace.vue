@@ -1054,7 +1054,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="home-footer-bottom">
-          <span>{{ t('home.footer.rights') }}</span>
+          <span>{{ t('home.footer.rights', { version: BRAND.version }) }}</span>
           <button
             type="button"
             class="home-footer-lang"

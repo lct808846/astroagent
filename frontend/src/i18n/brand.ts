@@ -1,7 +1,9 @@
+import appPackage from '../../package.json'
+
 export const BRAND = {
   productName: '苍穹系统',
   productNameEn: 'Firmament',
-  version: '2.7',
+  version: appPackage.version,
   supportEmail: 'support@siderfolio.com',
   institute: {
     zhName: '大理大学天文与信息研究院',

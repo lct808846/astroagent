@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { BRAND } from '../../src/i18n/brand'
 
 test('signed-in homepage CTA is not clipped after changing language and scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -7,7 +8,10 @@ test('signed-in homepage CTA is not clipped after changing language and scrollin
     json: { user: { id: 'nav-fixture', email: 'fixture@example.org', admin: false }, csrf_token: 'fixture', idle_seconds: 3600, absolute_seconds: 7200 },
   }))
   await page.goto('/')
+  const footer = page.locator('.home-footer-bottom > span')
+  await expect(footer).toContainText(BRAND.productName + ' ' + BRAND.version)
   await page.locator('.home-lang-pill button').last().click()
+  await expect(footer).toContainText(BRAND.productNameEn + ' ' + BRAND.version)
   const cta = page.locator('.home-nav-cta')
   await expect(cta).toHaveText('Open Workbench')
   await expect(cta).toHaveAttribute('href', '/workbench')

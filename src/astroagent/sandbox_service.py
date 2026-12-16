@@ -336,8 +336,10 @@ class SandboxService:
         }
         result = _call_executor(f"/v1/sandbox/runs/{exec_id}", "POST", payload=payload, timeout=70)
         status = result.get("status") or {}
-        stdout = str(result.get("stdout") or "")
-        stderr = str(result.get("stderr") or "")
+        # Escape NUL visibly in the textual console view before storing JSON/text in
+        # PostgreSQL. File contents, hashes and the process exit code are not changed.
+        stdout = str(result.get("stdout") or "").replace("\x00", "␀")
+        stderr = str(result.get("stderr") or "").replace("\x00", "␀")
         raw_files = result.get("files") or {}
 
         saved_outputs: list[SandboxOutputFile] = []

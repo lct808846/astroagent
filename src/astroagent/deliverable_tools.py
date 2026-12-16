@@ -1635,6 +1635,11 @@ if FMT in ("pdf", "both"):
     from reportlab.platypus import Image as RLImage, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     from PIL import Image as PILImage
     from xml.sax.saxutils import escape
+    import re
+
+    def pdf_text(value):
+        # Escape untrusted content before recognizing the one supported inline style.
+        return re.sub(r"\*\*([^*\r\n]+)\*\*", r"<b>\1</b>", escape(str(value)))
 
     font_path = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
     pdfmetrics.registerFont(TTFont("WQY", font_path, subfontIndex=0))
@@ -1656,17 +1661,19 @@ if FMT in ("pdf", "both"):
     if meta_line:
         story.append(Paragraph(escape(meta_line), st_cap))
     if SPEC.get("abstract"):
-        story.append(Paragraph("<b>摘要：</b>" + escape(SPEC["abstract"]), st_body))
+        story.append(Paragraph("<b>摘要：</b>" + pdf_text(SPEC["abstract"]), st_body))
     story.append(Spacer(1, 6))
 
     for sec_spec in SPEC.get("sections", []):
         story.append(Paragraph(escape(sec_spec["heading"]), st_h1))
         for para in sec_spec.get("paragraphs", []):
-            story.append(Paragraph(escape(para), st_body))
+            story.append(Paragraph(pdf_text(para), st_body))
         for b in sec_spec.get("bullets", []):
-            story.append(Paragraph("• " + escape(b), st_bullet))
+            # Use a glyph present in the embedded CJK font. U+2022 can map to
+            # .notdef and produce a literal NUL when a PDF reader extracts it.
+            story.append(Paragraph("- " + pdf_text(b), st_bullet))
         if sec_spec.get("callout"):
-            story.append(Paragraph("<b>要点提示：</b>" + escape(sec_spec["callout"]), st_body))
+            story.append(Paragraph("<b>要点提示：</b>" + pdf_text(sec_spec["callout"]), st_body))
         if sec_spec.get("table"):
             t_spec = sec_spec["table"]
             data = [t_spec.get("headers", [])] + list(t_spec.get("rows", []))

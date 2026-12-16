@@ -139,7 +139,7 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'home.about.readProfile': '查看官网简介',
     'home.about.visitWebsite': '访问学院官网 ↗',
 
-    'home.footer.rights': '苍穹系统 2.4 · 大理大学天文与信息研究院科研与教学辅助平台',
+    'home.footer.rights': '苍穹系统 {version} · 大理大学天文与信息研究院科研与教学辅助平台',
 
     'auth.title.login': '登录 苍穹系统',
     'auth.title.activate': '确认邮箱',
@@ -298,7 +298,7 @@ export const MESSAGES: Record<Locale, Record<string, string>> = {
     'home.about.readProfile': 'Read the official institute profile',
     'home.about.visitWebsite': 'Visit Institute Website ↗',
 
-    'home.footer.rights': 'Firmament 2.4 · Institute of Astronomy and Information, Dali University',
+    'home.footer.rights': 'Firmament {version} · Institute of Astronomy and Information, Dali University',
 
     'auth.title.login': 'Sign in to Firmament',
     'auth.title.activate': 'Confirm Email',
