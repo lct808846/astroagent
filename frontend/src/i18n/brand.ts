@@ -1,4 +1,4 @@
-import appPackage from '../../package.json'
+import appPackage from '../../package.json' with { type: 'json' }
 
 export const BRAND = {
   productName: '苍穹系统',
