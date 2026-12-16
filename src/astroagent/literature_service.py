@@ -18,6 +18,7 @@ from astroagent.literature_io import (
     parse_batch_literature,
 )
 from astroagent.literature_schemas import (
+    MAX_ADS_LITERATURE_AUTHORS,
     LiteratureAttachPdfResponse,
     LiteratureBatchConfirmItem,
     LiteratureBatchConfirmRequest,
@@ -125,6 +126,12 @@ class LiteratureService:
         import_source: str,
         import_identifier: str | None,
     ) -> LiteratureImportCandidate:
+        if len(paper.authors) > MAX_ADS_LITERATURE_AUTHORS:
+            raise ServiceError(
+                422,
+                "literature_ads_author_limit",
+                f"ADS 作者名单超过 {MAX_ADS_LITERATURE_AUTHORS} 人，无法完整导入。",
+            )
         return LiteratureImportCandidate(
             provider="ADS",
             bibcode=paper.bibcode,

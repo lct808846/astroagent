@@ -17055,7 +17055,7 @@
             "items": {
               "type": "string"
             },
-            "maxItems": 100,
+            "maxItems": 5000,
             "title": "Authors",
             "type": "array"
           },

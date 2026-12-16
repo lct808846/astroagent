@@ -20,6 +20,9 @@ _ARXIV_URL_RE = re.compile(
     r"^https?://(?:export\.)?arxiv\.org/(?:abs|pdf)/([^?#]+?)(?:\.pdf)?$", re.IGNORECASE
 )
 _TITLE_PUNCT_RE = re.compile(r"[\W_]+", re.UNICODE)
+MAX_MANUAL_LITERATURE_AUTHORS = 100
+# ADS-indexed survey and consortium papers routinely contain several hundred authors.
+MAX_ADS_LITERATURE_AUTHORS = 5000
 MAX_LITERATURE_BATCH = 10
 MAX_LITERATURE_BATCH_IMPORT = 100
 MAX_LITERATURE_EXPORT_IDS = 500
@@ -341,7 +344,7 @@ class LiteratureImportCandidate(BaseModel):
     provider: Literal["ADS", "manual"] = "ADS"
     bibcode: str | None = Field(default=None, max_length=64)
     title: str | None = Field(default=None, max_length=500)
-    authors: list[str] = Field(default_factory=list, max_length=100)
+    authors: list[str] = Field(default_factory=list, max_length=MAX_ADS_LITERATURE_AUTHORS)
     year: StrictInt | None = Field(default=None, ge=1, le=9999)
     publication: str | None = Field(default=None, max_length=300)
     doi: list[str] = Field(default_factory=list, max_length=10)
@@ -353,6 +356,12 @@ class LiteratureImportCandidate(BaseModel):
     external_refs: dict[str, str] = Field(default_factory=dict)
     import_source: LiteratureImportSource = "manual_form"
     import_identifier: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def limit_manual_authors(self):
+        if self.provider == "manual" and len(self.authors) > MAX_MANUAL_LITERATURE_AUTHORS:
+            raise ValueError(f"手工录入最多支持 {MAX_MANUAL_LITERATURE_AUTHORS} 位作者。")
+        return self
 
 
 class LiteratureFieldConflict(BaseModel):
@@ -375,7 +384,7 @@ class LiteratureImportPreviewRequest(BaseModel):
     mode: Literal["identifier", "manual"]
     identifier: str | None = Field(default=None, max_length=300)
     title: str | None = Field(default=None, max_length=500)
-    authors: list[str] = Field(default_factory=list, max_length=100)
+    authors: list[str] = Field(default_factory=list, max_length=MAX_MANUAL_LITERATURE_AUTHORS)
     year: StrictInt | None = Field(default=None, ge=1, le=9999)
     publication: str | None = Field(default=None, max_length=300)
     bibcode: str | None = Field(default=None, max_length=120)

@@ -9,9 +9,16 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
+from astroagent.api import literature as literature_api
 from astroagent.errors import ServiceError
 from astroagent.literature_schemas import (
+    MAX_ADS_LITERATURE_AUTHORS,
+    MAX_MANUAL_LITERATURE_AUTHORS,
+    LiteratureImportCandidate,
     LiteratureImportConfirmRequest,
     LiteratureImportPreviewRequest,
     LiteratureSourceRef,
@@ -38,7 +45,8 @@ class _FakeRepo:
     namespace = "aa_00000000000000000000000000000001"
 
     def __init__(self):
-        self._conn = sqlite3.connect(":memory:")
+        # FastAPI runs sync routes in a worker thread; all test calls are sequential.
+        self._conn = sqlite3.connect(":memory:", check_same_thread=False)
         self._conn.create_function("to_regclass", 1, self._to_regclass)
         self._conn.create_function(
             "octet_length", 1, lambda val: len(val.encode("utf-8")) if isinstance(val, str) else 0
@@ -338,3 +346,80 @@ def test_duplicate_detection_conflict_resolution_and_tag_note_preservation():
     )
     assert chat_receipt.already_saved_count == 1
     assert chat_receipt.items[0].item_id == existing_id
+
+
+@pytest.mark.parametrize(
+    ("kind", "identifier", "bibcode", "doi", "author_count"),
+    [
+        (
+            "doi",
+            "10.1051/0004-6361/202243940",
+            "2023A&A...674A...1G",
+            "10.1051/0004-6361/202243940",
+            456,
+        ),
+        (
+            "bibcode",
+            "2018A&A...616A...1G",
+            "2018A&A...616A...1G",
+            "10.1051/0004-6361/201833051",
+            454,
+        ),
+    ],
+)
+def test_ads_import_route_preserves_long_collaboration_author_list(
+    monkeypatch, kind, identifier, bibcode, doi, author_count
+):
+    authors = ["Gaia Collaboration"] + [
+        f"Contributor, Person {i:03d}" for i in range(1, author_count)
+    ]
+    paper = _sample_paper(bibcode=bibcode, doi=[doi], authors=authors)
+    ads = _StubAdsService({bibcode.casefold(): paper, doi.casefold(): paper})
+    service = _build_service()
+    monkeypatch.setattr(literature_api, "_ads_verifier", lambda: ads)
+    app = FastAPI()
+    app.include_router(literature_api.router)
+    app.dependency_overrides[literature_api.get_literature] = lambda: service
+
+    with TestClient(app) as client:
+        preview = client.post(
+            "/api/v1/literature/import/preview",
+            json={"mode": "identifier", "identifier": identifier},
+        )
+        assert preview.status_code == 200
+        payload = preview.json()
+        assert payload["status"] == "ready"
+        assert payload["detected_kind"] == kind
+        assert payload["candidate"]["authors"] == authors
+        assert payload["candidate"]["doi"] == [doi]
+        assert payload["candidate"]["source"]["url"] == paper.source.url
+        assert service.list_items().total == 0
+
+        confirmed = client.post(
+            "/api/v1/literature/import/confirm",
+            json={
+                "client_request_id": str(uuid4()),
+                "mode": "identifier",
+                "import_source": f"manual_{kind}",
+                "import_identifier": identifier,
+                "candidate": payload["candidate"],
+            },
+        )
+        assert confirmed.status_code == 200
+        assert confirmed.json()["added_count"] == 1
+        assert service.list_items().items[0].authors == authors
+
+
+def test_import_author_caps_keep_manual_limit_and_report_oversized_ads_metadata():
+    with pytest.raises(ValidationError):
+        LiteratureImportCandidate(
+            provider="manual", authors=["A, Person"] * (MAX_MANUAL_LITERATURE_AUTHORS + 1)
+        )
+
+    paper = _sample_paper(authors=["A, Person"] * (MAX_ADS_LITERATURE_AUTHORS + 1))
+    with pytest.raises(ServiceError) as error:
+        _build_service().preview_manual_import(
+            LiteratureImportPreviewRequest(mode="identifier", identifier=paper.bibcode),
+            ads_service=_StubAdsService({paper.bibcode.casefold(): paper}),
+        )
+    assert error.value.error.code == "literature_ads_author_limit"
