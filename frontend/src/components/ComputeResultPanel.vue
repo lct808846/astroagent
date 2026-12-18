@@ -322,6 +322,8 @@ async function refresh(token = generation, showLoader = false) {
     if (token !== generation) return
     const changedTask = detailProject !== props.projectId || task.value?.id !== detail.id ||
       task.value.updated_at !== detail.updated_at
+    // Diagnostics belong to the previous detail until the new result is loaded.
+    if (changedTask) result.value = null
     detailProject = props.projectId
     task.value = detail
     if (detail.state === 'succeeded' && (changedTask || !result.value)) {
@@ -488,8 +490,8 @@ watch(
     compareDiff.value = null
     deleteArmed.value = false
     if (incomingTaskId) selectedTaskId.value = incomingTaskId
-    if (detailProject !== project) {
-      listing.value = null
+    if (detailProject !== project) listing.value = null
+    if (detailProject !== project || (incomingTaskId && task.value?.id !== incomingTaskId)) {
       task.value = null
       result.value = null
     }
