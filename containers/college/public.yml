@@ -1,0 +1,15 @@
+services:
+  ingress:
+    image: firmament-caddy:003a9780
+    command: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set the approved public IP}
+      SITE_MODE: ip
+    volumes: !override
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - config:/config
+    ports: !override ["80:80", "443:443"]
+volumes:
+  certificates:
+  config:

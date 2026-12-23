@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply the tested Firmament main revision
+After=network-online.target docker.service
+Requires=docker.service
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/firmament
+ExecStart=/usr/bin/python3 -I /opt/firmament/poll.py
+TimeoutStartSec=30min
+PrivateTmp=true
+ProtectHome=true

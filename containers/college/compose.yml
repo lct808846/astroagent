@@ -1,0 +1,109 @@
+x-default: &default
+  restart: unless-stopped
+  init: true
+  pull_policy: never
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+services:
+  postgres:
+    <<: *default
+    image: firmament-pg:0dd3149a
+    environment:
+      POSTGRES_DB: astroagent_dev
+      POSTGRES_PASSWORD: ${PG_PASS:?}
+      ASTRO_DEV_DB_PASSWORD: ${DB_PASS:?}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    networks: [database]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./10-database.sql:/docker-entrypoint-initdb.d/10-database.sql:ro
+    healthcheck:
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, postgres, -d, astroagent_dev]
+      interval: 3s
+      retries: 40
+  backend:
+    <<: *default
+    image: astroagent-dev-backend:94d9b55419192f9234ce
+    entrypoint: [python]
+    command: [-m, uvicorn, 'astroagent.main:app', --host, 0.0.0.0, --port, "8000", --no-proxy-headers, --no-access-log]
+    networks: [database, web, outbound]
+    environment:
+      PYTHONPATH: /app/src
+      ASTROAGENT_DEPLOYMENT_MODE: container
+      ASTROAGENT_DEV_STACK: astroagent-dev
+      ASTROAGENT_DATA_DIR: /var/lib/astroagent
+      ASTROAGENT_DATABASE_URL: postgresql://astroagent:${DB_PASS:?}@postgres:5432/astroagent_dev
+      ASTROAGENT_AUTH_ORIGIN: ${SITE:?}
+      ASTROAGENT_AUTH_LOCAL_HTTP: "${LOCAL_HTTP:-true}"
+      ASTROAGENT_AUTH_SECRET: ${AUTH_SECRET:?}
+      ASTROAGENT_AUTH_REGISTRATION_ENABLED: "false"
+      ASTROAGENT_ALLOWED_ORIGINS: '["${SITE:?}"]'
+      ASTROAGENT_PROXY_TOKEN: ${PROXY_TOKEN:?}
+      ASTROAGENT_LATEX_ENABLED: "1"
+      ASTROAGENT_LATEX_SPOOL_DIR: /var/lib/astroagent-latex
+      ASTROAGENT_COMPUTE_ENABLED: "0"
+      ASTROAGENT_PLOT_EXECUTION_ENABLED: "false"
+      ASTROAGENT_RAG_SEMANTIC_ENABLED: "false"
+      ASTROAGENT_LOCAL_MODEL_ENABLED: "false"
+      ASTROAGENT_LOCAL_MODEL_URL: http://ollama:11434
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - ${RELEASE_DIR:?}/src:/app/src:ro
+      - ./dev_identity.py:/devtools/dev_identity.py:ro
+      - app_data:/var/lib/astroagent
+      - latex_spool:/var/lib/astroagent-latex
+    healthcheck:
+      test: [CMD, python, -c, "import os,urllib.request as r; r.urlopen(r.Request('http://127.0.0.1:8000/api/v1/auth/csrf',headers={'X-Astroagent-Proxy':os.environ['ASTROAGENT_PROXY_TOKEN']}),timeout=3).close()"]
+      interval: 5s
+      retries: 24
+    depends_on:
+      postgres: {condition: service_healthy}
+  frontend:
+    <<: *default
+    image: astroagent-dev-frontend:0c68c6703670a66a3b9d
+    working_dir: /site
+    command: [node, server.mjs]
+    read_only: true
+    environment:
+      ASTROAGENT_DEPLOYMENT_MODE: container
+      ASTROAGENT_API_TARGET: http://backend:8000
+      ASTROAGENT_SITE_ORIGIN: ${SITE:?}
+    volumes:
+      - ${RELEASE_DIR:?}/dist:/site/dist:ro
+      - ${RELEASE_DIR:?}/frontend/server.mjs:/site/server.mjs:ro
+      - ./proxy_token:/run/secrets/proxy_token:ro
+    networks: [web, edge]
+    depends_on:
+      backend: {condition: service_healthy}
+  ingress:
+    <<: *default
+    image: astroagent-dev-frontend:0c68c6703670a66a3b9d
+    command: [node, /app/ingress.mjs]
+    read_only: true
+    volumes: ["./ingress.mjs:/app/ingress.mjs:ro"]
+    ports: ["127.0.0.1:15173:5173"]
+    networks: [edge, external]
+    depends_on: [frontend]
+  latex-compiler:
+    <<: *default
+    image: astroagent-dev-latex:b7c967bd71293fb1f2bc
+    environment: {ASTROAGENT_LATEX_SPOOL_DIR: /var/lib/astroagent-latex}
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777"]
+    cpus: 2
+    mem_limit: 1536m
+    pids_limit: 64
+    volumes: [latex_spool:/var/lib/astroagent-latex]
+volumes:
+  postgres_data:
+  app_data:
+  latex_spool:
+networks:
+  database: {internal: true}
+  web: {internal: true}
+  edge: {internal: true}
+  external: {}
+  outbound: {}
+

@@ -1,0 +1,7 @@
+[Unit]
+Description=Check Firmament deployment gates every five minutes
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+[Install]
+WantedBy=timers.target
