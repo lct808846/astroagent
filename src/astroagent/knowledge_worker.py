@@ -48,6 +48,11 @@ def extract(path, media):
         try:
             page = reader.pages[position - 1]
             text = page.extract_text() or ""
+            if not text.strip():
+                # pypdf 7 may skip malformed streams when it finds no text operators.
+                contents = page.get_contents()
+                if contents is not None:
+                    _ = contents.operations
             encoded_size = len(text.encode("utf-8"))
             if size + encoded_size > MAX_TEXT:
                 raise ValueError("text_limit")
