@@ -801,6 +801,9 @@ def test_pdf_worker_reports_mixed_page_extraction_failure(monkeypatch, tmp_path)
                 raise ValueError("synthetic page corruption")
             return self.text
 
+        def get_contents(self):
+            return None
+
     class Reader:
         is_encrypted = False
         pages = [Page("first page"), Page(None), Page("")]
