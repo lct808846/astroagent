@@ -23,7 +23,7 @@ services:
       retries: 40
   backend:
     <<: *default
-    image: astroagent-dev-backend:94d9b55419192f9234ce
+    image: firmament-backend:pdf720
     entrypoint: [python]
     command: [-m, uvicorn, 'astroagent.main:app', --host, 0.0.0.0, --port, "8000", --no-proxy-headers, --no-access-log]
     networks: [database, web, outbound]

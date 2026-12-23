@@ -35,7 +35,7 @@ def extract(path, media):
         }
     from pypdf import PdfReader, __version__
 
-    if __version__ != "6.21.4":
+    if __version__ != "7.2.0":
         raise ValueError("extractor_version_unavailable")
     reader = PdfReader(path, strict=True)
     if reader.is_encrypted:

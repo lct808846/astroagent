@@ -3,11 +3,10 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import subprocess
-import tarfile
 import tempfile
 import urllib.request
+import urllib.parse
 
 ROOT = pathlib.Path("/opt/firmament")
 REPO = "lct808846/astroagent"
@@ -33,22 +32,35 @@ def ready(sha):
 
 
 def download(sha, target):
-    url = f"https://codeload.github.com/{REPO}/tar.gz/{sha}"
-    with urllib.request.urlopen(url, timeout=90) as response, tarfile.open(fileobj=response, mode="r|gz") as tar:
-        for member in tar:
-            prefix, _, name = member.name.partition("/")
-            if (prefix != "astroagent-" + sha or not member.isfile()
-                    or not (name.startswith(("src/", "frontend/")) or name in PINNED)):
-                continue
-            if ".." in name.split("/") or name.startswith("/"):
-                raise ValueError("Invalid source path")
-            dest = target / name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with tar.extractfile(member) as src, dest.open("xb") as dst:
-                shutil.copyfileobj(src, dst)
-    for name in PINNED:
-        if (target / name).read_bytes() != (ROOT / "baseline" / name).read_bytes():
-            raise RuntimeError("Refresh offline dependencies before deploying " + name)
+    import hashlib
+    tree = get("/git/trees/" + sha + "?recursive=1")
+    if tree["truncated"]:
+        raise ValueError("Incomplete Git tree")
+    current = ROOT / "releases" / (ROOT / "current").read_text().strip()
+    for item in tree["tree"]:
+        name = item["path"]
+        if item["type"] != "blob" or not (name.startswith(("src/", "frontend/")) or name in PINNED):
+            continue
+        if ".." in name.split("/") or name.startswith("/") or item["mode"] not in ("100644", "100755"):
+            raise ValueError("Invalid source path")
+        def matches(data):
+            header = f"blob {len(data)}\0".encode()
+            return hashlib.sha1(header + data).hexdigest() == item["sha"]
+        local = ROOT / "baseline" / name if name in PINNED else current / name
+        data = local.read_bytes() if local.is_file() else b""
+        if not matches(data):
+            if name in PINNED:
+                raise RuntimeError("Refresh offline dependencies before deploying " + name)
+            with urllib.request.urlopen(f"https://raw.githubusercontent.com/{REPO}/{sha}/{urllib.parse.quote(name)}", timeout=60) as response:
+                data = response.read()
+            if not matches(data):
+                raise ValueError("Unexpected file content")
+        dest = target / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+    for name in (*PINNED, "frontend/server.mjs", "src/astroagent/main.py"):
+        if not (target / name).is_file():
+            raise ValueError("Missing required file " + name)
 
 
 def main():
