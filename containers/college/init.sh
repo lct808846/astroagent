@@ -7,6 +7,8 @@ mkdir -p /opt/firmament/releases/initial
 cp -R src frontend /opt/firmament/releases/initial/
 install -D -m644 containers/application/requirements-runtime.lock /opt/firmament/releases/initial/containers/application/requirements-runtime.lock
 install -m644 pyproject.toml /opt/firmament/releases/initial/
+mkdir -p /opt/firmament/baseline
+cp --parents frontend/package*.json pyproject.toml containers/application/requirements-runtime.lock /opt/firmament/baseline/
 cd /opt/firmament
 python3 - <<'PY'
 import secrets,base64,os

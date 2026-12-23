@@ -15,7 +15,7 @@ if [[ ! -f $RELEASE_DIR/.built ]]; then
   chown 1000:1000 "$RELEASE_DIR/dist"
   docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --memory 6g --cpus 4 \
     -v "$RELEASE_DIR/frontend:/input:ro" -v "$RELEASE_DIR/dist:/output" \
-    astroagent-dev-frontend:0c68c6703670a66a3b9d sh -ec '
+    firmament-node:jsdom27 sh -ec '
       mkdir /tmp/ui; cd /tmp/ui; cp -R /input/. .; ln -s /app/node_modules node_modules
       npm run build; cp -R dist/. /output/'
   test -s "$RELEASE_DIR/dist/index.html"

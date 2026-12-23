@@ -4,7 +4,7 @@
 
 ## 首次安装
 
-需要 Linux amd64、Docker、Compose v2.24.4 以上、Python 3.10 以上、wget、systemd。用 docker load 导入 compose.yml 引用的固定离线镜像。前端镜像提供锁定的 Node 依赖，后端镜像提供 Python 运行环境。数据库镜像 firmament-pg:0dd3149a 为 compose.dev.yaml 指定的 pgvector 镜像。firmament-caddy:003a9780 对应 containers/gcp/docker-compose.yml 固定的 Caddy 镜像。
+需要 Linux amd64、Docker、Compose v2.24.4 以上、Python 3.10 以上、wget、systemd。用 docker load 导入 compose.yml 引用的固定离线镜像。使用 containers/frontend/Dockerfile 的 development 阶段和本次提交的锁文件构建 firmament-node:jsdom27。前端镜像提供锁定的 Node 依赖，后端镜像提供 Python 运行环境。数据库镜像 firmament-pg:0dd3149a 为 compose.dev.yaml 指定的 pgvector 镜像。firmament-caddy:003a9780 对应 containers/gcp/docker-compose.yml 固定的 Caddy 镜像。
 
 仅在新服务器、空库且获得初始化授权后，从源码根目录将 containers/college 复制到 college，执行 sudo bash college/init.sh。脚本在 /opt/firmament 创建独立的私有配置、首个版本和数据卷。保留 site.env、proxy_token 和数据卷。默认仅在回环地址提供网页，关闭注册，不带模型、邮件或 ADS 凭据。通过 SSH 将客户端 127.0.0.1 的 5173 转发到服务器 127.0.0.1 的 15173。先在受信任终端用项目的 dev_identity.py 建立本地预览账号。
 

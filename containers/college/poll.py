@@ -47,7 +47,7 @@ def download(sha, target):
             with tar.extractfile(member) as src, dest.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
     for name in PINNED:
-        if (target / name).read_bytes() != (ROOT / "releases/initial" / name).read_bytes():
+        if (target / name).read_bytes() != (ROOT / "baseline" / name).read_bytes():
             raise RuntimeError("Refresh offline dependencies before deploying " + name)
 
 

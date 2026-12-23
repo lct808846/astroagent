@@ -60,7 +60,7 @@ services:
       postgres: {condition: service_healthy}
   frontend:
     <<: *default
-    image: astroagent-dev-frontend:0c68c6703670a66a3b9d
+    image: firmament-node:jsdom27
     working_dir: /site
     command: [node, server.mjs]
     read_only: true
@@ -77,7 +77,7 @@ services:
       backend: {condition: service_healthy}
   ingress:
     <<: *default
-    image: astroagent-dev-frontend:0c68c6703670a66a3b9d
+    image: firmament-node:jsdom27
     command: [node, /app/ingress.mjs]
     read_only: true
     volumes: ["./ingress.mjs:/app/ingress.mjs:ro"]
