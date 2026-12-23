@@ -1,5 +1,9 @@
 """Pull only the tested main tip. Never run repository scripts on the host."""
+import gzip
+import http.client
 import json
+import time
+import base64
 import os
 import pathlib
 import re
@@ -16,8 +20,18 @@ PINNED = ("frontend/package.json", "frontend/package-lock.json",
 
 
 def get(path):
-    with urllib.request.urlopen(API + path, timeout=30) as response:
-        return json.load(response)
+    req = urllib.request.Request(API + path, headers={"Accept-Encoding": "gzip"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=40) as response:
+                payload = response.read()
+                if response.headers.get("Content-Encoding") == "gzip":
+                    payload = gzip.decompress(payload)
+                return json.loads(payload)
+        except (OSError, EOFError, http.client.HTTPException, ValueError):
+            if attempt == 2:
+                raise
+            time.sleep(3)
 
 
 def ready(sha):
@@ -51,8 +65,12 @@ def download(sha, target):
         if not matches(data):
             if name in PINNED:
                 raise RuntimeError("Refresh offline dependencies before deploying " + name)
-            with urllib.request.urlopen(f"https://raw.githubusercontent.com/{REPO}/{sha}/{urllib.parse.quote(name)}", timeout=60) as response:
-                data = response.read()
+            try:
+                url = f"https://raw.githubusercontent.com/{REPO}/{sha}/{urllib.parse.quote(name)}"
+                with urllib.request.urlopen(url, timeout=12) as response:
+                    data = response.read()
+            except (OSError, http.client.HTTPException):
+                data = base64.b64decode(get("/git/blobs/" + item["sha"])["content"])
             if not matches(data):
                 raise ValueError("Unexpected file content")
         dest = target / name
