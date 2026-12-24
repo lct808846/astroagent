@@ -102,6 +102,7 @@ def test_container_origin_allowlist_requires_explicit_identity_alias(monkeypatch
     kwargs = dict(
         _env_file=None,
         deployment_mode="container",
+        local_model_url="http://ollama:11434",
         proxy_token="a" * 64,
         allowed_origins=[primary, alias],
     )
