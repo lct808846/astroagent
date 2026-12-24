@@ -110,7 +110,7 @@ def main():
                 raise ValueError("Invalid identity setting")
             os.environ[key] = value
         auth = AuthSettings()
-        os.environ["ASTROAGENT_ALLOWED_ORIGINS"] = json.dumps([auth.origin])
+        os.environ["ASTROAGENT_ALLOWED_ORIGINS"] = json.dumps(auth.trusted_origins)
         if Path("/run/secrets/executor_token").is_file():
             token = secret("executor_token")
             if not re.fullmatch(r"[0-9a-f]{64}", token):

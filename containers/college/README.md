@@ -23,3 +23,7 @@
 保持服务器现有的 lan.yml、lan.Caddyfile、lan-ca.crt、site.env 和证书卷。未启用 public.enabled 时，存在 lan.yml 的实例保留内网入口，只更新后端和网页。构建期间原版本继续服务。切换时应用连接可能短暂中断，脚本按原站点地址校验证书、登录页和认证接口，失败时尝试恢复上一版。不要把内网证书或配置上传到仓库。
 
 仅部署 main 当前提交。同一提交的 Tests 和学院检查通过后自动更新，已部署版本再次打标签不重启。若该提交完全没有 main 推送记录，允许同一正式版本标签上的 Formal release 和学院检查均成功后更新。失败或未完成的 main 检查不能用标签替代。只改版本号无需重新准备依赖，变更依赖、镜像、数据库或部署脚本仍需管理员审核。
+
+## 同一学院实例的双 HTTPS 入口
+
+保留 LAN 主 origin 和证书以及原 PostgreSQL/身份数据；不要初始化第二个数据库或重新生成密钥。管理员可在现有 `lan.yml` 的 backend 环境增加 `ASTROAGENT_AUTH_ADDITIONAL_ORIGINS`（仅包含已批准的固定 HTTPS origins 的 JSON 数组），同时令 `ASTROAGENT_ALLOWED_ORIGINS` 为主 origin 与附加 origins 的完整 JSON 数组。frontend 环境设置同样的附加数组 `ASTROAGENT_SITE_ADDITIONAL_ORIGINS`。额外主机须通过受控反代并仅向同一 frontend 转发；不改 LAN 证书或公开管理、数据库端口。租户、Cookie、CSRF 校验仍生效；邮件和绝对链接继续使用原主 origin。先验证两种 Host/Origin 对、拒绝第三方与交叉来源、匿名 API 拒绝、同一账号登录退出，再切换外部隧道。先备份本机配置并保留回退；不要修改 GCP 正式部署配置。

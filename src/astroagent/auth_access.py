@@ -79,7 +79,7 @@ class IdentityAccess:
             if identity is None:
                 return await send({"type": "websocket.close", "code": 4503})
             if (
-                headers.get("origin") != identity.settings.origin
+                headers.get("origin") not in identity.settings.trusted_origins
                 or headers.get("sec-fetch-site") == "cross-site"
             ):
                 return await send({"type": "websocket.close", "code": 4403})
@@ -164,7 +164,7 @@ class IdentityAccess:
                 )
             if method not in {"GET", "HEAD"}:
                 if (
-                    headers.get("origin") != identity.settings.origin
+                    headers.get("origin") not in identity.settings.trusted_origins
                     or headers.get("sec-fetch-site") == "cross-site"
                 ):
                     return await fail(403, "csrf_origin", "请从本站页面提交操作。")

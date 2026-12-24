@@ -30,6 +30,8 @@ class LocalAccess:
             os.getenv("ASTROAGENT_DEPLOYMENT_MODE"),
             os.getenv("ASTROAGENT_ALLOWED_HOSTS"),
             os.getenv("ASTROAGENT_ALLOWED_ORIGINS"),
+            os.getenv("ASTROAGENT_AUTH_ORIGIN"),
+            os.getenv("ASTROAGENT_AUTH_ADDITIONAL_ORIGINS"),
             os.getenv("ASTROAGENT_PROXY_TOKEN"),
         )
         if key == self._cached_key and self._cached_settings is not None:

@@ -233,7 +233,7 @@ class LocalSettings(BaseSettings):
                 site = AuthSettings()
                 # AuthSettings already validates HTTPS or explicitly enabled local
                 # HTTP. Honor its exact port so isolated deployments can coexist.
-                trusted = {site.origin}
+                trusted = set(site.trusted_origins)
             except Exception:
                 trusted = loopback_origins
             if not set(self.allowed_origins) <= trusted or not set(self.allowed_hosts) <= {
