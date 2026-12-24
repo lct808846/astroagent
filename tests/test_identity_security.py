@@ -104,13 +104,14 @@ def test_container_origin_allowlist_requires_explicit_identity_alias(monkeypatch
         deployment_mode="container",
         local_model_url="http://ollama:11434",
         proxy_token="a" * 64,
+        allowed_hosts=["127.0.0.1", "localhost", "[::1]"],
         allowed_origins=[primary, alias],
     )
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="Container mode only permits"):
         LocalSettings(**kwargs)
     monkeypatch.setenv("ASTROAGENT_AUTH_ADDITIONAL_ORIGINS", '["https://dev.example.org"]')
     assert LocalSettings(**kwargs).allowed_origins == [primary, alias]
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="Container mode only permits"):
         LocalSettings(**{**kwargs, "allowed_origins": [primary, "https://untrusted.example.org"]})
 
 
