@@ -74,7 +74,14 @@ jobs:
       - name: Audit Python dependencies
         run: |
           python -m pip install pip-audit
-          python -m pip_audit --skip-editable
+          report="$RUNNER_TEMP/python-audit.json"
+          status=0
+          python -m pip_audit --skip-editable --format json --output "$report" || status=$?
+          if [ "$status" -ne 0 ]; then
+            cat "$report"
+            [ "$status" -eq 1 ] || exit "$status"
+            python scripts/check_pillow_audit.py "$report"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

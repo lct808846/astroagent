@@ -8,7 +8,13 @@ rev=${1:?revision}
 [[ $rev == initial || $rev =~ ^[0-9a-f]{40}$ ]]
 export RELEASE_DIR=$PWD/releases/$rev
 files=(-f compose.yml)
-if [[ -f public.enabled ]]; then files+=(-f public.yml); fi
+if [[ -f public.enabled ]]; then
+  files+=(-f public.yml)
+elif [[ -f lan.yml ]]; then
+  files+=(-f lan.yml)
+  test -s lan-ca.crt
+  grep -q '^SITE=https://' site.env
+fi
 dc() { docker compose -p firmament --env-file site.env "${files[@]}" "$@"; }
 if [[ ! -f $RELEASE_DIR/.built ]]; then
   mkdir -p "$RELEASE_DIR/dist"
@@ -28,6 +34,19 @@ if [[ $(sql "select to_regclass('public.auth_meta') is null") == t ]]; then
   dc run --rm -T --no-deps backend -m astroagent.identity_cli initialize
 fi
 start_site() {
+  if [[ -f lan.yml && ! -f public.enabled ]]; then
+    local site
+    site=$(sed -n 's/^SITE=//p' site.env)
+    dc up --no-build --no-deps -d --wait --wait-timeout 160 backend frontend || return 1
+    for i in {1..25}; do
+      if wget --timeout=4 --tries=1 --ca-certificate=lan-ca.crt -qO /dev/null "$site/login" &&
+         wget --timeout=4 --tries=1 --ca-certificate=lan-ca.crt -qO /dev/null "$site/api/v1/auth/csrf"; then
+        return 0
+      fi
+      sleep 2
+    done
+    return 1
+  fi
   dc up --no-build -d --wait --wait-timeout 160 backend frontend ingress latex-compiler || return 1
   if [[ -f public.enabled ]]; then
     python3 - <<'PYTHON'

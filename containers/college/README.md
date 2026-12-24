@@ -17,3 +17,9 @@
 ## 公网 HTTPS
 
 先由网管确认固定公网 IPv4 的 TCP 80 和 443 独占转发到本机相同端口，确认账号和数据允许上线。默认不开放公网。使用项目的 IP 证书流程，保留 80 用于 ACME 验证和续期。暂停自动更新并备份 site.env。以管理员身份在 /opt/firmament 将 SITE 改成 https:// 加获批的公网 IP，设置 PUBLIC_HOST 为同一 IP，设置 LOCAL_HTTP=false。创建空文件 public.enabled，执行 bash apply.sh "$(cat current)"。从校外确认 HTTPS 证书、登录页和会话接口后恢复定时器。若证书失败，移走 public.enabled，恢复原 site.env 并重新应用当前版本。数据库不对外发布。不要把生产配置提交到仓库。
+
+## 学院内网和版本更新
+
+保持服务器现有的 lan.yml、lan.Caddyfile、lan-ca.crt、site.env 和证书卷。未启用 public.enabled 时，存在 lan.yml 的实例保留内网入口，只更新后端和网页。构建期间原版本继续服务。切换时应用连接可能短暂中断，脚本按原站点地址校验证书、登录页和认证接口，失败时尝试恢复上一版。不要把内网证书或配置上传到仓库。
+
+仅部署 main 当前提交。同一提交的 Tests 和学院检查通过后自动更新，已部署版本再次打标签不重启。若该提交完全没有 main 推送记录，允许同一正式版本标签上的 Formal release 和学院检查均成功后更新。失败或未完成的 main 检查不能用标签替代。只改版本号无需重新准备依赖，变更依赖、镜像、数据库或部署脚本仍需管理员审核。
