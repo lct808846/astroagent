@@ -102,7 +102,6 @@ void loadDomains()
         </span>
         <span class="workspace-brand-lockup">
           <b class="workspace-brand-name">{{ bi(BRAND.productName, BRAND.productNameEn) }}</b>
-          <span class="version workspace-brand-version">{{ BRAND.version }}</span>
         </span>
       </button>
       <span class="workspace-title">{{ title }}</span>
@@ -213,18 +212,6 @@ void loadDomains()
 .workspace-header .brand .workspace-brand-name:lang(zh) {
   position: relative;
   inset-block-start: 2px;
-}
-
-.workspace-header .workspace-brand-version {
-  height: 17px;
-  margin: 0;
-  padding-inline: 5px;
-  border-radius: 999px;
-  border-color: color-mix(in srgb, var(--topbar-mark-ink) 20%, transparent);
-  background: color-mix(in srgb, var(--topbar-mark-ink) 7%, transparent);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0;
 }
 
 .workspace-mobile-actions,
