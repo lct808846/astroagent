@@ -13,7 +13,17 @@
 | 顶栏版本号 | `37ecb9cbf2de7c09a5891e92d07c1c8a1f29094d` | 静态差异审查通过，仅删除 WorkspaceHeader.vue 中版本标签和专属样式；其它版本展示不变。真实界面待验收。 |
 
 ## 本次候选验收
-候选 CI 尚未运行，正式发布前补充具体 SHA、Actions 链接、通过/失败/跳过结果。需完成 Tests 和 College deployment gate。发布标签再次运行正式工作流。
+候选源码提交：`7d95b6df352b8e2997a0d1f6c0649967b3f2fba6`。2026-12-24 14:50（北京时间）核对 [Tests 51528928892](https://github.com/lct808846/astroagent/actions/runs/51528928892)：**11 个作业全部通过，无失败作业。**
+
+| 环境 / 检查 | 实际结果 |
+|---|---|
+| Python Linux：编译、Ruff、离线 pytest、依赖审计 | 通过 |
+| PostgreSQL / 独立绘图：postgres 测试与 JUnit 门槛 | 通过 |
+| 前端：npm 依赖审计、typecheck、lint、Vitest、构建、OpenAPI 生成检查、Playwright（含邮件导航/双入口） | 通过 |
+| 8 个容器矩阵：后端、前端、PostgreSQL、入口、绘图执行器、沙箱、计算 Worker、LaTeX | 全部通过；真实 REBOUND/PeTar 双体、XeLaTeX A&A、沙箱科学运行时、内置图件分别在对应矩阵通过 |
+| 条件跳过 | 非对应容器矩阵的专项步骤按配置跳过；真实上游 live 用例不在本次离线流程内 |
+
+本次记录更新仅涉及测试文档。main 的 Tests 与 College deployment gate、正式标签工作流及真实站点专项验收仍待完成，不能据候选 CI 判定实际部署成功。
 
 专项步骤：打开查询工作台验证品牌名称仍显示、版本号不显示；确认首页页脚与设置版本显示 2.7.4；切换两条已完成 N 体任务，确认新任务加载前不显示旧诊断；检查 PDF 空白页/损坏内容流；验证学院 LAN 和公网 Host/Origin 独立同源及跨来源拒绝。
 
