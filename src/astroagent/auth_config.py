@@ -13,6 +13,7 @@ class AuthSettings(BaseSettings):
         env_prefix="ASTROAGENT_AUTH_", env_file=".env", extra="ignore"
     )
     origin: str = "http://127.0.0.1:5173"
+    additional_origins: list[str] = Field(default_factory=list, max_length=4)
     local_http: bool = False
     secret: SecretStr = SecretStr("")
     idle_seconds: int = Field(default=315360000, ge=300, le=315360000)
@@ -58,9 +59,13 @@ class AuthSettings(BaseSettings):
             and parseaddr(self.smtp_from)[1].lower() == "noreply@siderfolio.com"
         )
 
-    @model_validator(mode="after")
-    def boundary(self):
-        parsed = urlsplit(self.origin)
+    @property
+    def trusted_origins(self) -> tuple[str, ...]:
+        return (self.origin, *self.additional_origins)
+
+    @staticmethod
+    def _normalize_origin(value: str, local_http: bool) -> str:
+        parsed = urlsplit(value)
         if (
             parsed.scheme not in {"http", "https"}
             or not parsed.hostname
@@ -69,16 +74,16 @@ class AuthSettings(BaseSettings):
             or parsed.path not in {"", "/"}
             or parsed.query
             or parsed.fragment
+            or any(char in value for char in ("*", "\\", "%"))
+            or any(char.isspace() for char in value)
         ):
             raise ValueError("A fixed trusted site origin is required")
         if parsed.scheme == "http" and not (
-            self.local_http and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+            local_http and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
         ):
             raise ValueError("HTTP is restricted to explicitly enabled loopback development")
-        if self.local_http and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        if local_http and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
             raise ValueError("Local development mode cannot be used on a remote site")
-        if self.smtp_mode not in {"tls", "starttls"}:
-            raise ValueError("Encrypted authenticated SMTP is required")
         hostname = parsed.hostname.encode("idna").decode("ascii").lower()
         host = f"[{hostname}]" if ":" in hostname else hostname
         port = parsed.port
@@ -87,5 +92,18 @@ class AuthSettings(BaseSettings):
             if port and (parsed.scheme, port) not in {("http", 80), ("https", 443)}
             else ""
         )
-        self.origin = f"{parsed.scheme}://{host}{suffix}"
+        return f"{parsed.scheme}://{host}{suffix}"
+
+    @model_validator(mode="after")
+    def boundary(self):
+        self.origin = self._normalize_origin(self.origin, self.local_http)
+        if self.additional_origins and self.local_http:
+            raise ValueError("Additional site origins require remote HTTPS")
+        self.additional_origins = [
+            self._normalize_origin(value, False) for value in self.additional_origins
+        ]
+        if len(set(self.trusted_origins)) != len(self.trusted_origins):
+            raise ValueError("Site origins must be distinct")
+        if self.smtp_mode not in {"tls", "starttls"}:
+            raise ValueError("Encrypted authenticated SMTP is required")
         return self

@@ -218,3 +218,36 @@ test('unregistered email requires invite code before sending activation email', 
   await expect(page.getByRole('heading', { name: '检查收件箱', exact: true })).toBeVisible()
   await expect(page.getByRole('status')).toContainText('invited@example.org')
 })
+
+test('explicit additional HTTPS host keeps same-origin boundary', async ({ request }) => {
+  const extraPort = 5276
+  const extra = spawn(process.execPath, ['server.mjs'], { env: { ...process.env,
+    FRONTEND_PORT: String(extraPort), ASTROAGENT_DEPLOYMENT_MODE: 'native',
+    ASTROAGENT_API_TARGET: 'http://127.0.0.1:8102',
+    ASTROAGENT_SITE_ORIGIN: 'https://lan.example.org',
+    ASTROAGENT_SITE_ADDITIONAL_ORIGINS: '["https://dev.example.org"]',
+  }, stdio: 'ignore' })
+  const url = `http://127.0.0.1:${extraPort}/api/v1/auth/csrf`
+  try {
+    await expect.poll(async () => {
+      try { return (await request.get(url, { headers: { Host: 'lan.example.org' } })).status() } catch { return 0 }
+    }).toBe(200)
+    for (const host of ['lan.example.org', 'dev.example.org']) {
+      expect((await request.get(url, { headers: { Host: host, Origin: `https://${host}` } })).status()).toBe(200)
+    }
+    for (const [host, suppliedOrigin] of [
+      ['dev.example.org', 'https://lan.example.org'],
+      ['lan.example.org', 'https://dev.example.org'],
+      ['dev.example.org', 'https://attacker.example.org'],
+      ['attacker.example.org', 'https://dev.example.org'],
+      ['dev.example.org:444', 'https://dev.example.org'],
+    ]) {
+      expect((await request.get(url, { headers: { Host: host, Origin: suppliedOrigin } })).status()).toBe(400)
+    }
+    expect((await request.get(url, { headers: {
+      Host: 'dev.example.org', Origin: 'https://dev.example.org', 'Sec-Fetch-Site': 'cross-site',
+    } })).status()).toBe(403)
+  } finally {
+    if (extra.exitCode === null) { extra.kill(); await once(extra, 'exit') }
+  }
+})

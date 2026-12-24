@@ -51,6 +51,124 @@ def test_remote_origin_requires_secure_cookies_and_encrypted_smtp():
         settings(smtp_mode="plain")
 
 
+def test_additional_https_origins_are_exact_and_keep_primary():
+    auth = AuthSettings(
+        _env_file=None,
+        origin="https://192.168.1.67",
+        additional_origins=["https://dev.example.org:443/"],
+    )
+    assert auth.trusted_origins == ("https://192.168.1.67", "https://dev.example.org")
+    assert auth.secure
+    assert AuthSettings(_env_file=None, origin="https://example.org").trusted_origins == (
+        "https://example.org",
+    )
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "http://example.org",
+        "http://127.0.0.1:5173",
+        "https://*.example.org",
+        "https://example.org/path",
+        "https://user:pass@example.org",
+        "https://example.org?x=1",
+        "https://example.org#token",
+        "https://192.168.1.67/",
+    ],
+)
+def test_unsafe_additional_origin_is_rejected(alias):
+    with pytest.raises(ValidationError):
+        AuthSettings(
+            _env_file=None,
+            origin="https://192.168.1.67",
+            additional_origins=[alias],
+        )
+
+
+def test_local_http_cannot_add_remote_origin():
+    with pytest.raises(ValidationError):
+        settings(additional_origins=["https://example.org"])
+
+
+def test_container_origin_allowlist_requires_explicit_identity_alias(monkeypatch):
+    from astroagent.config import LocalSettings
+
+    primary = "https://192.168.1.67"
+    alias = "https://dev.example.org"
+    monkeypatch.setenv("ASTROAGENT_AUTH_ORIGIN", primary)
+    monkeypatch.setenv("ASTROAGENT_AUTH_LOCAL_HTTP", "false")
+    monkeypatch.setenv("ASTROAGENT_AUTH_ADDITIONAL_ORIGINS", "[]")
+    kwargs = dict(
+        _env_file=None,
+        deployment_mode="container",
+        local_model_url="http://ollama:11434",
+        proxy_token="a" * 64,
+        allowed_hosts=["127.0.0.1", "localhost", "[::1]"],
+        allowed_origins=[primary, alias],
+    )
+    with pytest.raises(ValidationError, match="Container mode only permits"):
+        LocalSettings(**kwargs)
+    monkeypatch.setenv("ASTROAGENT_AUTH_ADDITIONAL_ORIGINS", '["https://dev.example.org"]')
+    assert LocalSettings(**kwargs).allowed_origins == [primary, alias]
+    with pytest.raises(ValidationError, match="Container mode only permits"):
+        LocalSettings(**{**kwargs, "allowed_origins": [primary, "https://untrusted.example.org"]})
+
+
+@pytest.mark.parametrize(
+    ("origin", "csrf", "fetch_site", "status"),
+    [
+        ("https://192.168.1.67", "valid", "same-origin", 200),
+        ("https://dev.example.org", "valid", "same-origin", 200),
+        ("https://untrusted.example.org", "valid", "same-origin", 403),
+        ("https://dev.example.org", "invalid", "same-origin", 403),
+        ("https://dev.example.org", "valid", "cross-site", 403),
+    ],
+)
+def test_dual_origin_identity_keeps_csrf_checks(origin, csrf, fetch_site, status):
+    from types import SimpleNamespace
+
+    from astroagent.auth_access import IdentityAccess
+
+    identity = SimpleNamespace(
+        store=SimpleNamespace(authenticate=lambda *args: None),
+        ensure_control_lock=lambda: None,
+        csrf=lambda _: "valid",
+        settings=AuthSettings(
+            _env_file=None,
+            origin="https://192.168.1.67",
+            additional_origins=["https://dev.example.org"],
+        ),
+    )
+    scope = {
+        "type": "http",
+        "path": "/api/v1/auth/continue",
+        "method": "POST",
+        "headers": [
+            (b"origin", origin.encode()),
+            (b"cookie", b"astroagent_preauth=fixture"),
+            (b"x-csrf-token", csrf.encode()),
+            (b"sec-fetch-site", fetch_site.encode()),
+            (b"content-type", b"application/json"),
+        ],
+        "app": SimpleNamespace(state=SimpleNamespace(identity=identity)),
+    }
+    messages = []
+
+    async def application(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"accepted"})
+
+    async def receive():
+        return {"type": "http.request", "body": b"{}", "more_body": False}
+
+    async def send(message):
+        messages.append(message)
+
+    asyncio.run(IdentityAccess(application)(scope, receive, send))
+    assert messages[0]["status"] == status
+
+
 @pytest.mark.parametrize("password", ["short", "x" * 129, "x" * 8, "passwordpassword"])
 def test_password_length_common_and_repeated_rejected(password):
     with pytest.raises(ServiceError):
@@ -219,7 +337,7 @@ def test_revocation_between_download_chunks_stops_delivery():
     identity = SimpleNamespace(
         store=store,
         ensure_control_lock=lambda: None,
-        settings=SimpleNamespace(origin="https://example.org"),
+        settings=AuthSettings(_env_file=None, origin="https://example.org"),
     )
     scope = {
         "type": "http",
@@ -271,7 +389,7 @@ def test_unapproved_principals_blocked_from_business_and_allowed_status_only():
         identity = SimpleNamespace(
             store=store,
             ensure_control_lock=lambda: None,
-            settings=SimpleNamespace(origin="https://example.org"),
+            settings=AuthSettings(_env_file=None, origin="https://example.org"),
             csrf=lambda s: "csrf-ok",
         )
 

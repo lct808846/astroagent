@@ -16,6 +16,28 @@ if (backend.protocol !== 'http:' || backend.username || backend.password || back
 const proxyToken = containerMode ? (await readFile('/run/secrets/proxy_token', 'utf8')).trim() : ''
 const site = new URL(process.env.ASTROAGENT_SITE_ORIGIN || 'http://127.0.0.1:5173')
 if (site.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(site.hostname)) throw new Error('Remote site requires HTTPS')
+// Extra browser origins are opt-in, exact HTTPS origins. Never accept a
+// cross-entry Origin header simply because both hosts belong to this deployment.
+const rawAliases = JSON.parse(process.env.ASTROAGENT_SITE_ADDITIONAL_ORIGINS || '[]')
+if (!Array.isArray(rawAliases) || rawAliases.length > 4 || (rawAliases.length && site.protocol !== 'https:')) throw new Error('Invalid additional site origins')
+const aliases = rawAliases.map(value => {
+  if (typeof value !== 'string' || /[\s*%\\]/.test(value)) throw new Error('Invalid additional site origin')
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid additional site origin')
+  return url
+})
+const sites = [site, ...aliases]
+if (new Set(sites.map(url => url.origin)).size !== sites.length) throw new Error('Duplicate site origins')
+function trustedRequest(req) {
+  const host = req.headers.host?.toLowerCase() || ''
+  const hostname = host.split(':')[0]
+  if (!aliases.length) return ['127.0.0.1', 'localhost', site.hostname].includes(hostname)
+  const entry = sites.find(url => url.host.toLowerCase() === host)
+  if (entry) return req.headers.origin === undefined || req.headers.origin === entry.origin
+  // Keep the existing local health probe, but never proxy a browser Origin
+  // through an unmatched host when additional public origins are enabled.
+  return ['127.0.0.1', 'localhost'].includes(hostname) && req.headers.origin === undefined
+}
 const publicPages = new Set(['/', '/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/application-status'])
 let ingressCache = { addresses: new Set(), expiresAt: 0 }
 async function ingressAddresses() {
@@ -104,8 +126,7 @@ async function loadStaticAsset(file) {
   return entry
 }
 const server = http.createServer(async (req, res) => {
-  const host = req.headers.host?.split(':')[0]
-  if (!['127.0.0.1', 'localhost', site.hostname].includes(host)) { res.writeHead(400); return res.end('Invalid trusted host') }
+  if (!trustedRequest(req)) { res.writeHead(400); return res.end('Invalid trusted host') }
   let url
   try { url = new URL(req.url || '/', 'http://127.0.0.1') } catch { res.writeHead(400); return res.end() }
   // Email links are cross-site document navigations. Loading their public page
@@ -219,8 +240,7 @@ const server = http.createServer(async (req, res) => {
 })
 const paperWsPattern = /^\/api\/v1\/papers\/[0-9a-fA-F-]{36}\/ws$/
 server.on('upgrade', async (req, socket, head) => {
-  const host = req.headers.host?.split(':')[0]
-  if (!['127.0.0.1', 'localhost', site.hostname].includes(host)) { socket.destroy(); return }
+  if (!trustedRequest(req)) { socket.destroy(); return }
   if (req.headers['sec-fetch-site'] === 'cross-site') { socket.destroy(); return }
   let url
   try { url = new URL(req.url || '/', 'http://127.0.0.1') } catch { socket.destroy(); return }
