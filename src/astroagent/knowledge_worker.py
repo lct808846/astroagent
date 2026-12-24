@@ -35,7 +35,7 @@ def extract(path, media):
         }
     from pypdf import PdfReader, __version__
 
-    if __version__ != "6.21.4":
+    if __version__ != "7.2.0":
         raise ValueError("extractor_version_unavailable")
     reader = PdfReader(path, strict=True)
     if reader.is_encrypted:
@@ -48,6 +48,11 @@ def extract(path, media):
         try:
             page = reader.pages[position - 1]
             text = page.extract_text() or ""
+            if not text.strip():
+                # pypdf 7 may skip malformed streams when it finds no text operators.
+                contents = page.get_contents()
+                if contents is not None:
+                    _ = contents.operations
             encoded_size = len(text.encode("utf-8"))
             if size + encoded_size > MAX_TEXT:
                 raise ValueError("text_limit")

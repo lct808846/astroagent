@@ -1,0 +1,34 @@
+name: College deployment gate
+on:
+  push:
+    branches: [main, deploy/college-main]
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+concurrency:
+  group: college-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check college deployment scripts
+        run: |
+          bash -n containers/college/apply.sh
+          python3 -m py_compile containers/college/poll.py
+          python3 containers/college/check_update.py
+          docker compose -p college-check -f containers/college/compose.yml config --quiet
+        env:
+          SITE: http://127.0.0.1:5173
+          RELEASE_DIR: /tmp/release
+          PG_PASS: example
+          DB_PASS: example
+          PROXY_TOKEN: example
+          AUTH_SECRET: example
+      - name: Identify candidate for the college server
+        if: github.ref == 'refs/heads/main'
+        run: echo "The college host checks this gate and Tests for $GITHUB_SHA before applying it." >> "$GITHUB_STEP_SUMMARY"
