@@ -11,6 +11,7 @@ from typing import Any
 
 from astroagent.ads import AdsService
 from astroagent.config import LocalSettings, Settings
+from astroagent.deployment_gate import guarded_tick
 from astroagent.digest_schedule_store import (
     claim_due_subscriptions,
     compute_next_run_at,
@@ -18,7 +19,11 @@ from astroagent.digest_schedule_store import (
     finish_schedule_success,
 )
 from astroagent.digest_service import DigestService, deliver_digest_email_if_allowed
-from astroagent.mcp_client import McpAdsAdapter, effective_astronomy_transport, get_mcp_pool
+from astroagent.mcp_client import (
+    McpAdsAdapter,
+    effective_astronomy_transport,
+    get_mcp_pool,
+)
 from astroagent.usage import account_usage
 
 LOGGER = logging.getLogger(__name__)
@@ -74,6 +79,7 @@ class DigestScheduler:
             "last_processed_count": self.last_processed_count,
         }
 
+    @guarded_tick
     def run_once(self) -> int:
         """Execute one scheduled polling cycle; returns number of leased subscriptions handled."""
         self.last_tick_at = datetime.now(UTC).isoformat()
@@ -111,7 +117,9 @@ class DigestScheduler:
                             sub = tenant.literature.store.get_subscription(sub_id)
                         except Exception:
                             # Subscription removed from tenant schema; drop pointer
-                            from astroagent.digest_schedule_store import delete_schedule_pointer
+                            from astroagent.digest_schedule_store import (
+                                delete_schedule_pointer,
+                            )
 
                             delete_schedule_pointer(self.identity.store, sub_id)
                             continue

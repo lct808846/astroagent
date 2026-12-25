@@ -184,6 +184,12 @@ function activity(id: string) {
   if (store.pendingTurn?.conversationId === id) return 'running'
   return store.unreadReplies.has(id) ? 'unread' : ''
 }
+function isBusyConversation(id: string) {
+  const status = activity(id)
+  return status === 'running' || status === 'waiting_approval' || status === 'waiting_input'
+    || (store.current?.id === id && store.running)
+}
+const selectionHasActiveRun = computed(() => selected.value.some(isBusyConversation))
 const recentActivity = computed(() => {
   const states = conversations.value.map(item => activity(item.id))
   if (states.includes('waiting_approval')) return 'waiting_approval'
@@ -402,7 +408,7 @@ function togglePin() {
 async function openDialog(kind: 'rename' | 'delete' | 'export', values?: Conversation[]) {
   if (locked.value) return
   const choices = values || (menuTarget.value ? [menuTarget.value] : [])
-  if (!choices.length) return
+  if (!choices.length || (kind === 'delete' && choices.some(item => isBusyConversation(item.id)))) return
   targets.value = choices.map(value => ({ ...value }))
   title.value = choices[0]?.title || ''
   action.value = kind; error.value = ''; message.value = ''
@@ -505,13 +511,13 @@ function toggleProjectExpand(projectId: string) {
   expandedProjects.value = { ...expandedProjects.value, [projectId]: !expandedProjects.value[projectId] }
 }
 function startProjectChat(projectId: string) {
-  if (locked.value || store.running || store.loading || store.disconnectedRequest) return
+  if (locked.value || store.creationBlocked) return
   expandedProjects.value = { ...expandedProjects.value, [projectId]: true }
   emit('close')
   emit('select-project', projectId)
 }
 async function archiveOne(id = menuId.value) {
-  if (locked.value || !id) return
+  if (locked.value || !id || isBusyConversation(id)) return
   const item = store.conversations.find(value => value.id === id)
   if (!item) return
   busy.value = true; error.value = ''; message.value = ''; actionToast.value = ''
@@ -526,7 +532,7 @@ async function archiveOne(id = menuId.value) {
   finally { busy.value = false }
 }
 async function archiveSelected() {
-  if (!selected.value.length || locked.value || store.running) return
+  if (!selected.value.length || locked.value || selectionHasActiveRun.value) return
   const ids = [...selected.value]
   busy.value = true; error.value = ''; message.value = ''; actionToast.value = ''
   const archivedIds: string[] = [], failures: string[] = []
@@ -595,7 +601,7 @@ function deleteSelected() { void openDialog('delete', conversations.value.filter
 function closeDialog() { if (!busy.value) void closeDialogWithMotion(dialog.value) }
 
 async function execute() {
-  if (locked.value || !targets.value.length) return
+  if (locked.value || !targets.value.length || (action.value === 'delete' && targets.value.some(item => isBusyConversation(item.id)))) return
   busy.value = true; error.value = ''
   try {
     const target = targets.value[0]!
@@ -691,7 +697,7 @@ onBeforeUnmount(() => {
     </div>
     <div v-show="!accountView" class="history-top">
       <Transition name="history-mode">
-        <button v-if="!selecting" key="create" class="new-conversation" :inert="selecting" :disabled="locked || store.loading || store.running || !!store.disconnectedRequest" @click="emit('create')"><span aria-hidden="true">＋</span>{{ store.creating ? bi('正在准备…', 'Preparing…') : bi('新建会话', 'New Chat') }}</button>
+        <button v-if="!selecting" key="create" class="new-conversation" :inert="selecting" :disabled="locked || store.creationBlocked" @click="emit('create')"><span aria-hidden="true">＋</span>{{ store.creating ? bi('正在准备…', 'Preparing…') : bi('新建会话', 'New Chat') }}</button>
         <div v-else key="selection" class="history-selection-heading" :inert="!selecting"><span>{{ bi('选择会话', 'Select Chats') }} <small>{{ selected.length ? bi(`已选 ${selected.length} 个`, `${selected.length} selected`) : '' }}</small></span><button ref="selectionExit" class="history-icon-button" :disabled="locked" :aria-label="bi('退出多选', 'Exit selection')" :data-tooltip="bi('退出多选', 'Exit selection')" @click="stopSelection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button></div>
       </Transition>
     </div>
@@ -752,7 +758,7 @@ onBeforeUnmount(() => {
                       <button
                         type="button"
                         class="history-icon-button sidebar-project-action"
-                        :disabled="locked || store.running || store.loading || !!store.disconnectedRequest"
+                        :disabled="locked || store.creationBlocked"
                         :aria-label="bi(`在「${project.name}」中新建对话`, `New chat in ${project.name}`)"
                         :data-tooltip="bi(`在「${project.name}」中新建对话`, `New chat in ${project.name}`)"
                         @click="startProjectChat(project.id)"
@@ -840,8 +846,8 @@ onBeforeUnmount(() => {
       <Transition name="history-mode">
         <div v-if="selecting" key="actions" class="history-batch-actions" :inert="!selecting" :aria-label="bi('批量管理会话', 'Batch conversation actions')">
           <button :disabled="locked || !selected.length" @click="pinSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 3 7 7-4 1-4 5-2-2-6 6m6-6-3-3 5-4z" /></svg>{{ selectionPinned ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin') }}</button>
-          <button :disabled="locked || !selected.length || store.running" @click="archiveSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>{{ bi('归档', 'Archive') }}</button>
-          <button class="selection-delete" :disabled="locked || !selected.length || store.running" :aria-label="bi('删除所选会话', 'Delete selected chats')" @click="deleteSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" /></svg>{{ bi('删除', 'Delete') }}</button>
+          <button :disabled="locked || !selected.length || selectionHasActiveRun" @click="archiveSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>{{ bi('归档', 'Archive') }}</button>
+          <button class="selection-delete" :disabled="locked || !selected.length || selectionHasActiveRun" :aria-label="bi('删除所选会话', 'Delete selected chats')" @click="deleteSelected"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" /></svg>{{ bi('删除', 'Delete') }}</button>
         </div>
         <WorkspaceAccountMenu v-else key="footer" :mode="compactDrawer ? (accountView ? 'drawer-page' : 'drawer-trigger') : undefined" :inert="selecting" @open-drawer-page="showAccountView" @navigate="emit('close')" />
       </Transition>
@@ -851,10 +857,10 @@ onBeforeUnmount(() => {
       <div v-if="menuTarget" ref="menu" class="conversation-menu" role="menu" :aria-label="bi('会话操作', 'Chat actions')" :style="menuPosition" @keydown="menuKey" @focusout="menuBlur">
         <button role="menuitem" @click="openDialog('rename')"><span aria-hidden="true">✎</span>{{ bi('重命名', 'Rename') }}</button>
         <button role="menuitem" :title="bi('置顶顺序保存在当前浏览器', 'Pin order is stored locally in this browser')" @click="togglePin"><span aria-hidden="true">↟</span>{{ pins.includes(menuId) ? bi('取消置顶', 'Unpin') : bi('置顶', 'Pin') }}</button>
-        <button role="menuitem" :disabled="store.running && store.current?.id===menuId" @click="archiveOne()"><span aria-hidden="true">⌸</span>{{ bi('归档会话', 'Archive') }}</button>
+        <button role="menuitem" :disabled="isBusyConversation(menuId)" @click="archiveOne()"><span aria-hidden="true">⌸</span>{{ bi('归档会话', 'Archive') }}</button>
         <button role="menuitem" @click="openDialog('export')"><span aria-hidden="true">↓</span>{{ bi('导出会话 JSON', 'Export JSON') }}</button>
         <button role="menuitem" @click="startSelection"><span aria-hidden="true">☷</span>{{ bi('多选整理', 'Select Multiple') }}</button>
-        <button role="menuitem" class="danger" :disabled="store.running && store.current?.id===menuId" @click="openDialog('delete')"><span aria-hidden="true">×</span>{{ bi('删除会话', 'Delete') }}</button>
+        <button role="menuitem" class="danger" :disabled="isBusyConversation(menuId)" @click="openDialog('delete')"><span aria-hidden="true">×</span>{{ bi('删除会话', 'Delete') }}</button>
       </div>
       <div v-if="projectMenuTarget" ref="projectMenu" class="conversation-menu" role="menu" :aria-label="bi(`项目操作：${projectMenuTarget.name}`, `Project options: ${projectMenuTarget.name}`)" :style="projectMenuPosition" @keydown="projectMenuKey" @focusout="projectMenuBlur">
         <button role="menuitem" @click="manageProjectFromMenu('context')"><span aria-hidden="true">✎</span>{{ bi('指令与项目知识', 'Instructions & Knowledge') }}</button>

@@ -147,3 +147,23 @@ it('creates directly in the selected project, skipping unassigned and other-proj
   expect(detail).not.toHaveBeenCalled()
   expect(projects.memberships).toEqual({ elsewhere: 'personal', 'new-custom': 'custom' })
 })
+
+it('allows a new draft while the originating agent turn is running, retaining legacy request guards', async () => {
+  const store = useWorkbench()
+  store.current = { id: 'origin-chat', title: '运行中', created_at: '', updated_at: '', revision: 1, metadata_revision: 0, turns: [] }
+  store.turns = [{ conversation_id: 'origin-chat', turn_id: 'turn-running', revision: 1, client_request_id: 'request', message: '运行中', execution_status: 'running', received_at: '', trace_status: 'not_recorded' }]
+  store.panel = 'results'
+  const create = vi.spyOn(api, 'create')
+  expect(store.running).toBe(true)
+  expect(store.creationBlocked).toBe(false)
+  expect(await store.create(false)).toBeNull()
+  expect(store.current?.id).toBe('origin-chat')
+  expect(store.turns[0]?.execution_status).toBe('running')
+  expect(store.panel).toBe('chat')
+  expect(create).not.toHaveBeenCalled()
+  store.pending = true
+  expect(await store.create(false)).toBeUndefined()
+  store.pending = false
+  store.disconnectedRequest = { id: 'origin-chat', requestId: 'original', revision: 1, message: '未确认请求' }
+  expect(await store.create(false)).toBeUndefined()
+})

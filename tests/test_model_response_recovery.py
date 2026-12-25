@@ -192,8 +192,153 @@ def test_final_synthesis_recovery_does_not_execute_new_tool_calls():
 
 def test_text_content_blocks_are_normalized_without_unnecessary_retry():
     model = ScriptedModel(
-        AIMessage(content=[{"type": "text", "text": "第一段"}, {"type": "text", "text": "第二段"}])
+        AIMessage(
+            content=[
+                {"type": "text", "text": "第一段"},
+                {"type": "text", "text": "第二段"},
+            ]
+        )
     )
     result = build(model).chat("测试")
     assert result.answer == "第一段第二段"
+    assert len(model.calls) == 1
+
+
+def test_timeout_after_successful_search_and_save_retains_receipts(monkeypatch):
+    monkeypatch.setattr("astroagent.agent.time.sleep", lambda _: None)
+    url = "https://example.test/verified"
+    source = Source(name="Web", url=url, retrieved_at=datetime.now(UTC))
+    web = Mock()
+    web.search.return_value = {"status": "success", "results": [{"url": url}]}, [source]
+    model = ScriptedModel(
+        turn(call("search_web", "search", query="科技主题")),
+        turn(
+            call(
+                "create_document",
+                "doc",
+                filename="research_report.docx",
+                title="科技简报",
+                sections=[{"heading": "核实信息", "paragraphs": ["已有检索结果"]}],
+            )
+        ),
+        ServiceError(504, "model_timeout", "上游超时", retryable=True),
+        AIMessage(content="已完成。"),
+    )
+    executor = Mock(
+        return_value={
+            "status": "success",
+            "outputs": [{"path": "research_report.docx"}],
+        }
+    )
+    hooks = AgentRunHooks("r", "c", None, "agent", "简报", sandbox_executor=executor)
+    token = active_run_hooks.set(hooks)
+    try:
+        result = build(model, web)._run(
+            "检索科技主题并生成简报",
+            tool_catalog=build_turn_tool_catalog(include_agent_tools=True),
+        )
+    finally:
+        active_run_hooks.reset(token)
+    assert result.status == "success"
+    assert result.answer == "已完成。"
+    assert len(model.calls) == 4
+    assert web.search.call_count == executor.call_count == 1
+    assert [s.url for s in result.sources] == [url]
+    assert {m.tool_call_id for m in model.calls[-1] if isinstance(m, ToolMessage)} == {
+        "search",
+        "doc",
+    }
+    assert "模型请求超时" in model.calls[-1][-1].content
+
+
+def test_timeout_retries_bounded_and_preserves_real_error(monkeypatch):
+    monkeypatch.setattr("astroagent.agent.time.sleep", lambda _: None)
+    timeout = ServiceError(504, "model_timeout", "上游超时", retryable=True)
+    model = ScriptedModel(timeout, timeout, timeout)
+    with pytest.raises(ServiceError) as error:
+        build(model).chat("测试")
+    assert error.value.error.code == "model_timeout"
+    assert len(model.calls) == 3
+
+
+def test_stream_timeout_recovers_stream_without_duplicate_draft(monkeypatch):
+    monkeypatch.setattr("astroagent.agent.time.sleep", lambda _: None)
+
+    class TimedOutStream:
+        calls = 0
+
+        def stream(self, messages):
+            self.calls += 1
+            if self.calls == 1:
+                yield AIMessageChunk(content="未完成草稿")
+                raise TimeoutError("upstream delay")
+            yield AIMessageChunk(content="完整回复。")
+
+    events = []
+    model = TimedOutStream()
+    result = build(model).converse("解释概念", None, on_event=events.append)
+    assert model.calls == 2
+    assert result.answer == "完整回复。"
+    assert any(event["type"] == "reset" for event in events)
+    assert any("重新请求" in event.get("label", "") for event in events)
+
+
+@pytest.mark.parametrize("interactive", [False, True])
+def test_model_can_finish_more_than_24_rounds_and_48_tools(interactive):
+    from astroagent.agent_schemas import AgentBudgetSummary
+
+    web = Mock()
+    web.search.return_value = {"status": "success", "results": []}, []
+    model = ScriptedModel(
+        *(
+            turn(
+                call("search_web", f"s{i}a", query=f"NASA topic {i}a"),
+                call("search_web", f"s{i}b", query=f"NASA topic {i}b"),
+            )
+            for i in range(26)
+        ),
+        AIMessage(content="研究完成。"),
+    )
+    hooks = AgentRunHooks(
+        "r",
+        "c",
+        None,
+        "agent",
+        "调研",
+        budget=AgentBudgetSummary(max_rounds=24, max_tool_calls=48),
+    )
+    token = active_run_hooks.set(hooks if interactive else None)
+    try:
+        result = build(model, web)._run(
+            "请逐项调研科技主题",
+            tool_catalog=build_turn_tool_catalog(include_agent_tools=interactive),
+        )
+    finally:
+        active_run_hooks.reset(token)
+    assert result.status == "success"
+    assert result.answer == "研究完成。"
+    assert web.search.call_count == 52
+    assert len(model.calls) == 27
+
+
+def test_empty_response_retries_once_and_reports_empty_instead_of_format():
+    model = ScriptedModel(AIMessage(content=""), AIMessage(content=""))
+    events = []
+    with pytest.raises(ServiceError) as error:
+        build(model).converse("生成演示文稿与演讲稿", None, on_event=events.append)
+    assert error.value.error.code == "model_empty_response"
+    assert len(model.calls) == 2
+    assert any("没有返回有效回答" in e.get("label", "") for e in events)
+
+
+@pytest.mark.parametrize("finish", ["length", "max_tokens", "content_filter"])
+def test_incomplete_openai_response_never_dispatches_even_valid_looking_tool(finish):
+    web = Mock()
+    reply = turn(call("search_web", "incomplete", query="测试"))
+    reply.response_metadata["finish_reason"] = finish
+    model = ScriptedModel(reply)
+    with pytest.raises(ServiceError) as error:
+        build(model, web).chat("检索")
+    assert error.value.error.code == "model_incomplete_response"
+    assert web.search.call_count == 0
     assert len(model.calls) == 1

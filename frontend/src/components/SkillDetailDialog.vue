@@ -340,7 +340,7 @@ defineExpose({ openSkill, openTools, openManage, close })
               </div>
             </div>
             <div class="skill-modal-tool-meta">
-              <span>{{ bi(`每轮预算上限 ${tool.max_calls_per_turn} 次`, `Max ${tool.max_calls_per_turn} calls/turn`) }}</span>
+              <span v-if="tool.max_calls_per_turn > 0">{{ bi(`每轮预算上限 ${tool.max_calls_per_turn} 次`, `Max ${tool.max_calls_per_turn} calls/turn`) }}</span>
               <span v-if="tool.protocol_version">· {{ bi('协议', 'Protocol') }} <code>{{ tool.protocol_version }}</code></span>
               <span v-if="tool.availability_conditions?.length">
                 · {{ tool.availability_conditions.join('; ') }}

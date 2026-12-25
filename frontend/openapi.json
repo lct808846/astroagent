@@ -266,14 +266,14 @@
             "type": "integer"
           },
           "max_rounds": {
-            "default": 24,
-            "minimum": 1.0,
+            "default": 0,
+            "minimum": 0.0,
             "title": "Max Rounds",
             "type": "integer"
           },
           "max_tool_calls": {
-            "default": 48,
-            "minimum": 1.0,
+            "default": 0,
+            "minimum": 0.0,
             "title": "Max Tool Calls",
             "type": "integer"
           },
@@ -31495,9 +31495,8 @@
             "type": "array"
           },
           "max_calls_per_turn": {
-            "default": 6,
-            "maximum": 12.0,
-            "minimum": 1.0,
+            "default": 0,
+            "minimum": 0.0,
             "title": "Max Calls Per Turn",
             "type": "integer"
           },
@@ -33689,7 +33688,7 @@
   },
   "info": {
     "title": "Siderfolio",
-    "version": "2.8.2"
+    "version": "2.8.3"
   },
   "openapi": "3.1.0",
   "paths": {

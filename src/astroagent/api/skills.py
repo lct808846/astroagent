@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 
 from astroagent.api.conversations import get_service
-from astroagent.config import LocalSettings, Settings
+from astroagent.config import LocalSettings
 from astroagent.mcp_client import effective_astronomy_transport
 from astroagent.schemas import ErrorResponse
 from astroagent.skill_schemas import SkillPreferences, SkillsCatalogResponse
@@ -27,7 +27,6 @@ Service = Annotated[object, Depends(get_service)]
 def _current_catalog_context(service):
     local = LocalSettings()
     astro_transport = effective_astronomy_transport(local)
-    max_calls = Settings().agent_max_tool_calls
     external_entries = (
         service.external_mcp.approved_tool_entries()
         if getattr(service, "external_mcp", None) is not None
@@ -43,9 +42,9 @@ def _current_catalog_context(service):
             or getattr(service, "sandbox", None) is not None
         ),
         include_web_search=True,
-        max_calls_per_turn=max_calls,
+        max_calls_per_turn=0,
         external_entries=external_entries,
-        external_max_calls_per_turn=local.external_mcp_max_calls_per_turn,
+        external_max_calls_per_turn=0,
     )
     return catalog
 

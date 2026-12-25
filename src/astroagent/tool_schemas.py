@@ -36,7 +36,7 @@ class ToolCatalogItem(BaseModel):
     availability_conditions: list[str] = Field(default_factory=list)
     available: bool = True
     unavailable_reason: str | None = None
-    max_calls_per_turn: int = Field(default=6, ge=1, le=12)
+    max_calls_per_turn: int = Field(default=0, ge=0)
     failure_categories: list[str] = Field(default_factory=list)
     definition_sha256: str
 

@@ -754,14 +754,9 @@ class ConversationService:
                 and any(c.code == "no_web_search" for c in run_hooks.constraints)
             )
             include_web_search = not web_search_disabled
-            max_tool_calls = (
-                max(
-                    getattr(getattr(agent, "settings", None), "agent_max_tool_calls", 6),
-                    run_hooks.budget.max_tool_calls,
-                )
-                if run_hooks is not None
-                else getattr(getattr(agent, "settings", None), "agent_max_tool_calls", 6)
-            )
+            # Interactive conversations have no fixed task-call limit. Zero is
+            # the public catalog's backwards-compatible unlimited sentinel.
+            max_tool_calls = 0
             base_catalog = build_turn_tool_catalog(
                 astronomy_transport=astro_transport,
                 include_literature_save=literature_saver is not None,
@@ -820,11 +815,7 @@ class ConversationService:
                 include_web_search=include_web_search,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
-                external_max_calls_per_turn=getattr(
-                    getattr(self.external_mcp, "local_settings", None),
-                    "external_mcp_max_calls_per_turn",
-                    2,
-                ),
+                external_max_calls_per_turn=0,
                 skill_allowed_tools=skill_allowed_tools,
             )
             skill_resolution.available_tool_ids = turn_catalog.tool_ids

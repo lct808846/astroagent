@@ -231,10 +231,7 @@ const composerHint = computed(() => {
     '模型将根据需求自动计算并填写初始条件（AU / yr / M☉），核对或修改后再确认运行。',
     'Initial conditions (AU / yr / M☉) will be drafted for review and edits before running.',
   )
-  return bi(
-    '模型回答需对照原始数据核查；位置候选源不等于星团成员。',
-    'Verify model responses against raw sources; positional candidates do not imply cluster membership.',
-  )
+  return ''
 })
 const editingTurn = ref<number | null>(null), draftBeforeEdit = ref('')
 const sending = ref(false)
@@ -914,14 +911,18 @@ function openDeliverableCanvas(payload: { runId: string; artifactId?: string; sp
 }
 
 async function handleAgentRunFinished(snapshot: AgentRunSnapshot) {
+  // Invalidate the originating chat even if another chat is now selected.
+  store.invalidateConversation(snapshot.conversation_id)
   try {
     if (conversationId.value === snapshot.conversation_id) {
       const currentLive = agentRuns.runsById[snapshot.id]
       if (currentLive && isActiveRunState(currentLive.snapshot.state)) return
       await store.load(snapshot.conversation_id, true)
-      markVisibleReplyRead()
-      if (!snapshot.turn_id && snapshot.state === 'failed' && snapshot.error_message) {
-        agentRuns.error = snapshot.error_message
+      if (conversationId.value === snapshot.conversation_id && store.current?.id === snapshot.conversation_id) {
+        markVisibleReplyRead()
+        if (!snapshot.turn_id && snapshot.state === 'failed' && snapshot.error_message) {
+          agentRuns.error = snapshot.error_message
+        }
       }
     }
   } finally {
@@ -1666,6 +1667,7 @@ async function submit(submission: Submission, fromComposer: boolean) {
     if (submission.files.length) {
       await syncChatTableAttachments(id, submission.files)
     }
+    if (route.path !== destination || store.current?.id !== id) return
     if (fromComposer) clearSubmittedDraft(id)
     models.select(id, selectedModel)
     if (preferences.rememberModel === 'on' && !submission.projectId) models.select('draft', selectedModel)
@@ -1690,10 +1692,12 @@ async function submit(submission: Submission, fromComposer: boolean) {
         snapshot => { void handleAgentRunFinished(snapshot) },
       )
       await nextTick()
-      jumpToLatestStream()
+      if (route.path === destination && store.current?.id === id) jumpToLatestStream()
     } catch (err) {
-      store.report(err)
-      failedSubmission.value = submission
+      if (route.path === destination && store.current?.id === id) {
+        store.report(err)
+        failedSubmission.value = submission
+      }
     }
     if (route.path !== destination || store.current?.id !== id) return
     void nextTick(() => input.value?.focus())
@@ -1987,6 +1991,8 @@ watch(needsSidebarData, async active => {
         && !projectsStore.memberships[c.id] && !pinned.has(c.id))
       for (const c of candidates) {
         if (store.pending || !needsSidebarData.value || Number(localStorage.getItem('astroagent.archive.days')) !== days) break
+        const activity = agentRuns.conversationActivity(c.id)
+        if (activity === 'running' || activity === 'waiting_approval' || activity === 'waiting_input') continue
         if (c.id !== route.params.id && c.id !== store.current?.id && !store.unreadReplies.has(c.id)) await store.archiveConversation(c.id)
       }
     }
@@ -2087,7 +2093,7 @@ onBeforeUnmount(() => {
           v-if="!profileMode"
           type="button"
           class="chat-toolbar-button mobile-quick-new"
-          :disabled="store.creating || store.loading || store.running || !!store.disconnectedRequest"
+          :disabled="store.creationBlocked"
           :aria-label="bi('新建会话', 'New Chat')"
           :title="bi('新建会话', 'New Chat')"
           @click="create"
@@ -2488,7 +2494,7 @@ onBeforeUnmount(() => {
             <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-5.5 5.5L12 5l5.5 5.5" /></svg>
           </button>
         </div>
-        <p>{{ composerHint }}</p>
+        <p v-if="composerHint">{{ composerHint }}</p>
       </form>
       <WorkbenchStarters v-if="showStarters && preferences.starters === 'on' && toolMode === 'auto'" @choose="useExample" />
         </div>

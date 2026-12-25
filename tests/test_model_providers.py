@@ -455,3 +455,35 @@ def test_model_directory_filters_invalid_entries_and_authentication(monkeypatch,
         service.discover(draft(protocol=protocol))
     assert error.value.error.code == "provider_auth_failed"
     assert len(seen) == 2
+
+
+@pytest.mark.parametrize("status", [408, 504])
+def test_gateway_timeout_is_classified_as_timeout(monkeypatch, status):
+    install_upstream(monkeypatch, lambda req: httpx.Response(status, request=req))
+    model = chat_model(
+        Settings(_env_file=None, model_protocol="anthropic", deepseek_api_key="synthetic-key")
+    )
+    with pytest.raises(ServiceError) as error:
+        model.invoke([HumanMessage(content="Synthetic")])
+    assert error.value.error.code == "model_timeout"
+    assert error.value.error.retryable
+
+
+@pytest.mark.parametrize("protocol", ["openai_responses", "anthropic", "gemini"])
+@pytest.mark.parametrize("stream", [False, True])
+def test_protocol_read_wait_is_unlimited_and_connection_wait_bounded(monkeypatch, protocol, stream):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        raise httpx.ReadTimeout("synthetic upstream timeout")
+
+    install_upstream(monkeypatch, handler)
+    model = chat_model(Settings(_env_file=None, model_protocol=protocol, llm_timeout_seconds=60))
+    with pytest.raises(ServiceError):
+        if stream:
+            model.invoke_streaming([HumanMessage(content="Synthetic")], lambda _: None)
+        else:
+            model.invoke([HumanMessage(content="Synthetic")])
+    timeout = requests[0].extensions["timeout"]
+    assert timeout == {"connect": 60, "read": None, "write": 60, "pool": 60}

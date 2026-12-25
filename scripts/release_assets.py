@@ -9,9 +9,11 @@ import re
 import subprocess
 import sys
 import tomllib
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 VERSION = re.compile(r"v(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})")
 COMMIT = re.compile(r"[a-f0-9]{40}")
@@ -572,6 +574,33 @@ def migrate_library_v280(compose, sha, migration, backup_dir):
     print("v2.8.0 additive library migration verified; existing tables preserved.")
 
 
+@contextmanager
+def deployment_admission(compose):
+    """Fence existing running backend before replacing application or sandbox images."""
+    owner = uuid4().hex
+    command = [
+        *compose,
+        "exec",
+        "-T",
+        "backend",
+        "python",
+        "-m",
+        "astroagent.deployment_gate",
+    ]
+    print("Checking deployment admission; no task will be cancelled.", flush=True)
+    subprocess.run([*command, "begin", owner], check=True, timeout=90)
+    try:
+        yield
+    except BaseException:
+        print(
+            f"Admission remains fenced pending verified recovery (owner={owner}).",
+            flush=True,
+        )
+        raise
+    else:
+        subprocess.run([*command, "end", owner], check=True, timeout=90)
+
+
 def deploy_ssh(version, sha, repository, registry_user):
     token = sys.stdin.readline(4096).rstrip("\r\n")
     manifest = json.load(sys.stdin)
@@ -671,7 +700,7 @@ def deploy_ssh(version, sha, repository, registry_user):
     service_override = {"services": {name: {"image": images[name]} for name in services}}
     preserve_local_titles(compose, service_override)
 
-    with TemporaryDirectory(prefix="siderfolio-release-") as temporary:
+    with TemporaryDirectory(prefix="siderfolio-release-") as temporary, ExitStack() as gate_stack:
         private = Path(temporary)
         config = os.environ | {"DOCKER_CONFIG": str(private / "docker")}
         login = subprocess.run(
@@ -690,6 +719,7 @@ def deploy_ssh(version, sha, repository, registry_user):
         override.write_text(json.dumps(service_override), "utf-8")
         pull = [*compose, "-f", str(override)]
         subprocess.run([*pull, "pull", *services], check=True, timeout=900, env=config)
+        gate_stack.enter_context(deployment_admission(compose))
         has_compute = capture([*sql, "SELECT to_regclass('public.compute_tasks') IS NOT NULL"])
         if compute == "1" and has_compute != "t":
             raise ValueError("Initialize the optional compute schema on the server first.")

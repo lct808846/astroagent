@@ -47,6 +47,10 @@ def upstream_failure(protocol, status, content):
             "model_authentication_failed",
             "模型服务拒绝访问，请检查密钥、项目权限及服务商访问限制。",
         )
+    elif status in (408, 504):
+        failure = ServiceError(
+            504, "model_timeout", "模型服务商响应超时，请稍后重试。", retryable=True
+        )
     elif status == 429:
         failure = ServiceError(
             503,
@@ -93,6 +97,12 @@ def provider_headers(protocol, key):
     return headers
 
 
+def model_http_timeout(settings):
+    # HTTPX timeouts are per-operation. Model inference may exceed an arbitrary
+    # read inactivity threshold; transport establishment and upload remain bounded.
+    return httpx.Timeout(settings.llm_timeout_seconds, read=settings.llm_read_timeout_seconds)
+
+
 def chat_model(settings, *, tools=None, max_tokens=1500, json_mode=False, parallel=True):
     if settings.model_protocol != "openai_chat":
         return ProtocolModel(settings, tools or [], max_tokens, json_mode, parallel)
@@ -101,7 +111,7 @@ def chat_model(settings, *, tools=None, max_tokens=1500, json_mode=False, parall
         api_key=settings.deepseek_api_key.get_secret_value(),
         base_url=str(settings.deepseek_base_url),
         temperature=0,
-        timeout=settings.llm_timeout_seconds,
+        timeout=model_http_timeout(settings),
         max_retries=0,
         max_tokens=max_tokens,
         stream_usage=True,
@@ -319,7 +329,12 @@ def _iter_sse_events(response):
 class ProtocolModel:
     def __init__(self, settings, tools, max_tokens, json_mode, parallel):
         self.settings, self.tools = settings, [tool["function"] for tool in tools]
-        self.max_tokens, self.json_mode, self.parallel = max_tokens, json_mode, parallel
+        # Anthropic requires max_tokens. Retain the established compatible value
+        # only for this required field; other protocols can defer to model defaults.
+        self.max_tokens = (
+            8192 if max_tokens is None and settings.model_protocol == "anthropic" else max_tokens
+        )
+        self.json_mode, self.parallel = json_mode, parallel
 
     def invoke(self, messages):
         protocol = self.settings.model_protocol
@@ -327,7 +342,9 @@ class ProtocolModel:
             path, body = getattr(self, protocol + "_request")(messages)
             url = str(self.settings.deepseek_base_url).rstrip("/") + path
             with httpx.Client(
-                timeout=self.settings.llm_timeout_seconds, follow_redirects=False, trust_env=False
+                timeout=model_http_timeout(self.settings),
+                follow_redirects=False,
+                trust_env=False,
             ) as client:
                 with client.stream(
                     "POST",
@@ -375,7 +392,9 @@ class ProtocolModel:
                 body = {**body, "stream": True}
             url = str(self.settings.deepseek_base_url).rstrip("/") + path
             with httpx.Client(
-                timeout=self.settings.llm_timeout_seconds, follow_redirects=False, trust_env=False
+                timeout=model_http_timeout(self.settings),
+                follow_redirects=False,
+                trust_env=False,
             ) as client:
                 with client.stream("POST", url, json=body, headers=headers) as response:
                     if response.status_code != 200:
@@ -458,7 +477,7 @@ class ProtocolModel:
                     completed = event["response"]
         if completed is None:
             LOGGER.warning(
-                "Model stream ended without terminal response: protocol=%s model=%s max_tokens=%d",
+                "Model stream ended without terminal response: protocol=%s model=%s max_tokens=%s",
                 self.settings.model_protocol,
                 self.settings.deepseek_model,
                 self.max_tokens,
@@ -646,9 +665,10 @@ class ProtocolModel:
             "model": self.settings.deepseek_model,
             "input": items,
             "store": False,
-            "max_output_tokens": self.max_tokens,
             "include": ["reasoning.encrypted_content"],
         }
+        if self.max_tokens is not None:
+            body["max_output_tokens"] = self.max_tokens
         if self.tools:
             body.update(
                 tools=[{"type": "function", **tool, "strict": False} for tool in self.tools],
@@ -774,7 +794,7 @@ class ProtocolModel:
         body = {
             "contents": items,
             "systemInstruction": {"parts": [{"text": "\n\n".join(system)}]},
-            "generationConfig": {"maxOutputTokens": self.max_tokens},
+            "generationConfig": {},
         }
         if self.tools:
             body["tools"] = [
@@ -789,8 +809,12 @@ class ProtocolModel:
                     ]
                 }
             ]
+        if self.max_tokens is not None:
+            body["generationConfig"]["maxOutputTokens"] = self.max_tokens
         if self.json_mode:
             body["generationConfig"]["responseMimeType"] = "application/json"
+        if not body["generationConfig"]:
+            body.pop("generationConfig")
         model = self.settings.deepseek_model.removeprefix("models/")
         return "/models/" + quote(model, safe="") + ":generateContent", body
 
@@ -829,7 +853,7 @@ class ProtocolModel:
             # Never execute partial tools or publish a token-limited/safety-blocked answer.
             LOGGER.warning(
                 "Model response incomplete: protocol=%s model=%s finish_reason=%s "
-                "max_tokens=%d input_tokens=%d output_tokens=%d calls=%d",
+                "max_tokens=%s input_tokens=%d output_tokens=%d calls=%d",
                 self.settings.model_protocol,
                 model or self.settings.deepseek_model,
                 finish_reason or "unknown",

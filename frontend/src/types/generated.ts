@@ -6716,12 +6716,12 @@ export interface components {
             max_retries_per_step: number;
             /**
              * Max Rounds
-             * @default 24
+             * @default 0
              */
             max_rounds: number;
             /**
              * Max Tool Calls
-             * @default 48
+             * @default 0
              */
             max_tool_calls: number;
             /**
@@ -17997,7 +17997,7 @@ export interface components {
             failure_categories?: string[];
             /**
              * Max Calls Per Turn
-             * @default 6
+             * @default 0
              */
             max_calls_per_turn: number;
             /** Protocol Version */

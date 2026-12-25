@@ -11,7 +11,9 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from astroagent.agent_schema import control_plane_ready
+from psycopg import sql
+
+from astroagent.agent_schema import TENANT_NS_RE, control_plane_ready
 from astroagent.usage import account_usage
 
 LOGGER = logging.getLogger(__name__)
@@ -103,11 +105,66 @@ class AgentWorker:
                 SET state = 'queued',
                     lease_until = NULL,
                     updated_at = clock_timestamp()
-                WHERE state = 'running'
+                WHERE state IN ('running', 'pausing', 'cancelling')
                   AND (lease_until IS NULL OR lease_until < clock_timestamp())
                 """
             )
             return int(cur.rowcount or 0)
+
+    def reconcile_done_orphans(self) -> int:
+        """Find terminal pointers with stuck tenant states, without loading unrelated tenants."""
+        with self.identity.store.connect() as db:
+            if not control_plane_ready(db):
+                return 0
+            owners = db.execute(
+                "SELECT DISTINCT q.user_id, q.user_namespace FROM public.agent_run_queue q "
+                "JOIN public.auth_users u ON u.id=q.user_id AND u.namespace=q.user_namespace "
+                "WHERE q.state='done' AND "
+                "(q.lease_until IS NULL OR q.lease_until<clock_timestamp()) "
+                "AND u.active AND NOT u.disabled AND u.approval_status='approved'"
+            ).fetchall()
+        closed = 0
+        for owner in owners:
+            user_id = str(owner["user_id"])
+            namespace = str(owner["user_namespace"])
+            if not TENANT_NS_RE.fullmatch(namespace):
+                continue
+            try:
+                # Discovery is read-only and bounded per tenant. Identifier is
+                # separately validated, quoted and never interpolated as raw SQL.
+                with self.identity.store.connect() as db:
+                    if not db.execute(
+                        "SELECT to_regclass(%s) AS t", (namespace + ".agent_runs",)
+                    ).fetchone()["t"]:
+                        continue
+                    rows = db.execute(
+                        sql.SQL(
+                            "SELECT q.run_id FROM public.agent_run_queue q JOIN {}.agent_runs r "
+                            "ON r.id=q.run_id AND r.conversation_id=q.conversation_id "
+                            "AND r.project_id IS NOT DISTINCT FROM q.project_id "
+                            "WHERE q.user_id=%s AND q.user_namespace=%s AND q.state='done' "
+                            "AND (q.lease_until IS NULL OR q.lease_until<clock_timestamp()) "
+                            "AND r.state IN ('queued','planning','running','verifying','pausing',"
+                            "'cancelling') ORDER BY q.updated_at ASC LIMIT 20"
+                        ).format(sql.Identifier(namespace)),
+                        (user_id, namespace),
+                    ).fetchall()
+                if not rows:
+                    continue
+                user = self._load_active_user(user_id)
+                if not user or user["namespace"] != namespace:
+                    continue
+                tenant = self.identity.tenants.for_user(user)
+                for row in rows:
+                    run_id = str(row["run_id"])
+                    with self._lock:
+                        if run_id in self._active_leases:
+                            continue
+                    closed += int(tenant.runs.store.close_orphaned_done_run(run_id, user_id))
+            except Exception:
+                # One tenant's unavailable schema or transaction cannot block others.
+                LOGGER.warning("Agent orphan reconciliation skipped one tenant", exc_info=True)
+        return closed
 
     def reconcile_waiting_jobs(self) -> int:
         "Poll waiting_job runs against public.compute_tasks and resume once external jobs finish."
@@ -262,12 +319,13 @@ class AgentWorker:
         lease_gen = int(claimed["lease_generation"])
         try:
             user = self._load_active_user(user_id)
-            if user is None:
+            if user is None or user["namespace"] != claimed["user_namespace"]:
                 with self.identity.store.connect() as db:
                     db.execute(
                         "UPDATE public.agent_run_queue SET state='done', "
-                        "lease_until=NULL, updated_at=clock_timestamp() WHERE run_id=%s",
-                        (run_id,),
+                        "lease_until=NULL, updated_at=clock_timestamp() "
+                        "WHERE run_id=%s AND lease_generation=%s",
+                        (run_id, lease_gen),
                     )
                 return
             tenant = self.identity.tenants.for_user(user)
@@ -338,6 +396,7 @@ class AgentWorker:
                 now_mono = time.monotonic()
                 if now_mono - last_reconcile >= 15.0:
                     self.reconcile_stale_leases()
+                    self.reconcile_done_orphans()
                     self.reconcile_waiting_jobs()
                     last_reconcile = now_mono
                 while not self.stop.is_set():

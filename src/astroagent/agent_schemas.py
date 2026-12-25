@@ -255,8 +255,8 @@ class FrozenSettingEntry(BaseModel):
 
 
 class AgentBudgetSummary(BaseModel):
-    max_rounds: int = Field(default=24, ge=1)
-    max_tool_calls: int = Field(default=48, ge=1)
+    max_rounds: int = Field(default=0, ge=0)
+    max_tool_calls: int = Field(default=0, ge=0)
     max_retries_per_step: int = Field(default=2, ge=0)
     rounds_used: int = Field(default=0, ge=0)
     tool_calls_used: int = Field(default=0, ge=0)

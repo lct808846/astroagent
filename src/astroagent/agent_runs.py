@@ -36,6 +36,7 @@ from astroagent.agent_schemas import (
 from astroagent.api.chat import get_agent, get_agent_for_model
 from astroagent.chat_paper_execution import apply_paper_command, paper_request_runner
 from astroagent.conversation_schemas import TurnRequest
+from astroagent.deployment_gate import tracked_activity
 from astroagent.errors import ServiceError
 from astroagent.tool_catalog import build_turn_tool_catalog
 
@@ -181,7 +182,7 @@ class AgentRunService:
 
     def initialize(self) -> None:
         self.store.initialize()
-        self.store.recover_interrupted()
+        # Recovery belongs to the queue worker, never tenant read initialization.
 
     def _project_for_conversation(self, conversation_id: str) -> str | None:
         with self.service.repository.connection() as db:
@@ -232,6 +233,8 @@ class AgentRunService:
         """Synchronous entry point invoked by AgentWorker after claiming a PostgreSQL lease."""
         if not self.store.record_lease_generation(run_id, lease_generation):
             return
+        if not self.store.recover_claimed_interrupted(run_id, lease_generation):
+            return
         snap = self.store.get_run(run_id)
         if snap.state in (
             "succeeded",
@@ -240,6 +243,7 @@ class AgentRunService:
             "cancelled",
             "paused",
             "waiting_approval",
+            "waiting_input",
         ):
             _update_public_pointer(
                 auth_store,
@@ -317,6 +321,7 @@ class AgentRunService:
             daemon=True,
         ).start()
 
+    @tracked_activity
     def _execute_run_sync(
         self,
         *,

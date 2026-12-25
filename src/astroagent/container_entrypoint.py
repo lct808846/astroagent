@@ -77,6 +77,7 @@ def main():
             "CHAT_MODELS",
             "LLM_THINKING_PARAMETER",
             "LLM_TIMEOUT_SECONDS",
+            "LLM_READ_TIMEOUT_SECONDS",
             "ADS_API_TOKEN",
             "SIMBAD_TIMEOUT_SECONDS",
             "ADS_TIMEOUT_SECONDS",

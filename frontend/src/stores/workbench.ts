@@ -169,6 +169,8 @@ export const useWorkbench = defineStore('workbench', {
   getters: {
     selectedTurn: state => state.turns.find(t => t.turn_id === state.selectedTurnId) || null,
     running: state => state.pending || state.turns.some(t => t.execution_status === 'running'),
+    // Agent runs are scoped by conversation. Only creation and unresolved legacy streams lock navigation.
+    creationBlocked: state => state.creating || state.loading || state.pending || !!state.disconnectedRequest,
   },
   actions: {
     finishStream(turn: Turn) {
@@ -368,14 +370,15 @@ export const useWorkbench = defineStore('workbench', {
       await this.load(this.current.id, true, turnId)
       return this.turns.some(t => t.turn_id === turnId)
     },
+    invalidateConversation(id: string) { evictCached(id) },
     async create(persist = true, projectId?: string) {
-      if (this.creating || this.loading || this.running || this.disconnectedRequest) return
+      if (this.creationBlocked) return
       // A local draft has no server identity. Avoid scanning other chats for empty drafts.
       if (!persist) {
         this.panel = 'chat'
         return null
       }
-      if (this.current && this.current.title === '新会话' && !this.current.revision &&
+      if (!this.running && this.current && this.current.title === '新会话' && !this.current.revision &&
           !this.current.turns.length && !this.turns.length &&
           (useProjects().memberships[this.current.id] || '') === (projectId || '')) {
         this.panel = 'chat'

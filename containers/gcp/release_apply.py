@@ -8,9 +8,11 @@ import os
 import re
 import subprocess
 import sys
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 # The installed siblings are root-owned. Ignore the SSH account's working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -209,6 +211,36 @@ class Deployment:
             observed[service] = {"id": info[0], "reference": info[1], "status": info[3] or info[2]}
         return observed
 
+    @contextmanager
+    def drained(self, selected):
+        if not selected:
+            yield
+            return
+        owner = uuid4().hex
+        command = [
+            *self.compose,
+            "exec",
+            "-T",
+            "backend",
+            "python",
+            "-m",
+            "astroagent.deployment_gate",
+        ]
+        # A legacy backend without deployment admission must fail closed. This
+        # is before PENDING is written or any application container is changed.
+        run([*command, "begin", owner], timeout=90)
+        try:
+            yield
+        except BaseException:
+            # The original apply logic clears PENDING only after verified rollback.
+            if not PENDING.exists():
+                run([*command, "end", owner], timeout=90)
+            else:
+                print(f"Admission remains fenced pending operator reconciliation (owner={owner}).")
+            raise
+        else:
+            run([*command, "end", owner], timeout=90)
+
     def idle_compute(self):
         if not self.settings["compute"]:
             return
@@ -377,7 +409,7 @@ def apply(deployment):
     require(before == current["images"], "Running image identity differs from the recorded state.")
     deployment.preflight()
 
-    with TemporaryDirectory(dir=STATE) as directory:
+    with TemporaryDirectory(dir=STATE) as directory, ExitStack() as gate_stack:
         manifest_file = Path(directory) / "release.json"
         manifest_file.write_bytes(payload)
         run(
@@ -409,6 +441,7 @@ def apply(deployment):
 
         ids = {name: pull_id(reference) for name, reference in pins.items()}
         selected = [name for name in deployment.services if before[name]["id"] != ids[name]]
+        gate_stack.enter_context(deployment.drained(selected))
         if {"backend", "compute-worker"}.intersection(selected):
             deployment.idle_compute()
         report_file = STATE / f"{version}-{datetime.now(UTC):%Y%m%dT%H%M%S%fZ}.json"

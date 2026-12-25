@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from astroagent.agent_schema import control_plane_ready
+from astroagent.deployment_gate import guarded_tick
 from astroagent.usage import account_usage
 
 LOGGER = logging.getLogger(__name__)
@@ -90,6 +91,7 @@ class AgentScheduler:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    @guarded_tick
     def run_once(self) -> int:
         self.last_tick_at = datetime.now(UTC).isoformat()
         claimed = self._claim_due(limit=10)

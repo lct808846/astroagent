@@ -472,7 +472,7 @@ class ExternalMcpRegistryService:
                                 "工具已获管理员批准且定义未变更",
                                 "每次调用前须由用户确认目标服务及外发字段",
                             ),
-                            max_calls_per_turn=2,
+                            max_calls_per_turn=0,
                             failure_categories=(
                                 "validation",
                                 "authorization",

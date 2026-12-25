@@ -44,12 +44,16 @@ def judge_automatic_memories(
     if not automatic_memory_input_allowed(text):
         return []
     bounded = settings.model_copy(
-        update={"llm_timeout_seconds": min(settings.llm_timeout_seconds, 4.0)}
+        update={
+            "llm_timeout_seconds": min(settings.llm_timeout_seconds, 4.0),
+            "llm_read_timeout_seconds": 4.0,
+        }
     )
     model = chat_model(bounded, max_tokens=400, json_mode=True)
     context = "Project chat." if in_project else "Standalone chat."
     result = invoke_model(
-        model, [SystemMessage(content=f"{_POLICY}\n{context}"), HumanMessage(content=text)]
+        model,
+        [SystemMessage(content=f"{_POLICY}\n{context}"), HumanMessage(content=text)],
     )
     if not isinstance(result.content, str):
         return []

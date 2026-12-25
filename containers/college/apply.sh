@@ -27,6 +27,33 @@ if [[ ! -f $RELEASE_DIR/.built ]]; then
   test -s "$RELEASE_DIR/dist/index.html"
   touch "$RELEASE_DIR/.built"
 fi
+# Existing deployments must fence the running backend before replacing any
+# service. No marker is created for the first initialization (no live site).
+if [[ -f current ]]; then
+  owner=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+  if dc exec -T backend python -m astroagent.deployment_gate begin "$owner"; then
+    :
+  else
+    result=$?
+    echo "Update deferred or admission unavailable; running deployment is unchanged." >&2
+    exit "$result"
+  fi
+  admission_verified=0
+  release_admission() {
+    local result=$?
+    trap - EXIT
+    if [[ $admission_verified != 1 ]]; then
+      echo "Deployment admission remains fenced pending verified recovery (owner=$owner)." >&2
+      exit 1
+    fi
+    if ! dc exec -T backend python -m astroagent.deployment_gate end "$owner"; then
+      echo "Deployment admission requires operator cleanup" >&2
+      exit 1
+    fi
+    exit "$result"
+  }
+  trap release_admission EXIT
+fi
 dc up -d --no-build --wait --wait-timeout 120 postgres
 sql() { dc exec -T postgres psql -U postgres -d astroagent_dev -AtX -v ON_ERROR_STOP=1 -c "$1"; }
 if [[ $(sql "select to_regclass('public.auth_meta') is null") == t ]]; then
@@ -77,10 +104,11 @@ if ! start_site; then
   dc logs --tail 12 backend frontend ingress
   if [[ -f current ]]; then
     RELEASE_DIR=$PWD/releases/$(cat current)
-    start_site
+    if start_site; then admission_verified=1; fi
   fi
   exit 1
 fi
+admission_verified=1
 echo "$rev" >current.new
 mv current.new current
 dc ps

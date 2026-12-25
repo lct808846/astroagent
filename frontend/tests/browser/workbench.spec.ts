@@ -159,3 +159,41 @@ test('local static proxy keeps its API target and never returns SPA HTML for API
   })
   expect(response.status).toBe(200); expect(Array.isArray(JSON.parse(response.body))).toBe(true)
 })
+
+test('new chat stays available during an agent run and background results remain in their originating chat', async ({ page }) => {
+  const firstQuestion = '合成 ADS 文献 __wait__ 后台任务'
+  const secondDraft = '另一独立会话草稿'
+  await page.goto('/workbench')
+  const question = page.getByRole('textbox', { name: '输入问题或任务' })
+  await question.fill(firstQuestion)
+  await page.getByRole('button', { name: '发送问题', exact: true }).click()
+  await expect(page.getByRole('button', { name: '停止当前任务' })).toBeVisible()
+  const original = page.url()
+  expect(original).toMatch(/conversations\/[0-9a-f-]+/)
+  const finished = page.waitForResponse(response => /\/api\/v1\/runs\/[^/]+$/.test(new URL(response.url()).pathname) && response.request().method() === 'GET', { timeout: 45000 })
+  const newChat = page.locator('.new-conversation')
+  await expect(newChat).toBeEnabled()
+  await newChat.click()
+  await expect(page).toHaveURL(/\/workbench$/)
+  await expect(page.getByRole('button', { name: '停止当前任务' })).toHaveCount(0)
+  await expect(question).toBeEnabled()
+  await question.fill(secondDraft)
+  await expect(page.getByRole('button', { name: '发送问题', exact: true })).toBeEnabled()
+  await finished
+  await expect(question).toHaveValue(secondDraft)
+  await expect(page).toHaveURL(/\/workbench$/)
+  await expect(page.getByText(firstQuestion, { exact: true })).toHaveCount(0)
+  await expect(page.getByText('合成验收结果已返回。', { exact: false })).toHaveCount(0)
+  const recent = page.getByRole('button', { name: '最近', exact: true })
+  if (await recent.getAttribute('aria-expanded') === 'false') await recent.click()
+  const originalId = new URL(original).pathname.split('/').pop()!
+  const originalRow = page.locator('.conversation-row').filter({ has: page.locator('.conversation-item') })
+  // Select the originating row by its preserved title (the submitted question or generated title).
+  const bundle = await (await page.request.get('/api/v1/conversations/' + originalId + '/bundle')).json()
+  await originalRow.filter({ hasText: bundle.conversation.title }).locator('.conversation-item').click()
+  await expect(page).toHaveURL(original)
+  await expect(page.getByText(firstQuestion, { exact: true })).toBeVisible()
+  await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
+  await newChat.click()
+  await expect(question).toHaveValue(secondDraft)
+})

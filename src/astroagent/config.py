@@ -27,7 +27,9 @@ class Settings(BaseSettings):
     deepseek_base_url: AnyHttpUrl = AnyHttpUrl("https://api.deepseek.com")
     chat_models: list[ChatModelOption] = Field(default_factory=list, max_length=16)
     llm_thinking_parameter: Literal["thinking", "enable_thinking", "none"] = "thinking"
+    # Legacy setting controls connect/write/pool waits, not model thinking time.
     llm_timeout_seconds: float = Field(default=60, gt=0, le=300)
+    llm_read_timeout_seconds: float | None = Field(default=None, gt=0)
     simbad_timeout_seconds: float = Field(default=20, gt=0, le=120)
     ads_api_token: SecretStr = SecretStr("")
     ads_timeout_seconds: float = Field(default=20, gt=0, le=120)
@@ -37,8 +39,8 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr = SecretStr("")
     brave_search_api_key: SecretStr = SecretStr("")
     searxng_base_url: str = ""
-    agent_max_rounds: int = Field(default=6, ge=1, le=8)
-    agent_max_tool_calls: int = Field(default=6, ge=1, le=12)
+    agent_max_rounds: int = Field(default=0, ge=0)
+    agent_max_tool_calls: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def model_catalog(self):
@@ -117,7 +119,7 @@ class LocalSettings(BaseSettings):
     mcp_acquire_timeout_seconds: float = Field(default=5.0, ge=0.1, le=60.0)
     external_mcp_enabled: bool = False
     external_mcp_servers_json: str = ""
-    external_mcp_max_calls_per_turn: int = Field(default=2, ge=1, le=4)
+    external_mcp_max_calls_per_turn: int = Field(default=0, ge=0)
 
     @property
     def external_mcp_servers(self):

@@ -39,19 +39,11 @@ from astroagent.trace_runtime import extract_message_usage
 
 LOGGER = logging.getLogger(__name__)
 
-MAX_TOOL_ROUNDS = 6
-MAX_TOOL_CALLS = 10
 
-
-def _max_output_tokens(settings: Settings) -> int:
-    if settings.model_protocol == "gemini":
-        model_name = settings.deepseek_model.removeprefix("models/").lower()
-        return 8192 if model_name.startswith(("gemini-1.", "gemini-2.0")) else 16384
-    if settings.model_protocol == "openai_responses":
-        return 12288
-    if settings.model_protocol == "anthropic":
-        return 8192
-    return 6000
+def _max_output_tokens(settings: Settings) -> int | None:
+    # Anthropic requires a max_tokens parameter; other providers choose their
+    # own output length when the optional request limit is omitted.
+    return 8192 if settings.model_protocol == "anthropic" else None
 
 
 # ----------------------------------------------------------------------
@@ -702,7 +694,6 @@ def run_paper_ai_turn(
 
     tool_traces: list[PaperAiToolTrace] = []
     actions: list[PaperAiAction] = []
-    tool_calls_used = 0
     final_answer = ""
     simbad_queries_count = 0
     ads_queries_count = 0
@@ -993,7 +984,7 @@ def run_paper_ai_turn(
         return {"status": "unknown_tool", "message": f"未知工具 {name}"}, "未知工具"
 
     try:
-        for _round in range(MAX_TOOL_ROUNDS):
+        while True:
             emit({"type": "status", "phase": "thinking", "label": f"正在调用 {model_label} 思考…"})
             streamed_any = False
 
@@ -1020,22 +1011,6 @@ def run_paper_ai_turn(
                 targs = call.get("args") if isinstance(call.get("args"), dict) else {}
                 tid = str(call.get("id") or f"call_{uuid4().hex[:10]}")
                 label = _TOOL_LABELS.get(tname, f"正在调用 {tname}…")
-                if tool_calls_used >= MAX_TOOL_CALLS:
-                    messages.append(
-                        ToolMessage(
-                            content=json.dumps(
-                                {
-                                    "status": "budget_exhausted",
-                                    "message": "工具调用已达上限，请总结已获取的信息。",
-                                },
-                                ensure_ascii=False,
-                            ),
-                            tool_call_id=tid,
-                            name=tname,
-                        )
-                    )
-                    continue
-                tool_calls_used += 1
                 emit({"type": "status", "phase": "tool", "tool": tname, "label": label})
                 try:
                     result_obj, summary = execute_tool(tname, targs)
@@ -1094,18 +1069,6 @@ def run_paper_ai_turn(
                             name=tname,
                         )
                     )
-        else:
-            # Final wrap-up without tools if all tool rounds were used
-            emit({"type": "status", "phase": "thinking", "label": "正在整理最终答复…"})
-            plain_model = chat_model(settings, tools=None, max_tokens=_max_output_tokens(settings))
-            model_invoked = True
-            ai_msg = invoke_model(
-                plain_model,
-                messages,
-                on_delta=lambda chunk: emit({"type": "delta", "text": chunk}) if chunk else None,
-            )
-            accumulate_message_usage(ai_msg)
-            final_answer = _extract_text_content(ai_msg.content).strip()
         turn_succeeded = True
     except ServiceError:
         raise

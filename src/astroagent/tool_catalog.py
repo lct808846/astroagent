@@ -152,7 +152,7 @@ class ToolCatalogEntry:
     protocol_version: str | None = None
     requires_confirmation: bool = False
     availability_conditions: tuple[str, ...] = ()
-    max_calls_per_turn: int = 6
+    max_calls_per_turn: int = 0
     failure_categories: tuple[str, ...] = ()
     definition_sha256: str = ""
     status_label: str = ""
@@ -203,7 +203,7 @@ def builtin_tool_entries(
     include_paper_collab: bool = False,
     include_agent_tools: bool = False,
     include_web_search: bool = True,
-    max_calls_per_turn: int = 6,
+    max_calls_per_turn: int = 0,
 ) -> list[ToolCatalogEntry]:
     astro_source: ToolSource = "local_mcp" if astronomy_transport == "mcp" else "builtin"
     astro_proto = "2026-07-28" if astronomy_transport == "mcp" else None
@@ -232,7 +232,7 @@ def builtin_tool_entries(
             "readonly",
             ObjectQuery,
             False,
-            ("天体名称或标识符明确", "符合每轮调用预算"),
+            ("天体名称或标识符明确", "根据实际任务需要调用"),
             ("validation", "not_found", "timeout", "upstream", "mcp_subprocess", "mcp_protocol"),
             "正在查询 SIMBAD 天体数据库…",
             astro_proto,
@@ -311,7 +311,7 @@ def builtin_tool_entries(
             "readonly",
             GaiaQuery,
             False,
-            ("提供合法 DR3 source_id 或 ICRS 坐标与半径（<=30 角分）", "符合每轮调用预算"),
+            ("提供合法 DR3 source_id 或 ICRS 坐标与半径（<=30 角分）", "根据实际任务需要调用"),
             ("validation", "not_found", "timeout", "upstream", "mcp_subprocess", "mcp_protocol"),
             "正在查询 Gaia DR3 星表数据…",
             astro_proto,
@@ -329,7 +329,7 @@ def builtin_tool_entries(
             "readonly",
             VizierQuery,
             False,
-            ("提供合法 VizieR 星表编号及 ICRS 坐标或天体名", "符合每轮调用预算"),
+            ("提供合法 VizieR 星表编号及 ICRS 坐标或天体名", "根据实际任务需要调用"),
             ("validation", "not_found", "timeout", "upstream", "mcp_subprocess", "mcp_protocol"),
             "正在检索 CDS VizieR 星表…",
             astro_proto,
@@ -965,7 +965,7 @@ class TurnToolCatalog:
         self,
         entries: list[ToolCatalogEntry],
         *,
-        external_max_calls_per_turn: int = 2,
+        external_max_calls_per_turn: int = 0,
     ):
         by_id: dict[str, ToolCatalogEntry] = {}
         ordered: list[ToolCatalogEntry] = []
@@ -976,7 +976,7 @@ class TurnToolCatalog:
             ordered.append(entry)
         self._entries = tuple(ordered)
         self._by_id = by_id
-        self.external_max_calls_per_turn = max(1, min(external_max_calls_per_turn, 4))
+        self.external_max_calls_per_turn = max(0, external_max_calls_per_turn)
         manifest_payload = [
             {
                 "tool_id": item.tool_id,
@@ -1025,9 +1025,9 @@ def build_turn_tool_catalog(
     include_paper_collab: bool = False,
     include_agent_tools: bool = False,
     include_web_search: bool = True,
-    max_calls_per_turn: int = 6,
+    max_calls_per_turn: int = 0,
     external_entries: list[ToolCatalogEntry] | None = None,
-    external_max_calls_per_turn: int = 2,
+    external_max_calls_per_turn: int = 0,
     skill_allowed_tools: tuple[str, ...] | list[str] | None = None,
 ) -> TurnToolCatalog:
     """Compute the exact intersection of server catalog, user context, and active skill scope."""
