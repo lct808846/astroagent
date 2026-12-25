@@ -70,6 +70,8 @@ test('homepage hero keeps a dark still image when video is unable to present a f
 })
 
 test('all shared public motion visuals retain their posters until a video frame is presented', async ({ page }) => {
+  // The synthetic service defaults to an authenticated user. Exercise the public login surface explicitly.
+  await page.route('**/api/v1/auth/session', route => route.fulfill({ status: 401, json: { detail: 'Not authenticated' } }))
   await page.route('**/home-deep-space/*-motion-*.mp4*', route => route.abort())
   await page.goto('/')
 
@@ -93,10 +95,13 @@ test('all shared public motion visuals retain their posters until a video frame 
   await checkStill('orion')
   await checkStill('footer')
   await page.goto('/login')
+  await expect(page).toHaveURL(/\/login(?:\?|$)/)
   await checkStill('login')
 })
 
 test('slow JPEG decoding never exposes a white poster surface on home or login', async ({ page }) => {
+  // The synthetic service defaults to an authenticated user. Exercise the public login surface explicitly.
+  await page.route('**/api/v1/auth/session', route => route.fulfill({ status: 401, json: { detail: 'Not authenticated' } }))
   await page.route('**/home-deep-space/*-motion-*.mp4*', route => route.abort())
   for (const pagePath of ['/', '/login']) {
     let releasePoster!: () => void
@@ -108,6 +113,7 @@ test('slow JPEG decoding never exposes a white poster surface on home or login',
     })
     try {
       await page.goto(pagePath, { waitUntil: 'domcontentloaded' })
+      if (pagePath === '/login') await expect(page).toHaveURL(/\/login(?:\?|$)/)
       const visual = page.locator(pagePath === '/' ? '.ds-hero-visual' : '.auth-sky-motion')
       const poster = visual.locator('img')
       await expect(visual).toHaveCSS('background-color', 'rgb(1, 24, 38)')
