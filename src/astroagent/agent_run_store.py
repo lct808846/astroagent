@@ -12,7 +12,6 @@ from typing import Any
 from uuid import uuid4
 
 from astroagent.agent_schema import (
-    ACTIVE_RUN_STATES,
     TERMINAL_RUN_STATES,
     install_v27_tenant,
 )
@@ -250,101 +249,181 @@ class AgentRunStore:
                 install_v27_tenant(db)
             self._ready = True
 
-    def recover_interrupted(self) -> int:
-        "Re-queue interrupted runs with checkpoints and fail unrecoverable runs."
+    def recover_claimed_interrupted(self, run_id: str, lease_generation: int) -> bool:
+        """Recover one leased run at a complete checkpoint, never from tenant reads."""
+        from astroagent.conversation_schemas import TurnRequest
+
         self.initialize()
         now = _now_iso()
-        recovered = 0
         with self.repository.connection() as db, self.repository.transaction(db):
-            placeholders = ",".join("?" for _ in ACTIVE_RUN_STATES)
-            rows = db.execute(
-                (
-                    "SELECT id, state, last_seq, record FROM agent_runs "
-                    f"WHERE state IN ({placeholders})"
-                ),
-                ACTIVE_RUN_STATES,
-            ).fetchall()
-            for row in rows:
-                run_id = row["id"]
-                if row["state"] in (
-                    "waiting_approval",
-                    "waiting_input",
-                    "waiting_job",
-                    "paused",
-                    "queued",
-                ):
-                    continue
-                cp_row = db.execute(
-                    "SELECT checkpoint_json FROM agent_checkpoints WHERE run_id=? "
-                    "ORDER BY seq DESC LIMIT 1",
-                    (run_id,),
-                ).fetchone()
-                cp_data = _loads(cp_row["checkpoint_json"], {}) if cp_row else {}
-                rec = _loads(row["record"], {})
+            row = db.execute(
+                "SELECT state, last_seq, record, client_request_id FROM agent_runs "
+                "WHERE id=? FOR UPDATE",
+                (run_id,),
+            ).fetchone()
+            if not row:
+                return False
+            rec = _loads(row["record"], {})
+            if int(rec.get("lease_generation") or 0) != lease_generation:
+                return False
+            if row["state"] in TERMINAL_RUN_STATES or row["state"] in (
+                "paused",
+                "waiting_approval",
+                "waiting_input",
+            ):
+                return True
+            cp = db.execute(
+                "SELECT seq, record FROM agent_checkpoints WHERE run_id=? "
+                "ORDER BY seq DESC, created_at DESC, id DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+            data = _loads(cp["record"], {}) if cp else {}
+            request_valid = False
+            if not isinstance(data, dict):
+                data = {}
+            if isinstance(data.get("turn_request"), dict):
+                try:
+                    request = TurnRequest.model_validate(data["turn_request"])
+                    request_valid = request.client_request_id == row["client_request_id"]
+                except ValueError:
+                    pass
+            # A persisted step/attempt may already have committed a change outside the
+            # checkpoint transaction. If its receipt is not in the latest checkpoint,
+            # never repeat the operation automatically, even when the old worker vanished.
+            uncheckpointed = False
+            unfinished = False
+            if cp is not None:
+                uncheckpointed = (
+                    db.execute(
+                        "SELECT 1 FROM agent_events WHERE run_id=? AND seq>? "
+                        "AND event_type IN ('step.started','step.completed','step.failed',"
+                        "'artifact.created','artifact.changed','plan.updated') LIMIT 1",
+                        (run_id, int(cp["seq"])),
+                    ).fetchone()
+                    is not None
+                )
+                unfinished = (
+                    db.execute(
+                        "SELECT 1 FROM agent_steps WHERE run_id=? "
+                        "AND status IN ('running','waiting_approval','waiting_job') LIMIT 1",
+                        (run_id,),
+                    ).fetchone()
+                    is not None
+                )
+                # An initial checkpoint with no progress has no resume state. Once
+                # steps exist, require the durable model/tool history to continue.
+                has_steps = (
+                    db.execute(
+                        "SELECT 1 FROM agent_steps WHERE run_id=? LIMIT 1", (run_id,)
+                    ).fetchone()
+                    is not None
+                )
+                if has_steps:
+                    resume_state = data.get("resume_state")
+                    messages = (
+                        resume_state.get("messages") if isinstance(resume_state, dict) else None
+                    )
+                    # A complete round must have an actual tool result for each
+                    # serialized call. A fabricated cancellation sentinel is not
+                    # sufficient evidence to automatically replay after a crash.
+                    call_ids = set()
+                    tool_ids = set()
+                    if isinstance(messages, list):
+                        for message in messages:
+                            if not isinstance(message, dict):
+                                continue
+                            if message.get("type") == "ai":
+                                calls = message.get("tool_calls")
+                                for call in calls if isinstance(calls, list) else []:
+                                    if isinstance(call, dict) and isinstance(call.get("id"), str):
+                                        call_ids.add(call["id"])
+                            elif message.get("type") == "tool":
+                                raw_content = message.get("content")
+                                content = (
+                                    _loads(raw_content, {}) if isinstance(raw_content, str) else {}
+                                )
+                                if (
+                                    isinstance(content, dict)
+                                    and content.get("status") == "interrupted"
+                                ):
+                                    continue
+                                if isinstance(message.get("tool_call_id"), str):
+                                    tool_ids.add(message["tool_call_id"])
+                    unfinished = unfinished or not call_ids or call_ids != tool_ids
+            interrupted = row["state"] in (
+                "running",
+                "planning",
+                "verifying",
+                "pausing",
+                "cancelling",
+            )
+            cancelled = row["state"] == "cancelling"
+            if (
+                not request_valid
+                or uncheckpointed
+                or unfinished
+                or row["state"] in ("pausing", "cancelling")
+            ):
+                status = "cancelled" if cancelled else "failed"
+                msg = (
+                    "服务重启时任务中断；已保留此前完成的步骤和成果。"
+                    "存在尚未确认的执行进度，为避免重复操作，已停止自动恢复。"
+                )
+                rec["error_code"] = "run_interrupted"
+                rec["error_message"] = msg
+                for table in ("agent_steps", "agent_attempts"):
+                    rows = db.execute(
+                        f"SELECT id, record FROM {table} WHERE run_id=? "
+                        "AND status IN ('running','waiting_approval','waiting_job')",
+                        (run_id,),
+                    ).fetchall()
+                    for item in rows:
+                        saved = _loads(item["record"], {})
+                        saved.update(error_code="run_interrupted", error_message=msg, ended_at=now)
+                        timestamp = "updated_at" if table == "agent_steps" else "ended_at"
+                        db.execute(
+                            f"UPDATE {table} SET status=?, record=?, {timestamp}=? "
+                            "WHERE run_id=? AND id=?",
+                            (status, _dumps(saved), now, run_id, item["id"]),
+                        )
+                event_type = "run.finished"
+                payload = {"state": status, "error_code": "run_interrupted", "error_message": msg}
                 seq = int(row["last_seq"]) + 1
-                if isinstance(cp_data.get("turn_request"), dict):
-                    msg = "服务重启后已保留先前步骤与产物，正在从检查点重新排队继续执行。"
-                    db.execute(
-                        "UPDATE agent_runs SET state='queued', last_seq=?, updated_at=? WHERE id=?",
-                        (seq, now, run_id),
-                    )
-                    db.execute(
-                        "UPDATE agent_steps SET status='interrupted', updated_at=? "
-                        "WHERE run_id=? AND status='running'",
-                        (now, run_id),
-                    )
-                    db.execute(
-                        "INSERT INTO agent_events "
-                        "(run_id, seq, event_type, step_id, attempt, summary, payload, created_at) "
-                        "VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)",
-                        (
-                            run_id,
-                            seq,
-                            "run.state",
-                            msg,
-                            _dumps({"state": "queued", "recovered": True}),
-                            now,
-                        ),
-                    )
-                else:
-                    rec["error_code"] = "run_interrupted"
-                    rec["error_message"] = "服务重启时任务中断；已保留此前完成的步骤和成果。"
-                    db.execute(
-                        "UPDATE agent_runs SET state='failed', last_seq=?, updated_at=?, "
-                        "finished_at=?, record=? WHERE id=?",
-                        (seq, now, now, _dumps(rec), run_id),
-                    )
-                    db.execute(
-                        "UPDATE agent_steps SET status='failed', updated_at=? "
-                        "WHERE run_id=? AND status='running'",
-                        (now, run_id),
-                    )
-                    db.execute(
-                        "UPDATE agent_attempts SET status='failed', ended_at=? "
-                        "WHERE run_id=? AND status='running'",
-                        (now, run_id),
-                    )
-                    db.execute(
-                        "INSERT INTO agent_events "
-                        "(run_id, seq, event_type, step_id, attempt, summary, payload, created_at) "
-                        "VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)",
-                        (
-                            run_id,
-                            seq,
-                            "run.finished",
-                            rec["error_message"],
-                            _dumps(
-                                {
-                                    "state": "failed",
-                                    "error_code": "run_interrupted",
-                                    "error_message": rec["error_message"],
-                                }
-                            ),
-                            now,
-                        ),
-                    )
-                recovered += 1
-        return recovered
+                db.execute(
+                    "UPDATE agent_runs SET state=?, last_seq=?, updated_at=?, "
+                    "finished_at=?, unread=TRUE, record=? WHERE id=?",
+                    (status, seq, now, now, _dumps(rec), run_id),
+                )
+            elif interrupted:
+                msg = "服务重启后已保留先前步骤与产物，正在从完整检查点继续执行。"
+                event_type = "run.state"
+                payload = {"state": "queued", "recovered": True}
+                seq = int(row["last_seq"]) + 1
+                db.execute(
+                    "UPDATE agent_runs SET state='queued', last_seq=?, updated_at=? WHERE id=?",
+                    (seq, now, run_id),
+                )
+            else:
+                return True
+            db.execute(
+                "INSERT INTO agent_events "
+                "(run_id, seq, event_type, step_id, attempt, summary, payload, created_at) "
+                "VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)",
+                (run_id, seq, event_type, msg, _dumps(payload), now),
+            )
+        self.broker.publish(
+            self.repository.namespace,
+            run_id,
+            AgentEvent(
+                run_id=run_id,
+                seq=seq,
+                type=event_type,
+                summary=msg,
+                payload=payload,
+                created_at=now,
+            ),
+        )
+        return True
 
     def has_active_run_for_conversation(
         self, conversation_id: str, *, exclude_run_id: str | None = None
@@ -384,8 +463,8 @@ class AgentRunStore:
                 return False
             rec["lease_generation"] = lease_generation
             db.execute(
-                "UPDATE agent_runs SET record=?, updated_at=? WHERE id=?",
-                (_dumps(rec), _now_iso(), run_id),
+                "UPDATE agent_runs SET lease_generation=?, record=?, updated_at=? WHERE id=?",
+                (lease_generation, _dumps(rec), _now_iso(), run_id),
             )
             return True
 
@@ -1596,7 +1675,8 @@ class AgentRunStore:
         with self.repository.connection() as db:
             row = db.execute(
                 "SELECT id, seq, constraint_version, plan_version, record, created_at "
-                "FROM agent_checkpoints WHERE run_id=? ORDER BY seq DESC LIMIT 1",
+                "FROM agent_checkpoints WHERE run_id=? "
+                "ORDER BY seq DESC, created_at DESC, id DESC LIMIT 1",
                 (run_id,),
             ).fetchone()
             if not row:

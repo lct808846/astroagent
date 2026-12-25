@@ -181,7 +181,7 @@ class AgentRunService:
 
     def initialize(self) -> None:
         self.store.initialize()
-        self.store.recover_interrupted()
+        # Recovery belongs to the queue worker, never tenant read initialization.
 
     def _project_for_conversation(self, conversation_id: str) -> str | None:
         with self.service.repository.connection() as db:
@@ -232,6 +232,8 @@ class AgentRunService:
         """Synchronous entry point invoked by AgentWorker after claiming a PostgreSQL lease."""
         if not self.store.record_lease_generation(run_id, lease_generation):
             return
+        if not self.store.recover_claimed_interrupted(run_id, lease_generation):
+            return
         snap = self.store.get_run(run_id)
         if snap.state in (
             "succeeded",
@@ -240,6 +242,7 @@ class AgentRunService:
             "cancelled",
             "paused",
             "waiting_approval",
+            "waiting_input",
         ):
             _update_public_pointer(
                 auth_store,

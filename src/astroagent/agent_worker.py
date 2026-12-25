@@ -103,7 +103,7 @@ class AgentWorker:
                 SET state = 'queued',
                     lease_until = NULL,
                     updated_at = clock_timestamp()
-                WHERE state = 'running'
+                WHERE state IN ('running', 'pausing', 'cancelling')
                   AND (lease_until IS NULL OR lease_until < clock_timestamp())
                 """
             )
@@ -262,12 +262,13 @@ class AgentWorker:
         lease_gen = int(claimed["lease_generation"])
         try:
             user = self._load_active_user(user_id)
-            if user is None:
+            if user is None or user["namespace"] != claimed["user_namespace"]:
                 with self.identity.store.connect() as db:
                     db.execute(
                         "UPDATE public.agent_run_queue SET state='done', "
-                        "lease_until=NULL, updated_at=clock_timestamp() WHERE run_id=%s",
-                        (run_id,),
+                        "lease_until=NULL, updated_at=clock_timestamp() "
+                        "WHERE run_id=%s AND lease_generation=%s",
+                        (run_id, lease_gen),
                     )
                 return
             tenant = self.identity.tenants.for_user(user)
