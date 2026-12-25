@@ -432,6 +432,16 @@ async function submit() {
     </header>
 
     <div class="auth-center-stage">
+      <figure class="fm-sky" aria-hidden="true">
+        <img
+          src="/firmament-r3/images/observatory-trails.jpg"
+          alt=""
+        />
+        <figcaption>
+          <span>FIRMAMENT</span>
+          <small>{{ bi('天文数据与科研智能体', 'Astronomical data and research agents') }}</small>
+        </figcaption>
+      </figure>
       <section class="auth-card" :aria-busy="busy">
         <span class="auth-emblem" aria-hidden="true">
           <BrandMark variant="emblem" :size="50" />

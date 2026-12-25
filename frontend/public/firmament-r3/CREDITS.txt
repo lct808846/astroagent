@@ -1,0 +1,25 @@
+FIRMAMENT R3 — DEEP BLUE
+
+Photography:
+
+1. Star trails over a satellite dish at night
+Photographer: Vikram Nair
+https://unsplash.com/photos/GMiyqOyOnu4
+
+2. The Pleiades star cluster in a dark sky
+Photographer: thibault henry
+https://unsplash.com/photos/EKJsD2WReOc
+
+Photography license:
+https://unsplash.com/license
+
+Presentation:
+CSS cropping, color adjustment and gradient blending.
+
+Typography:
+
+Space Grotesk Variable 5.3.1
+Noto Sans SC Variable 5.3.2
+
+SIL Open Font License 1.1
+See the LICENSE.txt files in each font directory.

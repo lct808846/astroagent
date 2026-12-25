@@ -4,7 +4,11 @@ import { createPinia } from 'pinia'
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
 import IdentityRoot from './views/IdentityRoot.vue'
 import { identityGuard } from './identity-state'
-import { initAppearance } from './stores/appearance'
+import {
+  initAppearance,
+  applyAppearanceToDom,
+  loadSavedAppearance,
+} from './stores/appearance'
 import { initLocale } from './stores/locale'
 import { initMotionEngine } from './utils/motionEngine'
 import { preloadRouteForPath } from './utils/routePreload'
@@ -24,6 +28,7 @@ import './research-flow.css'
 import './workspace-theme.css'
 import './workbench-plot.css'
 import './page-transitions.css'
+import './firmament-r2.css'
 
 function plottingRedirect(to: Pick<RouteLocationNormalized, 'query' | 'params'>) {
   const conversation = typeof to.query.conversation === 'string' ? to.query.conversation : ''
@@ -120,6 +125,24 @@ router.beforeEach(to => {
 router.beforeEach(identityGuard)
 router.afterEach((to, _from, failure) => {
   if (failure) return
+
+  const isFirmamentWorkspace =
+    to.path === '/workbench' ||
+    to.path.startsWith('/conversations/')
+
+  const root = document.documentElement
+
+  if (
+    root.hasAttribute('data-firmament-workspace')
+      !== isFirmamentWorkspace
+  ) {
+    root.toggleAttribute(
+      'data-firmament-workspace',
+      isFirmamentWorkspace,
+    )
+
+    applyAppearanceToDom(loadSavedAppearance())
+  }
   try {
     if (/^\/projects\/[\w-]+/.test(to.path)) localStorage.setItem('astroagent.workspace.recentProject', '/projects/' + to.path.split('/')[2])
     if (/^\/(workbench|projects|conversations|catalogs|images|literature|papers)(\/|$)/.test(to.path)) localStorage.setItem('astroagent.workspace.resume', to.path)

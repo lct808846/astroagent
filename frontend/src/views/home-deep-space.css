@@ -1,0 +1,1683 @@
+/* ==========================================================
+   FIRMAMENT / DEEP SPACE
+   Public homepage redesign
+   Part 01 — Foundation, navigation and hero
+   ========================================================== */
+
+
+
+.home-shell.is-dark.ds-home {
+  color-scheme: dark;
+
+  --home-canvas: #011826;
+  --home-surface: #092638;
+  --home-surface-subtle: #051f30;
+
+  --home-ink: #ffffff;
+  --home-ink-secondary: #dce5f7;
+  --home-muted: #b4c2dc;
+
+  --home-accent: #91b1ff;
+  --home-accent-bright: #c3dbff;
+  --home-plum: #b1bfff;
+
+  --home-astro-glow: #3159e8;
+  --home-astro-glow-b: #588bff;
+
+  --home-grid-line: rgb(130 166 255 / 6%);
+  --home-hairline: rgb(164 189 255 / 15%);
+  --home-hairline-strong: rgb(164 189 255 / 30%);
+
+  --home-pill-bg: rgb(7 13 31 / 94%);
+  --home-pill-border: rgb(149 177 255 / 20%);
+
+  --home-pill-shadow:
+    0 12px 48px rgb(0 0 0 / 28%),
+    inset 0 1px 0 rgb(255 255 255 / 4%);
+
+  --home-seg-bg: rgb(255 255 255 / 7%);
+  --home-seg-active: rgb(115 151 255 / 26%);
+  --home-seg-shadow: none;
+
+  --home-cta-bg: #3159e8;
+  --home-cta-hover: #284cc9;
+  --home-cta-ink: #ffffff;
+
+  --home-glass-btn-bg: rgb(100 145 255 / 10%);
+  --home-glass-btn-hover: rgb(100 145 255 / 20%);
+
+  --home-stage-shadow:
+    0 24px 80px rgb(0 0 0 / 28%);
+
+  --ds-font: var(--fm-font, system-ui), sans-serif;
+
+  --ds-body: clamp(1.125rem, 1rem + 0.24vw, 1.3125rem);
+
+  --font-ui: var(--ds-font);
+  --font-editorial: var(--ds-font);
+  --font-brand: var(--ds-font);
+
+  font-family: var(--ds-font);
+  font-size: var(--ds-body);
+  line-height: 1.75;
+
+  background: var(--home-canvas);
+  color: var(--home-ink);
+
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ds-home *,
+.ds-home *::before,
+.ds-home *::after {
+  box-sizing: border-box;
+}
+
+.ds-home button,
+.ds-home a {
+  font-family: var(--ds-font);
+}
+
+.ds-home :is(a, button):focus-visible {
+  outline: 3px solid #a9caff;
+  outline-offset: 4px;
+}
+
+.ds-home .home-container {
+  width: min(100%, 1560px);
+  max-width: 1560px;
+  margin-inline: auto;
+  padding-inline: clamp(22px, 5.6vw, 96px);
+}
+
+.ds-home .home-band {
+  padding-block: clamp(76px, 8vw, 144px);
+  scroll-margin-top: 90px;
+}
+
+.ds-home .home-stage-band {
+  padding-top: clamp(48px, 6vw, 100px);
+}
+
+.ds-home .home-main {
+  min-width: 0;
+}
+
+/* ------------------ Navigation ------------------ */
+
+.ds-home .home-nav-wrap {
+  background: linear-gradient(
+    180deg,
+    rgb(1 24 38 / 92%),
+    transparent
+  );
+}
+
+.ds-home .home-nav-bar {
+  max-width: 1640px;
+  height: 86px;
+  padding-inline: clamp(24px, 5vw, 88px);
+  gap: 18px;
+}
+
+.ds-home .home-nav-wrap.is-scrolled {
+  background: none;
+}
+
+.ds-home .home-nav-wrap.is-scrolled .home-nav-bar {
+  max-width: 1360px;
+  height: 66px;
+  padding-inline: 22px 12px;
+  border-radius: 18px;
+  background: rgb(7 13 31 / 94%);
+  border: 1px solid rgb(149 177 255 / 19%);
+}
+
+.ds-home .home-brand-name {
+  font-family: var(--ds-font);
+  font-size: 1.375rem;
+  font-weight: 650;
+  letter-spacing: 0.015em;
+}
+
+.ds-home .home-brand-icon {
+  color: #a9caff;
+}
+
+.ds-home .home-nav-links {
+  gap: 4px;
+}
+
+.ds-home .home-nav-links a {
+  font-size: 1.0625rem;
+  padding: 10px 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #dce6fa;
+}
+
+.ds-home .home-nav-links a.is-active {
+  color: #ffffff;
+}
+
+.ds-home .home-nav-cta {
+  min-height: 46px;
+  height: auto;
+  padding: 10px 20px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  border-radius: 10px;
+}
+
+.ds-home .home-nav-actions {
+  gap: 12px;
+}
+
+.ds-home .home-lang-pill {
+  border-radius: 10px;
+}
+
+.ds-home .home-lang-slider {
+  border-radius: 7px;
+}
+
+.ds-home .home-lang-pill button {
+  min-height: 36px;
+  min-width: 42px;
+  font-size: 1rem;
+  padding: 4px 9px;
+}
+
+.ds-home .home-mobile-sheet a {
+  font-size: 1.125rem;
+  min-height: 48px;
+}
+
+.ds-home .home-mobile-trigger {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  flex: none;
+}
+
+/* ------------------ Hero ------------------ */
+
+.ds-home .home-hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+
+  min-height: max(740px, 94svh);
+  padding: clamp(124px, 15vh, 180px)
+           clamp(26px, 6vw, 120px)
+           clamp(76px, 10vh, 130px);
+
+  background: #011826;
+  overflow: hidden;
+}
+
+.ds-home .ds-hero-visual {
+  position: absolute;
+  inset: 0 0 0 30%;
+  margin: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ds-home .ds-hero-visual picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.ds-home .ds-hero-visual img {
+  position: absolute;
+  inset: -2%;
+  display: block;
+  width: 104%;
+  height: 104%;
+  object-fit: cover;
+  object-position: 50% 50%;
+
+  filter:
+    brightness(1.1)
+    contrast(1.08)
+    saturate(1.25);
+
+  transform: translate3d(
+    var(--hero-px, 0px),
+    var(--hero-py, 0px),
+    0
+  );
+
+  transition: transform 450ms ease-out;
+}
+
+.ds-home .ds-hero-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      #011826 0%,
+      rgb(1 24 38 / 92%) 12%,
+      rgb(1 24 38 / 69%) 29%,
+      rgb(1 24 38 / 24%) 53%,
+      transparent 75%
+    ),
+    linear-gradient(
+      0deg,
+      #011826 0%,
+      rgb(1 24 38 / 12%) 26%,
+      transparent 68%,
+      rgb(1 24 38 / 53%) 100%
+    ),
+    radial-gradient(
+      ellipse at 58% 49%,
+      rgb(44 124 164 / 22%),
+      transparent 68%
+    );
+}
+
+.ds-home .ds-hero-reticle {
+  position: absolute;
+  width: clamp(260px, 32vw, 540px);
+  aspect-ratio: 1;
+  left: 52%;
+  top: 49%;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgb(163 193 255 / 17%);
+  border-radius: 50%;
+}
+
+.ds-home .ds-hero-reticle::before {
+  content: "";
+  position: absolute;
+  width: 120%;
+  height: 1px;
+  top: 50%;
+  left: -10%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(173 200 255 / 35%),
+    transparent
+  );
+  transform: rotate(-24deg);
+}
+
+.ds-home .ds-hero-reticle::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  top: 8%;
+  right: 21%;
+  border-radius: 50%;
+  border: 1px solid rgb(189 213 255 / 70%);
+  background: #8ab2ff;
+  box-shadow: 0 0 18px rgb(103 151 255 / 70%);
+}
+
+.ds-home .ds-hero-caption {
+  position: absolute;
+  right: clamp(32px, 6vw, 110px);
+  bottom: clamp(70px, 10vh, 120px);
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+  border-left: 1px solid #739cff;
+  text-align: left;
+  color: #ffffff;
+}
+
+.ds-home .ds-hero-caption span {
+  font-size: 0.9375rem;
+  letter-spacing: 0.16em;
+  color: #c3d8ff;
+}
+
+.ds-home .ds-hero-caption strong {
+  font-size: 1.6rem;
+  line-height: 1.3;
+  font-weight: 550;
+}
+
+.ds-home .ds-hero-caption small {
+  font-size: 0.9375rem;
+  color: #c6d3ed;
+}
+
+/* Hero typography */
+
+.ds-home .home-hero-inner {
+  position: relative;
+  z-index: 2;
+
+  width: 100%;
+  max-width: 1440px;
+
+  display: grid;
+  grid-template-columns: minmax(0, 56%);
+  justify-items: start;
+  justify-content: start;
+  text-align: left;
+
+  gap: clamp(18px, 2vw, 28px);
+}
+
+.ds-home .home-announcement {
+  font-size: clamp(1rem, 1.1vw, 1.125rem);
+  line-height: 1.65;
+
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+
+  padding: 0;
+  color: #c7d9ff;
+}
+
+.ds-home .home-announcement:hover {
+  background: transparent;
+  color: #ffffff;
+}
+
+.ds-home .ds-institute-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: #85adff;
+  box-shadow: 0 0 16px rgb(84 134 255 / 65%);
+}
+
+.ds-home .home-hero-title {
+  width: 100%;
+  min-width: 0;
+  gap: 19px;
+  text-align: left;
+  justify-items: start;
+  font-family: var(--ds-font);
+}
+
+.ds-home .home-hero-title-main {
+  font-size: clamp(3rem, 5.3vw, 5.75rem);
+  font-weight: 650;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  color: #ffffff;
+}
+
+.ds-home .home-hero-pillars {
+  justify-content: flex-start;
+  font-size: clamp(1.2rem, 1.55vw, 1.75rem);
+  line-height: 1.55;
+  font-weight: 500;
+  gap: 5px 10px;
+  letter-spacing: 0;
+}
+
+.home-shell.ds-home.is-dark .home-hero-pillar-text {
+  color: #cee1f0;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+.home-shell.ds-home.is-dark .home-hero-pillar-sep {
+  color: #76c1e1;
+}
+
+.ds-home .home-hero-subtitle {
+  max-width: 36em;
+  font-size: clamp(1.1875rem, 1.35vw, 1.4375rem);
+  line-height: 1.85;
+  font-weight: 400;
+  text-align: left;
+  text-wrap: pretty;
+  color: #e3eaf8;
+}
+
+.ds-home .home-hero-actions {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.ds-home .home-pill-primary,
+.ds-home .home-pill-glass {
+  font-size: 1.125rem;
+  min-height: 54px;
+  padding: 12px 20px;
+  border-radius: 11px;
+  white-space: normal;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.ds-home .home-pill-primary {
+  background: #3159e8;
+  color: #ffffff;
+  box-shadow: 0 8px 26px rgb(45 131 169 / 25%);
+}
+
+.ds-home .home-pill-primary:hover {
+  background: #284cc9;
+}
+
+.ds-home .home-pill-glass {
+  background: rgb(13 45 66 / 66%);
+  border: 1px solid rgb(160 188 255 / 29%);
+  color: #ffffff;
+}
+
+.ds-home .home-pill-glass:hover {
+  background: #142c60;
+}
+
+.ds-home .home-hero-note {
+  font-size: 1rem;
+  line-height: 1.75;
+  color: #b7c7e4;
+  overflow-wrap: anywhere;
+}
+
+.ds-home .home-telemetry-strip {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px 17px;
+  font-family: var(--ds-font);
+  font-size: 1rem;
+  letter-spacing: 0.035em;
+  color: #b5caff;
+  border-top: 1px solid rgb(166 192 255 / 23%);
+}
+
+.ds-home .home-telemetry-sep {
+  background: #76c1e1;
+}
+
+/* ==========================================================
+   Part 02 — Scientific content and institute identity
+   ========================================================== */
+
+/* Editorial typography */
+
+.ds-home .home-section-head {
+  max-width: 920px;
+  gap: 16px;
+  margin-bottom: clamp(36px, 4vw, 64px);
+}
+
+.ds-home .home-eyebrow {
+  font-family: var(--ds-font);
+  font-size: 1rem;
+  letter-spacing: 0.16em;
+  color: #9fbdff;
+}
+
+.ds-home .home-section-head h2,
+.ds-home .home-statement {
+  font-family: var(--ds-font);
+  font-size: clamp(2.25rem, 3.7vw, 3.75rem);
+  line-height: 1.28;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  text-wrap: balance;
+}
+
+.ds-home .home-section-head p,
+.ds-home .home-statement-sub {
+  font-size: var(--ds-body);
+  line-height: 1.85;
+  color: #c6d3eb;
+}
+
+.ds-home .home-editorial-center {
+  gap: 20px;
+}
+
+.ds-home .home-stage-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.ds-home .home-stage-tab {
+  font-size: 1.125rem;
+  line-height: 1.5;
+  min-height: 48px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.ds-home .home-stage-viewport {
+  background-color: #092638;
+  background-image:
+    radial-gradient(
+      ellipse at 10% 20%,
+      rgb(45 131 169 / 16%),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse at 90% 80%,
+      rgb(44 91 188 / 10%),
+      transparent 65%
+    );
+  border-radius: 18px;
+}
+
+.ds-home .home-stage-copy h3 {
+  font-size: clamp(1.6rem, 2vw, 2rem);
+  line-height: 1.4;
+}
+
+.ds-home .home-stage-copy p {
+  font-size: var(--ds-body);
+  line-height: 1.8;
+}
+
+.ds-home .home-stage-badge,
+.ds-home .home-stage-spec dt,
+.ds-home .home-stage-caption {
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.ds-home .home-stage-spec dd {
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+.ds-home .home-stage-pause {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+.ds-home .home-stage-aside {
+  padding-bottom: 38px;
+}
+
+/* Research cases */
+
+.ds-home #cases {
+  background: #051f30;
+  border-block: 1px solid rgb(158 182 255 / 10%);
+}
+
+.ds-home .home-cases-stage {
+  border-radius: 18px;
+  min-width: 0;
+}
+
+.ds-home :deep(.case-task-line),
+.ds-home :deep(.case-step-desc),
+.ds-home :deep(.case-static-summary) {
+  font-size: 1.125rem;
+  line-height: 1.8;
+}
+
+.ds-home :deep(.case-tab-btn),
+.ds-home :deep(.case-launch-pill),
+.ds-home :deep(.case-step-title) {
+  font-size: 1.0625rem;
+  line-height: 1.55;
+}
+
+.ds-home :deep(.case-meta-key),
+.ds-home :deep(.case-step-tag),
+.ds-home :deep(.case-visual-caption),
+.ds-home :deep(.case-static-caption),
+.ds-home :deep(.case-zoom-caption),
+.ds-home :deep(.case-status-whisper),
+.ds-home :deep(.case-metric dt) {
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+
+.ds-home :deep(.case-metric dd) {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.ds-home :deep(.case-mono-chip) {
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ds-home :deep(.case-rail),
+.ds-home :deep(.case-visual-col),
+.ds-home :deep(.case-summary-head),
+.ds-home :deep(.case-title-block) {
+  min-width: 0;
+}
+
+/* Research scenarios */
+
+.ds-home #scenarios {
+  background: #011826;
+}
+
+.ds-home .home-scenario-grid {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.12fr)
+    minmax(0, 1fr)
+    minmax(0, 1fr);
+
+  grid-template-rows: auto auto;
+  gap: 20px;
+  align-items: stretch;
+}
+
+.ds-home .ds-research-photo {
+  position: relative;
+  grid-column: 1;
+  grid-row: 1 / 3;
+  margin: 0;
+  min-height: 560px;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #103449;
+}
+
+.ds-home .ds-research-photo img,
+.ds-home .ds-institute-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  transition: transform 900ms ease;
+}
+
+.ds-home .ds-research-photo img {
+  object-position: 50% 58%;
+  filter: saturate(0.85) brightness(0.9);
+}
+
+.ds-home .ds-research-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      0deg,
+      rgb(3 8 23 / 97%),
+      transparent 54%
+    ),
+    linear-gradient(
+      180deg,
+      rgb(12 28 88 / 24%),
+      transparent
+    );
+}
+
+.ds-home .ds-research-photo figcaption,
+.ds-home .ds-institute-photo figcaption {
+  position: absolute;
+  z-index: 2;
+  left: clamp(22px, 3vw, 42px);
+  right: 22px;
+  bottom: clamp(26px, 3vw, 44px);
+  display: grid;
+  gap: 8px;
+}
+
+.ds-home .ds-research-photo figcaption span,
+.ds-home .ds-institute-photo figcaption span {
+  font-size: 0.9375rem;
+  letter-spacing: 0.15em;
+  color: #c7daff;
+}
+
+.ds-home .ds-research-photo figcaption strong,
+.ds-home .ds-institute-photo figcaption strong {
+  font-size: clamp(1.5rem, 2.1vw, 2.1rem);
+  line-height: 1.35;
+  font-weight: 550;
+  color: #ffffff;
+}
+
+.ds-home .ds-research-photo figcaption small,
+.ds-home .ds-institute-photo figcaption small {
+  font-size: 0.9375rem;
+  color: #d3dff8;
+}
+
+.ds-home .home-scenario-item {
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 16px;
+  padding: clamp(24px, 2.4vw, 38px);
+  background: #092638;
+  border: 1px solid rgb(154 183 255 / 15%);
+  border-radius: 16px;
+  transition:
+    background 250ms ease,
+    border-color 250ms ease;
+}
+
+.ds-home .home-scenario-item:hover {
+  background: #103449;
+  border-color: rgb(154 183 255 / 40%);
+}
+
+.home-shell.ds-home.is-dark .home-scenario-icon {
+  border: 0;
+  background: transparent;
+  color: #9abbff;
+  border-radius: 0;
+  width: 42px;
+  height: 42px;
+  justify-items: start;
+}
+
+.ds-home .home-scenario-icon svg {
+  width: 36px;
+  height: 36px;
+}
+
+.ds-home .home-scenario-tag {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: #9fbdff;
+}
+
+.ds-home .home-scenario-item h3 {
+  font-size: clamp(1.375rem, 1.7vw, 1.875rem);
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.ds-home .home-scenario-item p {
+  font-size: 1.125rem;
+  line-height: 1.8;
+  color: #d8e2f4;
+}
+
+.ds-home .home-scenario-flow {
+  font-size: 1rem;
+  line-height: 1.7;
+  color: #b3c7ee;
+}
+
+/* Institute identity */
+
+.ds-home .home-institute-band {
+  position: relative;
+  background:
+    radial-gradient(
+      ellipse at 15% 15%,
+      rgb(32 65 150 / 15%),
+      transparent 65%
+    ),
+    #051f30;
+}
+
+.ds-home .home-institute-feature {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.1fr)
+    minmax(0, 1fr);
+
+  background: #0b142e;
+  border: 1px solid rgb(153 181 255 / 19%);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.ds-home .home-institute-story {
+  position: relative;
+  z-index: 2;
+  gap: 24px;
+  min-width: 0;
+  padding: clamp(36px, 4.6vw, 76px);
+  background: linear-gradient(
+    135deg,
+    #0c1735,
+    #080f23
+  );
+}
+
+.ds-home .ds-institute-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  color: #b1caff;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: 0.13em;
+}
+
+.ds-home .ds-index {
+  font-size: 1.375rem;
+  line-height: 1;
+  color: #83aaff;
+  padding-right: 14px;
+  border-right: 1px solid rgb(158 185 255 / 35%);
+}
+
+.ds-home .home-institute-story h2 {
+  font-family: var(--ds-font);
+  font-size: clamp(2.25rem, 3.6vw, 3.875rem);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  white-space: pre-line;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.ds-home .home-institute-subtitle {
+  margin-top: 14px;
+  font-size: clamp(1rem, 1.18vw, 1.25rem);
+  color: #b6cdff;
+  line-height: 1.65;
+  font-weight: 450;
+}
+
+.ds-home .home-institute-intro {
+  max-width: 36em;
+  font-size: var(--ds-body);
+  color: #e0e9fa;
+  line-height: 1.9;
+}
+
+.ds-home .home-institute-milestones {
+  gap: 22px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.ds-home .home-institute-milestones > div {
+  position: relative;
+  padding-top: 20px;
+  border-top: 1px solid rgb(143 174 255 / 38%);
+}
+
+.ds-home .home-institute-milestones > div::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  background: #91b5ff;
+  box-shadow: 0 0 14px rgb(67 125 255 / 58%);
+  border-radius: 50%;
+}
+
+.ds-home .home-institute-milestones dt {
+  font-family: var(--ds-font);
+  font-size: clamp(1.5rem, 2vw, 2rem);
+  font-weight: 550;
+  color: #b7d1ff;
+}
+
+.ds-home .home-institute-milestones dd {
+  font-size: 1.0625rem;
+  color: #d7e3f8;
+  line-height: 1.65;
+}
+
+.ds-home .home-institute-link {
+  min-height: 46px;
+  font-size: 1.125rem;
+  color: #ffffff;
+  text-decoration-color: #76c1e1;
+}
+
+.ds-home .home-institute-link:hover {
+  color: #b7d1ff;
+}
+
+.ds-home .ds-institute-photo {
+  position: relative;
+  min-height: 500px;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  background: #103449;
+}
+
+.ds-home .ds-institute-photo img {
+  object-position: 57% center;
+  filter:
+    brightness(0.82)
+    saturate(0.78)
+    contrast(1.05);
+}
+
+.ds-home .ds-institute-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+
+  background:
+    linear-gradient(
+      90deg,
+      rgb(8 15 35 / 42%),
+      transparent 50%
+    ),
+    linear-gradient(
+      0deg,
+      rgb(4 10 28 / 97%),
+      rgb(7 22 63 / 14%) 48%,
+      rgb(16 38 95 / 12%)
+    );
+}
+
+/* Institute metrics */
+
+.ds-home .home-institute-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 34px;
+
+  margin-top: clamp(40px, 5vw, 76px);
+  padding: clamp(30px, 4vw, 58px) 0;
+
+  background: transparent;
+  border: 0;
+  border-block: 1px solid rgb(157 184 255 / 24%);
+  border-radius: 0;
+}
+
+.ds-home .home-institute-results > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.ds-home .home-institute-results h3 {
+  font-size: clamp(1.5rem, 2vw, 2rem);
+  font-weight: 550;
+}
+
+.ds-home .home-institute-results p,
+.ds-home .home-institute-results a {
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.ds-home .home-institute-metrics {
+  gap: 30px;
+}
+
+.ds-home .home-institute-metrics > div {
+  gap: 12px;
+}
+
+.ds-home .home-institute-metrics dd {
+  font-family: var(--ds-font);
+  font-size: clamp(3.5rem, 5.6vw, 5.5rem);
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+  font-weight: 500;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-home .home-institute-metrics dt {
+  font-size: 1.125rem;
+  line-height: 1.65;
+  color: #c8d7f4;
+}
+
+/* Institute topics */
+
+.ds-home .home-institute-topics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px 46px;
+  margin-top: clamp(42px, 5vw, 76px);
+  counter-reset: institute-topic;
+}
+
+.ds-home .home-institute-topic {
+  position: relative;
+  min-width: 0;
+  padding-top: 22px;
+  border-top: 1px solid rgb(141 171 255 / 24%);
+  counter-increment: institute-topic;
+}
+
+.ds-home .home-institute-topic::before {
+  content: counter(institute-topic, decimal-leading-zero);
+  display: block;
+  margin-bottom: 18px;
+  font-size: 1rem;
+  font-weight: 500;
+  color: #8eafff;
+  letter-spacing: 0.12em;
+}
+
+.ds-home .home-institute-topic h3 {
+  font-size: 1.5rem;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.ds-home .home-institute-topic p {
+  font-size: 1.125rem;
+  line-height: 1.85;
+}
+
+.ds-home .home-institute-topic a {
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  color: #a9caff;
+}
+
+/* Footer */
+
+.ds-home .home-footer {
+  background: #04060e;
+  padding-block: 72px 36px;
+}
+
+.ds-home .home-footer-inst {
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+
+.ds-home .home-footer-sub,
+.ds-home .home-footer-col a,
+.ds-home .home-footer-bottom,
+.ds-home .home-footer-lang {
+  font-size: 1rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.ds-home .home-footer-col h4 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.ds-home .home-footer-lang {
+  min-height: 44px;
+}
+
+/* Only enhance photographic hover on capable devices. */
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ds-home:not(.is-motion-reduced) .ds-research-photo:hover img,
+  .ds-home:not(.is-motion-reduced) .ds-institute-photo:hover img {
+    transform: scale(1.035);
+  }
+}
+
+/* ==========================================================
+   Part 03 — Responsive and accessibility
+   ========================================================== */
+
+@media (max-width: 1380px) {
+  .ds-home .home-nav-bar {
+    gap: 12px;
+    padding-inline: 32px;
+  }
+
+  .ds-home .home-nav-links a {
+    font-size: 1rem;
+    padding-inline: 10px;
+  }
+
+  .ds-home .home-nav-actions {
+    gap: 8px;
+  }
+
+  .ds-home .home-hero-inner {
+    grid-template-columns: minmax(0, 60%);
+  }
+
+  .ds-home .home-hero-title-main {
+    font-size: clamp(3rem, 5.4vw, 4.8rem);
+  }
+
+  .ds-home .home-pill-primary,
+  .ds-home .home-pill-glass {
+    font-size: 1.0625rem;
+    padding-inline: 16px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .ds-home .home-nav-links {
+    display: none;
+  }
+
+  .ds-home .home-mobile-trigger {
+    display: inline-grid;
+  }
+
+  .ds-home .home-scenario-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+  }
+
+  .ds-home .ds-research-photo {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    min-height: 360px;
+  }
+
+  .ds-home .ds-research-photo img {
+    object-position: 50% 65%;
+  }
+
+  .ds-home .home-institute-feature {
+    grid-template-columns:
+      minmax(0, 1.15fr)
+      minmax(0, 1fr);
+  }
+
+  .ds-home .home-institute-story {
+    padding: 36px;
+  }
+
+  .ds-home .home-institute-topics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 980px) {
+  .ds-home .home-hero {
+    min-height: 780px;
+    padding:
+      120px
+      clamp(26px, 5vw, 48px)
+      90px;
+  }
+
+  .ds-home .home-hero-inner {
+    grid-template-columns: minmax(0, 70%);
+  }
+
+  .ds-home .ds-hero-visual {
+    left: 22%;
+  }
+
+  .ds-home .ds-hero-shade {
+    background:
+      linear-gradient(
+        90deg,
+        #011826,
+        rgb(1 24 38 / 82%) 30%,
+        rgb(1 24 38 / 24%) 85%
+      ),
+      linear-gradient(
+        0deg,
+        #011826,
+        transparent 48%,
+        rgb(1 24 38 / 45%)
+      );
+  }
+
+  .ds-home .ds-hero-caption {
+    right: 32px;
+    bottom: 30px;
+  }
+
+  .ds-home .ds-hero-caption strong {
+    font-size: 1.25rem;
+  }
+
+  .ds-home .home-institute-feature {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ds-home .ds-institute-photo {
+    min-height: 360px;
+    aspect-ratio: 16 / 8;
+  }
+
+  .ds-home .home-institute-story {
+    padding: clamp(30px, 5vw, 48px);
+  }
+
+  .ds-home .home-stage-viewport {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ds-home .home-institute-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px;
+  }
+}
+
+@media (max-width: 720px) {
+  .home-shell.is-dark.ds-home {
+    --ds-body: 1.125rem;
+  }
+
+  .ds-home .home-container {
+    padding-inline: 22px;
+  }
+
+  .ds-home .home-band {
+    padding-block: 68px;
+  }
+
+  .ds-home .home-nav-bar {
+    height: 66px;
+    padding-inline: 16px;
+    gap: 10px;
+  }
+
+  .ds-home .home-nav-wrap.is-scrolled {
+    padding: 8px 10px 0;
+  }
+
+  .ds-home .home-nav-wrap.is-scrolled .home-nav-bar {
+    height: 60px;
+    padding-inline: 12px 8px;
+    border-radius: 15px;
+  }
+
+  .ds-home .home-brand-name {
+    font-size: 1.125rem;
+  }
+
+  .ds-home .home-nav-actions {
+    gap: 6px;
+  }
+
+  .ds-home .home-nav-cta {
+    min-height: 44px;
+    font-size: 1rem;
+    padding: 8px 13px;
+  }
+
+  .ds-home .home-nav-cta svg {
+    display: none;
+  }
+
+  .ds-home .home-lang-pill button {
+    font-size: 0.9375rem;
+    min-width: 34px;
+    padding-inline: 6px;
+  }
+
+  .ds-home .home-hero {
+    display: block;
+    min-height: 0;
+
+    padding:
+      clamp(260px, 62vw, 390px)
+      22px
+      54px;
+  }
+
+  .ds-home .ds-hero-visual {
+    inset: 0 0 auto;
+    height: clamp(310px, 76vw, 470px);
+    width: 100%;
+  }
+
+  .ds-home .ds-hero-visual img {
+    object-position: 50% 46%;
+    filter: brightness(1.08) saturate(1.2);
+  }
+
+  .ds-home .ds-hero-shade {
+    background:
+      linear-gradient(
+        0deg,
+        #011826 0%,
+        rgb(1 24 38 / 88%) 13%,
+        rgb(1 24 38 / 12%) 43%,
+        rgb(1 24 38 / 8%) 65%,
+        rgb(1 24 38 / 82%) 100%
+      ),
+      radial-gradient(
+        ellipse at 50% 47%,
+        rgb(45 131 169 / 20%),
+        transparent 70%
+      );
+  }
+
+  .ds-home .ds-hero-reticle {
+    width: 50%;
+    left: 50%;
+    top: 45%;
+  }
+
+  .ds-home .ds-hero-caption {
+    display: none;
+  }
+
+  .ds-home .home-hero-inner {
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: 18px;
+  }
+
+  .ds-home .home-announcement {
+    min-height: 38px;
+    padding: 0;
+    font-size: 1rem;
+    line-height: 1.65;
+  }
+
+  .ds-home .home-hero-title-main {
+    font-size: clamp(2.25rem, 9.7vw, 3.4rem);
+    line-height: 1.23;
+    letter-spacing: -0.035em;
+  }
+
+  .ds-home .home-hero-pillars {
+    gap: 5px 10px;
+    font-size: 1.125rem;
+    line-height: 1.6;
+  }
+
+  .ds-home .home-hero-pillar {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+    white-space: normal;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .ds-home .home-hero-pillar-sep {
+    display: none;
+  }
+
+  .ds-home .home-hero-subtitle {
+    font-size: 1.125rem;
+    line-height: 1.85;
+  }
+
+  .ds-home .home-hero-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .ds-home .home-pill-primary,
+  .ds-home .home-pill-glass {
+    width: 100%;
+    min-height: 52px;
+    font-size: 1.125rem;
+  }
+
+  .ds-home .home-hero-note,
+  .ds-home .home-telemetry-strip {
+    font-size: 1rem;
+  }
+
+  .ds-home .home-section-head h2,
+  .ds-home .home-statement {
+    font-size: clamp(1.875rem, 6.2vw, 2.5rem);
+    line-height: 1.35;
+  }
+
+  .ds-home .home-editorial-center {
+    justify-items: start;
+    text-align: left;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ds-home .home-stage-tabs {
+    width: 100%;
+    gap: 2px;
+    justify-content: flex-start;
+  }
+
+  .ds-home .home-stage-tab {
+    padding-inline: 12px;
+    font-size: 1rem;
+  }
+
+  .ds-home .home-stage-viewport {
+    padding: 18px;
+  }
+
+  .ds-home .home-stage-specs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ds-home .home-scenario-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .ds-home .ds-research-photo {
+    min-height: 320px;
+  }
+
+  .ds-home .home-scenario-item {
+    padding: 24px;
+  }
+
+  .ds-home .home-institute-story {
+    padding: 26px;
+    gap: 20px;
+  }
+
+  .ds-home .home-institute-story h2 {
+    font-size: clamp(1.875rem, 6.7vw, 2.6rem);
+    line-height: 1.35;
+  }
+
+  .ds-home .home-institute-intro {
+    font-size: 1.125rem;
+    line-height: 1.85;
+  }
+
+  .ds-home .ds-institute-photo {
+    min-height: 300px;
+    aspect-ratio: auto;
+  }
+
+  .ds-home .home-institute-topics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+
+  .ds-home .home-institute-metrics dd {
+    font-size: clamp(2.8rem, 10vw, 4rem);
+  }
+
+  .ds-home .home-institute-metrics dt {
+    font-size: 1rem;
+  }
+
+  .ds-home .home-footer-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .ds-home .home-footer {
+    padding-block: 48px 30px;
+  }
+
+  .ds-home :deep(.case-editorial) {
+    padding: 16px;
+  }
+
+  .ds-home :deep(.case-tab-btn) {
+    font-size: 1rem;
+    white-space: normal;
+  }
+
+  .ds-home :deep(.case-launch-pill) {
+    white-space: normal;
+    text-align: center;
+  }
+
+  .ds-home :deep(.case-controls) {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 540px) {
+  .ds-home .home-nav-bar .home-brand-name {
+    display: none;
+  }
+
+  .ds-home .home-nav-actions {
+    min-width: 0;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+  }
+
+  .ds-home .home-nav-cta {
+    white-space: normal;
+    text-align: center;
+    justify-content: center;
+    min-width: 0;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 380px) {
+  .ds-home .home-nav-bar {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+
+  .ds-home .home-nav-wrap.is-scrolled {
+    padding-inline: 5px;
+  }
+
+  .ds-home .home-nav-wrap.is-scrolled .home-nav-bar {
+    padding-inline: 8px;
+  }
+
+  .ds-home .home-nav-actions {
+    gap: 5px;
+  }
+
+  .ds-home .home-nav-cta {
+    font-size: 0.9375rem;
+    padding-inline: 8px;
+  }
+
+  .ds-home .home-lang-pill button {
+    min-width: 29px;
+    padding-inline: 4px;
+  }
+
+  .ds-home .home-container {
+    padding-inline: 16px;
+  }
+
+  .ds-home .home-hero {
+    padding-inline: 18px;
+  }
+
+  .ds-home .home-institute-story {
+    padding: 20px;
+  }
+
+  .ds-home .home-institute-milestones {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ds-home .home-institute-metrics {
+    gap: 24px 16px;
+  }
+}
+
+/* Motion accessibility */
+
+.ds-home.is-motion-reduced .ds-hero-visual img,
+.ds-home.is-motion-reduced .ds-institute-photo img,
+.ds-home.is-motion-reduced .ds-research-photo img {
+  transition: none;
+  transform: none;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-home .ds-hero-visual img,
+  .ds-home .ds-institute-photo img,
+  .ds-home .ds-research-photo img {
+    transition: none;
+    transform: none;
+    animation: none;
+  }
+}
+
+
+/* ==========================================================
+   FIRMAMENT — Chinese brand typography
+   ========================================================== */
+
+.ds-home .home-brand {
+  flex-shrink: 0;
+  min-width: 0;
+  gap: 12px;
+}
+
+.ds-home .home-brand-name {
+  font-size: clamp(1.1875rem, 1.4vw, 1.5rem);
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: 0.045em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.ds-home .home-nav-links {
+  min-width: 0;
+}
+
+.ds-home .home-nav-links a {
+  white-space: nowrap;
+}
+
+.ds-home .home-footer .home-brand-name {
+  font-size: 1.5rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 1380px) {
+  .ds-home .home-nav-bar .home-brand-name {
+    font-size: 1.1875rem;
+    letter-spacing: 0.025em;
+  }
+}
+
+@media (max-width: 720px) {
+  .ds-home .home-nav-bar .home-brand-name {
+    font-size: 1.0625rem;
+  }
+}
+
+@media (max-width: 540px) {
+  .ds-home .home-nav-bar .home-brand-name {
+    display: none;
+  }
+
+  .ds-home .home-footer .home-brand-name {
+    display: inline;
+    font-size: 1.25rem;
+  }
+}

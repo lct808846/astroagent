@@ -157,7 +157,7 @@ const LIGHT_THEMES: readonly LightThemeId[] = ['emerald', 'celestial', 'parchmen
 const DARK_THEMES: readonly DarkThemeId[] = ['obsidian', 'dome']
 
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
-  theme: 'emerald',
+  theme: 'obsidian',
   followSystem: false,
   lightTheme: 'emerald',
   darkTheme: 'obsidian',

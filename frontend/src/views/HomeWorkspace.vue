@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-// Institute emblem from the IAI–FAI memorandum, page 1.
-// https://fai.kz/wp-content/uploads/0064_251208123404_001-1.pdf
-import instituteEmblem from '../assets/dali-iai-emblem.png'
 import BrandMark from '../components/BrandMark.vue'
 import HomeCaseShowcase from '../components/HomeCaseShowcase.vue'
-import HomeInstituteSky from '../components/HomeInstituteSky.vue'
 import HomeScientificPlate, { type ScientificPlateId } from '../components/HomeScientificPlate.vue'
 import { BRAND } from '../i18n/brand'
 import { identityUser } from '../identity-state'
@@ -18,6 +14,7 @@ const appearance = useAppearance()
 
 type PreviewTab = 'plot' | 'table' | 'nbody' | 'paper'
 const activePreview = ref<PreviewTab>('plot')
+const showRadio = ref(false)
 const stagePaused = ref(false)
 const stageHover = ref(false)
 const scrolled = ref(false)
@@ -40,22 +37,205 @@ let revealObserver: IntersectionObserver | null = null
 let navLockUntil = 0
 const pendingReplayTimers = new Map<string, number>()
 
-const isDark = computed(() => appearance.resolvedPreset.mode === 'dark')
 const instituteName = computed(() => isEn.value ? BRAND.institute.enName : BRAND.institute.zhName)
-const instituteResults = [
-  { label: 'papers', count: 103 },
-  { label: 'nationalGrants', count: 10 },
-  { label: 'awards', count: 4 },
-  { label: 'jointProjects', count: 2 },
-] as const
+interface InstituteStats {
+  asOf: string
+  papers: number
+  nationalGrants: number
+  awards: number
+  jointProjects: number
+}
+
+const instituteStats = ref<InstituteStats>({
+  asOf: '2026-08',
+  papers: 103,
+  nationalGrants: 10,
+  awards: 4,
+  jointProjects: 2,
+})
+
+const instituteResults = computed(() => [
+  { label: 'papers', count: instituteStats.value.papers },
+  { label: 'nationalGrants', count: instituteStats.value.nationalGrants },
+  { label: 'awards', count: instituteStats.value.awards },
+  { label: 'jointProjects', count: instituteStats.value.jointProjects },
+])
+
+const instituteStatsDate = computed(() => {
+  const [year, month] = instituteStats.value.asOf.split('-')
+
+  return bi(
+    `截至 ${year} 年 ${Number(month)} 月`,
+    `As of ${year}-${month}`,
+  )
+})
+
+let instituteStatsTimer: number | undefined
+let instituteStatsRequest: AbortController | undefined
+
+function validInstituteStats(value: unknown): value is InstituteStats {
+  if (!value || typeof value !== 'object') return false
+
+  const data = value as Record<string, unknown>
+
+  if (
+    typeof data.asOf !== 'string' ||
+    !/^\d{4}-(0[1-9]|1[0-2])$/.test(data.asOf)
+  ) return false
+
+  return [
+    'papers',
+    'nationalGrants',
+    'awards',
+    'jointProjects',
+  ].every(key => {
+    const n = data[key]
+
+    return typeof n === 'number' &&
+      Number.isSafeInteger(n) &&
+      n >= 0 &&
+      n <= 1000000
+  })
+}
+
+async function refreshInstituteStats() {
+  if (document.hidden) return
+
+  instituteStatsRequest?.abort()
+
+  const request = new AbortController()
+
+  instituteStatsRequest = request
+
+  const timeout = window.setTimeout(
+    () => request.abort(),
+    10000,
+  )
+
+  try {
+    const response = await fetch(
+      '/home-deep-space/institute-stats.json',
+      {
+        cache: 'no-store',
+        signal: request.signal,
+      },
+    )
+
+    if (!response.ok) return
+
+    const data: unknown = await response.json()
+
+    if (!validInstituteStats(data)) return
+
+    if (data.asOf < instituteStats.value.asOf) return
+
+    const now = new Date()
+    const currentMonth =
+      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+
+    if (data.asOf > currentMonth) return
+
+    if (request.signal.aborted) return
+
+    instituteStats.value = {
+      asOf: data.asOf,
+      papers: data.papers,
+      nationalGrants: data.nationalGrants,
+      awards: data.awards,
+      jointProjects: data.jointProjects,
+    }
+  } catch {
+    // Preserve the last valid snapshot on network or parsing failure.
+  } finally {
+    window.clearTimeout(timeout)
+  }
+}
+
+function onInstituteVisibility() {
+  if (!document.hidden) void refreshInstituteStats()
+}
+
+onMounted(() => {
+  void refreshInstituteStats()
+
+  instituteStatsTimer = window.setInterval(
+    () => void refreshInstituteStats(),
+    5 * 60 * 1000,
+  )
+
+  document.addEventListener(
+    'visibilitychange',
+    onInstituteVisibility,
+  )
+})
+
+onBeforeUnmount(() => {
+  if (instituteStatsTimer !== undefined) {
+    window.clearInterval(instituteStatsTimer)
+  }
+
+  instituteStatsRequest?.abort()
+
+  document.removeEventListener(
+    'visibilitychange',
+    onInstituteVisibility,
+  )
+})
+
 const instituteTopics: ReadonlyArray<{ id: string; sourceUrl?: string }> = [
   { id: 'research', sourceUrl: 'https://www.dali.edu.cn/twy/kxyj/kytd/832dca65a1354de9b509fcd85b8cca1d.htm' },
-  { id: 'facilities' },
+  { id: 'facilities', sourceUrl: 'https://www.dali.edu.cn/twy/kxyj/kypt/index.htm' },
   { id: 'education', sourceUrl: 'https://www.dali.edu.cn/twy/rcpy/yjs/index.htm' },
   { id: 'collaboration', sourceUrl: 'https://www.dali.edu.cn/twy/xshd/f5ba70b849b8421d9513c330382cc995.htm' },
-  { id: 'culture' },
-  { id: 'location' },
+  { id: 'culture', sourceUrl: BRAND.institute.profileUrl },
+  { id: 'location', sourceUrl: 'mailto:iai@dali.edu.cn' },
 ]
+const instituteLayer = ref<'sky' | 'data' | 'agent'>('sky')
+
+const instituteLabPhoto = '/home-deep-space/institute-orion.jpg'
+const instituteLabCredit = 'Bryan Goff'
+const instituteLabSource = 'https://unsplash.com/photos/orion-nebula-astrophotography-f7YQo-eYHdM'
+const instituteLabObject = 'M42 / ORION NEBULA'
+
+const instituteLayers = computed(() => [
+  {
+    id: 'sky' as const,
+    index: '01',
+    title: bi('天文观测', 'Observation'),
+    heading: bi('从星光中获取信息', 'Reading the light'),
+    desc: bi(
+      '从天区与观测图像出发，关联星表中的位置、星等和测光信息。',
+      'Connect sky regions and observations with catalog positions, magnitudes and photometry.',
+    ),
+  },
+  {
+    id: 'data' as const,
+    index: '02',
+    title: bi('大数据分析', 'Data Science'),
+    heading: bi('从海量数据中提取规律', 'Finding patterns'),
+    desc: bi(
+      '根据研究问题筛选样本，进行交叉匹配、统计分析与科研绘图。',
+      'Filter samples, cross-match catalogs, analyze distributions and create scientific plots.',
+    ),
+  },
+  {
+    id: 'agent' as const,
+    index: '03',
+    title: bi('科研智能体', 'Research Agent'),
+    heading: bi('让智能体协助科研工作', 'Assisted research'),
+    desc: bi(
+      '将数据检索、分析计算和图表生成组织为可追溯的工作流程，由研究者核查结果。',
+      'Organize retrieval, analysis and plotting into traceable workflows for researcher review.',
+    ),
+  },
+])
+
+const activeInstituteLayer = computed(() =>
+  instituteLayers.value.find(
+    item => item.id === instituteLayer.value,
+  ) ?? instituteLayers.value[0]!,
+)
+
 const motionRestricted = computed(() => appearance.reducedMotion || systemReducedMotion.value)
 const stageVisible = ref(true)
 const pageVisible = ref(true)
@@ -107,15 +287,15 @@ const previewSlides = computed(() => [
     plate: 'plot' as ScientificPlateId,
     label: t('home.preview.tabPlot'),
     metric: '300 DPI · PNG / PDF / ZIP',
-    heading: bi('无网络沙箱隔离出图与一键复现包', 'Sandboxed Publication Plotting & Reproducible Bundle'),
+    heading: bi('自主筛选数据，在线生成科研图表', 'Filter Data and Plot Online'),
     desc: bi(
-      'Matplotlib 脚本经人工审阅后在只读无网容器运行，同步生成 300 DPI PNG、矢量 PDF、原始脚本、数据表与 manifest.json。',
-      'Reviewed Matplotlib scripts execute inside a read-only, network-disabled container, exporting 300 DPI PNG, vector PDF, script, data, and manifest.json.',
+      '从已有数据集或导入的星表中选择研究样本，自定义筛选条件和绘图字段，在线生成科研图表，并导出图片、PDF 与绘图脚本。',
+      'Choose a sample from a saved dataset or imported catalog. Define filters and plotting fields, create plots online, and export images, PDFs and plotting scripts.',
     ),
     specs: [
-      { label: bi('输出规格', 'Format'), value: '300 DPI PNG · PDF' },
-      { label: bi('运行隔离', 'Sandbox'), value: '--network none' },
-      { label: bi('完整产物', 'Archive'), value: '7 files + ZIP' },
+      { label: bi('数据来源', 'Input'), value: 'FITS · VOTable · CSV' },
+      { label: bi('数据处理', 'Analysis'), value: bi('筛选与拟合', 'Filter and fit') },
+      { label: bi('图表导出', 'Export'), value: 'PNG · PDF' },
     ],
     caption: t('home.preview.captionPlot'),
   },
@@ -224,10 +404,6 @@ const scenarioCards = computed(() => [
   },
 ])
 
-function toggleLightDark(event?: MouseEvent) {
-  appearance.setTheme(isDark.value ? appearance.lightTheme : appearance.darkTheme, event)
-}
-
 function onHeroPointerMove(event: PointerEvent) {
   if (motionRestricted.value || event.pointerType === 'touch') return
   const target = event.currentTarget as HTMLElement | null
@@ -301,6 +477,40 @@ function onScroll() {
 function updateScroll() {
   scrollFrame = 0
   scrolled.value = window.scrollY > 24
+
+  const hero = homeRoot.value?.querySelector<HTMLElement>('#overview')
+
+  if (hero) {
+    const depth = motionRestricted.value
+      ? 0
+      : Math.min(
+          1,
+          Math.max(
+            0,
+            window.scrollY / Math.max(1, hero.offsetHeight),
+          ),
+        )
+
+    hero.style.setProperty(
+      '--r2-hero-scale',
+      (1 + depth * 0.13).toFixed(4),
+    )
+
+    hero.style.setProperty(
+      '--r2-hero-shift',
+      `${Math.round(depth * 52)}px`,
+    )
+
+    hero.style.setProperty(
+      '--r2-ring-angle',
+      `${Math.round(depth * 38)}deg`,
+    )
+
+    hero.style.setProperty(
+      '--r2-ring-opacity',
+      (1 - depth * 0.75).toFixed(3),
+    )
+  }
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight)
   scrollProgress.value = Math.min(1, Math.max(0, window.scrollY / maxScroll))
   if (mobileMenuOpen.value && window.scrollY > 80) {
@@ -514,8 +724,8 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="homeRoot"
-    class="home-shell"
-    :class="{ 'is-dark': isDark, 'is-motion-reduced': motionRestricted }"
+    class="home-shell is-dark ds-home"
+    :class="{ 'is-motion-reduced': motionRestricted }"
   >
     <!-- DeepSeek-Inspired Floating Transparent-to-Pill Navigation -->
     <div class="home-nav-wrap" :class="{ 'is-scrolled': scrolled }">
@@ -570,23 +780,6 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <!-- Minimal Circular Theme Toggle -->
-          <button
-            type="button"
-            class="home-icon-btn"
-            :aria-label="isDark ? t('home.theme.toLight') : t('home.theme.toDark')"
-            :title="isDark ? t('home.theme.toLight') : t('home.theme.toDark')"
-            @click="toggleLightDark($event)"
-          >
-            <svg v-if="isDark" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-            </svg>
-            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7Z" />
-            </svg>
-          </button>
-
           <!-- Primary Nav CTA -->
           <RouterLink :to="workbenchEntry" class="home-nav-cta">
             <span>{{ identityUser ? t('home.nav.enterWorkbench') : t('home.nav.login') }}</span>
@@ -640,73 +833,48 @@ onBeforeUnmount(() => {
       <section
         id="overview"
         class="home-hero"
-        :style="{ '--hero-px': `${heroParallaxX}px`, '--hero-py': `${heroParallaxY}px` }"
+        :style="{
+          '--hero-px': `${heroParallaxX}px`,
+          '--hero-py': `${heroParallaxY}px`,
+          '--r2-tilt-x': `${heroParallaxY}deg`,
+          '--r2-tilt-y': `${-heroParallaxX}deg`,
+        }"
         @pointermove="onHeroPointerMove"
         @pointerleave="onHeroPointerLeave"
       >
-        <div class="home-hero-backdrop" aria-hidden="true">
-          <div class="home-hero-grid" />
-          <div class="home-aurora home-aurora-a" />
-          <div class="home-aurora home-aurora-b" />
-          <div class="home-aurora home-aurora-c" />
+        <figure class="ds-hero-visual">
+          <picture>
+            <source
+              media="(max-width: 720px)"
+              srcset="/home-deep-space/m45-mobile.webp"
+            />
+            <img
+              src="/home-deep-space/m45.webp"
+              :alt="bi('M45 昴星团与蓝色反射星云', 'M45, the Pleiades star cluster')"
+              width="1600"
+              height="809"
+              fetchpriority="high"
+              decoding="async"
+            />
+          </picture>
 
-          <!-- Sculptural Astronomical Astrolabe Centerpiece -->
-          <div class="home-astrolabe">
-            <svg viewBox="0 0 760 540" fill="none">
-              <defs>
-                <radialGradient id="homeAstroCore" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stop-color="var(--home-astro-glow)" stop-opacity="0.34" />
-                  <stop offset="55%" stop-color="var(--home-astro-glow-b)" stop-opacity="0.12" />
-                  <stop offset="100%" stop-color="var(--home-astro-glow)" stop-opacity="0" />
-                </radialGradient>
-                <linearGradient id="homeOrbitGrad" x1="110" y1="360" x2="650" y2="180" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="var(--home-accent)" stop-opacity="0.06" />
-                  <stop offset="50%" stop-color="var(--home-accent)" stop-opacity="0.42" />
-                  <stop offset="100%" stop-color="var(--home-plum)" stop-opacity="0.34" />
-                </linearGradient>
-              </defs>
-              <circle cx="380" cy="270" r="210" fill="url(#homeAstroCore)" />
-              <circle cx="380" cy="270" r="186" class="astro-ring-outer" />
-              <circle cx="380" cy="270" r="126" class="astro-ring-inner" />
-              <g class="astro-orbit-group">
-                <ellipse
-                  cx="380"
-                  cy="270"
-                  rx="290"
-                  ry="98"
-                  transform="rotate(-18 380 270)"
-                  stroke="url(#homeOrbitGrad)"
-                  stroke-width="1.25"
-                />
-                <circle cx="655" cy="181" r="3.5" class="astro-node-primary" />
-                <circle cx="118" cy="355" r="2.5" class="astro-node-secondary" />
-              </g>
-              <path
-                d="M380 248 L384 266 L402 270 L384 274 L380 292 L376 274 L358 270 L376 266 Z"
-                class="astro-center-star"
-              />
-            </svg>
+          <div class="ds-hero-shade" aria-hidden="true"></div>
+
+          <div class="ds-hero-reticle" aria-hidden="true">
+            <span></span>
           </div>
 
-          <!-- Delicate Twinkling Starlight Motes -->
-          <div class="home-starfield">
-            <span class="star-mote m1" />
-            <span class="star-mote m2" />
-            <span class="star-mote m3" />
-            <span class="star-mote m4" />
-            <span class="star-mote m5" />
-            <span class="star-mote m6" />
-            <span class="star-mote m7" />
-            <span class="star-mote m8" />
-          </div>
-
-          <div class="home-hero-fade" />
-        </div>
+          <figcaption class="ds-hero-caption">
+            <span>01 / MESSIER 45</span>
+            <strong>{{ bi('昴星团', 'The Pleiades') }}</strong>
+            <small>Photography · thibault henry</small>
+          </figcaption>
+        </figure>
 
         <div class="home-hero-inner">
           <!-- DeepSeek-Style Delicate Announcement Link -->
           <a href="#about" class="home-announcement home-enter-1" @click="navigateSection('#about', $event)">
-            <img :src="instituteEmblem" alt="" width="163" height="163" class="home-institute-emblem" />
+            <span class="ds-institute-dot" aria-hidden="true"></span>
             <span>{{ t('home.hero.badge', { institute: instituteName }) }}</span>
             <svg class="home-announcement-arrow" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M3.5 8h9M8.75 4.25 12.5 8l-3.75 3.75" />
@@ -882,6 +1050,62 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="home-scenario-grid">
+            <figure
+              class="ds-research-photo"
+              :class="{ 'fm-print': !showRadio }"
+            >
+              <img
+                v-if="!showRadio"
+                src="/2.jpeg"
+                width="1280"
+                height="1846"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+
+              <img
+                v-else
+                src="/home-deep-space/radio.webp"
+                width="900"
+                height="1125"
+                :alt="bi('星空下的射电望远镜', 'Radio telescopes under the night sky')"
+                decoding="async"
+              />
+
+              <button
+                type="button"
+                class="fm-switch"
+                @click="showRadio = !showRadio"
+              >
+                {{ showRadio
+                  ? bi('看概念图', 'Show artwork')
+                  : bi('看望远镜摄影', 'Show photograph')
+                }}
+
+                <span aria-hidden="true">↗</span>
+              </button>
+
+              <figcaption aria-live="polite">
+                <span>
+                  {{ showRadio
+                    ? '03 / OBSERVATION'
+                    : '03 / DISCOVERY'
+                  }}
+                </span>
+
+                <strong>
+                  {{ showRadio
+                    ? bi('从观测到分析', 'From observation to analysis')
+                    : bi('从数据中发现规律', 'Finding patterns in data')
+                  }}
+                </strong>
+
+                <small v-if="showRadio">
+                  Photography · Mathéo Joubert
+                </small>
+              </figcaption>
+            </figure>
             <article
               v-for="(item, idx) in scenarioCards"
               :key="item.id"
@@ -928,22 +1152,90 @@ onBeforeUnmount(() => {
 
       <section id="about" class="home-band home-institute-band" aria-labelledby="home-institute-title" data-reveal>
         <div class="home-container">
+          <div class="r2-institute-header">
+            <img
+              class="fm-orbit"
+              src="/1.jpeg"
+              width="3525"
+              height="1500"
+              loading="lazy"
+              decoding="async"
+              alt=""
+              aria-hidden="true"
+            />
+            <div>
+              <span>04 / RESEARCH INSTITUTE</span>
+              <h2>{{ bi('走进天信院', 'Discover IAI') }}</h2>
+            </div>
+
+            <a
+              :href="BRAND.institute.url"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ bi('访问研究院官网', 'Institute website') }} ↗
+            </a>
+          </div>
+
+          <ul class="home-institute-topics" role="list">
+            <li v-for="topic in instituteTopics" :key="topic.id" class="home-institute-topic">
+              <h3>{{ t(`home.about.${topic.id}.title`) }}</h3>
+              <p>{{ t(`home.about.${topic.id}.description`) }}</p>
+              <a
+                v-if="topic.sourceUrl"
+                :href="topic.sourceUrl"
+                :target="topic.sourceUrl.startsWith('mailto:') ? undefined : '_blank'"
+                rel="noopener noreferrer"
+              >
+                {{ t(`home.about.${topic.id}.source`) }} <span aria-hidden="true">↗</span>
+              </a>
+            </li>
+          </ul>
+
+          <div class="home-institute-results">
+            <div>
+              <h3>{{ t('home.about.results.title') }}</h3>
+              <p>
+                <time :datetime="instituteStats.asOf">{{ instituteStatsDate }}</time>
+                <a :href="BRAND.institute.profileUrl" target="_blank" rel="noopener noreferrer">
+                  {{ t('home.about.results.source') }} <span aria-hidden="true">↗</span>
+                </a>
+              </p>
+            </div>
+            <dl class="home-institute-metrics">
+              <div v-for="result in instituteResults" :key="result.label">
+                <dt>{{ t(`home.about.results.${result.label}`) }}</dt>
+                <dd>{{ result.count }}</dd>
+              </div>
+            </dl>
+          </div>
+
           <div class="home-institute-feature">
             <div class="home-institute-story">
-              <img
-                :src="instituteEmblem"
-                :alt="t('home.about.emblemAlt')"
-                width="163"
-                height="163"
-                class="home-institute-emblem"
-              />
+              <div class="ds-institute-label">
+                <span class="ds-index">04</span>
+                <span>INSTITUTE / DALI UNIVERSITY</span>
+              </div>
               <div>
                 <h2 id="home-institute-title">{{ t('home.about.title') }}</h2>
                 <p class="home-institute-subtitle" :lang="isEn ? 'zh-CN' : 'en'">
                   {{ isEn ? BRAND.institute.zhName : BRAND.institute.enName }}
                 </p>
               </div>
-              <p class="home-institute-intro">{{ t('home.about.intro') }}</p>
+              <p class="r2-institute-focus">
+                {{ bi('天文学 × 大数据 × 科研智能体', 'Astronomy × Data Science × AI Agents') }}
+              </p>
+
+              <p class="home-institute-intro">
+                {{ t('home.about.intro') }}
+              </p>
+
+              <p class="r2-institute-mission">
+                {{ bi(
+                  '苍穹数智系统将天文观测数据、科学计算与科研智能体连接起来，支持从样本筛选、数据分析到科研绘图与论文协作的研究过程。',
+                  'Firmament connects astronomical observations, scientific computing and AI agents, supporting sample selection, analysis, visualization and collaborative writing.',
+                ) }}
+              </p>
 
               <dl class="home-institute-milestones">
                 <div>
@@ -966,36 +1258,193 @@ onBeforeUnmount(() => {
               </a>
             </div>
 
-            <HomeInstituteSky />
-          </div>
+            <div
+              class="r2-lab"
+              :data-layer="instituteLayer"
+            >
+              <div class="r2-lab-visual">
 
-          <div class="home-institute-results">
-            <div>
-              <h3>{{ t('home.about.results.title') }}</h3>
-              <p>
-                <time datetime="2026-08">{{ t('home.about.results.asOf') }}</time>
-                <a :href="BRAND.institute.profileUrl" target="_blank" rel="noopener noreferrer">
-                  {{ t('home.about.results.source') }} <span aria-hidden="true">↗</span>
-                </a>
-              </p>
-            </div>
-            <dl class="home-institute-metrics">
-              <div v-for="result in instituteResults" :key="result.label">
-                <dt>{{ t(`home.about.results.${result.label}`) }}</dt>
-                <dd>{{ result.count }}</dd>
+                <img
+                  :src="instituteLabPhoto"
+                  :alt="bi('深空天文主题摄影', 'Deep-space astrophotography')"
+                  class="r2-lab-photo"
+                  loading="lazy"
+                  decoding="async"
+                />
+
+                <div class="r2-lab-shade" aria-hidden="true"></div>
+                <div class="r2-lab-grid" aria-hidden="true"></div>
+
+                <div class="r2-lab-topline">
+                  <span>{{ instituteLabObject }}</span>
+                  <span>IAI / DALI</span>
+                </div>
+
+                <svg
+                  v-if="instituteLayer === 'sky'"
+                  class="r2-lab-svg"
+                  viewBox="0 0 600 420"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <g stroke="#bdd6ff" stroke-width="1">
+                    <circle cx="300" cy="205" r="142" opacity=".38" />
+                    <circle cx="300" cy="205" r="105"
+                      stroke-dasharray="3 8" opacity=".48" />
+
+                    <ellipse
+                      cx="300" cy="205"
+                      rx="220" ry="88"
+                      transform="rotate(-25 300 205)"
+                      opacity=".33"
+                    />
+
+                    <path
+                      d="M70 205H235M365 205H530M300 32V155M300 255V380"
+                      opacity=".45"
+                    />
+
+                    <path
+                      d="M244 167V150H261
+                         M339 150H356V167
+                         M244 243V260H261
+                         M339 260H356V243"
+                      stroke-width="2"
+                    />
+                  </g>
+
+                  <circle cx="300" cy="205" r="4" fill="#d3e6ff" />
+                  <circle cx="425" cy="140" r="5" fill="#85b3ff" />
+                </svg>
+
+                <svg
+                  v-else-if="instituteLayer === 'data'"
+                  class="r2-lab-svg"
+                  viewBox="0 0 600 420"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <g stroke="#a8caff" opacity=".27">
+                    <path d="M95 60V340H520" />
+                    <path d="M95 115H520M95 170H520M95 225H520M95 280H520" />
+                    <path d="M180 60V340M265 60V340M350 60V340M435 60V340" />
+                  </g>
+
+                  <g fill="#a3c9ff">
+                    <circle cx="121" cy="288" r="6" />
+                    <circle cx="149" cy="268" r="4" />
+                    <circle cx="175" cy="284" r="5" />
+                    <circle cx="201" cy="239" r="5" />
+                    <circle cx="226" cy="251" r="6" />
+                    <circle cx="252" cy="212" r="5" />
+                    <circle cx="280" cy="218" r="7" />
+                    <circle cx="302" cy="190" r="5" />
+                    <circle cx="330" cy="170" r="4" />
+                    <circle cx="354" cy="179" r="6" />
+                    <circle cx="389" cy="135" r="5" />
+                    <circle cx="415" cy="147" r="5" />
+                    <circle cx="449" cy="103" r="6" />
+                    <circle cx="488" cy="91" r="5" />
+                  </g>
+
+                  <path
+                    d="M110 306L501 86"
+                    stroke="#80a9ff"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                  />
+
+                  <path
+                    d="M110 280L501 60L501 112L110 332Z"
+                    fill="#6596ff"
+                    opacity=".12"
+                  />
+                </svg>
+
+                <svg
+                  v-else
+                  class="r2-lab-svg"
+                  viewBox="0 0 600 420"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <g stroke="#92bdff" stroke-width="1.5" opacity=".8">
+                    <path d="M130 205L240 105L365 105L475 205L365 305H240Z" />
+                    <path d="M130 205H475M240 105L365 305M365 105L240 305" />
+                    <circle cx="300" cy="205" r="120" opacity=".35" />
+                    <circle cx="300" cy="205" r="158"
+                      stroke-dasharray="4 8" opacity=".26" />
+                  </g>
+
+                  <g fill="#102450" stroke="#b1d1ff" stroke-width="2">
+                    <circle cx="130" cy="205" r="13" />
+                    <circle cx="240" cy="105" r="13" />
+                    <circle cx="365" cy="105" r="13" />
+                    <circle cx="475" cy="205" r="13" />
+                    <circle cx="365" cy="305" r="13" />
+                    <circle cx="240" cy="305" r="13" />
+                  </g>
+
+                  <circle cx="300" cy="205" r="58" fill="#183982"
+                    stroke="#93baff" stroke-width="1.5" />
+
+                  <circle cx="300" cy="205" r="47"
+                    stroke="#b1d1ff" opacity=".5" />
+
+                  <text
+                    x="300" y="214"
+                    text-anchor="middle"
+                    font-size="26"
+                    font-weight="600"
+                    fill="#ffffff"
+                  >AI</text>
+                </svg>
+
+                <div class="r2-lab-explanation" aria-live="polite">
+                  <span>
+                    {{ activeInstituteLayer.index }} /
+                    {{ activeInstituteLayer.title }}
+                  </span>
+
+                  <h3>{{ activeInstituteLayer.heading }}</h3>
+
+                  <p>{{ activeInstituteLayer.desc }}</p>
+                </div>
+
               </div>
-            </dl>
-          </div>
 
-          <ul class="home-institute-topics" role="list">
-            <li v-for="topic in instituteTopics" :key="topic.id" class="home-institute-topic">
-              <h3>{{ t(`home.about.${topic.id}.title`) }}</h3>
-              <p>{{ t(`home.about.${topic.id}.description`) }}</p>
-              <a v-if="topic.sourceUrl" :href="topic.sourceUrl" target="_blank" rel="noopener noreferrer">
-                {{ t(`home.about.${topic.id}.source`) }} <span aria-hidden="true">↗</span>
-              </a>
-            </li>
-          </ul>
+              <div
+                class="r2-lab-controls"
+                role="group"
+                :aria-label="bi('选择科研展示主题', 'Select research theme')"
+              >
+                <button
+                  v-for="item in instituteLayers"
+                  :key="item.id"
+                  type="button"
+                  :aria-pressed="instituteLayer === item.id"
+                  @click="instituteLayer = item.id"
+                >
+                  <span>{{ item.index }}</span>
+                  <strong>{{ item.title }}</strong>
+                </button>
+              </div>
+
+              <div class="r2-lab-credit">
+                <span>
+                  {{ bi('科研流程示意，非实测结果', 'Illustration, not measured data') }}
+                </span>
+
+                <a
+                  :href="instituteLabSource"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {{ instituteLabCredit }} / Unsplash ↗
+                </a>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </main>
@@ -1045,7 +1494,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="home-footer-col">
-            <h4>{{ bi('学院与支持', 'Institute & Support') }}</h4>
+            <h4>{{ bi('研究院与支持', 'Institute & Support') }}</h4>
             <a :href="BRAND.institute.url" target="_blank" rel="noopener noreferrer">
               {{ t('home.about.visitWebsite') }}
             </a>
@@ -1522,165 +1971,6 @@ onBeforeUnmount(() => {
   scroll-margin-top: 0;
 }
 
-.home-hero-backdrop {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-/* DeepSeek-Style Ultra-Faint Coordinate Grid */
-.home-hero-grid {
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, var(--home-grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--home-grid-line) 1px, transparent 1px);
-  background-size: 52px 52px;
-  -webkit-mask-image: radial-gradient(ellipse 76% 68% at 50% 42%, #000 32%, transparent 94%);
-  mask-image: radial-gradient(ellipse 76% 68% at 50% 42%, #000 32%, transparent 94%);
-}
-
-/* Slowly Breathing Atmospheric Aurora Mesh */
-.home-aurora {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(76px);
-  will-change: transform, opacity;
-}
-
-.home-aurora-a {
-  width: 620px;
-  height: 440px;
-  top: -8%;
-  left: 14%;
-  background: radial-gradient(circle, rgb(64 176 140 / 26%) 0%, transparent 72%);
-  animation: aurora-drift-a 28s ease-in-out infinite alternate;
-}
-
-.home-aurora-b {
-  width: 640px;
-  height: 460px;
-  top: 2%;
-  right: 10%;
-  background: radial-gradient(circle, rgb(92 140 220 / 22%) 0%, transparent 72%);
-  animation: aurora-drift-b 34s ease-in-out infinite alternate;
-}
-
-.home-aurora-c {
-  width: 520px;
-  height: 360px;
-  bottom: 12%;
-  left: 34%;
-  background: radial-gradient(circle, rgb(138 66 156 / 14%) 0%, transparent 72%);
-  animation: aurora-drift-c 38s ease-in-out infinite alternate;
-}
-
-.home-shell.is-dark .home-aurora-a {
-  background: radial-gradient(circle, rgb(56 184 142 / 22%) 0%, transparent 72%);
-}
-
-.home-shell.is-dark .home-aurora-b {
-  background: radial-gradient(circle, rgb(74 118 214 / 20%) 0%, transparent 72%);
-}
-
-.home-shell.is-dark .home-aurora-c {
-  background: radial-gradient(circle, rgb(156 76 178 / 18%) 0%, transparent 72%);
-}
-
-/* Sculptural Frosted Astrolabe Orbital Reticle */
-.home-astrolabe {
-  position: absolute;
-  top: 46%;
-  left: 50%;
-  width: min(820px, 108vw);
-  transform: translate3d(calc(-50% + var(--hero-px, 0px)), calc(-50% + var(--hero-py, 0px)), 0);
-  transition: transform 420ms var(--home-ease);
-  opacity: 0.9;
-}
-
-.home-astrolabe svg {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
-.astro-ring-outer {
-  stroke: var(--home-hairline);
-  stroke-width: 1;
-  stroke-dasharray: 4 7;
-  transform-origin: 380px 270px;
-  animation: slow-precess 84s linear infinite;
-}
-
-.astro-ring-inner {
-  stroke: var(--home-hairline-strong);
-  stroke-width: 1;
-  opacity: 0.7;
-}
-
-.astro-orbit-group {
-  transform-origin: 380px 270px;
-  animation: gentle-wobble 22s ease-in-out infinite alternate;
-}
-
-.astro-node-primary {
-  fill: var(--home-accent-bright);
-  filter: drop-shadow(0 0 8px var(--home-accent-bright));
-}
-
-.astro-node-secondary {
-  fill: var(--home-plum);
-  opacity: 0.85;
-}
-
-.astro-center-star {
-  fill: var(--home-accent);
-  opacity: 0.18;
-  transform-origin: 380px 270px;
-  animation: star-pulse 7s ease-in-out infinite;
-}
-
-/* Delicate Twinkling Starlight Motes */
-.home-starfield {
-  position: absolute;
-  inset: 0;
-}
-
-.star-mote {
-  position: absolute;
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--home-accent);
-  opacity: 0.25;
-  animation: mote-twinkle 5.8s ease-in-out infinite;
-}
-
-.home-shell.is-dark .star-mote {
-  background: #d9f8ec;
-  box-shadow: 0 0 8px rgb(134 235 198 / 60%);
-}
-
-.m1 { top: 20%; left: 16%; animation-delay: 0s; }
-.m2 { top: 28%; left: 82%; animation-delay: 1.4s; width: 4px; height: 4px; }
-.m3 { top: 62%; left: 12%; animation-delay: 2.3s; }
-.m4 { top: 58%; left: 88%; animation-delay: 0.9s; }
-.m5 { top: 36%; left: 26%; animation-delay: 3.1s; width: 2.5px; height: 2.5px; }
-.m6 { top: 22%; left: 66%; animation-delay: 4.2s; width: 2.5px; height: 2.5px; }
-.m7 { top: 72%; left: 74%; animation-delay: 1.8s; }
-.m8 { top: 44%; left: 78%; animation-delay: 2.9s; width: 2.5px; height: 2.5px; }
-
-/* Seamless Bottom Dissolve to Editorial Canvas */
-.home-hero-fade {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 32%;
-  background: linear-gradient(to bottom, transparent 0%, var(--home-canvas) 100%);
-}
-
-/* Foreground Centered Hero Composition */
 .home-hero-inner {
   position: relative;
   z-index: 2;
@@ -3110,3 +3400,5 @@ onBeforeUnmount(() => {
   }
 }
 </style>
+
+<style scoped src="./home-deep-space.css"></style>
