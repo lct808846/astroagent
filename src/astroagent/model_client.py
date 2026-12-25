@@ -111,7 +111,14 @@ def chat_model(settings, *, tools=None, max_tokens=1500, json_mode=False, parall
         api_key=settings.deepseek_api_key.get_secret_value(),
         base_url=str(settings.deepseek_base_url),
         temperature=0,
-        timeout=model_http_timeout(settings),
+        # The SDK may use httpx or httpx2. A hashable four-operation tuple is
+        # accepted by both, including LangChain's cached client constructor.
+        timeout=(
+            settings.llm_timeout_seconds,
+            settings.llm_read_timeout_seconds,
+            settings.llm_timeout_seconds,
+            settings.llm_timeout_seconds,
+        ),
         max_retries=0,
         max_tokens=max_tokens,
         stream_usage=True,

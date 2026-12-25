@@ -40,10 +40,7 @@ def test_model_has_timeout_no_retries_and_registered_tool(monkeypatch):
     create_model(settings)
     assert captured["api_key"] == "test-key"
     assert captured["base_url"] == str(settings.deepseek_base_url)
-    assert captured["timeout"].connect == 9
-    assert captured["timeout"].write == 9
-    assert captured["timeout"].pool == 9
-    assert captured["timeout"].read is None
+    assert captured["timeout"] == (9, None, 9, 9)
     assert captured["max_retries"] == 0
     assert captured["extra_body"] == {"thinking": {"type": "disabled"}}
     expected = {

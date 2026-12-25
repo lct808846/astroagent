@@ -11,8 +11,20 @@ identity_client = _identity_client
 pytestmark = [pytest.mark.identity, pytest.mark.postgres]
 
 
-def test_existing_conversations_and_projects_remain_readable(identity_client):
-    client = identity_client
+@pytest.fixture
+def manual_worker_client(monkeypatch, request):
+    # These tests seed intermediate queue states and explicitly control workers.
+    # Start the real identity/PG fixture without its independent dispatch thread;
+    # otherwise CI's enabled background worker can legitimately reconcile the
+    # synthetic rows before the assertions, or claim a deliberately stale lease.
+    monkeypatch.setenv("ASTROAGENT_AGENT_WORKER_ENABLED", "0")
+    client = request.getfixturevalue("identity_client")
+    assert client.app.state.agent_worker is None
+    return client
+
+
+def test_existing_conversations_and_projects_remain_readable(manual_worker_client):
+    client = manual_worker_client
     account(client, email="owner-recovery@example.org")
     project = post(client, "projects", {"name": "Existing synthetic project"})
     assert project.status_code == 201, project.text
@@ -75,7 +87,7 @@ def test_existing_conversations_and_projects_remain_readable(identity_client):
 
 
 def test_worker_recovers_only_complete_checkpoint_and_preserves_other_steps(
-    identity_client, monkeypatch
+    manual_worker_client, monkeypatch
 ):
     from unittest.mock import Mock
 
@@ -83,7 +95,7 @@ def test_worker_recovers_only_complete_checkpoint_and_preserves_other_steps(
     from astroagent.agent_worker import AgentWorker
     from astroagent.conversation_schemas import TurnRequest
 
-    client = identity_client
+    client = manual_worker_client
     account(client, email="worker-recovery@example.org")
     with client.store.connect() as db:
         install_v27_control_plane(db)
@@ -212,7 +224,7 @@ def test_worker_recovers_only_complete_checkpoint_and_preserves_other_steps(
 
 
 def test_done_orphans_close_without_replay_and_fence_only_matching_tenant(
-    identity_client, monkeypatch
+    manual_worker_client, monkeypatch
 ):
     from concurrent.futures import ThreadPoolExecutor
     from contextlib import closing
@@ -222,7 +234,7 @@ def test_done_orphans_close_without_replay_and_fence_only_matching_tenant(
     from astroagent.agent_worker import AgentWorker
     from astroagent.conversation_schemas import TurnRequest
 
-    client = identity_client
+    client = manual_worker_client
     account(client, email="done-orphan@example.org")
     with client.store.connect() as db:
         install_v27_control_plane(db)

@@ -69,3 +69,16 @@ def test_openai_chat_sdk_omits_default_output_cap(monkeypatch):
     assert "max_tokens" not in requests[0]
     assert "max_completion_tokens" not in requests[0]
     assert requests[1].get("max_tokens", requests[1].get("max_completion_tokens")) == 1234
+
+
+def test_openai_chat_real_sdk_client_accepts_operation_timeouts():
+    settings = Settings(
+        _env_file=None,
+        deepseek_api_key="synthetic",
+        llm_timeout_seconds=9,
+    )
+    # The unmocked constructor exercises the SDK's own HTTP client factory.
+    model = model_client.chat_model(settings, max_tokens=None)
+    assert model.request_timeout == (9, None, 9, 9)
+    parsed = httpx.Timeout(model.request_timeout)
+    assert (parsed.connect, parsed.read, parsed.write, parsed.pool) == (9, None, 9, 9)
