@@ -13,6 +13,7 @@ from astroagent.catalog_schemas import (
     CatalogColumnFilter,
     CatalogPlotResult,
     CatalogRows,
+    PositionPreview,
 )
 from astroagent.catalog_service import read_selection
 from astroagent.errors import ServiceError
@@ -127,7 +128,7 @@ def parse_positions(source):
     return positions
 
 
-def match_positions(db, detail, options, *, export=False):
+def match_positions(db, detail, options, *, export=False, preview=False):
     positions = parse_positions(options.positions)
     if not detail.data.coordinates:
         raise _invalid("该星表未登记坐标。")
@@ -201,6 +202,15 @@ def match_positions(db, detail, options, *, export=False):
         for distance, i in kept:
             rows.append([*prefix, str(float(arcsec(distance))), *points[i]["cells"]])
     selected = rows if export else rows[options.offset : options.offset + 50]
+    if preview:
+        return PositionPreview(
+            columns=columns,
+            rows=selected,
+            has_more=len(rows) > 50,
+            preview_limit=50,
+            returned_rows=len(selected),
+            total_rows=len(rows),
+        )
     return CatalogRows(
         columns=columns, rows=selected, has_more=not export and len(rows) > options.offset + 50
     )

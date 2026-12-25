@@ -87,7 +87,7 @@ def dispatch_summaries(store):
                     {
                         "purpose": "workspace_summary",
                         "email": user["email_display"],
-                        "message": "、".join(items) + "。请登录苍穹系统查看详情。",
+                        "message": "、".join(items) + "。请登录苍穹数智系统查看详情。",
                     },
                 )
             db.execute(

@@ -9,7 +9,6 @@ import {
   type PaperRole,
   type PaperSynctexBox,
 } from '../api/papers'
-import { useRouter } from 'vue-router'
 import { useI18n } from '../stores/locale'
 import { usePaperSettings } from '../stores/paperSettings'
 
@@ -38,7 +37,6 @@ const emit = defineEmits<{
   toast: [message: string]
 }>()
 
-const router = useRouter()
 const { bi, intlLocale } = useI18n()
 const { settings: paperSettings } = usePaperSettings()
 
@@ -162,11 +160,6 @@ async function downloadCurrentPdf() {
   }
 }
 
-function openPdfInNewTab() {
-  if (!pdfJobId.value) return
-  const href = router.resolve({ name: 'pdf-reader', query: { paper: props.paperId, job: pdfJobId.value } }).href
-  window.open(href, '_blank', 'noopener,noreferrer')
-}
 
 watch(
   () => props.lastSuccessfulCompile?.id,
@@ -289,18 +282,7 @@ defineExpose({ toggleLogDrawer, openLogs, highlightSynctex })
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8M23 3H1v5h22V3ZM10 12h4" /></svg>
         </button>
-
-        <button
-          v-if="pdfJobId"
-          type="button"
-          class="ov-pdf-icon-btn"
-          :title="bi('在 PDF 阅读器中打开', 'Open in PDF reader')"
-          :aria-label="bi('在 PDF 阅读器中打开', 'Open in PDF reader')"
-          @click="openPdfInNewTab"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3" /></svg>
-        </button>
-      </div>
+</div>
     </div>
 
     <div v-if="isRunning" class="paper-compile-progress" role="status" aria-live="polite">

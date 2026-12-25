@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { stagePdfReaderPreview, takePdfReaderPreview } from '../utils/pdfReaderHandoff'
 import { sessionFetch } from '../session-http'
 import { useI18n } from '../stores/locale'
 import StatusNotice from './StatusNotice.vue'
@@ -15,6 +13,7 @@ export interface ArtifactPreviewItem {
   subtitle?: string
   category?: 'image' | 'pdf' | 'table' | 'code' | 'json' | 'text' | 'binary'
   mediaType?: string
+  initialPage?: number
   url?: string
   blob?: Blob
   text?: string
@@ -30,8 +29,6 @@ const props = defineProps<{
 }>()
 
 const { bi } = useI18n()
-const route = useRoute()
-const router = useRouter()
 const activeId = ref('')
 const loading = ref(false)
 const loadError = ref('')
@@ -212,17 +209,6 @@ async function copyText() {
   } catch { /* Ignore clipboard errors. */ }
 }
 
-async function openReader() {
-  if (!pdfBlob.value || !activeItem.value) return
-  const key = stagePdfReaderPreview(pdfBlob.value, activeItem.value.name, route.fullPath)
-  try {
-    const failure = await router.push({ name: 'pdf-reader', query: { preview: key } })
-    if (failure || router.currentRoute.value.query.preview !== key) takePdfReaderPreview(key)
-  } catch {
-    takePdfReaderPreview(key)
-  }
-}
-
 function selectFile(id: string) {
   activeId.value = id
 }
@@ -306,7 +292,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="afv-actions">
           <button v-if="effectiveImageSrc" type="button" class="afv-action-btn" @click="zoomDialog?.showModal()">{{ bi('放大', 'Zoom') }}</button>
-          <button v-if="activeCategory === 'pdf' && pdfBlob" type="button" class="afv-action-btn" @click="openReader">{{ bi('在 PDF 阅读器中打开', 'Open in PDF reader') }}</button>
+
           <button v-if="formattedText" type="button" class="afv-action-btn" @click="copyText">{{ copied ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}</button>
           <button type="button" class="afv-action-btn afv-download-btn" :title="activeItem.name" :disabled="downloadBusy" @click="triggerDownload">{{ bi('下载', 'Download') }}</button>
         </div>
@@ -327,7 +313,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else-if="activeCategory === 'pdf' && pdfBlob" class="afv-pdf-wrap">
-        <PdfCanvas :file="pdfBlob" />
+        <PdfCanvas :file="pdfBlob" :initial-page="activeItem.initialPage" />
       </div>
 
       <div v-else-if="activeCategory === 'pdf' && formattedText" class="afv-text-wrap">

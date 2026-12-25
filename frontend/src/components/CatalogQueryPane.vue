@@ -3,8 +3,8 @@ import PreferenceConfirm from './PreferenceConfirm.vue'
 import { preference, notifyQuery } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import CatalogSearchPanel from './CatalogSearchPanel.vue'
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { ApiError } from '../api'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { previewCatalog } from '../api/catalogs'
 import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogFormat, CatalogQuery, CatalogQueryInput, CatalogResult, CatalogSearch } from '../api/catalogs'
 import { activeDomain } from '../domains'
@@ -55,7 +55,7 @@ const rules = ref<Rule[]>((startingQuery?.conditions || []).map((rule, index) =>
   ...rule, id: index + 1, value: String(rule.value ?? ''), value_max: String(rule.value_max ?? ''),
 })))
 let nextRule = rules.value.length
-const searchState = ref<CatalogSearch | null>(null)
+const searchState = ref<CatalogSearch | null>(startingQuery?.search ?? null)
 const searchColumns = computed(() => props.detail.data.columns ?? [])
 const searchCatalogId = computed(() => props.detail.entry.id)
 const searchVersion = computed(() => props.detail.data.version)
@@ -123,7 +123,8 @@ function downloadRecord() {
     const record = localStorage.getItem(savedKey)
     if (!record) return
     const data = JSON.parse(record)
-    if (!props.detail.entry.policy.allow_download) delete data.page
+    if (!props.detail.entry.policy.allow_download || data.page?.offset) delete data.page
+    else if (data.page?.rows) data.page.rows = data.page.rows.slice(0, 50)
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
     link.download = 'catalog-' + id + '-' + version + '.json'
@@ -131,13 +132,6 @@ function downloadRecord() {
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   } catch { emit('error', new Error(bi('无法读取查询记录','Cannot read query'))) }
 }
-
-const rangeSummary = computed(() => {
-  if (!result.value || !result.value.rows.length) return ''
-  const start = (result.value.query.offset ?? 0) + 1
-  const end = start + result.value.rows.length - 1
-  return bi(`显示第 ${start}–${end} 行`, `Rows ${start}–${end}`)
-})
 
 function insertColumnToken(colName: string) {
   const el = sqlInputRef.value
@@ -171,53 +165,49 @@ function currentQuery(): CatalogQueryInput {
     order_by: form.orderBy || null,
     descending: form.direction === 'desc',
     row_limit: form.limit,
+    page_size: 50,
     search: searchState.value,
     offset: 0,
-    page_size: Number(preference('rows')),
     cone: form.useCone ? { ra_deg: Number(form.ra), dec_deg: Number(form.dec), radius_deg: Number(form.radius) / 60 } : null,
   } }
 }
 
-async function run(request?: CatalogQueryInput, offset = 0, initial = false) {
+const formState = computed(() => JSON.stringify([form, rules.value, selected.value, searchState.value, statement.value, mode.value]))
+watch(formState, () => {
+  result.value = null
+  activeQuery.value = null
+})
+async function run(request?: CatalogQueryInput, initial = false) {
+  const state = formState.value
   if (busy.value) return
   busy.value = true
   try {
     const query = request || currentQuery()
     const limit = query.query?.row_limit ?? 250000
-    if (offset === 0 && (query.statement || props.detail.data.row_count >= 100000) && preference('confirmLarge') === 'on' && limit >= 100000 &&
+    if ((query.statement || props.detail.data.row_count >= 100000) && preference('confirmLarge') === 'on' && limit >= 100000 &&
         !await queryConfirm.value?.ask(bi('大规模查询可能需要较长时间，继续执行？','Large query may take some time. Continue?'))) return
-    const input = query.query ? { offset: 0, query: { ...query.query, offset } } : { ...query, offset }
-    try {
-      result.value = await catalogsApi.query(id, version, input)
-      advanced.value = false
-    } catch (failure) {
-      if (!input.statement || !(failure instanceof ApiError)
-          || !['catalog_statement_invalid', 'catalog_table_mismatch'].includes(failure.code)) throw failure
-      const data = await catalogsApi.sql(input.statement, offset)
-      advanced.value = true
-      result.value = {
-        reference: { catalog_id: id, version },
-        query: { offset, row_limit: 250000, page_size: 50, descending: false },
-        columns: data.columns, rows: data.rows,
-        total_rows: offset + data.rows.length + (data.has_more ? 1 : 0), truncated: false,
-      }
-    }
+    const input = query.query ? { offset: 0, query: { ...query.query, offset: 0, page_size: 50 } } : { ...query, offset: 0 }
+    const data = await previewCatalog(id, version, input)
+    if (state !== formState.value) return
+    result.value = data
+    advanced.value = data.ordered !== undefined
     const snapshot = !advanced.value && props.detail.entry.policy.allow_download && preference('saveSnapshot') === 'on'
-    if (!initial && !request && !offset && (preference('saveQuery') === 'on' || snapshot)) {
+    if (!initial && !request && (preference('saveQuery') === 'on' || snapshot)) {
       try {
         localStorage.setItem(savedKey, JSON.stringify({
           id, version, sha256: props.detail.data.sha256, timestamp: new Date().toISOString(),
           input: preference('saveQuery') === 'on' ? input : undefined,
           scope: advanced.value ? 'cross-catalog' : 'catalog', projectId: props.projectId,
-          page: snapshot ? { columns: result.value.columns, rows: result.value.rows, offset } : undefined,
+          page: snapshot ? { columns: result.value.columns, rows: result.value.rows, offset: 0 } : undefined,
         }))
         saved.value = true
       } catch { emit('error', new Error(bi('本机空间不足，未保存查询记录','Query record not saved'))) }
     }
-    if (!initial && !offset && !request) notifyQuery()
+    if (!initial && !request) notifyQuery()
     activeQuery.value = input
     copiedTarget.value = null
   } catch (failure) {
+    if (state !== formState.value) return
     if (!request) {
       result.value = null
       activeQuery.value = null
@@ -252,7 +242,7 @@ async function deliver(action: 'original' | 'export' | 'archive') {
 
 async function addResultsToProject() {
   const query = activeQuery.value
-  if (!query || busy.value || addingToProject.value || !result.value?.total_rows || advanced.value || !props.detail.entry.policy.allow_copy) return
+  if (!query || busy.value || addingToProject.value || !result.value?.rows.length || advanced.value || !props.detail.entry.policy.allow_copy) return
   const save = async (projectId: string) => {
     const dataset = await catalogsApi.copy(id, version, query, projectId)
     const target = { projectId, datasetId: dataset.id }
@@ -289,7 +279,7 @@ async function addResultsToProject() {
 
 onMounted(() => {
   try { saved.value = !!localStorage.getItem(savedKey) } catch { /* Storage unavailable. */ }
-  void run(startingQuery ? { query: startingQuery, offset: 0 } : undefined, 0, true)
+  void run(startingQuery ? { query: startingQuery, offset: 0 } : undefined, true)
 })
 </script>
 
@@ -327,7 +317,7 @@ onMounted(() => {
     <form class="catalog-form" @submit.prevent="run()">
       <div :key="mode" class="catalog-form catalog-query-mode-content">
         <template v-if="mode === 'form'">
-          <CatalogSearchPanel class="cmp-sp-in-pane" :columns="searchColumns" :catalog-id="searchCatalogId" :version="searchVersion" :show-position="isAstro" :show-computed="isAstro" :allow-sql="isAstro" @change="onSearchChange" @to-sql="searchToSql" />
+          <CatalogSearchPanel class="cmp-sp-in-pane" :initial-search="searchState" :columns="searchColumns" :catalog-id="searchCatalogId" :version="searchVersion" :show-position="isAstro" :show-computed="isAstro" :allow-sql="isAstro" @change="onSearchChange" @to-sql="searchToSql" />
           <div class="catalog-input-row">
             <label>{{ bi('排序字段', 'Sort Column') }}<UiSelect v-model="form.orderBy" :options="sortOptions" :aria-label="bi('排序字段', 'Sort Column')" /></label>
             <label>{{ bi('排序方向', 'Sort Order') }}<UiSelect v-model="form.direction" :options="orderOptions" :disabled="!form.orderBy" :aria-label="bi('排序方向', 'Sort Order')" /></label>
@@ -417,13 +407,9 @@ onMounted(() => {
       <div class="catalog-results-block">
         <div class="catalog-heading">
           <div class="ui-pill-list" aria-live="polite">
-            <span class="ui-pill ui-pill-success">{{ advanced ? bi(`本页 ${result.rows.length} 行`, `${result.rows.length} rows on page`) : bi(`命中 ${result.total_rows} 行`, `${result.total_rows} matched`) }}</span>
-            <span v-if="rangeSummary" class="ui-pill ui-pill-neutral">{{ rangeSummary }}</span>
-            <span v-if="result.truncated" class="ui-pill ui-pill-warning">{{ bi(`限定前 ${result.query.row_limit} 行`, `Capped at ${result.query.row_limit} rows`) }}</span>
-          </div>
-          <div class="catalog-actions">
-            <button type="button" :disabled="busy || !result.query.offset" @click="run(activeQuery, Math.max(0, (result.query.offset ?? 0) - (result.query.page_size ?? 50)))">{{ bi('上一页', 'Prev') }}</button>
-            <button type="button" :disabled="busy || (result.query.offset ?? 0) + result.rows.length >= Math.min(result.total_rows, result.query.row_limit ?? result.total_rows)" @click="run(activeQuery, (result.query.offset ?? 0) + result.rows.length)">{{ bi('下一页', 'Next') }}</button>
+            <span class="ui-pill ui-pill-success">{{ result.has_more ? bi('仅预览前 50 行', 'First 50 rows only') : bi(`预览 ${result.rows.length} 行`, `${result.rows.length} rows shown`) }}</span>
+            <span v-if="result.limit_reached" class="ui-pill ui-pill-warning">{{ bi(`达到取数上限 ${result.query.row_limit} 行`, `Row limit reached (${result.query.row_limit})`) }}</span>
+            <span v-if="result.ordered === false" class="ui-pill ui-pill-neutral">{{ bi('用 ORDER BY 固定顺序', 'Use ORDER BY for stable results') }}</span>
           </div>
         </div>
         <CatalogPreview :columns="result.columns" :rows="result.rows" :label="bi('星表查询结果', 'Catalog Query Results')" />
@@ -433,7 +419,7 @@ onMounted(() => {
             <button type="button" :disabled="busy" @click="deliver('export')">{{ bi('导出结果', 'Export Results') }}</button>
           </template>
           <template v-if="!advanced && detail.entry.policy.allow_copy">
-            <button type="button" :disabled="busy || addingToProject || !result.total_rows" @click="addResultsToProject">
+            <button type="button" :disabled="busy || addingToProject || !result.rows.length" @click="addResultsToProject">
               {{ bi('加入项目', 'Add to Project') }}
             </button>
             <RouterLink

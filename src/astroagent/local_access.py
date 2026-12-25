@@ -188,8 +188,14 @@ class LocalAccess:
         literature_pdf_uploading = (
             scope["method"] == "POST" and scope["path"] == "/api/v1/literature/import/extract-file"
         )
+        library_uploading = scope["method"] == "POST" and scope["path"] in {
+            "/api/v1/library/inspect",
+            "/api/v1/library/submissions",
+            "/api/v1/literature/files",
+        }
         uploading = (
-            uploading
+            library_uploading
+            or uploading
             or chat_uploading
             or avatar_uploading
             or plot_uploading
@@ -210,7 +216,9 @@ class LocalAccess:
                     415, "knowledge_upload_media", "仅接受未压缩multipart单文件上传。"
                 )
             limit_bytes = (
-                MAX_CATALOG_UPLOAD_BYTES
+                32 * 1024**2
+                if library_uploading
+                else MAX_CATALOG_UPLOAD_BYTES
                 if catalog_uploading
                 else MAX_TABLE_UPLOAD_BYTES
                 if table_uploading
@@ -275,6 +283,7 @@ class LocalAccess:
                 "/api/v1/setup",
                 "/api/v1/local-titles",
                 "/api/v1/literature",
+                "/api/v1/library",
                 "/api/v1/catalogs",
             )
         ) and scope["method"] in {
@@ -295,7 +304,7 @@ class LocalAccess:
                 )
                 is not None
                 or re.fullmatch(
-                    r"/api/v1/literature/items/[0-9a-fA-F-]{36}",
+                    r"/api/v1/literature/(?:items|files|library-links)/[0-9a-fA-F-]{36}",
                     scope["path"],
                 )
                 is not None
@@ -395,6 +404,7 @@ class LocalAccess:
                 if scope["path"]
                 in {
                     "/api/v1/catalogs/tasks",
+                    "/api/v1/catalogs/preview/position-match",
                     "/api/v1/catalogs/position-match",
                     "/api/v1/catalogs/position-match/export",
                 }

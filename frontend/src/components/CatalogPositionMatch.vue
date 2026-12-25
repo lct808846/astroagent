@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { preferences } from '../stores/workspacePreferences'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogPositionRequest, CatalogRows } from '../api/catalogs'
 import { useI18n } from '../stores/locale'
@@ -15,7 +15,6 @@ const positions = ref(''), radius = ref(Number(preferences.match))
 const mode = ref<CatalogPositionRequest['mode']>('nearest')
 const keep = ref(true), loading = ref(false)
 const result = ref<CatalogRows | null>(null)
-const offset = ref(0)
 const active = ref<CatalogPositionRequest | null>(null)
 const options = computed(() => [{ value: 'nearest', label: bi('最近邻', 'Nearest neighbor') }, { value: 'all', label: bi('半径内全部', 'All within radius') }] as const)
 const reference = computed(() => ({ catalog_id: props.detail.entry.id, version: props.detail.data.version }))
@@ -55,19 +54,26 @@ async function loadFile(event: Event) {
   positions.value = await file.text()
 }
 
-async function run(next = 0, download = false) {
+const inputState = computed(() => JSON.stringify([positions.value, radius.value, mode.value, keep.value, filters.value, reference.value]))
+watch(inputState, () => {
+  active.value = null
+  result.value = null
+})
+async function run(download = false) {
   if (loading.value) return
   loading.value = true
   try {
     if (download && active.value) await catalogsApi.exportPositions(active.value)
     else {
-      const payload = next && active.value ? { ...active.value, offset: next } : {
+      const payload = {
         reference: reference.value, positions: positions.value, radius_arcsec: radius.value,
-        mode: mode.value, keep_unmatched: keep.value, offset: next, column_filters: cleanFilters(),
+        mode: mode.value, keep_unmatched: keep.value, offset: 0, column_filters: cleanFilters(),
       }
-      result.value = await catalogsApi.positionMatch(payload)
+      const state = inputState.value
+      const response = await catalogsApi.positionMatch(payload)
+      if (state !== inputState.value) return
+      result.value = response
       active.value = payload
-      offset.value = next
     }
   } catch (failure) { emit('error', failure) } finally { loading.value = false }
 }
@@ -113,9 +119,8 @@ async function run(next = 0, download = false) {
     <template v-if="result">
       <CatalogPreview :columns="result.columns" :rows="result.rows" :label="bi('坐标匹配结果', 'Position Match Results')" />
       <div class="catalog-actions">
-        <button type="button" :disabled="!offset || loading" @click="run(offset - 50)">{{ bi('上一页', 'Prev') }}</button>
-        <button type="button" :disabled="!result.has_more || loading" @click="run(offset + 50)">{{ bi('下一页', 'Next') }}</button>
-        <button v-if="detail.entry.policy.allow_download" type="button" :disabled="loading" @click="run(0, true)">{{ bi('导出匹配结果', 'Export Results') }}</button>
+        <span v-if="result.has_more" class="ui-pill ui-pill-neutral">{{ bi('仅预览前 50 行', 'First 50 rows only') }}</span>
+        <button v-if="detail.entry.policy.allow_download" type="button" :disabled="loading" @click="run(true)">{{ bi('导出匹配结果', 'Export Results') }}</button>
       </div>
     </template>
   </div>

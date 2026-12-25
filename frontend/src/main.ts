@@ -3,7 +3,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
 import IdentityRoot from './views/IdentityRoot.vue'
-import { identityGuard } from './identity-state'
+import { identityGuard, isIdentityPage } from './identity-state'
 import {
   initAppearance,
   applyAppearanceToDom,
@@ -83,6 +83,7 @@ const router = createRouter({
     { path: '/projects/:projectId/plotting', redirect: plottingRedirect },
     { path: '/settings', component: { render: () => null } },
     { path: '/profile', component: { render: () => null } },
+    { path: '/library/:editionId?', component: { render: () => null } },
     { path: '/literature/:itemId?', component: { render: () => null } },
     { path: '/knowledge/:documentId?', redirect: retiredPageRedirect },
     { path: '/rag', redirect: retiredPageRedirect },
@@ -113,10 +114,10 @@ router.addRoute({
     query: typeof to.params.projectId === 'string' ? { project: to.params.projectId } : {},
   }),
 })
-router.addRoute({ path: '/pdf-reader', name: 'pdf-reader', component: { render: () => null } })
 router.addRoute({ path: '/images/:imageId?', component: { render: () => null } })
 router.addRoute({ path: '/account', redirect: { path: '/settings', query: { section: 'account' } } })
 for (const path of ['/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/application-status', '/admin', '/feedback']) router.addRoute({ path, component: { render: () => null } })
+document.documentElement.toggleAttribute('data-public-portal', location.pathname === '/' || isIdentityPage(location.pathname))
 initAppearance()
 initLocale()
 router.beforeEach(to => {
@@ -131,6 +132,7 @@ router.afterEach((to, _from, failure) => {
     to.path.startsWith('/conversations/')
 
   const root = document.documentElement
+  root.toggleAttribute('data-public-portal', to.path === '/' || isIdentityPage(to.path))
 
   if (
     root.hasAttribute('data-firmament-workspace')
@@ -145,7 +147,7 @@ router.afterEach((to, _from, failure) => {
   }
   try {
     if (/^\/projects\/[\w-]+/.test(to.path)) localStorage.setItem('astroagent.workspace.recentProject', '/projects/' + to.path.split('/')[2])
-    if (/^\/(workbench|projects|conversations|catalogs|images|literature|papers)(\/|$)/.test(to.path)) localStorage.setItem('astroagent.workspace.resume', to.path)
+    if (/^\/(workbench|projects|conversations|catalogs|images|library|literature|papers)(\/|$)/.test(to.path)) localStorage.setItem('astroagent.workspace.resume', to.path)
   } catch { /* Private browsing. */ }
   if (preferences.home !== 'last') return
   const page = to.path.startsWith('/conversations/') ? '/workbench' : '/' + to.path.split('/')[1]

@@ -126,7 +126,7 @@ export const latexStreamLanguage = StreamLanguage.define<LatexState>({
   },
 })
 
-/** Adaptive Editorial Observatory syntax palette driven by CSS variables across all 6 themes. */
+/** Adaptive Editorial Observatory syntax palette driven by CSS variables across both themes. */
 export const observatoryLatexHighlight = syntaxHighlighting(
   HighlightStyle.define([
     { tag: tags.comment, color: 'var(--paper-syn-comment)', fontStyle: 'italic' },

@@ -23,9 +23,11 @@ from astroagent.catalog_schemas import (
     CatalogLocator,
     CatalogMatchResult,
     CatalogPolicy,
+    CatalogPreview,
     CatalogPublish,
     CatalogQuery,
     CatalogRegionItem,
+    CatalogRegionPreview,
     CatalogResult,
 )
 from astroagent.errors import ServiceError
@@ -214,7 +216,7 @@ def _condition(columns, condition):
     return sql.SQL("{} {} %s").format(expression, _COMPARISONS[condition.operator]), values
 
 
-def _read_selection_core(db, detail, query, *, all_rows=False, row_cap=None):
+def _read_selection_core(db, detail, query, *, all_rows=False, row_cap=None, preview=False):
     if detail.entry.asset_type != "catalog":
         raise _invalid("该资产不是星表数据，无法执行表格查询。", "catalog_not_table")
     columns = {column.name: (index, column) for index, column in enumerate(detail.data.columns)}
@@ -253,6 +255,34 @@ def _read_selection_core(db, detail, query, *, all_rows=False, row_cap=None):
             ]
         )
     source = sql.SQL(" FROM astronomy_catalog.rows WHERE ") + sql.SQL(" AND ").join(clauses)
+    order = sql.SQL("ordinal")
+    if query.order_by:
+        direction = sql.SQL("DESC" if query.descending else "ASC")
+        order = sql.SQL("{} {} NULLS LAST, ordinal").format(
+            _expression(*_column(columns, query.order_by)),
+            direction,
+        )
+    if preview:
+        if query.offset:
+            raise _invalid("预览只支持从首行开始。")
+        size = min(50, query.row_limit)
+        probe = min(51, query.row_limit)
+        items = db.execute(
+            sql.SQL("SELECT cells") + source + sql.SQL(" ORDER BY {} LIMIT %s").format(order),
+            [*params, probe],
+        ).fetchall()
+        rows = [[item["cells"][i] for i, _ in selected] for item in items[:size]]
+        return CatalogPreview(
+            reference=CatalogLocator(catalog_id=detail.entry.id, version=detail.data.version),
+            query=query.model_copy(update={"page_size": size}),
+            columns=[column for _, column in selected],
+            rows=rows,
+            returned_rows=len(rows),
+            total_rows=len(rows) if len(items) < probe else None,
+            preview_limit=size,
+            has_more=len(items) > size,
+            limit_reached=len(rows) == query.row_limit,
+        )
     total = db.execute(sql.SQL("SELECT count(*) AS count") + source, params).fetchone()["count"]
     limit = (
         total
@@ -263,13 +293,6 @@ def _read_selection_core(db, detail, query, *, all_rows=False, row_cap=None):
         raise _invalid(f"每侧最多匹配 {row_cap} 行，请缩小范围或设置行数上限。")
     offset = 0 if all_rows else query.offset
     count = max(0, limit - offset) if all_rows else max(0, min(query.page_size, limit - offset))
-    order = sql.SQL("ordinal")
-    if query.order_by:
-        direction = sql.SQL("DESC" if query.descending else "ASC")
-        order = sql.SQL("{} {} NULLS LAST, ordinal").format(
-            _expression(*_column(columns, query.order_by)),
-            direction,
-        )
     items = (
         db.execute(
             sql.SQL("SELECT cells")
@@ -304,7 +327,11 @@ def export_region(store, user, request):
             with store.access(user, "export", item.catalog_id, item.version) as db:
                 detail = store.detail(db, user, item.catalog_id, item.version)
                 query = CatalogQuery(
-                    cone=request.cone, columns=item.columns, row_limit=MAX_CATALOG_ROWS
+                    cone=request.cone,
+                    columns=item.columns,
+                    row_limit=MAX_CATALOG_ROWS,
+                    conditions=request.conditions.get(str(item.catalog_id), []),
+                    search=_region_search_for(request, item),
                 )
                 result = read_selection(db, detail, query, all_rows=True)
                 inner = export_bundle(
@@ -317,7 +344,8 @@ def export_region(store, user, request):
     return buffer.getvalue()
 
 
-def region_search(store, user, request, *, model=False):
+def region_search(store, user, request, *, model=False, preview=False):
+    item_class = CatalogRegionPreview if preview else CatalogRegionItem
     items = []
     statuses = {
         "catalog_not_found": "unavailable",
@@ -337,19 +365,19 @@ def region_search(store, user, request, *, model=False):
                     require_permission([detail], "allow_model_summary")
                 query = CatalogQuery(
                     cone=request.cone,
-                    row_limit=50,
+                    row_limit=MAX_CATALOG_ROWS if preview else 50,
                     offset=50 if model and not detail.entry.policy.allow_model_rows else 0,
                     conditions=(getattr(request, "conditions", None) or {}).get(
                         str(reference.catalog_id), []
                     ),
                     search=_region_search_for(request, reference),
                 )
-                result = read_selection(db, detail, query)
-                item = CatalogRegionItem(reference=reference, result=result, status="success")
+                result = read_selection(db, detail, query, preview=preview)
+                item = item_class(reference=reference, result=result, status="success")
         except ServiceError as exc:
             if exc.error.code not in statuses:
                 raise
-            item = CatalogRegionItem(reference=reference, status=statuses[exc.error.code])
+            item = item_class(reference=reference, status=statuses[exc.error.code])
         items.append(item)
     return items
 

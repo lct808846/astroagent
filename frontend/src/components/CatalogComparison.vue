@@ -66,9 +66,13 @@ const selectedEntries = ref<CatalogEntry[]>([])
 const sky = reactive({ ra: '', dec: '', radius: String(preferences.cone) })
 const regionEntries = reactive<Record<string, CatalogEntry>>({})
 const regional = ref<CatalogRegionItem[]>([])
+const regionRequest = ref<CatalogRegionSearch | null>(null)
+const currentRegion = ref('')
 const regionFormat = ref<CatalogFormat>(preferences.catalogExport)
 const regionColumns = reactive<Record<string, string[]>>({})
+const statusFor = (id: string) => regional.value.find(item => item.reference.catalog_id === id)?.status ?? 'idle'
 const statusLabels = computed(() => ({
+  idle: bi('未预览', 'Not previewed'),
   success: bi('查询完成', 'Done'),
   unavailable: bi('星表版本不可用', 'Catalog version unavailable'),
   invalid_coordinates: bi('星表未登记坐标', 'Coordinates not registered'),
@@ -131,12 +135,6 @@ const activeRegionProjectId = computed(() => {
 const selectedRegionList = computed(() => Object.values(regionEntries))
 const selectedRegionIds = computed(() => Object.keys(regionEntries))
 const selectedRegionCount = computed(() => selectedRegionIds.value.length)
-const resultOffset = computed(() => activeMatch.value?.offset ?? 0)
-
-const totalRegionHits = computed(() =>
-  regional.value.reduce((sum, item) => sum + (item.result?.total_rows ?? 0), 0),
-)
-
 const matchRateText = computed(() => {
   if (!result.value) return ''
   const total = result.value.matched + result.value.unmatched
@@ -296,15 +294,12 @@ function toggleRegionColumn(catalogId: string, column: string) {
 }
 
 function regionExportable() {
-  return regional.value.filter(entry => entry.status === 'success')
+  return (regionRequest.value?.catalogs ?? []).filter(ref =>
+    !regional.value.some(item => item.reference.catalog_id === ref.catalog_id && item.status !== 'success'))
 }
 
 const matchView = ref<'pair' | 'multi'>('pair')
 const regionFilterEntries = computed(() => Object.values(regionEntries))
-
-function regionFilterActive(): boolean {
-  return Object.keys(regionSearchesPayload()).length > 0 || regionFrame.value !== 'icrs'
-}
 
 type RegionFrame = CatalogPosition['frame']
 const regionFrame = ref<RegionFrame>(props.mode === 'region' ? preferences.frame : 'icrs')
@@ -352,42 +347,51 @@ function regionPositionPayload(): CatalogPosition | null {
 }
 
 function deliverRegion() {
-  if (regionFilterActive()) {
-    emit('notice', '已设置检索条件或使用了非 ICRS 坐标系：导出暂不支持，请清除条件并切回 ICRS 后再导出。')
-    return
-  }
   return perform(async () => {
-    const usable = regionExportable()
-    if (!usable.length) return
+    const request = regionRequest.value
+    if (!request) return
     await catalogsApi.regionExport({
-      catalogs: usable.map(entry => {
-        const picked = regionColumns[entry.reference.catalog_id] ?? []
-        return {
-          catalog_id: entry.reference.catalog_id,
-          version: entry.reference.version,
-          columns: picked.length ? picked : null,
-        }
+      ...request,
+      catalogs: regionExportable().map(ref => {
+        const picked = regionColumns[ref.catalog_id] ?? []
+        return { ...ref, columns: picked.length ? picked : null }
       }),
-      cone: cone(),
       format: regionFormat.value,
     })
   })
 }
 
+async function previewRegionCatalog(id: string) {
+  const request = regionRequest.value
+  const ref = request?.catalogs.find(item => item.catalog_id === id)
+  if (!request || !ref) return
+  currentRegion.value = id
+  if (regional.value.some(item => item.reference.catalog_id === id)) return
+  const entries = await catalogsApi.region({ ...request, catalogs: [ref] })
+  if (regionRequest.value === request) regional.value.push(...entries)
+}
+
 function runRegion(initial?: CatalogRegionSearch) {
   return perform(async () => {
     regional.value = []
-    regional.value = await catalogsApi.region(initial || {
+    const request = initial || {
       cone: cone(),
       searches: regionSearchesPayload(),
+      conditions: props.initialRegion?.conditions,
       position: regionPositionPayload(),
       catalogs: Object.values(regionEntries).map(entry => ({
-        catalog_id: entry.id,
-        version: entry.latest_version,
+        catalog_id: entry.id, version: entry.latest_version,
       })),
-    })
+    }
+    regionRequest.value = JSON.parse(JSON.stringify(request))
+    if (request.catalogs.length) await previewRegionCatalog(request.catalogs[0].catalog_id)
   })
 }
+
+watch([sky, regionFrame, regionSearches, selectedRegionIds], () => {
+  regional.value = []
+  regionRequest.value = null
+}, { deep: true, flush: 'sync' })
 
 function coordOptions(side: ReturnType<typeof newSide>) {
   return (side.detail?.data.columns ?? [])
@@ -466,11 +470,21 @@ function buildMatch(): CatalogMatchRequest {
   return { left: include(left), right: include(right), radius_arcsec: match.radius, offset: 0 }
 }
 
-function runMatch(offset = 0, keepQuery = false, initial?: CatalogMatchRequest) {
+const matchState = computed(() => JSON.stringify([props.mode, left.id, left.version, left.longitude,
+  left.latitude, right.id, right.version, right.longitude, right.latitude, match, sky]))
+watch(matchState, () => {
+  result.value = null
+  activeMatch.value = null
+})
+
+function runMatch(initial?: CatalogMatchRequest) {
   return perform(async () => {
-    const payload = initial || (keepQuery && activeMatch.value ? { ...activeMatch.value, offset } : { ...buildMatch(), offset })
+    const payload = { ...(initial || buildMatch()), offset: 0 }
     result.value = null
-    result.value = await catalogsApi.match(payload)
+    const state = matchState.value
+    const response = await catalogsApi.match(payload)
+    if (state !== matchState.value) return
+    result.value = response
     activeMatch.value = payload
     const policies = [left.detail?.entry.policy, right.detail?.entry.policy]
     matchPolicies.value = {
@@ -547,6 +561,7 @@ watch(
     if (regionFrame.value !== nextFrame) Object.assign(sky, { ra: '', dec: '' })
     regionFrame.value = nextFrame
     regional.value = []
+    regionRequest.value = null
     result.value = null
     activeMatch.value = null
     copiedTarget.value = null
@@ -569,6 +584,7 @@ watch(
 onMounted(async () => {
   const region = props.initialRegion
   if (props.mode === 'region' && region) {
+    regionSearches.value = { ...region.searches }
     regionFrame.value = region.position?.frame ?? 'icrs'
     Object.assign(sky, {
       ra: String(region.position?.lon ?? region.cone.ra_deg),
@@ -607,7 +623,7 @@ onMounted(async () => {
         radius: String(coneValue.radius_deg * 60),
       })
     }
-    void runMatch(initial.offset ?? 0, false, initial)
+    void runMatch(initial)
   }
 })
 </script>
@@ -735,6 +751,7 @@ onMounted(async () => {
               >
                 <div class="cmp-rf-accordion-inner">
                   <CatalogSearchPanel
+                    :initial-search="regionSearches[entry.id]"
                     :catalog-id="String(entry.id)"
                     :version="entry.latest_version"
                     :show-position="false"
@@ -756,7 +773,7 @@ onMounted(async () => {
               <UiSelect v-model="regionFrame" :options="regionFrameOptions" full-width aria-label="中心坐标所用坐标系" />
             </label>
           </div>
-          <p v-if="regionFrame !== 'icrs'" class="cmp-rf-hint">下方两栏请分别填写{{ regionFrameHint }}（度）。后台会换算到各星表的坐标系；导出暂只支持 ICRS。</p>
+          <p v-if="regionFrame !== 'icrs'" class="cmp-rf-hint">{{ bi(`请填写${regionFrameHint}（度）。`, 'Enter the center in degrees.') }}</p>
 
           <div v-if="detectedCenters.length" class="cmp-center-presets">
             <span class="cmp-helper-label">{{ bi('识别中心', 'Detected Centers') }}</span>
@@ -818,10 +835,9 @@ onMounted(async () => {
           <div class="ui-pill-list" aria-live="polite">
             <strong class="sql-wb-results-title">{{ bi('跨库检索结果', 'Cross-Catalog Results') }}</strong>
             <template v-if="regional.length">
-              <span class="ui-pill ui-pill-success">{{ bi(`总命中 ${totalRegionHits} 行`, `${totalRegionHits} total rows`) }}</span>
-              <span class="ui-pill ui-pill-neutral">{{ bi(`${regional.length} 张星表`, `${regional.length} catalogs`) }}</span>
+              <span class="ui-pill ui-pill-neutral">{{ bi(`${regionRequest?.catalogs.length} 张星表`, `${regionRequest?.catalogs.length} catalogs`) }}</span>
             </template>
-            <span v-else class="sql-wb-idle-note">{{ bi('按统一 ICRS 坐标并行检索，每表预览前 50 行', 'Queries all selected tables in ICRS in parallel (50-row preview each)') }}</span>
+            <span v-else class="sql-wb-idle-note">{{ bi('切换星表预览前 50 行', 'Select a catalog to preview its first 50 rows') }}</span>
           </div>
         </header>
 
@@ -832,7 +848,16 @@ onMounted(async () => {
             <div class="sql-wb-loading-row" />
           </div>
 
-          <template v-else-if="regional.length">
+          <template v-else-if="regionRequest">
+            <div class="ui-pill-list">
+              <button
+v-for="catalogRef in regionRequest.catalogs" :key="catalogRef.catalog_id" type="button"
+                :disabled="busy" :aria-pressed="currentRegion === catalogRef.catalog_id"
+                @click="perform(() => previewRegionCatalog(catalogRef.catalog_id))">
+                {{ regionEntries[catalogRef.catalog_id]?.name }}
+                {{ statusLabels[statusFor(catalogRef.catalog_id)] }}
+              </button>
+            </div>
             <div class="sql-wb-delivery-bar">
               <div class="sql-wb-delivery-group">
                 <UiSelect v-model="regionFormat" :options="formatOptions" variant="compact" aria-label="天区导出格式" />
@@ -846,7 +871,7 @@ onMounted(async () => {
                 </button>
               </div>
             </div>
-            <article v-for="entry in regional" :key="entry.reference.catalog_id" class="cmp-region-result-block">
+            <article v-for="entry in regional.filter(item => item.reference.catalog_id === currentRegion)" :key="entry.reference.catalog_id" class="cmp-region-result-block">
               <details v-if="regionColumnNames(entry).length" class="cmp-region-columns">
                 <summary>
                   {{ bi(`导出字段（${regionColumns[entry.reference.catalog_id]?.length || '全部'}）`, `Export Columns (${regionColumns[entry.reference.catalog_id]?.length || 'All'})`) }}
@@ -877,7 +902,7 @@ onMounted(async () => {
                   </code>
                 </div>
                 <span class="ui-pill" :class="entry.result ? 'ui-pill-success' : 'ui-pill-warning'">
-                  {{ entry.result ? bi(`命中 ${entry.result.total_rows} 行${entry.result.truncated ? ' · 预览前 50 行' : ''}`, `${entry.result.total_rows} matched${entry.result.truncated ? ' · top 50 shown' : ''}`) : statusLabels[entry.status] }}
+                  {{ entry.result ? bi(`预览 ${entry.result.rows.length} 行`, `${entry.result.rows.length} rows shown`) : statusLabels[entry.status] }}
                 </span>
               </div>
               <CatalogPreview
@@ -891,7 +916,7 @@ onMounted(async () => {
 
           <div v-else class="sql-wb-ready-state">
             <p class="ui-empty-inline">
-              {{ bi('在左侧按数据分类选入 1–10 张星表并设置 ICRS 中心坐标，点击「查询天区」即可并行比对各星表的天区覆盖结果。', 'Pick 1–10 catalogs on the left, set an ICRS cone, and click "Search Sky" to compare sky coverage across tables.') }}
+              {{ bi('在左侧按数据分类选入 1–10 张星表并设置 ICRS 中心坐标，点击「查询天区」即可切换比对各星表的天区覆盖结果。', 'Pick 1–10 catalogs on the left, set an ICRS cone, and click "Search Sky" to compare sky coverage across tables.') }}
             </p>
           </div>
         </div>
@@ -1128,14 +1153,7 @@ onMounted(async () => {
             <span v-else class="sql-wb-idle-note">{{ bi('最近邻角距匹配', 'Nearest-neighbor separation match') }}</span>
           </div>
 
-          <div v-if="result" class="catalog-actions">
-            <button type="button" class="sql-wb-page-btn" :disabled="busy || !resultOffset" @click="runMatch(Math.max(0, resultOffset - 50), true)">
-              {{ bi('上一页', 'Prev') }}
-            </button>
-            <button type="button" class="sql-wb-page-btn" :disabled="busy || resultOffset + 50 >= result.total_rows" @click="runMatch(resultOffset + 50, true)">
-              {{ bi('下一页', 'Next') }}
-            </button>
-          </div>
+          <span v-if="result && result.total_rows > 50" class="ui-pill ui-pill-neutral">{{ bi('仅预览前 50 行', 'First 50 rows only') }}</span>
         </header>
 
         <div class="sql-wb-results-body">

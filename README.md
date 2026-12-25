@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="frontend/public/siderfolio-logo.png" alt="苍穹系统标志" width="88" height="88" />
-  <h1>苍穹系统 · Firmament</h1>
+  <img src="frontend/public/siderfolio-logo.png" alt="苍穹数智系统标志" width="88" height="88" />
+  <h1>苍穹数智系统 · Firmament</h1>
   <p><strong>简体中文</strong> · <a href="README.en.md" lang="en">English</a></p>
   <p><strong>面向天文学研究者的 AI 科研工作台</strong></p>
   <p>
@@ -19,7 +19,7 @@
 
 ## 项目简介
 
-**苍穹系统（Firmament）** 是面向天文学研究的 AI 工作台，代码仓库名为 **AstroAgent**。从星表与文献检索开始，可以在同一个项目中整理数据、生成可复核的图表、运行 N 体实验，并将结果用于 LaTeX 论文协作。
+**苍穹数智系统（Firmament）** 是面向天文学研究的 AI 工作台，代码仓库名为 **AstroAgent**。从星表与文献检索开始，可以在同一个项目中整理数据、生成可复核的图表、运行 N 体实验，并将结果用于 LaTeX 论文协作。
 
 无需创建项目即可开始独立对话、分析数据表、绘图或运行 N 体模拟。需要按课题整理会话和保存快照时，可以选择科研项目。独立资源与各项目的资源分开列出。
 
@@ -27,25 +27,35 @@
 
 ## 界面一览
 
-以下截图来自新版开发界面，工作台和论文页使用合成数据。
+深色与浅色主题、响应式布局、交互式星空动态视觉。首页与登录页素材来源见[视觉素材说明](docs/HOME_VISUAL_ASSETS.md)。
+
+以下截图来自实际 v2.8.0 构建，工作区使用离线合成数据及只读界面展示夹具。
 
 ### 公开首页
 
 从平台概览浏览科研案例，或登录工作台。
 
-![公开首页：平台介绍与案例入口](docs/assets/screenshots/v2.6.7/home.jpg)
+![公开首页：平台介绍与案例入口](docs/assets/screenshots/v2.8.0/home.jpg)
 
 ### 查询工作台
 
 用示例问题开始星表、天体或文献检索，在个人空间或科研项目中组织会话。
 
-![查询工作台：科研示例与项目导航](docs/assets/screenshots/v2.6.7/workbench.jpg)
+![查询工作台：科研示例与项目导航](docs/assets/screenshots/v2.8.0/workbench.jpg)
+
+### 文献与图书馆
+
+个人文献支持私有 PDF / EPUB 附件、分类整理和在线阅读。经授权投稿的文件通过管理员审核后，才会进入公共图书馆（登录用户可阅读、下载和收藏）。
+
+![文献库：个人文献与公共图书馆入口](docs/assets/screenshots/v2.8.0/literature.jpg)
+
+![公共图书馆：馆藏筛选与上传发布入口](docs/assets/screenshots/v2.8.0/library.jpg)
 
 ### LaTeX 论文协作
 
 从 A&A 或中文 XeLaTeX 模板起稿，也可导入已有 LaTeX 项目 ZIP。
 
-![LaTeX 论文协作：论文列表与模板入口](docs/assets/screenshots/v2.6.7/papers.jpg)
+![LaTeX 论文协作：论文列表与模板入口](docs/assets/screenshots/v2.8.0/papers.jpg)
 
 ---
 
@@ -55,8 +65,9 @@
 | --- | --- |
 | **天文数据库查询** | 接入 **SIMBAD**（主站自动故障转移至哈佛镜像）、**NASA ADS**（精确检索式、分页与被引排序）与 **ESA Gaia DR3**（固定 `gaiadr3.gaia_source` TAP 查询、质量筛选与基础样本统计）；所有结果保留原始单位、历元、截断状态与来源链接，严禁模型凭记忆伪造测量值或论文。 |
 | **科研项目与可复现快照** | 按课题组织会话、数据表、命名快照、单工具可复现重跑与双快照交集对比；支持归档项目及导出项目资料 ZIP。导出默认仅包含文献元数据，原文需另行确认；分析表和完整模拟结果需单独导出，项目 ZIP 无法直接恢复项目。 |
-| **星表分析** | 支持导入 FITS 表、VOTable、ECSV、CSV 和 TSV，也可将 Gaia DR3 与 VizieR 查询结果保存为独立数据表或项目数据表。提供坐标变换、球面交叉匹配、统计、筛选与拟合，派生结果保留数据来源并可用于隔离绘图。 |
+| **星表分析** | 支持导入 FITS 表、VOTable、ECSV、CSV 和 TSV，也可将 Gaia DR3 与 VizieR 查询结果保存为独立数据表或项目数据表。首屏结果最多显示 50 行，完整导出与匹配不因预览截断。提供坐标变换、球面交叉匹配、统计、筛选与拟合，派生结果保留数据来源并可用于隔离绘图。 |
 | **个人文献库与项目 RAG 知识库** | 支持对话内显式授权幂等入库与手动整理个人 ADS 文献；项目知识库支持导入 PDF / Markdown 原文，基于 PostgreSQL 词法检索与 `pgvector` 本地嵌入混合检索，按项目设置检索资料，也可指定本轮要查阅的文档；回答保留页码或行号引用。 |
+| **公共图书馆与在线阅读** | 私有 PDF / EPUB 原件、自动学科分类、授权投稿、管理员审核与公开馆藏；登录成员可在线阅读、下载或收藏，未投稿的原件保持账号隔离。 |
 | **FITS 图像库** | 按天区和观测条件检索 FITS 图像，查看足迹和缩略图，按需裁切或下载原始文件。 |
 | **LaTeX 论文协作** | 从内置模板或 ZIP 创建论文，管理源码、版本与批注，在独立 XeLaTeX 编译容器生成 PDF。 |
 | **隔离科研绘图与 N 体模拟** | 明确要求时，工作台直接执行标准 **Matplotlib** 绘图，或将 **REBOUND** / **PeTar** 模拟提交到独立计算队列。自定义 **Python / Gnuplot** 脚本仍在绘图工具中运行。 |
@@ -70,7 +81,7 @@
 
 浏览器经同源入口访问 FastAPI。后端统一处理身份验证、科研会话、Agent 工具调用和证据检索，再按需访问数据存储、模型与外部天文服务，或提交任务到独立执行环境。
 
-![苍穹系统架构：浏览器、同源接入、FastAPI，以及数据检索、外部服务和隔离执行](docs/assets/siderfolio-architecture.svg)
+![苍穹数智系统架构：浏览器、同源接入、FastAPI，以及数据检索、外部服务和隔离执行](docs/assets/siderfolio-architecture.svg)
 
 ### 核心架构边界
 

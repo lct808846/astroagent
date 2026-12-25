@@ -411,6 +411,24 @@ class CatalogResult(BaseModel):
     truncated: bool
 
 
+class CatalogPreview(BaseModel):
+    reference: CatalogLocator
+    query: CatalogQuery
+    columns: list[TableColumnMeta]
+    rows: list[list[str | None]]
+    total_rows: int | None
+    preview_limit: int
+    returned_rows: int
+    has_more: bool
+    limit_reached: bool
+
+
+class CatalogRegionPreview(BaseModel):
+    reference: CatalogLocator
+    result: CatalogPreview | None = None
+    status: Literal["success", "unavailable", "invalid_coordinates", "timeout"]
+
+
 class CatalogRegionSearch(StrictRequestModel):
     catalogs: list[CatalogLocator] = Field(min_length=1, max_length=10)
     cone: CatalogCone
@@ -459,7 +477,7 @@ class CatalogRegionExportItem(CatalogLocator):
     columns: list[CatalogName] | None = Field(default=None, min_length=1, max_length=64)
 
 
-class CatalogRegionExport(StrictRequestModel):
+class CatalogRegionExport(CatalogRegionSearch):
     catalogs: list[CatalogRegionExportItem] = Field(min_length=1, max_length=10)
     cone: CatalogCone
     format: CatalogFormat = "ecsv"
@@ -573,6 +591,14 @@ class CatalogRows(BaseModel):
     columns: list[TableColumnMeta]
     rows: list[list[str | None]]
     has_more: bool = False
+
+
+class CatalogSqlPreview(CatalogRows):
+    references: list[CatalogLocator]
+    total_rows: int | None
+    preview_limit: int
+    returned_rows: int
+    ordered: bool
 
 
 class CatalogPlotRequest(StrictRequestModel):
@@ -728,3 +754,21 @@ class CatalogPlotDataRequest(StrictRequestModel):
     cumulative: bool = False
     normalize: bool = False
     max_points: int = Field(default=50000, ge=100, le=50000)
+
+
+class MatchPreview(CatalogMatchResult):
+    preview_limit: int
+    returned_rows: int
+    has_more: bool
+
+
+class MultiMatchPreview(CatalogMultiMatchResult):
+    preview_limit: int
+    returned_rows: int
+    has_more: bool
+
+
+class PositionPreview(CatalogRows):
+    preview_limit: int
+    returned_rows: int
+    total_rows: int

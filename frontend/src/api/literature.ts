@@ -45,6 +45,9 @@ export interface LiteratureListParams {
   year?: number | null
   tag?: string
   page?: number
+  subject?: string
+  kind?: string
+  fmt?: string
   pageSize?: number
 }
 
@@ -63,6 +66,10 @@ export const literatureApi = {
     if (params.q && params.q.trim()) query.set('q', params.q.trim())
     if (params.year != null && Number.isFinite(params.year)) query.set('year', String(params.year))
     if (params.tag && params.tag.trim()) query.set('tag', params.tag.trim())
+    for (const key of ['subject', 'kind', 'fmt'] as const) {
+      const value = params[key]
+      if (value) query.set(key, value)
+    }
     if (params.page && params.page > 1) query.set('page', String(params.page))
     if (params.pageSize) query.set('page_size', String(params.pageSize))
     const suffix = query.toString()

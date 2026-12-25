@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { preferences } from '../stores/workspacePreferences'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogEntry, CatalogMultiMatchRequest, CatalogMultiMatchResult, CatalogMultiMatchSide } from '../api/catalogs'
 import { useI18n } from '../stores/locale'
@@ -30,7 +30,6 @@ const busy = ref(false)
 const error = ref('')
 const result = ref<CatalogMultiMatchResult | null>(null)
 const active = ref<CatalogMultiMatchRequest | null>(null)
-const offset = ref(0)
 let ruleSeq = 0
 
 const catalogs = computed(() =>
@@ -119,16 +118,23 @@ function buildPayload(): CatalogMultiMatchRequest | null {
     offset: 0,
   }
 }
-async function run(next = 0) {
+const inputState = computed(() => JSON.stringify([sides, radius.value]))
+watch(inputState, () => {
+  active.value = null
+  result.value = null
+})
+async function run() {
   if (busy.value) return
   error.value = ''
-  const payload = next && active.value ? active.value : buildPayload()
+  const payload = buildPayload()
   if (!payload) return
   busy.value = true
   try {
-    result.value = await catalogsApi.matchMulti({ ...payload, offset: next })
+    const state = inputState.value
+    const response = await catalogsApi.matchMulti({ ...payload, offset: 0 })
+    if (state !== inputState.value) return
+    result.value = response
     active.value = { ...payload, offset: 0 }
-    offset.value = next
   } catch (e) {
     error.value = message(e)
   } finally {
@@ -212,7 +218,7 @@ async function exportResult() {
           <button type="button" class="button-secondary" :disabled="sides.length >= MAX_TABLES" @click="sides.push(newSide())">
             {{ bi(`+ 添加副表（${sides.length} / ${MAX_TABLES}）`, `+ Add Table (${sides.length}/${MAX_TABLES})`) }}
           </button>
-          <button type="button" class="button-primary cmp-match-run-btn" :disabled="busy" @click="run(0)">
+          <button type="button" class="button-primary cmp-match-run-btn" :disabled="busy" @click="run()">
             {{ busy ? bi('正在匹配…', 'Matching…') : bi('开始多表匹配', 'Run Multi-Table Match') }}
           </button>
         </div>
@@ -229,8 +235,7 @@ async function exportResult() {
           <span class="ui-pill ui-pill-success">{{ bi(`全部副表命中 ${result.matched} 行`, `${result.matched} matched all`) }}</span>
         </div>
         <div class="cmp-match-actions">
-          <button type="button" class="button-secondary catalog-mini-btn" :disabled="!offset || busy" @click="run(offset - 50)">{{ bi('上一页', 'Prev') }}</button>
-          <button type="button" class="button-secondary catalog-mini-btn" :disabled="offset + 50 >= result.total_rows || busy" @click="run(offset + 50)">{{ bi('下一页', 'Next') }}</button>
+          <span v-if="result.total_rows > 50" class="ui-pill ui-pill-neutral">{{ bi('仅预览前 50 行', 'First 50 rows only') }}</span>
           <button type="button" class="button-secondary catalog-mini-btn" :disabled="busy" @click="exportResult">{{ bi('导出匹配结果', 'Export Results') }}</button>
         </div>
       </div>

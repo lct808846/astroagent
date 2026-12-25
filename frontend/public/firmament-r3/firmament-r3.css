@@ -11,20 +11,29 @@ html:root {
   --fm-glacier:#76c1e1;
   --fm-steel:#6c8dae;
   --fm-mist:#cee1f0;
-  --fm-title:"Noto Serif SC Variable",serif;
-  --fm-font:"Manrope Variable","IBM Plex Sans SC","Noto Sans SC Variable",
-    "PingFang SC","Microsoft YaHei UI",sans-serif;
+  --fm-title:"Noto Serif SC Variable","Songti SC","Source Han Serif SC",serif;
+  --fm-font:"Manrope Variable","Noto Sans SC Variable",
+    "PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
 
   --font-ui:var(--fm-font)!important;
   --font-brand:var(--fm-font)!important;
-  --font-editorial:var(--fm-font)!important;
+  --font-editorial:var(--fm-title)!important;
 }
 
 html:root body,
-html:root :is(button,input,select) {
+html:root :is(button,input,textarea,select) {
   font-family:var(--fm-font);
   font-kerning:normal;
+  font-optical-sizing:auto;
   -webkit-font-smoothing:antialiased;
+}
+
+html:root body {
+  letter-spacing:.005em;
+}
+
+html:root :is(button,input,textarea,select) {
+  letter-spacing:.005em;
 }
 
 html:root :is(
@@ -34,13 +43,13 @@ html:root :is(
   .workspace-header .brand b
 ) {
   font-family:var(--fm-font)!important;
-  font-weight:560!important;
-  letter-spacing:.015em;
+  font-weight:600!important;
+  letter-spacing:.005em;
 }
 
 /* 02 — P2 Light */
 
-html:root:is([data-theme="emerald"],[data-theme="celestial"]) {
+html:root[data-theme="emerald"] {
   --bg:#eaf2f8!important;
   --paper:#fbfdff!important;
   --panel:#fbfdff!important;
@@ -51,6 +60,10 @@ html:root:is([data-theme="emerald"],[data-theme="celestial"]) {
   --accent:#145679!important;
   --accent-hover:#0b405e!important;
   --accent-soft:#dceef8!important;
+  --focus-ring:#145679!important;
+  --button-primary-ink:#ffffff!important;
+  --project-nav-active-ink:#145679!important;
+  --project-nav-active-bg:#dceef8!important;
 
   --line:#d1e1ed!important;
   --line-strong:#b4cfe0!important;
@@ -68,7 +81,29 @@ html:root:is([data-theme="emerald"],[data-theme="celestial"]) {
 
   --pane-header-bg:#f4f9fc!important;
   --ambient-pane-bg:#fbfdff!important;
-  --astro-pane-bg:#f9fcff!important;
+  --astro-pane-bg:rgb(251 253 255 / 58%)!important;
+  --astro-sidebar-bg:rgb(242 247 251 / 74%);
+  --astro-secondary:#466f91!important;
+  --astro-tertiary:#518eb2!important;
+  --astro-stroke-alpha:.72!important;
+  --astro-star-alpha:.84!important;
+  --astro-meteor-alpha:.7!important;
+  --astro-glow-a:rgb(70 129 172 / 18%)!important;
+  --astro-glow-b:rgb(108 141 174 / 13%)!important;
+  --astro-glow-c:rgb(118 193 225 / 12%)!important;
+
+  --topbar-bg:#fbfdff!important;
+  --topbar-solid:#fbfdff!important;
+  --topbar-border:#c8deec!important;
+  --topbar-ink:#102d42!important;
+  --topbar-muted:#496781!important;
+  --topbar-pill-active:#dceef8!important;
+  --topbar-pill-border:#bdd8e9!important;
+  --topbar-pill-ink:#145679!important;
+  --topbar-mark-bg:#e3f0f8!important;
+  --topbar-mark-ink:#145679!important;
+  --topbar-mark-border:#bdd8e9!important;
+  --topbar-shadow:0 5px 24px rgb(28 62 89 / 8%)!important;
 
   --button-bg:#f7fbfe!important;
   --button-primary-bg:#145679!important;
@@ -100,6 +135,10 @@ html:root[data-theme="obsidian"] {
   --accent:#76c1e1!important;
   --accent-hover:#9ad9f2!important;
   --accent-soft:#123c52!important;
+  --focus-ring:#76c1e1!important;
+  --button-primary-ink:#011826!important;
+  --project-nav-active-ink:#76c1e1!important;
+  --project-nav-active-bg:#123c52!important;
 
   --line:#244358!important;
   --line-strong:#38627c!important;
@@ -117,7 +156,16 @@ html:root[data-theme="obsidian"] {
 
   --pane-header-bg:#0a273a!important;
   --ambient-pane-bg:#092638!important;
-  --astro-pane-bg:#092638!important;
+  --astro-pane-bg:rgb(9 38 56 / 48%)!important;
+  --astro-sidebar-bg:rgb(5 31 48 / 72%);
+  --astro-secondary:#82acca!important;
+  --astro-tertiary:#76c1e1!important;
+  --astro-stroke-alpha:.76!important;
+  --astro-star-alpha:.9!important;
+  --astro-meteor-alpha:.8!important;
+  --astro-glow-a:rgb(118 193 225 / 18%)!important;
+  --astro-glow-b:rgb(108 141 174 / 14%)!important;
+  --astro-glow-c:rgb(118 193 225 / 10%)!important;
 
   --button-bg:#0e3045!important;
   --button-primary-bg:#76c1e1!important;
@@ -138,11 +186,7 @@ html:root[data-theme="obsidian"] {
 
 /* 04 — Navigation */
 
-html:root:is(
-  [data-theme="emerald"],
-  [data-theme="celestial"],
-  [data-theme="obsidian"]
-) {
+html:root[data-theme="obsidian"] {
   --topbar-bg:#011826!important;
   --topbar-solid:#011826!important;
   --topbar-border:#244358!important;
@@ -155,19 +199,28 @@ html:root:is(
   --topbar-mark-ink:#76c1e1!important;
   --topbar-mark-border:#28516a!important;
 
-  --astro-primary:var(--accent)!important;
-  --astro-secondary:#6c8dae!important;
-  --astro-tertiary:#76c1e1!important;
-  --astro-glow-a:rgb(118 193 225 / 10%)!important;
-  --astro-glow-b:rgb(108 141 174 / 9%)!important;
-  --astro-glow-c:rgb(118 193 225 / 6%)!important;
-
   --pointer-glow-rgb:118 193 225!important;
+}
+
+html:root {
+  --astro-primary:var(--accent)!important;
+}
+html:root[data-ambient="off"] {
+  --workspace-scene:var(--bg)!important;
+}
+html:root[data-glass="off"] {
+  --astro-pane-bg:color-mix(in srgb, var(--paper) 78%, transparent)!important;
+  --astro-sidebar-bg:color-mix(in srgb, var(--surface-sidebar) 86%, transparent);
 }
 
 html:root .workspace-header {
   background:var(--topbar-bg)!important;
   border-color:var(--topbar-border)!important;
+  color:var(--topbar-ink)!important;
+}
+
+html:root .workspace-header :is(.brand, .brand-action, .workspace-brand-name, .brand b) {
+  color:var(--topbar-ink)!important;
 }
 
 /* FM32 */
@@ -181,16 +234,17 @@ html:root .workspace-global-nav {
 html:root .workspace-global-nav a {
   font-size:calc(clamp(15px,1.15vw,17px) * var(--font-scale,1));
   min-height:38px;
-  border-radius:7px!important;
+  border-radius:var(--radius-button,999px)!important;
   color:var(--topbar-muted)!important;
   font-family:var(--fm-font)!important;
-  font-weight:460;
+  font-weight:500;
 }
 
 html:root .workspace-global-nav a[aria-current="page"] {
   background:var(--topbar-pill-active)!important;
   color:var(--topbar-pill-ink)!important;
-  box-shadow:inset 0 -2px 0 var(--topbar-mark-ink);
+  box-shadow:inset 0 0 0 1px var(--topbar-pill-border);
+  font-weight:600;
 }
 
 /* 05 — Workspace panels */
@@ -238,6 +292,57 @@ html:root :is(
   color:var(--ink);
 }
 
+/* Let the existing fixed astronomical layer show through the workspace.
+   Keep data cells, editors, PDFs and cards on their own legible surfaces. */
+html:root[data-astro-backdrop="on"] :is(
+  .workbench-shell-root,
+  .workspace-panes,
+  .settings-workspace,
+  .admin-workspace,
+  .feedback-workspace,
+  .plot-workspace:not(.plot-workspace-embedded),
+  .plot-hub,
+  .settings-workspace > .settings-center
+) {
+  background:transparent!important;
+}
+
+html:root[data-astro-backdrop="on"] :is(
+  .chat-panel,
+  .results-panel,
+  .project-main,
+  .plot-main,
+  .catalog-shell,
+  .image-results,
+  .lit-detail-pane,
+  .ov-dash-main,
+  .settings-detail,
+  .admin-shell-panel,
+  .feedback-shell
+) {
+  background:var(--astro-pane-bg)!important;
+}
+
+html:root[data-astro-backdrop="on"] :is(
+  .history-panel,
+  .settings-navigation,
+  .catalog-directory,
+  .image-filters,
+  .lit-list-pane,
+  .ov-dash-sidebar,
+  .ov-left-sidebar
+) {
+  background:var(--astro-sidebar-bg)!important;
+}
+
+html:root[data-astro-backdrop="on"][data-glass="on"] :is(
+  .history-panel, .settings-navigation, .results-panel,
+  .catalog-directory, .image-filters, .lit-list-pane
+) {
+  backdrop-filter:blur(3px) saturate(115%);
+  -webkit-backdrop-filter:blur(3px) saturate(115%);
+}
+
 html:root :is(
   .workspace-pane-header,
   .catalog-pane-header,
@@ -247,8 +352,7 @@ html:root :is(
   .ov-main-bar,
   .ov-studio-header,
   .ov-format-toolbar,
-  .ov-pdf-header,
-  .pdf-reader-header
+  .ov-pdf-header
 ) {
   background:var(--pane-header-bg)!important;
   border-color:var(--line)!important;
@@ -276,8 +380,8 @@ html:root .workspace-panes :is(
   .catalog-sidebar-action-btn
 ) {
   font-family:var(--fm-font);
-  border-radius:8px!important;
-  font-weight:500;
+  border-radius:var(--radius-button,999px)!important;
+  font-weight:550;
 }
 
 html:root[data-theme="obsidian"] .button-primary {
@@ -525,8 +629,8 @@ html:root .home-shell :is(
   background:#76c1e1!important;
   color:#011826!important;
   border:1px solid #76c1e1!important;
-  border-radius:9px!important;
-  font-weight:550;
+  border-radius:var(--radius-button,999px)!important;
+  font-weight:600;
 }
 
 html:root .home-shell :is(
@@ -542,14 +646,97 @@ html:root .home-shell .home-hero-subtitle {
 }
 
 html:root .home-shell .home-footer {
-  background:
-    linear-gradient(180deg,#011826 0%,rgb(1 24 38 / 83%) 48%,#011826 100%),
-    url("./images/pleiades-panorama.jpg") center 50% / cover no-repeat
-    !important;
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  background:#011826!important;
   color:#cee1f0;
+  border-top:1px solid rgb(140 190 218 / 20%);
+}
+
+.home-footer .home-footer-motion {
+  position:absolute;
+  inset:0;
+  z-index:0;
+  opacity:.76;
+  object-position:center 54%;
+}
+
+.home-footer::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:1;
+  pointer-events:none;
+  background:
+    linear-gradient(180deg,#011826 0%,rgb(1 24 38 / 42%) 22%,rgb(1 24 38 / 38%) 64%,#011826 100%),
+    linear-gradient(90deg,rgb(1 24 38 / 56%),rgb(1 24 38 / 24%) 53%,rgb(1 24 38 / 48%));
+}
+
+.home-footer > .home-container {
+  position:relative;
+  z-index:2;
+}
+
+.home-footer .home-footer-col h4 {
+  color:#f0f7ff;
+  letter-spacing:.015em;
+}
+
+.home-footer .home-footer-col a {
+  color:#c5d9e8;
+}
+
+.home-footer .home-footer-col a:hover {
+  color:#fff;
+}
+
+@media (min-width:1100px) {
+  .home-footer .home-footer-grid {
+    grid-template-columns:minmax(0,1.55fr) repeat(2,minmax(0,.9fr)) minmax(0,1.1fr);
+    gap:clamp(24px,3vw,54px);
+  }
 }
 
 /* 12 — Login page */
+
+/* Keep the public routes on the same canvas even while Vue swaps route roots. */
+html:root[data-public-portal],
+html:root[data-public-portal] body,
+html:root[data-public-portal] #app {
+  background:#011826!important;
+  min-height:100dvh;
+}
+
+html:root[data-public-portal] :is(.identity-loading) {
+  background:#011826!important;
+  color:#abc5d9;
+}
+
+@keyframes fm-auth-fade {
+  from { opacity:0; }
+  to { opacity:1; }
+}
+
+@keyframes fm-auth-arrive {
+  from { opacity:0; transform:translateY(10px); }
+  to { opacity:1; transform:translateY(0); }
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  html:root:not([data-motion="reduced"]) .auth-screen .auth-topbar {
+    animation:fm-auth-arrive 300ms ease-out both;
+  }
+  html:root:not([data-motion="reduced"]) .auth-screen .fm-sky {
+    animation:fm-auth-arrive 420ms cubic-bezier(.22,1,.36,1) 35ms both;
+  }
+  html:root:not([data-motion="reduced"]) .auth-screen .auth-card {
+    animation:fm-auth-arrive 460ms cubic-bezier(.22,1,.36,1) 90ms both;
+  }
+  html:root:not([data-motion="reduced"]) .auth-screen .auth-institute-foot {
+    animation:fm-auth-fade 380ms ease-out 130ms both;
+  }
+}
 
 html:root .auth-screen {
   --auth-canvas:#011826;
@@ -581,8 +768,111 @@ html:root .auth-screen {
   color:var(--auth-ink);
   font-family:var(--fm-font)!important;
   min-height:100dvh;
+  /* Clip visual overflow from entrance transforms, never actual form height. */
+  overflow:clip;
   color-scheme:dark;
   isolation:isolate;
+}
+
+/* Quiet ambient light behind the sign-in form. It never obscures controls,
+   changes layout or adds scrollbars; the photographed panel moves separately. */
+html:root .auth-screen::before {
+  content:"";
+  position:absolute;
+  inset:-8%;
+  z-index:-1;
+  pointer-events:none;
+  background:
+    radial-gradient(ellipse at 24% 42%,rgb(66 147 185 / 18%),transparent 43%),
+    radial-gradient(ellipse at 81% 63%,rgb(57 111 172 / 13%),transparent 45%);
+  opacity:.64;
+}
+
+@keyframes fm-auth-ambient-drift {
+  0%,100% { transform:translate3d(-1.2%,0,0) scale(1); opacity:.52; }
+  50% { transform:translate3d(1.2%,.7%,0) scale(1.025); opacity:.86; }
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  html:root:not([data-motion="reduced"]) .auth-screen::before {
+    animation:fm-auth-ambient-drift 22s ease-in-out infinite;
+  }
+}
+
+/* Sparse, cool-toned stars on two slowly drifting layers. No canvas,
+   timers, pointer capture or expensive blur; keep the sign-in area calm. */
+html:root .auth-screen .auth-particles {
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+  z-index:-1;
+}
+
+.auth-particles::before,
+.auth-particles::after {
+  content:"";
+  position:absolute;
+  inset:-3%;
+  pointer-events:none;
+  background-repeat:no-repeat;
+}
+
+.auth-particles::before {
+  background-image:
+    radial-gradient(circle at 6% 19%,rgb(166 214 244 / 76%) 0 .9px,transparent 2px),
+    radial-gradient(circle at 11% 44%,rgb(125 188 230 / 60%) 0 .8px,transparent 2px),
+    radial-gradient(circle at 4% 72%,rgb(176 220 250 / 65%) 0 1px,transparent 2.4px),
+    radial-gradient(circle at 13% 91%,rgb(137 202 245 / 52%) 0 .8px,transparent 2px),
+    radial-gradient(circle at 22% 10%,rgb(181 219 255 / 60%) 0 .7px,transparent 2px),
+    radial-gradient(circle at 26% 94%,rgb(122 188 240 / 72%) 0 1px,transparent 2.5px),
+    radial-gradient(circle at 34% 7%,rgb(167 211 248 / 57%) 0 .7px,transparent 2px),
+    radial-gradient(circle at 43% 89%,rgb(161 221 246 / 75%) 0 1px,transparent 2.6px),
+    radial-gradient(circle at 50% 16%,rgb(173 219 250 / 60%) 0 .8px,transparent 2px),
+    radial-gradient(circle at 56% 39%,rgb(139 205 248 / 68%) 0 .9px,transparent 2.3px),
+    radial-gradient(circle at 57% 76%,rgb(151 199 235 / 55%) 0 .8px,transparent 2px),
+    radial-gradient(circle at 63% 8%,rgb(143 202 247 / 70%) 0 .9px,transparent 2.1px),
+    radial-gradient(circle at 71% 18%,rgb(164 222 250 / 64%) 0 .8px,transparent 2px),
+    radial-gradient(circle at 78% 85%,rgb(151 211 240 / 75%) 0 1px,transparent 2.6px),
+    radial-gradient(circle at 83% 7%,rgb(185 220 250 / 65%) 0 .9px,transparent 2px),
+    radial-gradient(circle at 91% 33%,rgb(152 215 250 / 76%) 0 1px,transparent 2.5px),
+    radial-gradient(circle at 95% 59%,rgb(150 210 247 / 60%) 0 .8px,transparent 2px),
+    radial-gradient(circle at 88% 91%,rgb(169 220 249 / 57%) 0 .7px,transparent 2px),
+    radial-gradient(circle at 96% 83%,rgb(173 216 255 / 70%) 0 .9px,transparent 2px);
+  opacity:.53;
+}
+
+.auth-particles::after {
+  background-image:
+    radial-gradient(circle at 8% 31%,rgb(120 193 244 / 85%) 0 1.2px,rgb(97 175 238 / 18%) 2px,transparent 4px),
+    radial-gradient(circle at 15% 82%,rgb(148 208 249 / 81%) 0 .9px,transparent 2.8px),
+    radial-gradient(circle at 37% 14%,rgb(145 206 247 / 70%) 0 1px,transparent 2.8px),
+    radial-gradient(circle at 48% 95%,rgb(156 218 252 / 89%) 0 1.2px,rgb(98 179 235 / 14%) 2px,transparent 4px),
+    radial-gradient(circle at 58% 27%,rgb(122 189 238 / 62%) 0 .8px,transparent 2.4px),
+    radial-gradient(circle at 65% 67%,rgb(145 206 247 / 70%) 0 1px,transparent 2.8px),
+    radial-gradient(circle at 75% 9%,rgb(151 211 246 / 72%) 0 1px,transparent 2.8px),
+    radial-gradient(circle at 91% 15%,rgb(160 221 252 / 84%) 0 1.2px,rgb(98 179 235 / 16%) 2px,transparent 4px),
+    radial-gradient(circle at 93% 74%,rgb(150 210 248 / 80%) 0 1px,transparent 2.8px);
+  opacity:.42;
+}
+
+@keyframes fm-auth-stars-far {
+  0%,100% { transform:translate3d(-.7%,-.4%,0); opacity:.46; }
+  50% { transform:translate3d(.7%,.4%,0); opacity:.62; }
+}
+
+@keyframes fm-auth-stars-near {
+  0%,100% { transform:translate3d(.8%,.6%,0); opacity:.34; }
+  50% { transform:translate3d(-.8%,-.6%,0); opacity:.53; }
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  html:root:not([data-motion="reduced"]) .auth-particles::before {
+    animation:fm-auth-stars-far 31s ease-in-out infinite;
+  }
+  html:root:not([data-motion="reduced"]) .auth-particles::after {
+    animation:fm-auth-stars-near 24s ease-in-out infinite;
+  }
 }
 
 html:root .auth-screen .auth-cosmos {
@@ -635,7 +925,7 @@ html:root .auth-screen .auth-center-stage {
   padding:clamp(22px,3vw,48px);
 }
 
-.fm-sky img,
+.fm-sky .auth-sky-motion,
 .fm-sky::after {
   position:absolute;
   inset:0;
@@ -643,7 +933,7 @@ html:root .auth-screen .auth-center-stage {
   height:100%;
 }
 
-.fm-sky img {
+.fm-sky .auth-sky-motion {
   object-fit:cover;
   object-position:50% 57%;
   z-index:-2;
@@ -685,20 +975,16 @@ html:root .auth-screen .auth-card {
   box-sizing:border-box;
 
   padding:clamp(28px,3.2vw,46px);
-  gap:24px;
+  gap:22px;
 
-  border-radius:12px!important;
-  border:1px solid rgb(118 193 225 / 26%)!important;
+  border-radius:var(--radius-dialog,20px)!important;
+  border:1px solid var(--auth-line-strong)!important;
 
   background:
-    linear-gradient(
-      145deg,
-      rgb(17 53 74 / 95%),
-      rgb(6 30 46 / 97%)
-    )!important;
+    linear-gradient(145deg,rgb(16 47 66 / 96%),rgb(5 27 41 / 98%))!important;
 
   box-shadow:
-    0 28px 80px rgb(0 8 15 / 28%),
+    0 28px 80px rgb(0 8 15 / 32%),
     inset 0 1px 0 rgb(206 225 240 / 8%)!important;
 
   color:var(--auth-ink);
@@ -711,18 +997,28 @@ html:root .auth-screen .auth-card::before {
 }
 
 html:root .auth-screen .auth-emblem {
-  width:54px;
-  height:54px;
-  border-radius:13px;
+  width:56px;
+  height:56px;
+  border-radius:50%;
+  color:var(--auth-accent);
+  background:color-mix(in srgb,var(--auth-accent) 10%,transparent);
+  border:1px solid var(--auth-line);
+  box-shadow:none;
+}
+
+html:root .auth-screen .auth-emblem svg {
+  width:34px;
+  height:34px;
 }
 
 html:root .auth-screen .auth-card h1 {
   color:var(--auth-ink)!important;
   font-family:var(--fm-font)!important;
-  font-size:clamp(22px,1.8vw,28px);
-  font-weight:550!important;
-  line-height:1.45;
-  letter-spacing:-.015em;
+  font-size:clamp(23px,1.85vw,28px);
+  font-weight:600!important;
+  line-height:1.4;
+  letter-spacing:.005em;
+  text-wrap:balance;
 }
 
 html:root .auth-screen .auth-form {
@@ -731,8 +1027,8 @@ html:root .auth-screen .auth-form {
 
 html:root .auth-screen .auth-input-shell {
   min-height:50px;
-  border-radius:8px!important;
-  border:1px solid #31536b;
+  border-radius:calc(var(--radius-control,8px) + 4px)!important;
+  border:1px solid var(--auth-line-strong);
   background:var(--auth-input-bg)!important;
   box-shadow:none;
 }
@@ -753,18 +1049,18 @@ html:root .auth-screen .auth-input-shell :is(input,textarea) {
 }
 
 html:root .auth-screen .auth-input-shell input::placeholder {
-  color:#9cb8cc;
+  color:var(--auth-muted);
 }
 
 html:root .auth-screen .auth-submit {
   min-height:50px;
-  border-radius:8px!important;
+  border-radius:var(--radius-button,999px)!important;
   background:var(--auth-cta-bg)!important;
   color:var(--auth-cta-ink)!important;
   font-family:var(--fm-font)!important;
   font-size:16px;
-  font-weight:560;
-  letter-spacing:.04em;
+  font-weight:600;
+  letter-spacing:.01em;
   box-shadow:0 8px 24px rgb(74 157 203 / 14%);
 }
 
@@ -788,38 +1084,18 @@ html:root .auth-screen .auth-institute-foot {
   letter-spacing:.045em;
 }
 
-/* Light card variation */
-
+/* The photographic login stage stays blue in both modes. The daytime card
+   is slightly brighter, without a disconnected white panel. Form colors
+   remain readable against both dark-blue surfaces. */
 html:root .auth-screen:not(.is-dark) .auth-card {
-  --auth-ink:#102d42;
-  --auth-ink-secondary:#294c65;
-  --auth-muted:#496781;
-  --auth-accent:#145679;
-  --auth-line:#d3e1eb;
-  --auth-line-strong:#b9cfdf;
-  --auth-surface-subtle:#e5eff6;
-  --auth-input-bg:#f9fcfe;
-  --auth-input-hover:#fff;
-  --auth-autofill:#f9fcfe;
-  --auth-cta-bg:#145679;
-  --auth-cta-hover:#0b405e;
-  --auth-cta-ink:#fff;
-  --auth-danger:#a62e35;
-  --auth-danger-bg:#fceaea;
-  --auth-success:#176647;
-  color-scheme:light;
-  color:#102d42;
-  background:linear-gradient(145deg,#f5fafe,#e3eff7)!important;
-  border-color:#cee1f0!important;
-}
-
-html:root .auth-screen:not(.is-dark) .auth-input-shell {
-  border-color:#b9cfdf;
-}
-
-html:root .auth-screen:not(.is-dark)
-.auth-input-shell input::placeholder {
-  color:#567185;
+  --auth-surface:#173b50;
+  --auth-surface-subtle:#20465b;
+  --auth-line:rgb(168 214 235 / 24%);
+  --auth-line-strong:rgb(168 214 235 / 38%);
+  --auth-input-bg:#0b293b;
+  --auth-input-hover:#10354a;
+  --auth-autofill:#0b293b;
+  background:linear-gradient(145deg,#173b50,#0b2639)!important;
 }
 
 /* 13 — Responsive layout */
@@ -869,7 +1145,7 @@ html:root .auth-screen:not(.is-dark)
 
   html:root .auth-screen .auth-card {
     padding:26px 20px;
-    border-radius:14px!important;
+    border-radius:var(--radius-dialog,20px)!important;
   }
 }
 
@@ -921,11 +1197,10 @@ html:root .home-shell.ds-home :is(
   .home-statement,
   .ds-research-photo strong,
   #home-institute-title
-),
-html:root .auth-screen .auth-card h1 {
+) {
   font-family:var(--fm-title)!important;
-  font-weight:560!important;
-  letter-spacing:.018em;
+  font-weight:600!important;
+  letter-spacing:.008em;
   line-height:1.32;
   text-wrap:balance;
 }
@@ -1092,7 +1367,7 @@ html:root .home-shell.ds-home .r2-institute-header {
   );
 }
 
-#scenarios .fm-print img {
+#scenarios .fm-print .home-motion-visual {
   mix-blend-mode:multiply;
   filter:none;
   object-position:50% 48%;
@@ -1124,7 +1399,7 @@ html:root .home-shell.ds-home .r2-institute-header {
   padding:9px 15px;
 
   border:1px solid #aedfff80;
-  border-radius:5px;
+  border-radius:var(--radius-button,999px);
 
   background:#061229e8;
   color:#fff;

@@ -167,7 +167,7 @@
   padding: 10px 20px;
   font-size: 1.0625rem;
   font-weight: 600;
-  border-radius: 10px;
+  border-radius: var(--radius-button, 999px);
 }
 
 .ds-home .home-nav-actions {
@@ -175,11 +175,11 @@
 }
 
 .ds-home .home-lang-pill {
-  border-radius: 10px;
+  border-radius: var(--radius-pill, 999px);
 }
 
 .ds-home .home-lang-slider {
-  border-radius: 7px;
+  border-radius: var(--radius-pill, 999px);
 }
 
 .ds-home .home-lang-pill button {
@@ -233,7 +233,7 @@
   display: block;
 }
 
-.ds-home .ds-hero-visual img {
+.ds-home .ds-hero-visual :is(img, video) {
   position: absolute;
   inset: -2%;
   display: block;
@@ -253,7 +253,15 @@
     0
   );
 
-  transition: transform 450ms ease-out;
+  transition: transform 450ms ease-out, opacity 240ms ease;
+}
+
+.ds-home .ds-hero-motion {
+  opacity: 0;
+}
+
+.ds-home .ds-hero-motion.is-ready {
+  opacity: 1;
 }
 
 .ds-home .ds-hero-shade {
@@ -458,7 +466,7 @@
   font-size: 1.125rem;
   min-height: 54px;
   padding: 12px 20px;
-  border-radius: 11px;
+  border-radius: var(--radius-button, 999px);
   white-space: normal;
   line-height: 1.5;
   text-align: center;
@@ -588,8 +596,7 @@
 }
 
 .ds-home .home-stage-badge,
-.ds-home .home-stage-spec dt,
-.ds-home .home-stage-caption {
+.ds-home .home-stage-spec dt {
   font-size: 1rem;
   line-height: 1.6;
 }
@@ -637,9 +644,6 @@
 
 .ds-home :deep(.case-meta-key),
 .ds-home :deep(.case-step-tag),
-.ds-home :deep(.case-visual-caption),
-.ds-home :deep(.case-static-caption),
-.ds-home :deep(.case-zoom-caption),
 .ds-home :deep(.case-status-whisper),
 .ds-home :deep(.case-metric dt) {
   font-size: 0.9375rem;
@@ -694,7 +698,7 @@
   background: #103449;
 }
 
-.ds-home .ds-research-photo img,
+.ds-home .ds-research-photo :deep(.home-motion-visual),
 .ds-home .ds-institute-photo img {
   position: absolute;
   inset: 0;
@@ -705,7 +709,7 @@
   transition: transform 900ms ease;
 }
 
-.ds-home .ds-research-photo img {
+.ds-home .ds-research-photo :deep(.home-motion-visual) {
   object-position: 50% 58%;
   filter: saturate(0.85) brightness(0.9);
 }
@@ -1182,7 +1186,7 @@
     min-height: 360px;
   }
 
-  .ds-home .ds-research-photo img {
+  .ds-home .ds-research-photo :deep(.home-motion-visual) {
     object-position: 50% 65%;
   }
 
@@ -1335,7 +1339,7 @@
     width: 100%;
   }
 
-  .ds-home .ds-hero-visual img {
+  .ds-home .ds-hero-visual :is(img, video) {
     object-position: 50% 46%;
     filter: brightness(1.08) saturate(1.2);
   }
@@ -1607,18 +1611,18 @@
 
 /* Motion accessibility */
 
-.ds-home.is-motion-reduced .ds-hero-visual img,
+.ds-home.is-motion-reduced .ds-hero-visual :is(img, video),
 .ds-home.is-motion-reduced .ds-institute-photo img,
-.ds-home.is-motion-reduced .ds-research-photo img {
+.ds-home.is-motion-reduced .ds-research-photo :deep(.home-motion-visual) {
   transition: none;
   transform: none;
   animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ds-home .ds-hero-visual img,
+  .ds-home .ds-hero-visual :is(img, video),
   .ds-home .ds-institute-photo img,
-  .ds-home .ds-research-photo img {
+  .ds-home .ds-research-photo :deep(.home-motion-visual) {
     transition: none;
     transform: none;
     animation: none;

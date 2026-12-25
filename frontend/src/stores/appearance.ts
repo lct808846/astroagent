@@ -1,9 +1,7 @@
 import { defineStore } from 'pinia'
 import { runThemeViewTransition, type ThemeTransitionOrigin } from '../utils/motionEngine'
 
-export type LightThemeId = 'emerald' | 'celestial' | 'parchment' | 'nebula'
-export type DarkThemeId = 'obsidian' | 'dome'
-export type ThemeId = LightThemeId | DarkThemeId
+export type ThemeId = 'obsidian' | 'emerald'
 export type DensityMode = 'compact' | 'comfortable' | 'spacious'
 export type FontScale = 'sm' | 'md' | 'lg' | 'xl'
 export type CornerStyle = 'sharp' | 'rounded' | 'soft'
@@ -15,8 +13,6 @@ export interface ThemePreset {
   name: string
   englishName: string
   mode: 'light' | 'dark'
-  badge: string
-  description: string
   swatch: {
     topbar: string
     bg: string
@@ -30,9 +26,6 @@ export interface ThemePreset {
 
 export interface AppearancePreferences {
   theme: ThemeId
-  followSystem: boolean
-  lightTheme: LightThemeId
-  darkTheme: DarkThemeId
   density: DensityMode
   fontScale: FontScale
   cornerStyle: CornerStyle
@@ -48,119 +41,42 @@ export interface AppearancePreferences {
 
 export const THEME_PRESETS: readonly ThemePreset[] = [
   {
-    id: 'emerald',
-    name: '星耀浅昼',
-    englishName: 'Editorial Observatory',
-    mode: 'light',
-    badge: '默认 · 日间',
-    description: '纯净雾白毛玻璃顶栏配冷白阅读面与深墨绿强调，与首页及登录页保持统一的高级科研视觉。',
-    swatch: {
-      topbar: 'linear-gradient(112deg, #ffffff, #f3f7f6)',
-      bg: '#f6f8fa',
-      sidebar: '#ffffff',
-      card: '#ffffff',
-      accent: '#266450',
-      ink: '#0f1b18',
-      line: '#dde4e2',
-    },
-  },
-  {
-    id: 'celestial',
-    name: '靛蓝星海',
-    englishName: 'Celestial Slate',
-    mode: 'light',
-    badge: '星表 · 清爽',
-    description: '深海蓝顶栏与冰川白面板，蓝宝石主色，贴近现代天文数据终端质感。',
-    swatch: {
-      topbar: 'linear-gradient(112deg, #182f4c, #244369)',
-      bg: '#edf2f7',
-      sidebar: '#f3f7fb',
-      card: '#ffffff',
-      accent: '#25568d',
-      ink: '#1b2d42',
-      line: '#d1dde9',
-    },
-  },
-  {
-    id: 'parchment',
-    name: '暖纸典籍',
-    englishName: 'Warm Parchment',
-    mode: 'light',
-    badge: '低蓝光 · 护眼',
-    description: '暖棕顶栏搭配象牙纸张色调与陶土褐强调，降低长时间研读论文疲劳。',
-    swatch: {
-      topbar: 'linear-gradient(112deg, #3f3427, #514231)',
-      bg: '#f2ede3',
-      sidebar: '#f7f3ea',
-      card: '#fdfbf6',
-      accent: '#8c5126',
-      ink: '#322920',
-      line: '#e1d7c6',
-    },
-  },
-  {
-    id: 'nebula',
-    name: '星云暮紫',
-    englishName: 'Nebula Dusk',
-    mode: 'light',
-    badge: '星云 · 雅致',
-    description: '暮色靛紫顶栏配柔和微紫白面板，现代典雅，适合图表展示与汇报。',
-    swatch: {
-      topbar: 'linear-gradient(112deg, #2b2244, #3d2f60)',
-      bg: '#f0eef6',
-      sidebar: '#f6f4fb',
-      card: '#ffffff',
-      accent: '#5b4394',
-      ink: '#28213d',
-      line: '#dad4e8',
-    },
-  },
-  {
     id: 'obsidian',
-    name: '暗夜深空',
-    englishName: 'Deep Space Dark',
+    name: '深色',
+    englishName: 'Dark',
     mode: 'dark',
-    badge: '深空 · 暗夜',
-    description: '深空石板暗色工作台配星光翠绿高对比强调，与首页暗夜模式一脉相承，大幅降低夜间眩光。',
     swatch: {
-      topbar: 'linear-gradient(112deg, #0d151c, #111c24)',
-      bg: '#070c10',
-      sidebar: '#0b1218',
-      card: '#0f171e',
-      accent: '#52c397',
-      ink: '#eef5f3',
-      line: '#22313a',
+      topbar: '#011826',
+      bg: '#011826',
+      sidebar: '#051f30',
+      card: '#0d2d42',
+      accent: '#76c1e1',
+      ink: '#e5f2fa',
+      line: '#244358',
     },
   },
   {
-    id: 'dome',
-    name: '观测圆顶红光',
-    englishName: 'Observatory Red Night',
-    mode: 'dark',
-    badge: '暗适应 · 夜班',
-    description: '致敬天文台圆顶夜班红光照明，暖炭暗底配柔和暗红主色，保护暗视觉。',
+    id: 'emerald',
+    name: '浅色',
+    englishName: 'Light',
+    mode: 'light',
     swatch: {
-      topbar: 'linear-gradient(112deg, #291316, #39191d)',
-      bg: '#110a0b',
-      sidebar: '#191012',
-      card: '#221618',
-      accent: '#d86255',
-      ink: '#f0dada',
-      line: '#3d282b',
+      topbar: '#fbfdff',
+      bg: '#eaf2f8',
+      sidebar: '#f2f7fb',
+      card: '#fbfdff',
+      accent: '#145679',
+      ink: '#102d42',
+      line: '#d1e1ed',
     },
   },
 ] as const
 
 export const APPEARANCE_STORAGE_KEY = 'astroagent.appearance.v1'
 const STORAGE_KEY = APPEARANCE_STORAGE_KEY
-const LIGHT_THEMES: readonly LightThemeId[] = ['emerald', 'celestial', 'parchment', 'nebula']
-const DARK_THEMES: readonly DarkThemeId[] = ['obsidian', 'dome']
 
 export const DEFAULT_APPEARANCE: AppearancePreferences = {
   theme: 'obsidian',
-  followSystem: false,
-  lightTheme: 'emerald',
-  darkTheme: 'obsidian',
   density: 'comfortable',
   fontScale: 'md',
   cornerStyle: 'rounded',
@@ -177,13 +93,6 @@ export const DEFAULT_APPEARANCE: AppearancePreferences = {
 function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && THEME_PRESETS.some(item => item.id === value)
 }
-function isLightTheme(value: unknown): value is LightThemeId {
-  return typeof value === 'string' && (LIGHT_THEMES as readonly string[]).includes(value)
-}
-function isDarkTheme(value: unknown): value is DarkThemeId {
-  return typeof value === 'string' && (DARK_THEMES as readonly string[]).includes(value)
-}
-
 export function loadSavedAppearance(): AppearancePreferences {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -191,9 +100,6 @@ export function loadSavedAppearance(): AppearancePreferences {
     const parsed = JSON.parse(raw) as Partial<AppearancePreferences>
     return {
       theme: isThemeId(parsed.theme) ? parsed.theme : DEFAULT_APPEARANCE.theme,
-      followSystem: typeof parsed.followSystem === 'boolean' ? parsed.followSystem : DEFAULT_APPEARANCE.followSystem,
-      lightTheme: isLightTheme(parsed.lightTheme) ? parsed.lightTheme : DEFAULT_APPEARANCE.lightTheme,
-      darkTheme: isDarkTheme(parsed.darkTheme) ? parsed.darkTheme : DEFAULT_APPEARANCE.darkTheme,
       density: parsed.density === 'compact' || parsed.density === 'comfortable' || parsed.density === 'spacious'
         ? parsed.density : DEFAULT_APPEARANCE.density,
       fontScale: parsed.fontScale === 'sm' || parsed.fontScale === 'md' || parsed.fontScale === 'lg' || parsed.fontScale === 'xl'
@@ -216,24 +122,10 @@ export function loadSavedAppearance(): AppearancePreferences {
   }
 }
 
-let mediaQuery: MediaQueryList | null = null
-let systemDark = false
-
-function readSystemDark(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
-  mediaQuery ||= window.matchMedia('(prefers-color-scheme: dark)')
-  return mediaQuery.matches
-}
-
-export function resolveTheme(prefs: AppearancePreferences, preferDark = readSystemDark()): ThemeId {
-  if (prefs.followSystem) return preferDark ? prefs.darkTheme : prefs.lightTheme
-  return prefs.theme
-}
-
-export function applyAppearanceToDom(prefs: AppearancePreferences, preferDark = readSystemDark()) {
+export function applyAppearanceToDom(prefs: AppearancePreferences) {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  const activeTheme = resolveTheme(prefs, preferDark)
+  const activeTheme = isThemeId(prefs.theme) ? prefs.theme : DEFAULT_APPEARANCE.theme
   const meta = THEME_PRESETS.find(item => item.id === activeTheme) ?? THEME_PRESETS[0]!
   root.dataset.theme = activeTheme
   root.dataset.themeMode = meta.mode
@@ -261,22 +153,14 @@ let initialized = false
 export function initAppearance() {
   if (initialized || typeof window === 'undefined') return
   initialized = true
-  systemDark = readSystemDark()
-  applyAppearanceToDom(loadSavedAppearance(), systemDark)
-  mediaQuery?.addEventListener('change', event => {
-    systemDark = event.matches
-    applyAppearanceToDom(loadSavedAppearance(), systemDark)
-  })
+  applyAppearanceToDom(loadSavedAppearance())
 }
 
 export const useAppearance = defineStore('appearance', {
-  state: (): AppearancePreferences & { systemDark: boolean } => ({
-    ...loadSavedAppearance(),
-    systemDark: readSystemDark(),
-  }),
+  state: (): AppearancePreferences => loadSavedAppearance(),
   getters: {
     resolvedTheme(): ThemeId {
-      return resolveTheme(this, this.systemDark)
+      return this.theme
     },
     resolvedPreset(): ThemePreset {
       const id = this.resolvedTheme
@@ -301,16 +185,9 @@ export const useAppearance = defineStore('appearance', {
     },
   },
   actions: {
-    syncSystem() {
-      this.systemDark = readSystemDark()
-      this.apply()
-    },
     apply() {
       const prefs: AppearancePreferences = {
         theme: this.theme,
-        followSystem: this.followSystem,
-        lightTheme: this.lightTheme,
-        darkTheme: this.darkTheme,
         density: this.density,
         fontScale: this.fontScale,
         cornerStyle: this.cornerStyle,
@@ -324,15 +201,12 @@ export const useAppearance = defineStore('appearance', {
         reducedMotion: this.reducedMotion,
       }
       persistAppearance(prefs)
-      applyAppearanceToDom(prefs, this.systemDark)
+      applyAppearanceToDom(prefs)
     },
     setTheme(id: ThemeId, origin?: ThemeTransitionOrigin) {
-      if (this.resolvedTheme === id && !this.followSystem) return
+      if (this.resolvedTheme === id) return
       const commit = () => {
         this.theme = id
-        this.followSystem = false
-        if (isLightTheme(id)) this.lightTheme = id
-        if (isDarkTheme(id)) this.darkTheme = id
         this.apply()
       }
       if (origin !== undefined) {
@@ -340,28 +214,6 @@ export const useAppearance = defineStore('appearance', {
       } else {
         commit()
       }
-    },
-    setFollowSystem(enabled: boolean, origin?: ThemeTransitionOrigin) {
-      const commit = () => {
-        this.followSystem = enabled
-        this.systemDark = readSystemDark()
-        this.apply()
-      }
-      if (origin !== undefined) {
-        runThemeViewTransition(commit, origin)
-      } else {
-        commit()
-      }
-    },
-    setLightTheme(id: LightThemeId) {
-      this.lightTheme = id
-      if (!this.followSystem && isLightTheme(this.theme)) this.theme = id
-      this.apply()
-    },
-    setDarkTheme(id: DarkThemeId) {
-      this.darkTheme = id
-      if (!this.followSystem && isDarkTheme(this.theme)) this.theme = id
-      this.apply()
     },
     update<K extends keyof AppearancePreferences>(key: K, value: AppearancePreferences[K]) {
       ;(this as AppearancePreferences)[key] = value

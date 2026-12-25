@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BRAND } from '../i18n/brand'
 import '../identity.css'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import StatusNotice from '../components/StatusNotice.vue'
@@ -26,7 +27,7 @@ const nameInput = ref<HTMLInputElement | null>(null)
 const usernameDraft = ref('')
 
 const displayName = computed(() => {
-  return (summary.value?.account.username || identityUser.value?.username || identityUser.value?.email?.split('@')[0] || bi('苍穹系统 用户', 'Firmament User')).trim()
+  return (summary.value?.account.username || identityUser.value?.username || identityUser.value?.email?.split('@')[0] || bi(`${BRAND.productName} 用户`, 'Firmament User')).trim()
 })
 
 const avatarText = computed(() => (displayName.value.slice(0, 2) || 'AA').toUpperCase())

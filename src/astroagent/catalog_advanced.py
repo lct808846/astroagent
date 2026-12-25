@@ -72,6 +72,7 @@ def execute_advanced(
     *,
     offset=0,
     limit=50,
+    preview=False,
     export=False,
     model: Literal["summary", "result"] | None = None,
 ):
@@ -89,6 +90,8 @@ def execute_advanced(
     if len(queries) != 1 or not isinstance(queries[0], (exp.Select, exp.Union)):
         raise _invalid()
     query = queries[0]
+    if preview and query.args.get("offset") and query.args["offset"].expression.sql() != "0":
+        raise _invalid("预览只支持从首行开始。")
     nodes = list(query.walk())
     if len(nodes) > 550 or any(type(node).__name__ not in SAFE_NODES for node in nodes):
         raise _invalid()
@@ -204,4 +207,7 @@ def execute_advanced(
             else "text"
         )
         columns.append(TableColumnMeta(name=name, kind=kind))
-    return ParsedTable(columns, selected, "csv", None, None), len(rows) > limit, refs
+    table = ParsedTable(columns, selected, "csv", None, None)
+    if preview:
+        return table, len(rows) > limit, refs, bool(query.args.get("order"))
+    return table, len(rows) > limit, refs

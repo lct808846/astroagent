@@ -1,3 +1,4 @@
+import { BRAND } from '../i18n/brand'
 import { isShortcut, shortcutDefaults, validShortcut, type Shortcut } from '../utils/workbenchShortcuts'
 import { reactive, ref } from 'vue'
 
@@ -156,7 +157,7 @@ function sync(values?: Partial<Values>) {
     }
     const remote = await request<{values: Record<string, string>}>(url)
     if (!active()) return
-    if (!Object.keys(remote.values).length) {
+    if (!Object.keys(remote.values).some(key => !key.startsWith('guide'))) {
       await request(url, 'PATCH', { values: Object.fromEntries(Object.entries(preferences).filter(([k]) => !deviceOnly.has(k))) })
     } else {
       for (const k of Object.keys(choices) as Pref[]) {
@@ -212,7 +213,8 @@ export function notifyTask(zh: string, en: string) {
 function backgroundNotice(zh: string, en: string) {
   if (quietNow() || typeof document === 'undefined' || !document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return
   try {
-    new Notification('苍穹系统 · ' + (document.documentElement.lang.startsWith('en') ? en : zh))
+    const english = document.documentElement.lang.startsWith('en')
+    new Notification((english ? BRAND.productNameEn : BRAND.productName) + ' · ' + (english ? en : zh))
   } catch { /* Unsupported notification constructor. */ }
 }
 

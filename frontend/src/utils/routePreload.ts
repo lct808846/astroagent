@@ -11,7 +11,6 @@ export type RouteChunkKey =
   | 'admin'
   | 'identity'
   | 'feedback'
-  | 'pdf-reader'
 
 const CHUNK_LOADERS: Record<RouteChunkKey, () => Promise<unknown>> = {
   home: () => import('../views/HomeWorkspace.vue'),
@@ -24,7 +23,6 @@ const CHUNK_LOADERS: Record<RouteChunkKey, () => Promise<unknown>> = {
   admin: () => import('../views/AdminWorkspace.vue'),
   identity: () => import('../views/IdentityWorkspace.vue'),
   feedback: () => import('../views/FeedbackWorkspace.vue'),
-  'pdf-reader': () => import('../views/PdfReaderWorkspace.vue'),
 }
 
 const loadedChunks = new Set<RouteChunkKey>()
@@ -35,7 +33,6 @@ export function routeChunkKeyForPath(path: string): RouteChunkKey {
   if (isIdentityPage(path)) return 'identity'
   if (path === '/settings' || path === '/account') return 'settings'
   if (path.startsWith('/admin')) return 'admin'
-  if (path === '/pdf-reader') return 'pdf-reader'
   if (path === '/feedback') return 'feedback'
   if (path === '/catalogs' || path.startsWith('/catalogs/')) return 'catalogs'
   if (path === '/images' || path.startsWith('/images/')) return 'images'

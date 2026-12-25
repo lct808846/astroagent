@@ -174,11 +174,23 @@ def list_items(
     literature: Literature,
     q: str = Query(default="", max_length=200),
     year: int | None = Query(default=None, ge=1, le=9999),
+    subject: str = Query(default="", max_length=64),
+    kind: str = Query(default="", max_length=64),
+    fmt: Literal["", "pdf", "epub"] = "",
     tag: str = Query(default="", max_length=40),
     page: int = Query(default=1, ge=1, le=1000),
     page_size: int = Query(default=20, ge=1, le=100),
 ):
-    return literature.list_items(q=q, year=year, tag=tag, page=page, page_size=page_size)
+    return literature.list_items(
+        q=q,
+        year=year,
+        tag=tag,
+        page=page,
+        page_size=page_size,
+        subject=subject,
+        kind=kind,
+        fmt=fmt,
+    )
 
 
 @router.get("/items/status", response_model=LiteratureStatusResponse)

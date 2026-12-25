@@ -19,7 +19,7 @@ interface StoredStarterHeading {
 }
 
 const REFRESH_WINDOW_MS = 8 * 60 * 1000
-const STORAGE_KEY = 'astroagent.starter_heading.v1'
+const STORAGE_KEY = 'astroagent.starter_heading.v2'
 
 const ZH_WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const
 const EN_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
@@ -206,6 +206,18 @@ function buildCopyPool(date: Date): { items: StarterCopyItem[]; periodCount: num
 
   const sharedItems: StarterCopyItem[] = [
     {
+      headingZh: '宇宙很大，今天从哪里开始？',
+      headingEn: 'The universe is vast. Where shall we begin?',
+      subtitleZh: '从天体、数据到科研文献，每一个问题都是探索的起点',
+      subtitleEn: 'From celestial objects to research papers, every question is a starting point.',
+    },
+    {
+      headingZh: '今天也一起保持好奇',
+      headingEn: 'Stay curious, and keep exploring',
+      subtitleZh: '发现新线索，验证一个猜想，或整理已有的研究成果',
+      subtitleEn: 'Find a new lead, test an idea, or organize your findings.',
+    },
+    {
       headingZh: '今天想探索哪片星空的数据？',
       headingEn: 'Which corner of the sky shall we explore today?',
       subtitleZh: '将星表检索、科研绘图、N 体模拟与协作论文串联在同一个工作台',
@@ -219,10 +231,47 @@ function buildCopyPool(date: Date): { items: StarterCopyItem[]; periodCount: num
     },
   ]
 
+  // Give timely human greetings priority on entry without dropping research suggestions.
+  const weekend = day === 0 || day === 6 || (day === 5 && ['afternoon', 'evening', 'night'].includes(period))
+  const startOfWeek = day === 1 && ['early_morning', 'morning'].includes(period)
+  const occasionItems: StarterCopyItem[] = weekend ? [
+    {
+      headingZh: '周末快乐！今天想探索什么？',
+      headingEn: 'Happy weekend! What would you like to explore?',
+      subtitleZh: '放慢脚步，读一篇感兴趣的论文，或探索一个新的天文问题',
+      subtitleEn: 'Take your time with an interesting paper or a new astronomy question.',
+    },
+    {
+      headingZh: day === 5 ? '辛苦了一周，周末愉快！' : '愿你有个轻松愉快的周末',
+      headingEn: day === 5 ? 'Have a lovely weekend!' : 'Hope you are having a lovely weekend',
+      subtitleZh: '不妨整理一下科研灵感，或从一颗感兴趣的天体开始',
+      subtitleEn: 'Collect your research ideas or start with an object that piques your curiosity.',
+    },
+    {
+      headingZh: '周末的星空，藏着什么新发现？',
+      headingEn: 'What discoveries await under the weekend sky?',
+      subtitleZh: '查阅文献、探索星表，按自己的节奏继续研究',
+      subtitleEn: 'Read, explore catalogs, and continue at your own pace.',
+    },
+  ] : startOfWeek ? [
+    {
+      headingZh: '新的一周，新的探索',
+      headingEn: 'A new week, a new exploration',
+      subtitleZh: '从一个新问题开始，也可以继续上周的研究',
+      subtitleEn: 'Start with a fresh question or pick up last week’s research.',
+    },
+    {
+      headingZh: '周一好！今天有什么新想法？',
+      headingEn: 'Happy Monday! What is on your mind today?',
+      subtitleZh: '让灵感变成一次查询、数据分析或数值实验',
+      subtitleEn: 'Turn an idea into a query, an analysis, or a numerical experiment.',
+    },
+  ] : []
+
   const currentPeriodItems = periodItems[period]
   return {
-    items: [...currentPeriodItems, ...sharedItems],
-    periodCount: currentPeriodItems.length,
+    items: [...occasionItems, ...currentPeriodItems, ...sharedItems],
+    periodCount: occasionItems.length || currentPeriodItems.length,
     period,
     day,
   }

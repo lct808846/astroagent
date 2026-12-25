@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api'
 import { useI18n } from '../stores/locale'
+import { BRAND } from '../i18n/brand'
 import { quietNow } from '../stores/workspacePreferences'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
@@ -105,7 +106,7 @@ async function check() {
       if (!text) continue
       if (channel === 'site') notice.value = text
       else if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-        new Notification('苍穹系统', { body: text, tag: 'research-updates' })
+        new Notification(bi(BRAND.productName, BRAND.productNameEn), { body: text, tag: 'research-updates' })
       }
     }
   } catch (err) { if (!disposed) error.value = err instanceof Error ? err.message : String(err) }

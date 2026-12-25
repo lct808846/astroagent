@@ -15,25 +15,35 @@ Firmament, developed in the AstroAgent repository, brings catalog search, image 
 
 ## Screenshots
 
-Screenshots show the current Chinese interface. Workbench and paper data are synthetic.
+Responsive light and dark themes and interactive astronomical visuals. See the [homepage visual credits](docs/HOME_VISUAL_ASSETS.md) for source and reconstruction information.
+
+Screenshots show the actual v2.8.0 build in Chinese, using offline synthetic workspace data and read-only UI display fixtures.
 
 ### Public homepage
 
 Find an overview of the platform, research examples, and the workbench sign-in.
 
-![Public homepage in Chinese](docs/assets/screenshots/v2.6.7/home.jpg)
+![Public homepage in Chinese](docs/assets/screenshots/v2.8.0/home.jpg)
 
 ### Query workbench
 
 Start with a sample catalog, target, or literature query and organize conversations in your personal workspace or a research project.
 
-![Query workbench with starter queries and project navigation](docs/assets/screenshots/v2.6.7/workbench.jpg)
+![Query workbench with starter queries and project navigation](docs/assets/screenshots/v2.8.0/workbench.jpg)
+
+### Literature and library
+
+Organize private PDF / EPUB files and read them online. Authorized submissions become shared holdings only after administrator review; signed-in members can read, download or save references.
+
+![Literature workspace](docs/assets/screenshots/v2.8.0/literature.jpg)
+
+![Shared library with catalog filters and administrator publishing entry](docs/assets/screenshots/v2.8.0/library.jpg)
 
 ### LaTeX collaboration
 
 Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or import an existing project as a ZIP archive.
 
-![LaTeX collaboration workspace with a paper list and template entry points](docs/assets/screenshots/v2.6.7/papers.jpg)
+![LaTeX collaboration workspace with a paper list and template entry points](docs/assets/screenshots/v2.8.0/papers.jpg)
 
 ## Features
 
@@ -41,7 +51,8 @@ Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or imp
 | --- | --- |
 | Astronomy databases | Query SIMBAD, NASA ADS, Gaia DR3, and VizieR. Review units, coordinate epochs, source links, and result limits. |
 | Research projects | Organize conversations, datasets, and reproducible snapshots; compare or rerun tool queries; archive projects or export project materials as a ZIP file. Exports default to literature metadata only (full source files require separate confirmation), analysis tables and full simulation results are exported separately, and project ZIP files cannot directly restore a project. |
-| Catalog analysis | Import FITS tables, VOTable, ECSV, CSV, and TSV; filter, transform coordinates, cross-match on the sky, fit, and plot data while retaining provenance. |
+| Catalog analysis | Import FITS tables, VOTable, ECSV, CSV, and TSV; filter, transform coordinates, cross-match on the sky, fit, and plot data while retaining provenance. Initial previews are limited to 50 rows without truncating full exports or matches. |
+| Shared library and reading | Private PDF / EPUB files, subject classification, submissions with rights confirmation, administrator review, and shared holdings for authenticated users. |
 | FITS image library | Search by sky region and observing conditions, inspect footprints and thumbnails, and download cutouts or original files. |
 | Literature and project knowledge | Organize ADS records and import references by DOI or ADS bibcode. Retrieve evidence from uploaded PDF or Markdown files with lexical and vector search. |
 | Scientific plotting and simulation | An explicit chat request runs supported Matplotlib charts or queues REBOUND and PeTar simulations. The plotting workspace handles custom Python and Gnuplot scripts. |

@@ -2,6 +2,9 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { catalogsApi } from '../api/catalogs'
 import type { CatalogPosition, CatalogSearch } from '../api/catalogs'
+import { useI18n } from '../stores/locale'
+import SuccessToast from './SuccessToast.vue'
+import StatusNotice from './StatusNotice.vue'
 import UiSelect from './UiSelect.vue'
 
 type Col = { name: string; kind?: string; unit?: string | null; description?: string | null }
@@ -17,7 +20,8 @@ const props = withDefaults(defineProps<{
   showComputed?: boolean
   allowSql?: boolean
   compact?: boolean
-}>(), { columns: null, catalogId: null, version: null, showPosition: true, showComputed: true, allowSql: false, compact: false })
+  initialSearch?: CatalogSearch | null
+}>(), { columns: null, catalogId: null, version: null, showPosition: true, showComputed: true, allowSql: false, compact: false, initialSearch: null })
 const emit = defineEmits<{ change: [CatalogSearch | null]; 'to-sql': [CatalogSearch | null] }>()
 
 const FRAMES: Array<{ value: Frame; label: string; lon: string; lat: string }> = [
@@ -54,12 +58,22 @@ const pos = reactive({
   shape: 'cone' as 'cone' | 'box', size: '10', width: '', height: '',
   unit: 'arcmin' as 'arcsec' | 'arcmin' | 'deg',
 })
-const constraints = reactive<Record<string, string>>({})
-const computedCols = ref<ComputedColumn[]>([])
+const initial = props.initialSearch
+if (initial?.position) {
+  const { frame, lon, lat, shape, radius_arcmin, width_arcmin, height_arcmin } = initial.position
+  Object.assign(pos, {
+    frame, shape, lon: String(lon), lat: String(lat), size: String(radius_arcmin ?? 10),
+    width: String(width_arcmin ?? ''), height: String(height_arcmin ?? ''),
+  })
+}
+const constraints = reactive<Record<string, string>>({ ...initial?.constraints })
+const computedCols = ref<ComputedColumn[]>([...(initial?.computed ?? [])])
 const filterText = ref('')
 const onlyActive = ref(false)
 const loaded = ref<Col[]>([])
+const { bi } = useI18n()
 const notice = ref('')
+const success = ref('')
 const resolving = ref(false)
 
 const cols = computed<Col[]>(() => (props.columns && props.columns.length ? props.columns : loaded.value))
@@ -83,7 +97,7 @@ async function loadColumns() {
     const res = await catalogsApi.regionColumns({ catalog_id: props.catalogId, version: props.version })
     loaded.value = res.columns
   } catch (e) {
-    notice.value = '列信息读取失败：' + (e instanceof Error ? e.message : String(e))
+    notice.value = bi('无法读取列信息。', 'Could not load columns. ') + (e instanceof Error ? e.message : String(e))
   }
 }
 watch(() => [props.catalogId, props.version, props.columns?.length ?? 0], loadColumns, { immediate: true })
@@ -106,9 +120,9 @@ async function resolveName() {
     pos.frame = 'icrs'
     pos.lon = String(ra)
     pos.lat = String(dec)
-    notice.value = `已解析 ${name}：RA ${ra.toFixed(5)}°，Dec ${dec.toFixed(5)}°`
+    success.value = bi('已解析', 'Resolved') + ` ${name} · RA ${ra.toFixed(5)}° · Dec ${dec.toFixed(5)}°`
   } catch (e) {
-    notice.value = `「${name}」解析失败：${e instanceof Error ? e.message : String(e)}。请直接输入坐标。`
+    notice.value = bi(`无法解析 ${name}，请直接输入坐标。`, `Enter coordinates for ${name}. `) + (e instanceof Error ? e.message : String(e))
   } finally {
     resolving.value = false
   }
@@ -149,7 +163,7 @@ function clearAll() {
   for (const k of Object.keys(constraints)) delete constraints[k]
   computedCols.value = []
 }
-watch([pos, constraints, computedCols], () => emit('change', payload()), { deep: true, immediate: true })
+watch([pos, constraints, computedCols], () => emit('change', payload()), { deep: true })
 </script>
 
 <template>
@@ -187,9 +201,9 @@ watch([pos, constraints, computedCols], () => emit('change', payload()), { deep:
         </label>
       </div>
       <p v-if="pos.shape === 'box'" class="cmp-rf-hint">矩形目前只支持赤道 ICRS / FK5，且不能跨越 0° 经线。</p>
-      <p v-if="notice" class="cmp-rf-hint">{{ notice }}</p>
     </section>
-    <p v-else-if="notice" class="cmp-rf-hint">{{ notice }}</p>
+    <StatusNotice v-model:message="notice" />
+    <SuccessToast v-model:message="success" />
 
     <section v-if="presets.length" class="cmp-sp-block">
       <h4>快捷条件</h4>

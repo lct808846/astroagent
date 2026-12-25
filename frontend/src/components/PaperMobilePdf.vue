@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { AnnotationMode, GlobalWorkerOptions, getDocument, type PDFDocumentProxy, type PDFDocumentLoadingTask, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import StatusNotice from './StatusNotice.vue'
 import { useI18n } from '../stores/locale'
 
 const props = defineProps<{ file: Blob; standalone?: boolean; initialPage?: number }>()
@@ -140,9 +141,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div ref="scroller" class="paper-mobile-pdf-scroll" :aria-busy="loading">
-      <p v-if="error" class="paper-mobile-pdf-message" role="status">
-        {{ bi('无法显示这一页，请重新打开或换一份 PDF。', 'This page could not be rendered. Reopen the file or choose another PDF.') }}
-      </p>
+      <StatusNotice v-if="error" :message="bi('无法显示这一页，请重新打开或换一份 PDF。', 'This page could not be rendered. Reopen the file or choose another PDF.')" />
       <p v-else-if="loading" class="paper-mobile-pdf-message" role="status">
         {{ bi('正在绘制 PDF…', 'Rendering PDF…') }}
       </p>
@@ -154,7 +153,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .paper-mobile-pdf { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .paper-mobile-pdf-controls {
-  display: flex; align-items: center; gap: 4px; padding: 3px 12px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 12px;
   border-bottom: 1px solid var(--line); background: var(--surface-card);
   color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums;
 }

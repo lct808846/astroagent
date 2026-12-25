@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BRAND } from '../i18n/brand'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref } from 'vue'
 import StatusNotice from './StatusNotice.vue'
@@ -180,7 +181,7 @@ defineExpose({ open, close })
       <form v-if="isOwner" class="paper-invite-form" @submit.prevent="sendInvite">
         <div class="paper-invite-row">
           <label class="paper-field paper-invite-account">
-            <span class="paper-field-label">{{ bi('受邀 苍穹系统 账号（邮箱或用户名）', 'Invitee Firmament Account (Email or Username)') }}</span>
+            <span class="paper-field-label">{{ bi(`受邀 ${BRAND.productName} 账号（邮箱或用户名）`, 'Invitee Firmament Account (Email or Username)') }}</span>
             <input
               v-model="account"
               type="text"

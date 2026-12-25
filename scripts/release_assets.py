@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -484,6 +485,93 @@ def prepare_sandbox_broker(images, registry_env, application_compose, repo_root)
     print(f"Verified isolated sandbox {images['sandbox']} and the existing plotting boundary.")
 
 
+def migrate_library_v280(compose, sha, migration, backup_dir):
+    """The explicitly approved, additive v2.8.0 migration; never drop existing data."""
+    pg = [*compose, "exec", "-T", "postgres"]
+    psql = [*pg, "psql", "-X", "-U", "postgres", "-d", "astroagent", "-v", "ON_ERROR_STOP=1"]
+
+    def query(statement):
+        return capture([*psql, "-Atq", "-c", statement])
+
+    complete = (
+        "SELECT to_regclass('research_library.works') IS NOT NULL "
+        "AND to_regclass('research_library.editions') IS NOT NULL "
+        "AND to_regclass('research_library.submissions') IS NOT NULL "
+        "AND to_regclass('research_library.files') IS NOT NULL "
+        "AND to_regclass('research_library.events') IS NOT NULL "
+        "AND to_regclass('research_library.published') IS NOT NULL "
+        "AND to_regprocedure('research_library.prepare_private()') IS NOT NULL"
+    )
+    if (
+        query(
+            "SELECT current_database()='astroagent' "
+            "AND pg_get_userbyid(datdba)='astroagent' FROM pg_database "
+            "WHERE datname=current_database()"
+        )
+        != "t"
+        or query("SELECT to_regclass('public.auth_users') IS NOT NULL") != "t"
+    ):
+        raise ValueError("Library migration requires the existing application-owned database.")
+    if query(complete) == "t":
+        if (
+            query(
+                "SELECT pg_get_userbyid(nspowner)='astroagent' FROM pg_namespace "
+                "WHERE nspname='research_library'"
+            )
+            != "t"
+        ):
+            raise ValueError("Existing library schema ownership requires manual review.")
+        print("v2.8 library schema already installed; no migration performed.")
+        return
+    if query("SELECT to_regnamespace('research_library') IS NULL") != "t":
+        raise ValueError("Existing partial library schema requires manual review.")
+    backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if backup_dir.is_symlink() or backup_dir.stat().st_mode & 0o077:
+        raise ValueError("Library backup directory must be private.")
+    # A retry preserves prior backups instead of overwriting them.
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = backup_dir / f"before-library-v2.8.0-{sha[:12]}-{stamp}.dump"
+    descriptor = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        subprocess.run(
+            [*pg, "pg_dump", "-U", "postgres", "-d", "astroagent", "-Fc"],
+            stdout=stream,
+            stderr=subprocess.PIPE,
+            check=True,
+            timeout=900,
+        )
+        stream.flush()
+        os.fsync(stream.fileno())
+    with backup.open("rb") as stream:
+        if stream.read(5) != b"PGDMP":
+            raise ValueError("Library backup format is invalid; migration stopped.")
+        stream.seek(0)
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    with backup.open("rb") as stream:
+        subprocess.run(
+            [*pg, "pg_restore", "--file=/dev/null"],
+            stdin=stream,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            check=True,
+            timeout=900,
+        )
+    print(f"Verified private PostgreSQL backup: {backup.stat().st_size} bytes, SHA256 {digest}")
+    # Run as the application schema owner, not the PostgreSQL superuser.
+    subprocess.run(
+        psql,
+        input="SET ROLE astroagent;\n" + migration.read_text(encoding="utf-8"),
+        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        check=True,
+        timeout=180,
+    )
+    if query(complete) != "t":
+        raise ValueError("Library schema did not pass post-migration validation.")
+    print("v2.8.0 additive library migration verified; existing tables preserved.")
+
+
 def deploy_ssh(version, sha, repository, registry_user):
     token = sys.stdin.readline(4096).rstrip("\r\n")
     manifest = json.load(sys.stdin)
@@ -617,6 +705,13 @@ def deploy_ssh(version, sha, repository, registry_user):
             != "0"
         ):
             raise ValueError("Wait for active compute tasks before replacing the backend.")
+        if version == "v2.8.0":
+            migrate_library_v280(
+                compose,
+                sha,
+                directory.parent.parent / "migrations" / "0002_library.sql",
+                Path.home() / ".astroagent-release-backups",
+            )
         if "sandbox" in images:
             prepare_sandbox_broker(images, config, compose, directory.parent.parent)
         runtime = os.environ | {"COMPOSE_REMOVE_ORPHANS": "false"}

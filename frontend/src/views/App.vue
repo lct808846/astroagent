@@ -42,6 +42,7 @@ const LiteratureReceiptCard = defineAsyncComponent(() => import('../components/L
 const MemoryReceiptCard = defineAsyncComponent(() => import('../components/MemoryReceiptCard.vue'))
 const TurnTracePanel = defineAsyncComponent(() => import('../components/TurnTracePanel.vue'))
 const ImageLibrary = defineAsyncComponent(() => import('./ImageLibrary.vue'))
+const LibraryWorkspace = defineAsyncComponent(() => import('./LibraryWorkspace.vue'))
 const LiteratureWorkspace = defineAsyncComponent(() => import('./LiteratureWorkspace.vue'))
 const CatalogWorkspace = defineAsyncComponent(() => import('./CatalogWorkspace.vue'))
 const PapersWorkspace = defineAsyncComponent(() => import('./PapersWorkspace.vue'))
@@ -55,6 +56,11 @@ import { request as apiRequest, safeLink, type TurnExtraOptions } from '../api'
 import { computeApi, type ComputeStatus } from '../api/compute'
 import { hierarchicalTripleDemo, N_BODY_DEMO } from '../compute-presets'
 import { tablesApi } from '../api/tables'
+import { knowledgeApi, originalContent } from '../api/knowledge'
+import { closeDialogWithMotion } from '../utils/dialogMotion'
+import type { ArtifactPreviewItem } from '../components/ArtifactFileViewer.vue'
+import { triggerBlobDownload } from '../api/papers'
+const CitationFileViewer = defineAsyncComponent(() => import('../components/ArtifactFileViewer.vue'))
 import { deleteConversationResultViews, readResultsPanelStates, saveResultsPanelStates } from '../conversation-panel-state'
 import { useAppearance } from '../stores/appearance'
 import { isActiveRunState, useAgentRuns, type LiveRunState } from '../stores/agentRuns'
@@ -81,6 +87,7 @@ const projectsStore = useProjects()
 const appearance = useAppearance()
 const { bi, intlLocale } = useI18n()
 const innerWorkspaceKey = computed(() => {
+  if (route.path === '/library' || route.path.startsWith('/library/')) return 'library'
   if (route.path === '/literature' || route.path.startsWith('/literature/')) return 'literature'
   if (route.path === '/catalogs' || route.path.startsWith('/catalogs/')) return `catalogs-${activeDomain.key}`
   if (route.path === '/images' || route.path.startsWith('/images/')) return 'images'
@@ -92,7 +99,8 @@ provide('astroagent.set-header-inert', (value: boolean) => {
   innerHeaderInert.value = value
 })
 const shellHeaderTitle = computed(() => {
-  if (route.path === '/literature' || route.path.startsWith('/literature/')) return bi('天文文献', 'Literature')
+  if (route.path === '/literature' || route.path.startsWith('/literature/')) return bi('个人文献库', 'Personal library')
+  if (route.path === '/library' || route.path.startsWith('/library/')) return bi('公共图书馆', 'Shared library')
   if (route.path === '/catalogs' || route.path.startsWith('/catalogs/')) {
     return activeDomain.key === 'astronomy'
       ? bi('天文数据库', 'Astronomical Catalogs')
@@ -1577,22 +1585,41 @@ function turnCitations(turn: Turn): KnowledgeCitation[] {
   return turn.context?.knowledge_citations || []
 }
 
-function openCitationReader(citation: KnowledgeCitation) {
-  const pid = activeSpaceProjectId.value || (conversationId.value ? projectsStore.memberships[conversationId.value] : '')
+const citationDialog = ref<HTMLDialogElement | null>(null)
+const citationSelection = ref<KnowledgeCitation | null>(null)
+const citationFileItems = ref<ArtifactPreviewItem[]>([])
+
+async function openCitationPreview(citation: KnowledgeCitation) {
+  const pid = citation.project_id || activeSpaceProjectId.value || (conversationId.value ? projectsStore.memberships[conversationId.value] : '')
   if (!pid || !citation.document_id || !citation.version_id) return
-  const href = router.resolve({
-    name: 'pdf-reader',
-    query: {
-      project: pid,
-      document: citation.document_id,
-      version: citation.version_id,
-      ...(citation.page ? { page: String(citation.page) } : {}),
-      ...(citation.line_start ? { lineStart: String(citation.line_start) } : {}),
-      ...(citation.line_end ? { lineEnd: String(citation.line_end) } : {}),
-      ...(citation.stale ? { stale: '1' } : {}),
+  citationSelection.value = citation
+  let source: Promise<Blob> | undefined
+  const load = () => source ||= (async () => {
+    const detail = await knowledgeApi.detail(pid, citation.document_id)
+    const version = detail.versions.find(item => item.id === citation.version_id)
+    if (!version?.content_available) throw new Error(bi('此版本原文件不可用。', 'The original file for this version is unavailable.'))
+    return originalContent(pid, citation.document_id, version)
+  })()
+  const name = citation.filename || citation.title || 'document'
+  citationFileItems.value = [{
+    id: citation.version_id + ':' + citation.unit_id,
+    name,
+    subtitle: citation.locator,
+    category: /\.pdf$/i.test(name) || citation.page ? 'pdf' : 'text',
+    initialPage: citation.page || undefined,
+    loadBlob: load,
+    onDownload: async () => {
+      try { triggerBlobDownload(await load(), name) }
+      catch (err) { tableWarning.value = err instanceof Error ? err.message : bi('无法获取原文件。', 'Could not retrieve the original file.') }
     },
-  }).href
-  window.open(href, '_blank', 'noopener,noreferrer')
+  }]
+  await nextTick()
+  if (citationDialog.value && !citationDialog.value.open) citationDialog.value.showModal()
+}
+
+function clearCitationPreview() {
+  citationSelection.value = null
+  citationFileItems.value = []
 }
 
 async function submit(submission: Submission, fromComposer: boolean) {
@@ -1998,7 +2025,8 @@ onBeforeUnmount(() => {
     <DomainBanner v-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')" @installed="catalogRevision++" />
     <WorkspaceHeader :title="shellHeaderTitle" :inert="innerHeaderInert || mobileOverlayOpen" />
     <Transition :name="innerTransitionName" mode="out-in">
-      <LiteratureWorkspace v-if="route.path === '/literature' || route.path.startsWith('/literature/')" key="literature" />
+      <LibraryWorkspace v-if="innerWorkspaceKey === 'library'" key="library" />
+      <LiteratureWorkspace v-else-if="route.path === '/literature' || route.path.startsWith('/literature/')" key="literature" />
       <CatalogWorkspace
         v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')"
         :key="'catalogs-' + activeDomain.key + '-' + catalogRevision"
@@ -2191,7 +2219,7 @@ onBeforeUnmount(() => {
                     class="turn-citation-chip"
                     :class="{ 'is-stale': cite.stale }"
                     :title="cite.excerpt || cite.locator"
-                    @click="openCitationReader(cite)"
+                    @click="openCitationPreview(cite)"
                   >
                     <span>{{ cite.filename || cite.document_id.slice(0, 8) }}</span>
                     <small v-if="cite.page">p.{{ cite.page }}</small>
@@ -2520,6 +2548,17 @@ onBeforeUnmount(() => {
       @select-table-run="resultTableRunId = $event"
       @close="closeResults"
     />
+    <dialog ref="citationDialog" class="project-dialog citation-preview-dialog" :aria-label="bi('引用资料', 'Cited source')" @close="clearCitationPreview">
+      <div class="dialog-header">
+        <h2>{{ bi('引用资料', 'Cited source') }}</h2>
+        <button class="dialog-close" :aria-label="bi('关闭','Close')" @click="closeDialogWithMotion(citationDialog)">×</button>
+      </div>
+      <template v-if="citationSelection">
+        <p v-if="citationSelection.stale" class="small muted">{{ bi('此引用对应旧版本资料。', 'This citation refers to an older version.') }}</p>
+        <p v-if="citationSelection.excerpt" class="citation-preview-excerpt">{{ citationSelection.excerpt }}</p>
+        <CitationFileViewer v-if="citationFileItems.length" :key="citationFileItems[0]?.id" :items="citationFileItems" />
+      </template>
+    </dialog>
     <PreferenceConfirm ref="confirmSend" />
     <dialog ref="finder" class="project-dialog" :aria-label="bi('搜索项目与会话','Search projects and chats')">
       <div class="dialog-header">
@@ -2539,6 +2578,19 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.citation-preview-dialog {
+  width: min(980px, calc(100vw - 32px));
+  max-height: min(86dvh, 820px);
+  overflow: auto;
+}
+.citation-preview-excerpt {
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 12px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.citation-preview-dialog :deep(.afv-stage) { min-height: min(55dvh, 560px); }
+
 .chat-panel-body {
   display: flex;
   flex-direction: column;

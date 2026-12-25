@@ -4,7 +4,7 @@
 
 | 环境 | 运行位置 | 数据与入口 | 更新方式 |
 | --- | --- | --- | --- |
-| Development | Windows Docker Desktop 的 WSL2 Linux 引擎，Compose 项目 `astroagent-dev` | 独立数据库 `astroagent_dev`，[唯一默认预览入口](http://127.0.0.1:5173) | Vite HMR、Uvicorn 自动重载，按需构建受影响的镜像 |
+| Development | Windows 或 macOS Docker Desktop 的 Linux 引擎，Compose 项目 `astroagent-dev` | 每台机器独立的 `astroagent_dev`，[唯一默认预览入口](http://127.0.0.1:5173) | Vite HMR、Uvicorn 自动重载，按需构建受影响的镜像 |
 | Testing | GitHub Actions 托管 Linux Runner | 临时 PostgreSQL／pgvector、合成身份和科研数据、独立绘图环境。Runner 结束后销毁 | 分支推送和批准版本的标签发布检查 |
 | Production | GCP Linux 虚拟机，Compose 项目 `astroagent-gcp` | 通过固定 HTTPS 地址正式使用，保留独立的用户和科研数据及 PostgreSQL／pgvector 持久卷 | 经 CI 核对的版本和镜像摘要、现有 SSH 部署入口 |
 
@@ -14,7 +14,18 @@
 
 ### 启动 5173 开发预览
 
-打开 Docker Desktop，使用 Linux 容器和 WSL2 后端。在仓库根目录用 PowerShell 启动 `astroagent-dev`。
+macOS 使用安装在 /Applications 的 Docker Desktop 和 PowerShell 7。打开 Docker Desktop，等待引擎就绪。在仓库根目录执行以下命令。脚本优先使用本机项目目录下的 `.astroagent/tools/powershell/pwsh`，也可使用 PATH 中的 pwsh。Apple Silicon 通过 Docker Desktop 运行项目锁定的 linux/amd64 镜像。
+
+```sh
+./scripts/dev-mac.sh -Action Update
+./scripts/dev-mac.sh -Action Status
+./scripts/dev-mac.sh -Action Logs -Service backend
+./scripts/dev-mac.sh -Action Stop
+```
+
+各机器独立保存开发卷和密钥。首次启动新库前确认已获初始化授权。全新实例可用 `./scripts/dev-mac.sh -Action Account` 创建独立预览账号，妥善保存终端输出的密码。日常更新复用原账号。
+
+Windows 打开 Docker Desktop，使用 Linux 容器和 WSL2 后端。在仓库根目录用 PowerShell 启动 `astroagent-dev`。
 
 ```powershell
 .\scripts\dev.ps1 -Action Start
@@ -23,7 +34,7 @@
 .\scripts\dev.ps1 -Action Logs -Service backend
 ```
 
-Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开发网络访问。本机开发库已接收旧库数据，使用原有本机账号和 MFA 登录。`.astroagent/dev/runtime.env` 与持久卷配套保存。全新隔离实例才需要初始化身份表或用 `.\scripts\dev.ps1 -Action Account` 创建合成账号。开发默认关闭邮件注册和外部模型凭据。邮箱注册、找回密码及实际送达使用专用测试环境验证。[打开 5173 预览](http://127.0.0.1:5173)
+Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开发网络访问。原 Windows 开发库已接收旧库数据，使用原有本机账号和 MFA 登录。`.astroagent/dev/runtime.env` 与持久卷配套保存。全新隔离实例才需要初始化身份表或用 `.\scripts\dev.ps1 -Action Account` 创建合成账号。开发默认关闭邮件注册和外部模型凭据。邮箱注册、找回密码及实际送达使用专用测试环境验证。[打开 5173 预览](http://127.0.0.1:5173)
 
 开发脚本先检查 5173 的占用。若已核对的 `astroagent-v16` 入口仍占用端口，脚本在开发镜像就绪后只暂停该入口容器。开发启动失败时会尝试恢复旧入口。若遇到其他端口占用，脚本报出冲突并停止。迁移后的本机业务数据由 `astroagent_dev` 持久卷保存，涉及数据库试验时使用专用测试实例。
 
@@ -45,7 +56,7 @@ Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开�
 
 ## 3. Agent 规则加载与交接
 
-根目录 [AGENTS.md](../AGENTS.md) 是唯一完整规则。客户端内置提示或规则读取依赖版本及打开的工作区。使用仓库根目录启动 Agent。只有能访问这台 Windows 电脑的 Agent 才能执行本机容器操作，云端 Agent 须由本地会话执行相同脚本。
+根目录 [AGENTS.md](../AGENTS.md) 是唯一完整规则。客户端内置提示或规则读取依赖版本及打开的工作区。使用仓库根目录启动 Agent。只有能访问目标开发电脑的 Agent 才能执行本机容器操作，云端 Agent 须由本地会话执行相同脚本。
 
 | 工具 | 规则入口与检查 |
 | --- | --- |

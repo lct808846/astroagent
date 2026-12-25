@@ -135,7 +135,7 @@ const labels = computed<Record<Pref, string>>(() => ({
 }))
 const names = computed<Record<string, string>>(() => ({
   '/workbench': bi('查询工作台','Workbench'), '/catalogs': bi('天文数据库','Catalogs'),
-  '/images': bi('图像库','Images'), '/literature': bi('天文文献','Literature'), '/papers': bi('论文协作','Papers'),
+  '/images': bi('图像库','Images'), '/literature': bi('个人文献库','Personal library'), '/papers': bi('论文协作','Papers'),
   recentProject: bi('最近的项目','Last project'), resume: bi('上次工作页面','Last workspace'),
   HMS: bi('时分秒','HMS'), DMS: bi('度分秒','DMS'), decimal: bi('普通小数','Decimal'),
   '3.5 × 2.6': bi('单栏 · 3.5 × 2.6','Single · 3.5 × 2.6'), '7 × 5': bi('双栏 · 7 × 5','Double · 7 × 5'),
@@ -268,8 +268,8 @@ async function toggle(key: Pref, event: Event) {
         <button type="button" class="button-secondary" :disabled="!presetName.trim()" @click="savePreset()">{{ bi('保存当前绘图偏好','Save plot preset') }}</button>
       </div>
     </template>
-    <label v-if="section === 'startup'" class="settings-row pref-row">
-      <span>{{ bi('跨设备同步常用偏好（不含授权、通知权限和自定义文本）','Sync shared defaults across devices') }}</span>
+    <label v-if="section === 'startup'" class="settings-row pref-row settings-switch-row pref-sync-row">
+      <span>{{ bi('跨设备同步常用偏好','Sync preferences across devices') }}</span>
       <input type="checkbox" class="settings-switch" role="switch" :checked="syncing" @change="setSync(!syncing)" />
     </label>
     <input v-if="section === 'shortcuts'" v-model="search" type="search" :placeholder="bi('搜索操作或按键','Search actions or keys')" />
@@ -349,4 +349,7 @@ input[type="search"] { width: 100%; margin-block: 12px; }
 .shortcut-reset:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); }
 .settings-group-head, .pref-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .settings-group-head h3, .pref-row h4 { margin: 0; }
+.pref-sync-row { flex-wrap: nowrap; }
+.pref-sync-row > span { flex: 1; min-width: 0; max-width: none; text-align: left; font: inherit; font-weight: 550; }
+.pref-sync-row > .settings-switch { flex-shrink: 0; }
 </style>

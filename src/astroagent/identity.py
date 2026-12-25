@@ -360,6 +360,26 @@ def purge_user_account(
             (user_id, namespace),
         )
 
+    if _table_exists(db, "research_library.submissions"):
+        # Private submissions must not become publishable orphan files after account deletion.
+        db.execute(
+            "DELETE FROM research_library.events WHERE target IN "
+            "(SELECT id FROM research_library.submissions WHERE owner_id=%s "
+            "AND status IN ('pending','withdrawn','returned'))",
+            (user_id,),
+        )
+        db.execute(
+            "DELETE FROM research_library.files WHERE id IN "
+            "(SELECT id FROM research_library.submissions WHERE owner_id=%s "
+            "AND status IN ('pending','withdrawn','returned'))",
+            (user_id,),
+        )
+        db.execute(
+            "DELETE FROM research_library.submissions WHERE owner_id=%s "
+            "AND status IN ('pending','withdrawn','returned')",
+            (user_id,),
+        )
+
     db.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(namespace)))
 
     # Clean up control-plane and cross-module references before deleting auth_users.

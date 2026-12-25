@@ -377,45 +377,6 @@
   font-weight: 600;
 }
 
-.auth-theme-btn {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
-  padding: 0;
-  border-radius: 999px;
-  border: 1px solid var(--auth-line);
-  background: transparent;
-  box-shadow: none;
-  color: var(--auth-ink-secondary);
-  transition: color 200ms ease, background-color 200ms ease, border-color 200ms ease;
-}
-
-.auth-theme-btn:hover:not(:disabled) {
-  background: var(--auth-seg-bg);
-  border-color: var(--auth-line-strong);
-  color: var(--auth-ink);
-  box-shadow: none;
-  transform: none;
-}
-
-.auth-theme-btn svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 320ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1));
-}
-
-.auth-theme-btn:hover:not(:disabled) svg {
-  transform: rotate(16deg) scale(1.06);
-}
-
-/* Centered Editorial Stage & Glass Card */
 .auth-center-stage {
   position: relative;
   z-index: 1;

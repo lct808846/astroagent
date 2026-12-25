@@ -213,11 +213,23 @@ class LiteratureService:
         *,
         q: str = "",
         year: int | None = None,
+        subject: str = "",
+        kind: str = "",
+        fmt: str = "",
         tag: str = "",
         page: int = 1,
         page_size: int = 20,
     ) -> LiteratureListResponse:
-        return self.store.list_items(query=q, year=year, tag=tag, page=page, page_size=page_size)
+        return self.store.list_items(
+            query=q,
+            year=year,
+            tag=tag,
+            page=page,
+            page_size=page_size,
+            subject=subject,
+            kind=kind,
+            fmt=fmt,
+        )
 
     def get_item(self, item_id: str) -> LiteratureItem:
         return self.store.get_item(item_id)
@@ -970,6 +982,9 @@ class LiteratureService:
                 query=request.q,
                 year=request.year,
                 tag=request.tag,
+                subject=request.subject,
+                kind=request.kind,
+                fmt=request.fmt,
                 project_id=request.project_id,
                 limit=1000,
             )

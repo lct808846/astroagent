@@ -110,6 +110,7 @@
   :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']),
   :root:not([data-motion='reduced']) .catalog-workspace .catalog-directory,
   :root:not([data-motion='reduced']) .image-library .image-filters,
+  :root:not([data-motion='reduced']) .shared-library .library-rail,
   :root:not([data-motion='reduced']) .literature-workspace .lit-list-pane,
   :root:not([data-motion='reduced']) .project-workspace > .project-sidebar,
   :root:not([data-motion='reduced']) .rag-workspace > .rag-question,
@@ -135,6 +136,7 @@
   :root:not([data-motion='reduced']) .workbench .chat-heading,
   :root:not([data-motion='reduced']) .catalog-workspace .catalog-pane-header,
   :root:not([data-motion='reduced']) .image-library .image-pane-header,
+  :root:not([data-motion='reduced']) .shared-library .library-detail-header,
   :root:not([data-motion='reduced']) .literature-workspace .lit-detail-bar,
   :root:not([data-motion='reduced']) .project-workspace > .project-main > .workspace-pane-header,
   :root:not([data-motion='reduced']) .admin-workspace .admin-pane-header,
@@ -481,20 +483,35 @@
     animation: sf-emerge 500ms var(--sf-ease-emerge) 115ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .lit-list-pane .lit-filters {
-    animation: sf-emerge 520ms var(--sf-ease-emerge) 175ms backwards;
+  /* The static filter controls mount with the rail, not after the async service
+     check. Animate each row once in reading order instead of moving the whole
+     filter dock again while the availability response updates its controls. */
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-rail-mode {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 150ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-search-field {
+    animation: sf-emerge 490ms var(--sf-ease-emerge) 205ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-library-filter-group {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 270ms backwards;
+  }
+
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-filter-bar {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 325ms backwards;
   }
 
   :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li {
     animation: sf-emerge 520ms var(--sf-ease-emerge) 440ms backwards;
   }
-  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(1) { animation-delay: 110ms; }
-  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(2) { animation-delay: 165ms; }
-  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(3) { animation-delay: 220ms; }
-  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(4) { animation-delay: 275ms; }
-  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(5) { animation-delay: 330ms; }
-  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(6) { animation-delay: 385ms; }
-  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(7) { animation-delay: 425ms; }
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(1) { animation-delay: 380ms; }
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(2) { animation-delay: 425ms; }
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(3) { animation-delay: 470ms; }
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(4) { animation-delay: 515ms; }
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(5) { animation-delay: 560ms; }
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(6) { animation-delay: 605ms; }
+  :root:not([data-motion='reduced']) .lit-list-pane .lit-items > li:nth-child(7) { animation-delay: 650ms; }
 
   /* Literature empty onboarding hero */
   :root:not([data-motion='reduced']) .literature-workspace .lit-welcome > :is(svg, h2, form, a),
@@ -1006,4 +1023,18 @@
   :root:not([data-motion='reduced']) .workbench > .history-panel:not([aria-hidden='true']) :is(.history-top, .sidebar-projects, .sidebar-recent-heading, .sidebar-recent-empty, .conversation-row) {
     animation: none;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced']) .guide-demo strong {
+    animation: sf-guide-reveal 2.6s var(--ease-out) backwards;
+  }
+  :root:not([data-motion='reduced']) .guide-demo.paused strong {
+    animation-play-state: paused;
+  }
+}
+@keyframes sf-guide-reveal {
+  from { opacity: 0; transform: translateY(4px); clip-path: inset(0 100% 0 0) }
+  70% { opacity: 1; transform: none; clip-path: inset(0 0 0 0); color: var(--accent) }
+  to { clip-path: inset(0 0 0 0); color: var(--ink) }
 }

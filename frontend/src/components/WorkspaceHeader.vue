@@ -11,7 +11,7 @@ import { warmRouteChunk, type RouteChunkKey } from '../utils/routePreload'
 defineProps<{ title: string }>()
 const route = useRoute(), router = useRouter()
 const { t, bi } = useI18n()
-const createConversation = inject<() => Promise<void>>('astroagent.create-conversation')
+const createConversation = inject<(() => Promise<void>) | null>('astroagent.create-conversation', null)
 function openNewConversation() {
   if (createConversation) void createConversation()
   else void router.push('/workbench')
@@ -36,7 +36,7 @@ watch(() => route.fullPath, fullPath => {
   }
 }, { immediate: true })
 const isWorkbenchRoute = computed(() => route.path === '/workbench' || route.path.startsWith('/conversations/') || route.path === '/profile')
-const isLiteratureRoute = computed(() => route.path === '/literature' || route.path.startsWith('/literature/'))
+const isLiteratureRoute = computed(() => current('/library', true) || route.path === '/literature' || route.path.startsWith('/literature/'))
 const isPapersRoute = computed(() => route.path === '/papers' || route.path.startsWith('/papers/'))
 const isSettingsRoute = computed(() => route.path === '/settings' || route.path === '/account' || route.path.startsWith('/admin'))
 const workbenchTarget = computed(() => (isWorkbenchRoute.value ? '/workbench' : lastWorkbenchPath.value))

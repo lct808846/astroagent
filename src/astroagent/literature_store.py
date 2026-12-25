@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from astroagent.conversations import utc_now
 from astroagent.errors import ServiceError
+from astroagent.library import private_filter, private_ready
 from astroagent.literature_schemas import (
     MAX_LITERATURE_ITEMS_PER_ACCOUNT,
     MAX_SUBSCRIPTIONS_PER_ACCOUNT,
@@ -193,6 +194,11 @@ def used(db) -> int:
                 "FROM literature_zotero_connections), 0)"
             ).fetchone()[0]
         )
+    if private_ready(db):
+        total += db.execute(
+            "SELECT coalesce(sum(octet_length(content)+pg_column_size(analysis)),0) "
+            "FROM literature_files"
+        ).fetchone()[0]
     return total
 
 
@@ -384,6 +390,9 @@ class LiteratureStore:
         *,
         query: str = "",
         year: int | None = None,
+        subject: str = "",
+        kind: str = "",
+        fmt: str = "",
         tag: str = "",
         page: int = 1,
         page_size: int = 20,
@@ -393,6 +402,7 @@ class LiteratureStore:
         with self.repo.connection() as db:
             if not ready(db):
                 return LiteratureListResponse(page=page, page_size=page_size)
+            allowed_ids = private_filter(db, subject, kind, fmt) if subject or kind or fmt else None
             rows = db.execute(
                 "SELECT record FROM literature_items ORDER BY created_at DESC, id DESC"
             ).fetchall()
@@ -409,6 +419,8 @@ class LiteratureStore:
             tag_filter = tag.strip().casefold()
             filtered: list[LiteratureItem] = []
             for item in all_items:
+                if allowed_ids is not None and item.id not in allowed_ids:
+                    continue
                 if year is not None and item.year != year:
                     continue
                 if tag_filter and not any(t.casefold() == tag_filter for t in item.tags):
@@ -1141,6 +1153,9 @@ class LiteratureStore:
         *,
         query: str = "",
         year: int | None = None,
+        subject: str = "",
+        kind: str = "",
+        fmt: str = "",
         tag: str = "",
         project_id: str | None = None,
         limit: int = 1000,
@@ -1160,6 +1175,9 @@ class LiteratureStore:
                 allowed_ids = {row[0] for row in link_rows}
                 if not allowed_ids:
                     return []
+            if subject or kind or fmt:
+                matching = private_filter(db, subject, kind, fmt)
+                allowed_ids = matching if allowed_ids is None else allowed_ids & matching
             rows = db.execute(
                 "SELECT record FROM literature_items ORDER BY created_at DESC, id DESC"
             ).fetchall()

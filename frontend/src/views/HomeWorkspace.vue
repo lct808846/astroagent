@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import BrandMark from '../components/BrandMark.vue'
 import HomeCaseShowcase from '../components/HomeCaseShowcase.vue'
+import HomeMotionVisual from '../components/HomeMotionVisual.vue'
 import HomeScientificPlate, { type ScientificPlateId } from '../components/HomeScientificPlate.vue'
 import { BRAND } from '../i18n/brand'
 import { identityUser } from '../identity-state'
@@ -192,9 +193,6 @@ const instituteTopics: ReadonlyArray<{ id: string; sourceUrl?: string }> = [
 ]
 const instituteLayer = ref<'sky' | 'data' | 'agent'>('sky')
 
-const instituteLabPhoto = '/home-deep-space/institute-orion.jpg'
-const instituteLabCredit = 'Bryan Goff'
-const instituteLabSource = 'https://unsplash.com/photos/orion-nebula-astrophotography-f7YQo-eYHdM'
 const instituteLabObject = 'M42 / ORION NEBULA'
 
 const instituteLayers = computed(() => [
@@ -239,7 +237,36 @@ const activeInstituteLayer = computed(() =>
 const motionRestricted = computed(() => appearance.reducedMotion || systemReducedMotion.value)
 const stageVisible = ref(true)
 const pageVisible = ref(true)
+const heroVisible = ref(true)
+const heroMedia = ref<HTMLVideoElement | null>(null)
+const heroMediaSource = ref('')
+const heroMediaReady = ref(false)
+let heroObserver: IntersectionObserver | undefined
 let stageObserver: IntersectionObserver | undefined
+
+function selectHeroMedia() {
+  const width = window.innerWidth
+  const physicalWidth = width * window.devicePixelRatio
+  const quality = width <= 720 ? '720' : physicalWidth >= 2560 ? '4k' : '1080'
+  heroMediaSource.value = `/home-deep-space/m45-motion-${quality}.mp4?v=2`
+}
+
+watch([heroMedia, heroVisible, pageVisible, motionRestricted], () => {
+  const video = heroMedia.value
+  if (!video || motionRestricted.value) {
+    heroMediaReady.value = false
+    return
+  }
+  if (!heroVisible.value || !pageVisible.value) {
+    video.pause()
+    return
+  }
+  video.muted = true
+  void video.play().catch(() => {
+    // Autoplay may be blocked by browser preferences. Keep the poster visible.
+    heroMediaReady.value = false
+  })
+}, { flush: 'post' })
 function updateVisibility() {
   pageVisible.value = !document.hidden
 }
@@ -297,7 +324,6 @@ const previewSlides = computed(() => [
       { label: bi('数据处理', 'Analysis'), value: bi('筛选与拟合', 'Filter and fit') },
       { label: bi('图表导出', 'Export'), value: 'PNG · PDF' },
     ],
-    caption: t('home.preview.captionPlot'),
   },
   {
     id: 'table' as const,
@@ -314,7 +340,6 @@ const previewSlides = computed(() => [
       { label: bi('斜率误差', 'Slope'), value: '0.7543 ± 0.0137' },
       { label: 'RMSE / dof', value: '0.1011 / 15' },
     ],
-    caption: t('home.preview.captionTable'),
   },
   {
     id: 'nbody' as const,
@@ -323,15 +348,14 @@ const previewSlides = computed(() => [
     metric: bi('诊断流程', 'Diagnostics workflow'),
     heading: bi('NbodyCP 轨道与能量守恒诊断', 'NbodyCP Orbit & Energy Diagnostics'),
     desc: bi(
-      '以层级三星为例，了解 NbodyCP 的工作流程：核对质量、位置与速度，查看轨道演化，再用相对能量偏差检查数值稳定性。',
-      'Walk through the NbodyCP workflow for a hierarchical triple: review masses, positions, and velocities, inspect orbital evolution, then check numerical stability using relative energy drift.',
+      '以层级三星为例，了解 NbodyCP 的工作流程：核对质量、位置与速度，查看轨道演化，再用相对能量偏差检查数值稳定性。此处使用样例数据，非在线 NbodyCP 计算。',
+      'Walk through the NbodyCP workflow for a hierarchical triple: review masses, positions, and velocities, inspect orbital evolution, then check numerical stability using relative energy drift. This uses sample data, not a live NbodyCP run.',
     ),
     specs: [
       { label: bi('参考引擎', 'Reference engine'), value: 'NbodyCP' },
       { label: bi('示例系统', 'Sample system'), value: bi('层级三星', 'Hierarchical triple') },
       { label: bi('诊断指标', 'Diagnostic'), value: '|ΔE/E₀|' },
     ],
-    caption: t('home.preview.captionNbody'),
   },
   {
     id: 'paper' as const,
@@ -348,7 +372,6 @@ const previewSlides = computed(() => [
       { label: bi('编译隔离', 'Compiler'), value: 'XeLaTeX · --no-shell-escape' },
       { label: bi('审阅权限', 'Access'), value: bi('所有者 / 共写 / 审阅', 'Owner / Editor / Reviewer') },
     ],
-    caption: t('home.preview.captionPaper'),
   },
 ])
 
@@ -503,7 +526,7 @@ function updateScroll() {
 
     hero.style.setProperty(
       '--r2-ring-angle',
-      `${Math.round(depth * 38)}deg`,
+      '0deg',
     )
 
     hero.style.setProperty(
@@ -692,7 +715,15 @@ onMounted(() => {
   if (motionRestricted.value) stagePaused.value = true
   updateScroll()
   updateVisibility()
+  selectHeroMedia()
   document.addEventListener('visibilitychange', updateVisibility)
+  const hero = homeRoot.value?.querySelector('#overview')
+  if (hero && typeof IntersectionObserver !== 'undefined') {
+    heroObserver = new IntersectionObserver(([entry]) => {
+      if (entry) heroVisible.value = entry.isIntersecting
+    })
+    heroObserver.observe(hero)
+  }
   const stage = homeRoot.value?.querySelector('.home-stage-canvas')
   if (stage && typeof IntersectionObserver !== 'undefined') {
     stageObserver = new IntersectionObserver(([entry]) => {
@@ -712,6 +743,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onScroll)
   document.removeEventListener('visibilitychange', updateVisibility)
   stageObserver?.disconnect()
+  heroObserver?.disconnect()
+  heroMedia.value?.pause()
   if (scrollFrame) cancelAnimationFrame(scrollFrame)
   motionQuery?.removeEventListener('change', updateReducedMotion)
   if (stageTimer) clearInterval(stageTimer)
@@ -846,17 +879,33 @@ onBeforeUnmount(() => {
           <picture>
             <source
               media="(max-width: 720px)"
-              srcset="/home-deep-space/m45-mobile.webp"
+              :srcset="'/home-deep-space/m45-motion-poster-mobile.jpg?v=2'"
             />
             <img
-              src="/home-deep-space/m45.webp"
-              :alt="bi('M45 昴星团与蓝色反射星云', 'M45, the Pleiades star cluster')"
-              width="1600"
-              height="809"
+              :src="'/home-deep-space/m45-motion-poster.jpg?v=2'"
+              :alt="bi('M45 昴星团与蓝色反射星云的艺术重建', 'Artistic reconstruction of M45, the Pleiades star cluster')"
+              width="1920"
+              height="1080"
               fetchpriority="high"
               decoding="async"
             />
           </picture>
+          <video
+            v-if="heroMediaSource && !motionRestricted"
+            ref="heroMedia"
+            class="ds-hero-motion"
+            :class="{ 'is-ready': heroMediaReady }"
+            :src="heroMediaSource"
+            :poster="'/home-deep-space/m45-motion-poster.jpg?v=2'"
+            preload="metadata"
+            muted
+            loop
+            playsinline
+            disablepictureinpicture
+            aria-hidden="true"
+            @playing="heroMediaReady = true"
+            @error="heroMediaReady = false"
+          />
 
           <div class="ds-hero-shade" aria-hidden="true"></div>
 
@@ -867,7 +916,6 @@ onBeforeUnmount(() => {
           <figcaption class="ds-hero-caption">
             <span>01 / MESSIER 45</span>
             <strong>{{ bi('昴星团', 'The Pleiades') }}</strong>
-            <small>Photography · thibault henry</small>
           </figcaption>
         </figure>
 
@@ -1021,9 +1069,7 @@ onBeforeUnmount(() => {
                 <span :key="currentPreview.id" class="home-stage-progress-fill" />
               </div>
             </div>
-
-            <p class="home-stage-caption">{{ currentPreview.caption }}</p>
-          </div>
+</div>
         </div>
       </section>
 
@@ -1054,23 +1100,11 @@ onBeforeUnmount(() => {
               class="ds-research-photo"
               :class="{ 'fm-print': !showRadio }"
             >
-              <img
-                v-if="!showRadio"
-                src="/2.jpeg"
-                width="1280"
-                height="1846"
-                alt=""
-                loading="lazy"
-                decoding="async"
-              />
-
-              <img
-                v-else
-                src="/home-deep-space/radio.webp"
-                width="900"
-                height="1125"
-                :alt="bi('星空下的射电望远镜', 'Radio telescopes under the night sky')"
-                decoding="async"
+              <HomeMotionVisual
+                :key="showRadio ? 'radio' : 'discovery'"
+                :asset="showRadio ? 'radio' : 'discovery'"
+                :alt="showRadio ? bi('星空下的射电望远镜', 'Radio telescopes under the night sky') : ''"
+                :motion-restricted="motionRestricted"
               />
 
               <button
@@ -1080,7 +1114,7 @@ onBeforeUnmount(() => {
               >
                 {{ showRadio
                   ? bi('看概念图', 'Show artwork')
-                  : bi('看望远镜摄影', 'Show photograph')
+                  : bi('看望远镜', 'Show telescopes')
                 }}
 
                 <span aria-hidden="true">↗</span>
@@ -1100,10 +1134,6 @@ onBeforeUnmount(() => {
                     : bi('从数据中发现规律', 'Finding patterns in data')
                   }}
                 </strong>
-
-                <small v-if="showRadio">
-                  Photography · Mathéo Joubert
-                </small>
               </figcaption>
             </figure>
             <article
@@ -1153,14 +1183,11 @@ onBeforeUnmount(() => {
       <section id="about" class="home-band home-institute-band" aria-labelledby="home-institute-title" data-reveal>
         <div class="home-container">
           <div class="r2-institute-header">
-            <img
+            <HomeMotionVisual
               class="fm-orbit"
-              src="/1.jpeg"
-              width="3525"
-              height="1500"
-              loading="lazy"
-              decoding="async"
+              asset="aphelion"
               alt=""
+              :motion-restricted="motionRestricted"
               aria-hidden="true"
             />
             <div>
@@ -1263,13 +1290,11 @@ onBeforeUnmount(() => {
               :data-layer="instituteLayer"
             >
               <div class="r2-lab-visual">
-
-                <img
-                  :src="instituteLabPhoto"
-                  :alt="bi('深空天文主题摄影', 'Deep-space astrophotography')"
+                <HomeMotionVisual
+                  asset="orion"
+                  :alt="bi('猎户座大星云', 'Orion Nebula')"
                   class="r2-lab-photo"
-                  loading="lazy"
-                  decoding="async"
+                  :motion-restricted="motionRestricted"
                 />
 
                 <div class="r2-lab-shade" aria-hidden="true"></div>
@@ -1289,7 +1314,8 @@ onBeforeUnmount(() => {
                 >
                   <g stroke="#bdd6ff" stroke-width="1">
                     <circle cx="300" cy="205" r="142" opacity=".38" />
-                    <circle cx="300" cy="205" r="105"
+                    <circle
+cx="300" cy="205" r="105"
                       stroke-dasharray="3 8" opacity=".48" />
 
                     <ellipse
@@ -1372,7 +1398,8 @@ onBeforeUnmount(() => {
                     <path d="M130 205L240 105L365 105L475 205L365 305H240Z" />
                     <path d="M130 205H475M240 105L365 305M365 105L240 305" />
                     <circle cx="300" cy="205" r="120" opacity=".35" />
-                    <circle cx="300" cy="205" r="158"
+                    <circle
+cx="300" cy="205" r="158"
                       stroke-dasharray="4 8" opacity=".26" />
                   </g>
 
@@ -1385,10 +1412,12 @@ onBeforeUnmount(() => {
                     <circle cx="240" cy="305" r="13" />
                   </g>
 
-                  <circle cx="300" cy="205" r="58" fill="#183982"
+                  <circle
+cx="300" cy="205" r="58" fill="#183982"
                     stroke="#93baff" stroke-width="1.5" />
 
-                  <circle cx="300" cy="205" r="47"
+                  <circle
+cx="300" cy="205" r="47"
                     stroke="#b1d1ff" opacity=".5" />
 
                   <text
@@ -1410,8 +1439,7 @@ onBeforeUnmount(() => {
 
                   <p>{{ activeInstituteLayer.desc }}</p>
                 </div>
-
-              </div>
+</div>
 
               <div
                 class="r2-lab-controls"
@@ -1429,20 +1457,6 @@ onBeforeUnmount(() => {
                   <strong>{{ item.title }}</strong>
                 </button>
               </div>
-
-              <div class="r2-lab-credit">
-                <span>
-                  {{ bi('科研流程示意，非实测结果', 'Illustration, not measured data') }}
-                </span>
-
-                <a
-                  :href="instituteLabSource"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {{ instituteLabCredit }} / Unsplash ↗
-                </a>
-              </div>
             </div>
           </div>
         </div>
@@ -1451,6 +1465,13 @@ onBeforeUnmount(() => {
 
     <!-- DeepSeek-Inspired Clean Multi-Column Footer -->
     <footer class="home-footer">
+      <HomeMotionVisual
+        class="home-footer-motion"
+        asset="footer"
+        alt=""
+        :motion-restricted="motionRestricted"
+        aria-hidden="true"
+      />
       <div class="home-container">
         <div class="home-footer-grid">
           <div class="home-footer-brand">
@@ -2650,12 +2671,6 @@ onBeforeUnmount(() => {
   animation-play-state: paused;
 }
 
-.home-stage-caption {
-  margin: 0;
-  text-align: center;
-  font-size: 13px;
-  color: var(--home-muted);
-}
 
 /* Simultaneous Optical Crossfade (Zero White Flash) */
 .stage-dissolve-enter-active,

@@ -29,6 +29,7 @@ from astroagent.api.feedback import router as feedback_router
 from astroagent.api.health import router as health_router
 from astroagent.api.images import router as images_router
 from astroagent.api.knowledge import router as knowledge_router
+from astroagent.api.library import router as library_router
 from astroagent.api.literature import router as literature_router
 from astroagent.api.local_titles import router as local_titles_router
 from astroagent.api.memory import router as memory_router
@@ -173,6 +174,7 @@ app.include_router(memory_router)
 app.include_router(models_router)
 app.include_router(plotting_router)
 app.include_router(local_titles_router)
+app.include_router(library_router)
 app.include_router(literature_router)
 app.include_router(profile_router)
 app.include_router(tables_router)
@@ -377,7 +379,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
                 }
             },
         )
-    if request.url.path.startswith("/api/v1/literature"):
+    if request.url.path.startswith(("/api/v1/literature", "/api/v1/library")):
         return JSONResponse(
             status_code=422,
             content={

@@ -52,10 +52,12 @@ from astroagent.catalog_schemas import (
     CatalogPlotDataRequest,
     CatalogPolicy,
     CatalogPositionRequest,
+    CatalogPreview,
     CatalogPublish,
     CatalogQueryInput,
     CatalogRegionExport,
     CatalogRegionItem,
+    CatalogRegionPreview,
     CatalogRegionSearch,
     CatalogReorder,
     CatalogResource,
@@ -63,12 +65,16 @@ from astroagent.catalog_schemas import (
     CatalogRows,
     CatalogSearchCompile,
     CatalogSqlExport,
+    CatalogSqlPreview,
     CatalogSqlRequest,
     CatalogTask,
     CatalogTaskRequest,
     ImageColormap,
     ImageInterval,
     ImageStretch,
+    MatchPreview,
+    MultiMatchPreview,
+    PositionPreview,
     SpectrumPreviewResponse,
     TargetResolveInput,
     TargetResolveResult,
@@ -128,6 +134,38 @@ def _attachment(data, filename, media_type="application/zip"):
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+def _first_page(offset):
+    if offset:
+        raise ServiceError(422, "catalog_preview_offset", "预览只支持从首行开始。")
+
+
+@router.post("/preview/sql")
+def preview_sql(payload: CatalogSqlRequest, context: Context) -> CatalogSqlPreview:
+    _first_page(payload.offset)
+    store, user = context
+    with store.access(user, "catalog_advanced_sql") as db:
+        table, more, refs, ordered = execute_advanced(
+            db, store, user, payload.statement, preview=True
+        )
+        return CatalogSqlPreview(
+            columns=table.columns,
+            rows=table.rows,
+            has_more=more,
+            references=refs,
+            total_rows=None if more else len(table.rows),
+            preview_limit=50,
+            returned_rows=len(table.rows),
+            ordered=ordered,
+        )
+
+
+@router.post("/preview/region", response_model=list[CatalogRegionPreview])
+def preview_region(payload: CatalogRegionSearch, context: Context):
+    if len(payload.catalogs) != 1:
+        raise ServiceError(422, "catalog_preview_region", "请选择一张星表预览。")
+    return region_search(*context, payload, preview=True)
 
 
 @router.post("/sql", response_model=CatalogRows)
@@ -751,6 +789,15 @@ def image_preview(
         )
 
 
+@router.post("/{catalog_id}/preview", response_model=CatalogPreview)
+def preview(catalog_id: UUID, payload: CatalogQueryInput, version: Version, context: Context):
+    _first_page(payload.offset)
+    store, user = context
+    with store.access(user, "query", catalog_id, version) as db:
+        detail = store.detail(db, user, catalog_id, version)
+        return read_selection(db, detail, resolve_query(detail, payload), preview=True)
+
+
 @router.post("/{catalog_id}/query", response_model=CatalogResult)
 def query(catalog_id: UUID, payload: CatalogQueryInput, version: Version, context: Context):
     store, user = context
@@ -835,3 +882,34 @@ def copy(
             provenance(detail, result),
             conversation_id=payload.conversation_id,
         )
+
+
+def _match_preview(page, schema):
+    return schema(
+        **page.model_dump(),
+        preview_limit=50,
+        returned_rows=len(page.rows),
+        has_more=page.total_rows > len(page.rows),
+    )
+
+
+@router.post("/preview/match", response_model=MatchPreview)
+def preview_match(payload: CatalogMatchRequest, context: Context):
+    _first_page(payload.offset)
+    return _match_preview(match(payload, context), MatchPreview)
+
+
+@router.post("/preview/match/multi", response_model=MultiMatchPreview)
+def preview_match_multi(payload: CatalogMultiMatchRequest, context: Context):
+    _first_page(payload.offset)
+    return _match_preview(match_multi(payload, context), MultiMatchPreview)
+
+
+@router.post("/preview/position-match", response_model=PositionPreview)
+def preview_position_match(payload: CatalogPositionRequest, context: Context):
+    _first_page(payload.offset)
+    store, user = context
+    with store.access(user, "catalog_position_match") as db:
+        ref = payload.reference
+        detail = store.detail(db, user, ref.catalog_id, ref.version)
+        return match_positions(db, detail, payload, preview=True)

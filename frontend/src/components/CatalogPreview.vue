@@ -13,7 +13,7 @@ const props = defineProps<{ columns: CatalogColumn[]; rows: (string | null)[][];
 <template>
   <p v-if="!rows.length" class="ui-empty-inline">{{ bi('当前条件下没有记录。', 'No records match current filters.') }}</p>
   <div v-else class="catalog-table-wrap" tabindex="0" :aria-label="label">
-    <table class="catalog-data-table">
+    <table class="catalog-data-table catalog-preview-table">
       <thead>
 <tr>
 <th v-for="(column, index) in columns" :key="column.name" scope="col">
@@ -23,7 +23,7 @@ const props = defineProps<{ columns: CatalogColumn[]; rows: (string | null)[][];
 </thead>
       <tbody>
 <tr v-for="(row, number) in rows" :key="number">
-        <td v-for="(cell, index) in row" :key="index" :title="cell ?? ''">{{ display[index]?.format(cell) }}</td>
+        <td v-for="(cell, index) in row" :key="index" :class="{ 'is-scalar': ['number', 'integer', 'identifier', 'boolean'].includes(columns[index]?.kind ?? '') }" :title="cell ?? ''">{{ display[index]?.format(cell) }}</td>
       </tr>
 </tbody>
     </table>

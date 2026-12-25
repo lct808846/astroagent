@@ -32,6 +32,11 @@
   --font-ui: "Astro Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   --font-editorial: "Astro Serif", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
   --font-brand: "Astro Display", "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", var(--font-ui);
+  /* Stable workbench reading scale for both themes and all functional routes. */
+  --r2-body: calc(18px * var(--font-scale, 1));
+  --r2-label: calc(16px * var(--font-scale, 1));
+  --r2-small: calc(15px * var(--font-scale, 1));
+  --r2-title: calc(21px * var(--font-scale, 1));
   --font-mono: "Astro Mono", "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", var(--font-ui), monospace;
   font-family: var(--font-ui);
   font-weight: 400;
@@ -110,4 +115,46 @@ pre { line-height: 1.85; }
   .chat-heading h1 { font-size: 18px; }
   .answer-text, .user-message { font-size: 14px; line-height: 1.9; }
   .panel-switcher button { letter-spacing: 0; }
+}
+
+/* Workspace navigation, panel headings, controls and settings share the
+   query workbench's typography hierarchy. Dense scientific tables retain
+   their purpose-built table typography and density. */
+:root[data-theme] :is(.settings-workspace, .admin-workspace, .feedback-workspace) {
+  font-size: var(--r2-body);
+}
+:root[data-theme] :is(
+  .settings-navigation h1, .settings-detail-heading h2,
+  .catalog-sidebar-title h1, .image-sidebar-head h2,
+  .lit-pane-title-group h1, .ov-rail-heading,
+  .workspace-pane-header h2, .catalog-pane-header h2,
+  .image-pane-header h2, .lit-pane-header h2
+) {
+  font-size: var(--r2-title);
+}
+:root[data-theme] :is(
+  .settings-nav-item, .settings-admin-entry, .settings-search input,
+  .settings-row, .settings-row h4, .settings-group h3,
+  .settings-row .ui-segmented button, .settings-action-link,
+  .catalog-sidebar-action-btn, .catalog-tree-project-btn, .catalog-directory-item,
+  .catalog-sidebar-add, .catalog-back-overview-btn,
+  .image-filters .field-label, .image-filters input:not([type='checkbox']),
+  .image-filters .ui-select-trigger, .image-search-submit,
+  .lit-header-import-btn, .lit-bar-import-btn, .lit-row-title,
+  .ov-dash-nav-item
+) {
+  font-size: var(--r2-label);
+}
+:root[data-theme] :is(
+  .settings-nav-label, .settings-detail-heading p, .settings-row p,
+  .catalog-sidebar-title small, .ov-rail-sub,
+  .settings-group > .small, .settings-group-head .small
+) {
+  font-size: var(--r2-small);
+}
+@media (max-width: 900px) {
+  :root {
+    --r2-body: calc(17px * var(--font-scale, 1));
+    --r2-label: calc(16px * var(--font-scale, 1));
+  }
 }

@@ -21,6 +21,7 @@ import { BRAND } from '../i18n/brand'
 import { useModels } from '../stores/models'
 import { useProjects } from '../stores/projects'
 import { useWorkbench } from '../stores/workbench'
+import GuideDirectory from '../components/GuideDirectory.vue'
 import ResearchPrivacy from '../components/ResearchPrivacy.vue'
 import ResearchAlerts from '../components/ResearchAlerts.vue'
 import { identityUser } from '../identity-state'
@@ -77,17 +78,18 @@ const sections = computed(() => [
   { id: 'notifications', group: 'app', label: bi('通知与提醒', 'Notifications'), description: bi('对话、计算和绘图完成提醒', 'Reply, computation and plot alerts.'), keywords: '工作台回答完成提醒 Workbench reply alerts.', icon: 'M5 17V9a7 7 0 0 1 14 0v8l2 1H3zM10 21h4' },
   { id: 'shortcuts', group: 'app', label: bi('快捷键', 'Shortcuts'), description: bi('工作台键盘操作', 'Keyboard controls for the workbench.'), keywords: '工作台键盘操作 新建会话 科研画布 结果栏 上传文件 项目资料 跳转 Keyboard controls for the workbench.', icon: 'M2 5h20v14H2zM6 10h1m4 0h1m4 0h1M8 15h8' },
   { id: 'research', group: 'app', label: bi('科研偏好', 'Research'), description: bi('星表坐标、角距离与统计显示精度', 'Coordinates, angles and statistical precision.'), keywords: '星表坐标、角距离与统计显示精度 Coordinates, angles and statistical precision.', icon: 'M12 2v20M2 12h20M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0' },
-  { id: 'queries', group: 'app', label: bi('数据查询', 'Data queries'), description: bi('星表查询上限、匹配半径、预览分页与导出格式', 'Catalog matching and preview pagination.'), keywords: '星表匹配半径和数据预览分页 Catalog matching and preview pagination.', icon: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6' },
+  { id: 'queries', group: 'app', label: bi('数据查询', 'Data queries'), description: bi('星表查询上限、匹配半径与导出格式', 'Catalog matching, limits and export.'), keywords: '星表匹配半径和导出 Catalog matching, limits and export.', icon: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6' },
   { id: 'plotting', group: 'app', label: bi('绘图与可视化', 'Visualization'), description: bi('数据表直接绘图的默认参数', 'Defaults for direct plots from tables.'), keywords: '数据表直接绘图的默认参数 Defaults for direct plots from tables.', icon: 'M3 3v18h18M6 16l5-7 5 3 5-8' },
   { id: 'citations', group: 'app', label: bi('文献与引用', 'Literature'), description: bi('个人文献库导入、引用导出与分页', 'Library imports and pagination.'), keywords: '个人文献库导入与分页 Library imports and pagination.', icon: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' },
   { id: 'privacy', group: 'app', label: bi('隐私与授权', 'Privacy'), description: bi('项目知识库检索与剪贴板图片', 'Project retrieval and clipboard images.'), keywords: '项目知识库检索与剪贴板图片 Project retrieval and clipboard images.', icon: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3' },
   { id: 'connections', group: 'app', label: bi('第三方服务', 'Integrations'), description: bi('管理 Zotero 连接与导入偏好。', 'Manage your Zotero connection and imports.'), keywords: 'Zotero 同步 文献 标签 集合', icon: 'M10 14l4-4M8 10l-3 3a4 4 0 0 0 6 6l3-3M16 14l3-3a4 4 0 0 0-6-6l-3 3' },
+  { id: 'guides', group: 'app', label: bi('操作指引和功能导览', 'Guides & tours'), description: bi('按模块查看或重播操作步骤。', 'View or replay a module walkthrough.'), keywords: '教程 导览 上手 智能体 天文数据库 图书馆 文献库 论文 图像 项目 guides tutorials library catalogs images papers projects agent', icon: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' },
   { id: 'labs', group: 'app', label: bi('实验性功能', 'Experimental features'), description: bi('试用新的数据阅读方式。', 'Preview new ways to read data.'), keywords: '数据表 高亮 实验 preview', icon: 'M9 3h6M10 3v7L4 20h16l-6-10V3M8 14h8' },
-  { id: 'about', group: 'app', label: bi('关于苍穹系统', 'About'), description: bi('学院归属与品牌信息', 'Institute and branding.'), keywords: '学院归属与品牌信息 Institute and branding.', icon: 'M12 11v6M12 7v1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0' },
+  { id: 'about', group: 'app', label: bi(`关于${BRAND.productName}`, 'About'), description: bi('学院归属与品牌信息', 'Institute and branding.'), keywords: '学院归属与品牌信息 Institute and branding.', icon: 'M12 11v6M12 7v1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0' },
   { id: 'security', group: 'account', label: bi('账户安全与登录', 'Security & Sign-in'), description: bi('管理你的登录方式、多因素验证与已登录设备。', 'Manage sign-in, MFA, and active devices.'), keywords: '登录 密码 身份 验证器 二维码 双因素 TOTP MFA 恢复码 安全 建议 会话 设备 强制 退出 异地 异常 IP 浏览器 security password sessions devices', icon: 'M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6zM9 12l2 2 4-4' },
   { id: 'account', group: 'account', label: bi('账户', 'Account'), description: bi('查看并管理你的个人资料与账户详情。', 'View and manage your profile and account details.'), keywords: '账户 账号 详情 用户名 邮箱 角色 资料 account username email role', icon: 'M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM5.5 19.2a7 7 0 0 1 13 0M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z' },
   { id: 'language', group: 'app', label: bi('语言', 'Language'), description: bi('切换中英文界面语言。', 'Choose your interface language.'), keywords: '语言 language 中文 English 英文 切换 学院 大理大学 天信院 项目信息 关于 brand institute', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' },
-  { id: 'appearance', group: 'app', label: bi('外观与主题', 'Appearance & Themes'), description: bi('自定义配色主题、天文动态背景、界面密度、字号、排版与视觉性能开关。', 'Customize themes, celestial backdrop, density, font size, and visual effects.'), keywords: '外观 主题 配色 暗黑 暗夜 深色 浅色 红光 护眼 天文 背景 星空 轨道 动态 圆角 密度 字体 字号 排版 毛玻璃 模糊 阴影 光影 性能 省电 流畅 动效 appearance theme dark light', icon: 'M12 3a9 9 0 1 0 0 18 1.5 1.5 0 0 0 1.5-1.5c0-.4-.15-.77-.4-1.05-.25-.28-.4-.65-.4-1.05a1.5 1.5 0 0 1 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-7.9-9-7.9ZM7.5 10.5h.01M10.5 7.5h.01M14.5 7.5h.01M17 10.5h.01' },
+  { id: 'appearance', group: 'app', label: bi('外观与主题', 'Appearance & Themes'), description: bi('自定义配色主题、天文动态背景、界面密度、字号、排版与视觉性能开关。', 'Customize themes, celestial backdrop, density, font size, and visual effects.'), keywords: '外观 主题 配色 暗黑 暗夜 深色 浅色 白色 天文 背景 星空 轨道 动态 圆角 密度 字体 字号 排版 毛玻璃 模糊 阴影 光影 性能 省电 流畅 动效 appearance theme dark light', icon: 'M12 3a9 9 0 1 0 0 18 1.5 1.5 0 0 0 1.5-1.5c0-.4-.15-.77-.4-1.05-.25-.28-.4-.65-.4-1.05a1.5 1.5 0 0 1 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-7.9-9-7.9ZM7.5 10.5h.01M10.5 7.5h.01M14.5 7.5h.01M17 10.5h.01' },
   { id: 'skills', group: 'app', label: bi('技能与工具', 'Skills & Tools'), description: bi('管理可手动选用的科研技能，查看模型在对话中可调用的工具。', 'Manage manually selectable research skills and inspect the tools available to the chat model.'), keywords: '技能 skill 自动匹配 科研 工具 目录 MCP 天体 文献 绘图 N体 skills tools', icon: 'M12 3l2.2 5.2L19.5 10l-5.3 1.8L12 17l-2.2-5.2L4.5 10l5.3-1.8L12 3z' },
   { id: 'memory', group: 'app', label: bi('记忆', 'Memory'), description: bi('开启或关闭记忆功能，查看记忆摘要并添加新的记忆内容。', 'Enable or disable memory, view synthesized summaries, and add notes.'), keywords: '记忆 memory 长期记忆 偏好 摘要 上下文', icon: 'M12 4a7 7 0 0 0-4 12.74V20h8v-3.26A7 7 0 0 0 12 4ZM9 22h6' },
   { id: 'general', group: 'app', label: bi('概览', 'System Overview'), description: bi('查看当前工作环境、服务状态与 Astronomy MCP 查询通道。', 'Inspect runtime environment, service readiness, and Astronomy MCP transport.'), keywords: '常规 状态 环境 版本 MCP mcp 天文 通道 直连 切换 overview status', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
@@ -118,7 +120,7 @@ const navigation = computed(() => {
     { title: bi('智能助手', 'Assistant'), ids: ['models', 'skills', 'memory', 'assistant'] },
     { title: bi('科研工作', 'Research'), ids: ['research', 'queries', 'plotting', 'citations'] },
     { title: bi('数据与隐私', 'Data & privacy'), ids: ['storage', 'data', 'privacy', 'connections'] },
-    { title: bi('系统', 'System'), ids: ['general', 'labs', 'about'] },
+    { title: bi('系统', 'System'), ids: ['guides', 'general', 'labs', 'about'] },
   ].map(group => ({
     title: group.title,
     ariaLabel: group.ariaLabel ?? group.title,
@@ -444,6 +446,7 @@ v-if="identityUser?.admin" class="settings-nav-footer"
             </div>
           </header>
           <WorkspacePreferences :key="active.id" :section="active.id" />
+          <GuideDirectory v-if="active.id === 'guides'" />
           <ResearchPrivacy v-if="active.id === 'privacy'" />
           <ResearchAlerts v-if="active.id === 'notifications' && identityUser" :owner="identityUser.id" settings />
           <AccountWorkspace v-if="accountOpened" v-show="active.id === 'security' || active.id === 'account'" :mode="active.id === 'account' ? 'account' : 'security'" />

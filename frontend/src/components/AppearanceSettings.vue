@@ -1,16 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
-import BrandMark from './BrandMark.vue'
-import SettingsSelect from './SettingsSelect.vue'
+import { computed } from 'vue'
 import { useI18n } from '../stores/locale'
 import {
   THEME_PRESETS,
   useAppearance,
   type CornerStyle,
-  type DarkThemeId,
   type DensityMode,
   type FontScale,
-  type LightThemeId,
   type ReadingFont,
   type ReadingWidth,
 } from '../stores/appearance'
@@ -18,67 +14,9 @@ import {
 const appearance = useAppearance()
 const { bi } = useI18n()
 
-const localizedPresetMeta: Record<string, { nameEn: string; badgeEn: string; descEn: string }> = {
-  emerald: {
-    nameEn: 'Editorial Observatory',
-    badgeEn: 'Default · Light',
-    descEn: 'Frosted white navigation with crisp alabaster surfaces and obsidian-emerald accents matching the homepage.',
-  },
-  celestial: {
-    nameEn: 'Celestial Slate',
-    badgeEn: 'Catalog · Crisp',
-    descEn: 'Deep ocean-blue topbar and glacier-white panels tuned for astronomical data tables.',
-  },
-  parchment: {
-    nameEn: 'Warm Parchment',
-    badgeEn: 'Low Blue · Reading',
-    descEn: 'Warm sepia topbar with ivory paper surfaces to reduce eye fatigue during literature review.',
-  },
-  nebula: {
-    nameEn: 'Nebula Dusk',
-    badgeEn: 'Nebula · Editorial',
-    descEn: 'Dusk-violet topbar paired with soft lavender-white surfaces for charts and presentations.',
-  },
-  obsidian: {
-    nameEn: 'Deep Space Dark',
-    badgeEn: 'Deep Space · Dark',
-    descEn: 'Dark slate observatory console with luminous emerald accents to minimize night glare.',
-  },
-  dome: {
-    nameEn: 'Observatory Red Night',
-    badgeEn: 'Dark Adaptation',
-    descEn: 'Inspired by dome night-shift red illumination to preserve dark adaptation.',
-  },
-}
-
 function presetName(preset: (typeof THEME_PRESETS)[number]) {
-  return bi(preset.name, localizedPresetMeta[preset.id]?.nameEn || preset.englishName)
+  return bi(preset.name, preset.englishName)
 }
-function presetBadge(preset: (typeof THEME_PRESETS)[number]) {
-  return bi(preset.badge, localizedPresetMeta[preset.id]?.badgeEn || preset.badge)
-}
-function presetDesc(preset: (typeof THEME_PRESETS)[number]) {
-  return bi(preset.description, localizedPresetMeta[preset.id]?.descEn || preset.description)
-}
-
-const lightThemes = computed(() => THEME_PRESETS.filter(item => item.mode === 'light'))
-const darkThemes = computed(() => THEME_PRESETS.filter(item => item.mode === 'dark'))
-const lightThemeOptions = computed(() =>
-  lightThemes.value.map(item => ({
-    value: item.id as LightThemeId,
-    label: presetName(item),
-    description: presetBadge(item),
-    swatch: [item.swatch.topbar, item.swatch.accent] as const,
-  })),
-)
-const darkThemeOptions = computed(() =>
-  darkThemes.value.map(item => ({
-    value: item.id as DarkThemeId,
-    label: presetName(item),
-    description: presetBadge(item),
-    swatch: [item.swatch.topbar, item.swatch.accent] as const,
-  })),
-)
 
 const densityOptions = computed<{ value: DensityMode; label: string }[]>(() => [
   { value: 'compact', label: bi('紧凑', 'Compact') },
@@ -110,102 +48,12 @@ const readingFontOptions = computed<{ value: ReadingFont; label: string }[]>(() 
   { value: 'serif', label: bi('学术衬线', 'Academic Serif') },
 ])
 
-onMounted(() => {
-  appearance.syncSystem()
-})
 </script>
 
 <template>
   <div class="appearance-settings">
-    <section class="settings-group appearance-preview-card" :aria-label="bi('当前外观实时预览', 'Live appearance preview')">
-      <div class="appearance-preview-head">
-        <div class="appearance-preview-title">
-          <div class="ui-pill-list">
-            <span class="ui-pill ui-pill-accent">{{ bi('实时预览', 'Live Preview') }}</span>
-            <span class="ui-pill" :class="appearance.resolvedPreset.mode === 'dark' ? 'ui-pill-compute' : 'ui-pill-gaia'">
-              <span class="ui-dot" aria-hidden="true" />
-              {{ presetName(appearance.resolvedPreset) }} · {{ appearance.resolvedPreset.mode === 'dark' ? bi('暗夜模式', 'Dark Mode') : bi('日间模式', 'Light Mode') }}
-            </span>
-          </div>
-          <p class="small muted">{{ bi('以下卡片直接呈现当前配色、字号、圆角、阅读字体与界面密度的实际效果。', 'Preview current palette, scale, corner radius, reading font, and density live.') }}</p>
-        </div>
-      </div>
-
-      <div class="appearance-live-stage">
-        <div class="appearance-live-topbar" aria-hidden="true">
-          <span class="appearance-live-brand"><BrandMark variant="mono" :size="14" />{{ bi('苍穹系统', 'Firmament') }}</span>
-          <div class="appearance-live-nav">
-            <span class="is-active">{{ bi('查询工作台', 'Workbench') }}</span>
-            <span>{{ bi('天文数据库', 'Catalogs') }}</span>
-            <span>{{ bi('天文文献', 'Literature') }}</span>
-          </div>
-        </div>
-        <div class="appearance-live-body" :class="{ 'has-astro-preview': appearance.astroBackdrop }">
-          <svg
-            v-if="appearance.astroBackdrop"
-            class="appearance-live-astro"
-            :class="{ 'is-static': !appearance.astroMotion || appearance.reducedMotion }"
-            viewBox="0 0 560 180"
-            fill="none"
-            preserveAspectRatio="xMidYMid slice"
-            aria-hidden="true"
-          >
-            <g transform="translate(468 62)">
-              <circle r="76" class="preview-astro-ring" stroke-dasharray="3 6" />
-              <circle r="48" class="preview-astro-ring-solid" />
-              <ellipse rx="106" ry="38" transform="rotate(-22)" class="preview-astro-ring-solid" />
-              <circle r="4.5" class="preview-astro-dot-secondary" />
-              <g class="preview-astro-orbit">
-                <circle cx="48" cy="0" r="3" class="preview-astro-dot-primary" />
-              </g>
-              <g class="preview-astro-orbit-ccw">
-                <g transform="translate(76 0)">
-                  <ellipse rx="8.5" ry="2.8" transform="rotate(-24)" class="preview-astro-ring-solid" />
-                  <circle r="3.4" class="preview-astro-dot-secondary" />
-                </g>
-              </g>
-            </g>
-            <path d="M 38 30 A 9 9 0 1 0 44 43 A 7 7 0 1 1 38 30 Z" class="preview-astro-dot-secondary" />
-            <polyline points="26,134 72,152 118,128 164,148 214,120" class="preview-astro-line" />
-            <circle cx="26" cy="134" r="2.2" class="preview-astro-dot-primary" />
-            <circle cx="72" cy="152" r="2.8" class="preview-astro-dot-secondary" />
-            <circle cx="118" cy="128" r="2.2" class="preview-astro-dot-primary" />
-            <circle cx="164" cy="148" r="2.5" class="preview-astro-dot-tertiary" />
-            <circle cx="214" cy="120" r="2.2" class="preview-astro-dot-primary" />
-          </svg>
-          <div class="appearance-live-glass-card">
-            <div class="ui-pill-list">
-              <span class="ui-pill ui-pill-gaia">Gaia DR3 · ϖ = 7.36 mas</span>
-              <span class="ui-pill ui-pill-ads">ADS · 2024 A&amp;A</span>
-              <span class="ui-pill ui-pill-simbad">SIMBAD · M45</span>
-              <span class="ui-pill ui-pill-compute">REBOUND · IAS15</span>
-            </div>
-            <p class="appearance-live-reading">
-              {{ bi('昴星团（M45）核心区域 Gaia DR3 视差中位数约 7.36 mas，自行分布高度集中；可结合视差信噪比与 RUWE 筛选候选源，并在隔离环境中绘制观测色—星等图。', 'The Pleiades (M45) core shows a median Gaia DR3 parallax near 7.36 mas with tight proper motions; filter candidates by SNR and RUWE before plotting an observed CMD.') }}
-            </p>
-            <div class="appearance-live-footer">
-              <div class="appearance-live-metric">
-                <span>{{ bi('样本能量精度 ΔE/|E₀|', 'Sample Energy Drift ΔE/|E₀|') }}</span>
-                <b>1.42 × 10⁻¹⁴</b>
-              </div>
-              <div class="appearance-live-actions">
-                <span class="appearance-demo-btn-secondary">{{ bi('次要操作', 'Secondary') }}</span>
-                <span class="appearance-demo-btn-primary">{{ bi('主要操作', 'Primary') }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="settings-group" aria-labelledby="appearance-themes-heading">
-      <div class="settings-group-head">
-        <div>
-          <h3 id="appearance-themes-heading">{{ bi('主题配色', 'Color Themes') }}</h3>
-          <p class="small muted">{{ bi('精选 6 套天文台科研主题，覆盖日间阅读、低蓝光护眼与夜间圆顶暗适应场景。', 'Six observatory palettes tailored for daytime analysis, warm reading, and dark adaptation.') }}</p>
-        </div>
-        <span class="ui-pill ui-pill-neutral">{{ bi(`共 ${THEME_PRESETS.length} 套`, `${THEME_PRESETS.length} Themes`) }}</span>
-      </div>
+<section class="settings-group" aria-labelledby="appearance-themes-heading">
+      <h3 id="appearance-themes-heading">{{ bi('主题', 'Theme') }}</h3>
 
       <div class="appearance-theme-grid" role="radiogroup" :aria-label="bi('选择主题配色', 'Select color theme')">
         <button
@@ -247,62 +95,13 @@ onMounted(() => {
             </div>
           </div>
 
-          <div class="theme-card-meta">
-            <div class="theme-card-top">
-              <strong>{{ presetName(preset) }}</strong>
-              <span class="ui-pill" :class="preset.mode === 'dark' ? 'ui-pill-compute' : 'ui-pill-neutral'">{{ presetBadge(preset) }}</span>
-            </div>
-            <small>{{ presetDesc(preset) }}</small>
-          </div>
+          <strong class="theme-card-label">{{ presetName(preset) }}</strong>
           <span v-if="appearance.resolvedTheme === preset.id" class="theme-check-badge" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
           </span>
         </button>
       </div>
-
-      <label class="settings-row settings-switch-row appearance-system-row">
-        <div>
-          <h4>{{ bi('跟随操作系统自动切换明暗', 'Follow System Light/Dark Mode') }}</h4>
-          <p>
-            {{ bi(`根据系统浅色 / 深色模式自动切换下方配对的日间与暗夜主题（当前系统偏好：${appearance.systemDark ? '深色' : '浅色'}）。`, `Automatically switch between paired light and dark presets (system preference: ${appearance.systemDark ? 'Dark' : 'Light'}).`) }}
-          </p>
-        </div>
-        <input
-          class="settings-switch"
-          type="checkbox"
-          role="switch"
-          :checked="appearance.followSystem"
-          @change="appearance.setFollowSystem(($event.target as HTMLInputElement).checked, $event)"
-        />
-      </label>
-
-      <div v-if="appearance.followSystem" class="appearance-system-pair">
-        <div class="appearance-pair-field">
-          <span class="appearance-pair-label">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>
-            {{ bi('日间自动使用', 'Daytime Theme') }}
-          </span>
-          <SettingsSelect
-            :model-value="appearance.lightTheme"
-            :label="bi('日间自动使用的主题', 'Daytime theme')"
-            :options="lightThemeOptions"
-            @update:model-value="appearance.setLightTheme($event)"
-          />
-        </div>
-        <div class="appearance-pair-field">
-          <span class="appearance-pair-label">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg>
-            {{ bi('夜间自动使用', 'Night Theme') }}
-          </span>
-          <SettingsSelect
-            :model-value="appearance.darkTheme"
-            :label="bi('夜间自动使用的主题', 'Night theme')"
-            :options="darkThemeOptions"
-            @update:model-value="appearance.setDarkTheme($event)"
-          />
-        </div>
-      </div>
-    </section>
+</section>
 
     <section class="settings-group" aria-labelledby="appearance-layout-heading">
       <h3 id="appearance-layout-heading">{{ bi('版面密度与阅读排版', 'Layout Density & Typography') }}</h3>
@@ -512,188 +311,6 @@ onMounted(() => {
   gap: 0;
 }
 
-.appearance-preview-card {
-  display: grid;
-  gap: 16px;
-}
-
-.appearance-preview-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.appearance-preview-title {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.appearance-preview-title p {
-  margin: 0;
-}
-
-.appearance-live-stage {
-  position: relative;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-surface);
-  background: var(--workspace-scene);
-  overflow: hidden;
-  box-shadow: var(--shadow-card);
-}
-.appearance-live-stage::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 8%;
-  right: 8%;
-  height: 1.5px;
-  background: var(--specular-sheen);
-  pointer-events: none;
-  z-index: 2;
-}
-
-.appearance-live-topbar {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 14px;
-  background: var(--topbar-bg);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  color: var(--topbar-ink);
-  font-size: 12px;
-}
-
-.appearance-live-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.appearance-live-brand i {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  background: var(--topbar-mark-ink);
-  display: inline-block;
-}
-
-.appearance-live-nav {
-  display: inline-flex;
-  gap: 4px;
-}
-
-.appearance-live-nav span {
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  color: var(--topbar-muted);
-}
-
-.appearance-live-nav span.is-active {
-  background: var(--topbar-pill-active);
-  color: #fff;
-}
-
-.appearance-live-body {
-  position: relative;
-  overflow: hidden;
-  display: grid;
-  gap: 12px;
-  padding: 18px;
-  background: var(--workspace-scene);
-}
-
-.appearance-live-body > :not(.appearance-live-astro) {
-  position: relative;
-  z-index: 1;
-}
-
-.appearance-live-glass-card {
-  position: relative;
-  display: grid;
-  gap: 12px;
-  padding: 16px 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-card);
-  background: var(--specular-spot), var(--surface-glass-card);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
-  box-shadow: var(--shadow-card);
-}
-
-.appearance-live-astro {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0.88;
-}
-
-.preview-astro-ring {
-  stroke: var(--astro-primary, var(--accent));
-  stroke-width: 1.25;
-  stroke-opacity: 0.72;
-}
-
-.preview-astro-ring-solid {
-  stroke: var(--astro-primary, var(--accent));
-  stroke-width: 1.45;
-  stroke-opacity: 0.85;
-}
-
-.preview-astro-line {
-  stroke: var(--astro-primary, var(--accent));
-  stroke-width: 1.25;
-  stroke-opacity: 0.68;
-  stroke-dasharray: 2 3;
-}
-
-.preview-astro-dot-primary {
-  fill: var(--astro-primary, var(--accent));
-  opacity: 0.94;
-}
-
-.preview-astro-dot-secondary {
-  fill: var(--astro-secondary, var(--accent));
-  opacity: 0.98;
-}
-
-.preview-astro-dot-tertiary {
-  fill: var(--astro-tertiary, var(--accent));
-  opacity: 0.95;
-}
-
-.preview-astro-orbit {
-  transform-origin: 0 0;
-  animation: preview-astro-spin 10s linear infinite;
-}
-
-.preview-astro-orbit-ccw {
-  transform-origin: 0 0;
-  animation: preview-astro-spin 18s linear infinite reverse;
-}
-
-.appearance-live-astro.is-static .preview-astro-orbit,
-.appearance-live-astro.is-static .preview-astro-orbit-ccw {
-  animation: none;
-}
-
-@keyframes preview-astro-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
 .appearance-sub-switch > div {
   padding-left: 14px;
   border-left: 2px solid color-mix(in srgb, var(--accent) 28%, var(--line));
@@ -738,72 +355,9 @@ onMounted(() => {
   line-height: 1;
 }
 
-.appearance-live-reading {
-  margin: 0;
-  color: var(--ink);
-  font-family: var(--reading-font, var(--font-ui));
-  font-size: calc(13.5px * var(--font-scale, 1));
-  line-height: 1.8;
-}
-
-.appearance-live-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.appearance-live-metric {
-  display: grid;
-  gap: 2px;
-}
-
-.appearance-live-metric span {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.appearance-live-metric b {
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  color: var(--accent);
-}
-
-.appearance-live-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.appearance-demo-btn-secondary,
-.appearance-demo-btn-primary {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 12px;
-  border-radius: var(--radius-control);
-  font-size: 12px;
-  font-weight: 550;
-}
-
-.appearance-demo-btn-secondary {
-  border: 1px solid var(--line-strong);
-  background: var(--button-bg);
-  color: var(--ink);
-}
-
-.appearance-demo-btn-primary {
-  border: 1px solid var(--button-primary-border);
-  background: var(--button-primary-bg);
-  color: #fff;
-  box-shadow: var(--button-primary-shadow);
-}
-
 .appearance-theme-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin: 14px 0 6px;
 }
@@ -939,29 +493,10 @@ onMounted(() => {
   width: 72%;
 }
 
-.theme-card-meta {
-  display: grid;
-  gap: 4px;
-}
-
-.theme-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.theme-card-top strong {
-  font-size: 13.5px;
+.theme-card-label {
+  font-size: var(--r2-label);
   font-weight: 600;
   color: var(--ink);
-}
-
-.theme-card-meta small {
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.5;
 }
 
 .theme-check-badge {
@@ -974,7 +509,7 @@ onMounted(() => {
   height: 22px;
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--button-primary-ink, #fff);
   box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
   animation: theme-badge-pop 280ms var(--ease-spring, cubic-bezier(0.22, 1.12, 0.36, 1)) backwards;
 }
@@ -994,47 +529,6 @@ onMounted(() => {
   stroke-linejoin: round;
 }
 
-.appearance-system-row {
-  margin-top: 14px;
-}
-
-.appearance-system-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  padding: 14px 16px;
-  margin-top: 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--surface-subtle);
-}
-
-.appearance-pair-field {
-  display: grid;
-  gap: 7px;
-  min-width: 0;
-}
-
-.appearance-pair-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 550;
-}
-
-.appearance-pair-label svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .appearance-control-row {
   flex-wrap: wrap;
   gap: 12px 20px;
@@ -1045,16 +539,12 @@ onMounted(() => {
   flex: 0 1 auto;
 }
 
-@media (max-width: 920px) {
-  .appearance-theme-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 
 @media (max-width: 640px) {
-  .appearance-theme-grid,
-  .appearance-system-pair {
-    grid-template-columns: minmax(0, 1fr);
+  .appearance-theme-grid {
+    gap: 8px;
   }
+  .theme-card { padding: 8px; }
+  .theme-mockup { height: 72px; }
 }
 </style>

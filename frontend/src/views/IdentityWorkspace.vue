@@ -4,6 +4,7 @@ import '../identity.css'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '../components/BrandMark.vue'
+import HomeMotionVisual from '../components/HomeMotionVisual.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import { BRAND } from '../i18n/brand'
 import { identityError, identityRequest, identityUser, logout, refreshIdentity, safeReturn } from '../identity-state'
@@ -14,11 +15,7 @@ import type { ApplicationStatusResponse } from '../types'
 const route = useRoute(), router = useRouter()
 const appearance = useAppearance()
 const { locale, t, bi, setLocale } = useI18n()
-const isDark = computed(() => appearance.resolvedPreset.mode === 'dark')
 
-function toggleLightDark(event?: MouseEvent) {
-  appearance.setTheme(isDark.value ? appearance.lightTheme : appearance.darkTheme, event)
-}
 const email = ref(''), inviteCode = ref(''), applicantNote = ref(''), username = ref(''), password = ref(''), confirmPassword = ref(''), code = ref('')
 const showPassword = ref(false), showConfirmPassword = ref(false)
 const busy = ref(false), error = ref(''), message = ref(''), resentNotice = ref('')
@@ -347,7 +344,8 @@ async function submit() {
 </script>
 
 <template>
-  <main class="auth-screen" :class="{ 'is-dark': isDark }">
+  <main class="auth-screen is-dark">
+    <div class="auth-particles" aria-hidden="true" />
     <div class="auth-cosmos" aria-hidden="true">
       <div class="auth-grid-mesh" />
       <div class="auth-aurora auth-aurora-a" />
@@ -412,30 +410,16 @@ async function submit() {
             {{ t('lang.enShort') }}
           </button>
         </div>
-
-        <button
-          type="button"
-          class="auth-theme-btn"
-          :aria-label="isDark ? t('home.theme.toLight') : t('home.theme.toDark')"
-          :title="isDark ? t('home.theme.toLight') : t('home.theme.toDark')"
-          @click="toggleLightDark($event)"
-        >
-          <svg v-if="isDark" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="4" />
-            <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M20.5 13.2A8.5 8.5 0 1 1 10.8 3.5a6.6 6.6 0 0 0 9.7 9.7Z" />
-          </svg>
-        </button>
-      </div>
+</div>
     </header>
 
     <div class="auth-center-stage">
       <figure class="fm-sky" aria-hidden="true">
-        <img
-          src="/firmament-r3/images/observatory-trails.jpg"
+        <HomeMotionVisual
+          class="auth-sky-motion"
+          asset="login"
           alt=""
+          :motion-restricted="appearance.reducedMotion"
         />
         <figcaption>
           <span>FIRMAMENT</span>
@@ -444,7 +428,7 @@ async function submit() {
       </figure>
       <section class="auth-card" :aria-busy="busy">
         <span class="auth-emblem" aria-hidden="true">
-          <BrandMark variant="emblem" :size="50" />
+          <BrandMark variant="mono" :size="34" />
         </span>
 
       <Transition :name="appearance.reducedMotion ? '' : 'auth-step'" mode="out-in">

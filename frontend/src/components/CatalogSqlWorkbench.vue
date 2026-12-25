@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { preferences } from '../stores/workspacePreferences'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ApiError } from '../api'
+import { previewCatalog } from '../api/catalogs'
 import { CATALOG_EXPORT_OPTIONS, catalogsApi } from '../api/catalogs'
 import type { CatalogDetail, CatalogEntry, CatalogFormat, CatalogQueryInput, CatalogResult } from '../api/catalogs'
 import { useI18n } from '../stores/locale'
@@ -156,20 +156,6 @@ const filteredColumns = computed(() => {
   )
 })
 
-const rangeSummary = computed(() => {
-  if (!result.value || !result.value.rows.length) return ''
-  const start = (result.value.query.offset ?? 0) + 1
-  const end = start + result.value.rows.length - 1
-  return bi(`第 ${start}–${end} 行`, `Rows ${start}–${end}`)
-})
-
-const canPrev = computed(() => Boolean(result.value && (result.value.query.offset ?? 0) > 0))
-const canNext = computed(() => {
-  if (!result.value) return false
-  const limit = Math.min(result.value.total_rows, result.value.query.row_limit ?? result.value.total_rows)
-  return (result.value.query.offset ?? 0) + result.value.rows.length < limit
-})
-
 function coordRole(colName: string): string {
   const coords = detail.value?.data.coordinates
   if (!coords) return ''
@@ -198,6 +184,8 @@ async function loadCatalog(id: string, version?: number) {
   try {
     const loaded = await catalogsApi.detail(id, version)
     if (revision !== detailRevision) return
+    result.value = null
+    activeQuery.value = null
     detail.value = loaded
     selectedId.value = loaded.entry.id
     selectedVersion.value = loaded.data.version
@@ -256,7 +244,7 @@ function chooseVersion(version: number) {
 function applyTemplate(sql: string, runImmediately = false) {
   statement.value = sql
   if (runImmediately) {
-    void execute(0)
+    void execute()
     return
   }
   void nextTick(() => editorRef.value?.focus())
@@ -286,7 +274,7 @@ function insertToken(token: string, raw = false) {
 function onEditorKeydown(event: KeyboardEvent) {
   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
     event.preventDefault()
-    void execute(0)
+    void execute()
     return
   }
   if (event.key === 'Tab') {
@@ -318,49 +306,38 @@ async function copyTableKey() {
   } catch { /* Ignore clipboard errors */ }
 }
 
-async function execute(offset = 0) {
+watch(statement, () => {
+  result.value = null
+  activeQuery.value = null
+})
+async function execute() {
   if (busy.value || !detail.value) return
   const text = statement.value.trim()
   if (!text) return
   busy.value = true
+  const revision = detailRevision
   const startedAt = performance.now()
   try {
-    const input: CatalogQueryInput = { statement: text, offset }
-    let data: CatalogResult
-    try {
-      data = await catalogsApi.query(detail.value.entry.id, detail.value.data.version, input)
-      advanced.value = false
-    } catch (failure) {
-      if (!(failure instanceof ApiError) || !['catalog_statement_invalid', 'catalog_table_mismatch'].includes(failure.code)) throw failure
-      const output = await catalogsApi.sql(text, offset)
-      advanced.value = true
-      data = {
-        reference: { catalog_id: detail.value.entry.id, version: detail.value.data.version },
-        query: { offset, row_limit: 250000, page_size: 50, descending: false },
-        columns: output.columns, rows: output.rows,
-        total_rows: offset + output.rows.length + (output.has_more ? 1 : 0),
-        truncated: false,
-      }
-    }
+    const input: CatalogQueryInput = { statement: text, offset: 0 }
+    const data = await previewCatalog(detail.value.entry.id, detail.value.data.version, input)
+    if (revision !== detailRevision || text !== statement.value.trim()) return
+    advanced.value = data.ordered !== undefined
     result.value = data
     activeQuery.value = input
     const ms = Math.max(1, Math.round(performance.now() - startedAt))
     elapsedMs.value = ms
     copiedTarget.value = null
-    if (offset === 0) {
-      const now = new Date()
-      const ranAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
-      history.value = [
-        { sql: text, catalogKey: detail.value.entry.key, totalRows: data.total_rows, elapsedMs: ms, ranAt },
-        ...history.value.filter(item => item.sql !== text),
-      ].slice(0, 10)
-    }
+    const now = new Date()
+    const ranAt = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
+    history.value = [
+      { sql: text, catalogKey: detail.value.entry.key, totalRows: data.rows.length, elapsedMs: ms, ranAt },
+      ...history.value.filter(item => item.sql !== text),
+    ].slice(0, 10)
   } catch (failure) {
-    if (offset === 0) {
-      result.value = null
-      activeQuery.value = null
-      elapsedMs.value = null
-    }
+    if (revision !== detailRevision || text !== statement.value.trim()) return
+    result.value = null
+    activeQuery.value = null
+    elapsedMs.value = null
     emit('error', failure)
   } finally {
     busy.value = false
@@ -473,7 +450,7 @@ onBeforeUnmount(() => {
             type="button"
             class="button-primary sql-wb-run-btn"
             :disabled="busy || !detail || !statement.trim()"
-            @click="execute(0)"
+            @click="execute()"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <polygon points="6 4 20 12 6 20 6 4" />
@@ -528,9 +505,9 @@ onBeforeUnmount(() => {
               <div class="ui-pill-list" aria-live="polite">
                 <strong class="sql-wb-results-title">{{ bi('查询结果', 'Results') }}</strong>
                 <template v-if="result && activeQuery">
-                  <span class="ui-pill ui-pill-success">{{ advanced ? bi(`本页 ${result.rows.length} 行`, `${result.rows.length} rows`) : bi(`命中 ${result.total_rows} 行`, `${result.total_rows} matched`) }}</span>
-                  <span v-if="rangeSummary" class="ui-pill ui-pill-neutral">{{ rangeSummary }}</span>
-                  <span v-if="result.truncated" class="ui-pill ui-pill-warning">{{ bi(`限定前 ${result.query.row_limit} 行`, `Capped at ${result.query.row_limit} rows`) }}</span>
+                  <span class="ui-pill ui-pill-success">{{ result.has_more ? bi('仅预览前 50 行', 'First 50 rows only') : bi(`预览 ${result.rows.length} 行`, `${result.rows.length} rows shown`) }}</span>
+            <span v-if="result.limit_reached" class="ui-pill ui-pill-warning">{{ bi(`达到取数上限 ${result.query.row_limit} 行`, `Row limit reached (${result.query.row_limit})`) }}</span>
+            <span v-if="result.ordered === false" class="ui-pill ui-pill-neutral">{{ bi('用 ORDER BY 固定顺序', 'Use ORDER BY for stable results') }}</span>
                   <span v-if="elapsedMs !== null" class="ui-pill ui-pill-mono">{{ elapsedMs }} ms</span>
                 </template>
                 <span v-else class="sql-wb-idle-note">
@@ -539,30 +516,12 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="catalog-actions">
-                <template v-if="result && activeQuery">
-                  <button
-                    type="button"
-                    class="sql-wb-page-btn"
-                    :disabled="busy || !canPrev"
-                    @click="execute(Math.max(0, (result.query.offset ?? 0) - (result.query.page_size ?? 50)))"
-                  >
-                    {{ bi('上一页', 'Prev') }}
-                  </button>
-                  <button
-                    type="button"
-                    class="sql-wb-page-btn"
-                    :disabled="busy || !canNext"
-                    @click="execute((result.query.offset ?? 0) + result.rows.length)"
-                  >
-                    {{ bi('下一页', 'Next') }}
-                  </button>
-                </template>
                 <button
-                  v-else
+                  v-if="!result"
                   type="button"
                   class="sql-wb-page-btn"
                   :disabled="busy || !statement.trim()"
-                  @click="execute(0)"
+                  @click="execute()"
                 >
                   {{ bi('立即执行预览', 'Run Preview') }}
                 </button>
@@ -603,7 +562,7 @@ onBeforeUnmount(() => {
                 <CatalogConversationTarget
                   :preferred-group-name="detail.entry.group_name"
                   :disabled="busy"
-                  :can-send="Boolean(result.total_rows)"
+                  :can-send="Boolean(result.rows.length)"
                   button-class="sql-wb-page-btn"
                   :copied-target="copiedTarget"
                   @send="target => deliver('copy', target)"
@@ -704,7 +663,7 @@ onBeforeUnmount(() => {
                   @click="applyTemplate(item.sql)"
                 >
                   <code>{{ item.sql.replace(/\s+/g, ' ') }}</code>
-                  <small>{{ item.ranAt }} · {{ bi(`命中 ${item.totalRows} 行`, `${item.totalRows} rows`) }} · {{ item.elapsedMs }} ms</small>
+                  <small>{{ item.ranAt }} · {{ bi(`预览 ${item.totalRows} 行`, `${item.totalRows} shown`) }} · {{ item.elapsedMs }} ms</small>
                 </button>
                 <button
                   type="button"

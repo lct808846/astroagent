@@ -872,7 +872,7 @@ class AgentScheduleService:
                             "message": (
                                 f"定时研究报告 v{next_version} 已生成"
                                 f"（新增 {delivery_item.new_items_count} 项）。"
-                                "请登录苍穹系统查看详情。"
+                                "请登录苍穹数智系统查看详情。"
                             ),
                         },
                     )

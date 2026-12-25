@@ -1,9 +1,15 @@
 <script setup lang="ts">
+import LiteratureSpaceNav from '../components/LiteratureSpaceNav.vue'
 import { preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, safeLink } from '../api'
+import '../catalog-workspace.css'
+import '../literature-rail.css'
+import LibraryFilters from '../components/LibraryFilters.vue'
+import PrivateLibraryFiles from '../components/PrivateLibraryFiles.vue'
+import { emptyFilters, libraryStatus } from '../api/library'
 import { literatureApi } from '../api/literature'
 import LiteratureFrontiersView from '../components/LiteratureFrontiersView.vue'
 import LiteratureStart from '../components/LiteratureStart.vue'
@@ -50,6 +56,8 @@ const mobilePane = ref<'list' | 'detail'>(
   typeof route.params.itemId === 'string' && route.params.itemId ? 'detail' : 'list',
 )
 const searchText = ref('')
+const filters = ref(emptyFilters())
+const services = ref<{ private: boolean | null; public: boolean }>({ private: null, public: false })
 const importIdentifier = ref('')
 const mobileFiltersOpen = ref(false)
 const listScroll = ref<HTMLElement | null>(null)
@@ -111,7 +119,7 @@ const routeItemId = computed(() =>
 )
 
 const hasActiveFilter = computed(() =>
-  Boolean(searchText.value.trim() || selectedYear.value !== '' || selectedTag.value),
+  Boolean(Object.values(filters.value).some(Boolean) || searchText.value.trim() || selectedYear.value !== '' || selectedTag.value),
 )
 
 const isLibraryCompletelyEmpty = computed(() =>
@@ -191,6 +199,7 @@ async function fetchList(resetPage = false) {
   listError.value = ''
   try {
     const result = await literatureApi.list({
+      ...filters.value,
       q: searchText.value,
       year: selectedYear.value === '' ? null : Number(selectedYear.value),
       tag: selectedTag.value,
@@ -337,6 +346,7 @@ async function exportLiterature(format: 'bibtex' | 'ris', explicitIds?: string[]
     const { blob, filename } = await literatureApi.exportFile({
       format,
       item_ids: ids,
+      ...filters.value,
       q: ids.length ? '' : searchText.value.trim(),
       year: ids.length || selectedYear.value === '' ? null : Number(selectedYear.value),
       tag: ids.length ? '' : selectedTag.value,
@@ -413,6 +423,7 @@ function toggleFilterTag(tag: string) {
 }
 
 function clearFilters() {
+  filters.value = emptyFilters()
   searchText.value = ''
   selectedYear.value = ''
   selectedTag.value = ''
@@ -484,6 +495,7 @@ watch(searchText, () => {
   }, 260)
 })
 
+watch(filters, () => void fetchList(true), { deep: true })
 watch(selectedYear, () => {
   void fetchList(true)
 })
@@ -502,6 +514,7 @@ watch(routeItemId, id => {
 }, { immediate: true })
 
 onMounted(() => {
+  void libraryStatus().then(value => { services.value = value }).catch(e => { services.value = { private: false, public: false }; listError.value = e.message })
   if (route.query.import === 'zotero') {
     void openImportDialog('zotero')
     void router.replace({ path: route.path, query: { ...route.query, import: undefined } })
@@ -522,7 +535,7 @@ onBeforeUnmount(() => {
       <aside ref="sidebar" class="lit-list-pane" aria-label="文献列表与筛选">
         <header class="lit-pane-header">
           <div class="lit-pane-title-group">
-            <h1>{{ bi('天文文献', 'Literature') }}</h1>
+            <h1>{{ bi('个人文献库', 'Personal library') }}</h1>
             <span class="lit-count-pill">{{ listing.total }} {{ bi('篇', '') }}</span>
           </div>
           <button
@@ -534,6 +547,7 @@ onBeforeUnmount(() => {
           </button>
         </header>
 
+        <div v-if="workspaceTab === 'library'" class="lit-space-mobile"><LiteratureSpaceNav current="personal" /></div>
         <div class="lit-rail-mode">
           <div class="ui-segmented lit-rail-segmented" role="tablist" :aria-label="bi('文献空间视图', 'Literature mode')">
             <button
@@ -594,6 +608,7 @@ onBeforeUnmount(() => {
           </button>
 
           <div id="lit-filter-controls" class="lit-refinement" :class="{ 'is-open': mobileFiltersOpen }">
+            <LibraryFilters v-model="filters" :disabled="services.private === false" />
             <div class="lit-filter-bar">
               <UiSelect
                 v-model="selectedYear"
@@ -770,11 +785,12 @@ onBeforeUnmount(() => {
       <!-- Right Studio Reading Pane -->
       <main class="lit-detail-pane" aria-label="文献详情与个人笔记">
         <!-- Unified 56px Top Bar aligned 1:1 with left rail -->
-        <header class="lit-detail-bar">
+        <header class="lit-detail-bar" :class="{ 'lit-detail-bar-empty': !activeItem && workspaceTab === 'library' }">
           <button type="button" class="lit-mobile-back" aria-label="返回文献列表" @click="backToList">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
             <span>列表</span>
           </button>
+          <LiteratureSpaceNav v-if="workspaceTab === 'library'" class="lit-detail-space" current="personal" />
           <template v-if="workspaceTab === 'frontiers'">
             <div class="lit-detail-bar-meta">
               <span class="lit-bar-heading">{{ bi('前沿追踪', 'Frontiers') }}</span>
@@ -842,14 +858,6 @@ onBeforeUnmount(() => {
               <button type="button" class="lit-bar-danger" @click="requestDelete">移除</button>
             </div>
           </template>
-          <template v-else>
-            <div class="lit-detail-bar-meta">
-              <span class="lit-bar-heading">{{ bi('个人文献库', 'Personal Literature Library') }}</span>
-            </div>
-            <div class="lit-detail-bar-actions lit-detail-empty-actions">
-              <RouterLink class="lit-bar-link is-ads" to="/workbench">{{ bi('前往查询工作台 ↗', 'Open Workbench ↗') }}</RouterLink>
-            </div>
-          </template>
         </header>
 
         <Transition name="lit-pane-switch" mode="out-in">
@@ -905,7 +913,7 @@ onBeforeUnmount(() => {
             <section class="lit-glass-card lit-monograph" aria-labelledby="lit-sec-ads">
               <div class="lit-monograph-kicker">
                 <span class="ui-pill" :class="activeItem.provider === 'manual' ? 'ui-pill-neutral' : 'ui-pill-ads'">
-                  {{ activeItem.provider === 'manual' ? '手工录入书目' : 'ADS 原始书目' }}
+                  {{ activeItem.provider === 'manual' ? bi('个人书目', 'Personal record') : bi('ADS 原始书目', 'ADS record') }}
                 </span>
                 <span class="ui-pill ui-pill-neutral lit-mobile-only-pill">{{ activeItem.year || '年份未知' }}</span>
                 <span v-if="activeItem.citation_count != null" class="ui-pill ui-pill-neutral lit-mobile-only-pill">被引 {{ activeItem.citation_count }}</span>
@@ -919,6 +927,7 @@ onBeforeUnmount(() => {
                 {{ activeItem.authors?.length ? activeItem.authors.join('、') : '作者未提供' }}
               </p>
 
+              <PrivateLibraryFiles v-if="services.private" :key="activeItem.id" :item-id="activeItem.id" :shared="services.public" @changed="fetchList()" />
               <dl class="lit-meta-strip">
                 <div class="lit-meta-tile">
                   <dt class="lit-meta-tile-head">
@@ -1140,7 +1149,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.literature-workspace {
+.workbench.workspace-panes.literature-workspace {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -1202,33 +1211,11 @@ onBeforeUnmount(() => {
 }
 
 /* Unified 56px Headers across both panes */
-.lit-pane-header,
-.lit-detail-bar {
-  flex: none;
-  min-height: var(--pane-header-height);
-  padding: 8px 14px 8px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--pane-header-bg);
-}
 
-.lit-pane-title-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
 
-.lit-pane-title-group h1 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-}
+
+
+
 
 .lit-count-pill {
   padding: 2px 8px;
@@ -1250,50 +1237,15 @@ onBeforeUnmount(() => {
 }
 
 /* Search & Filter Dock */
-.lit-filters {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
-  display: grid;
-  gap: 10px;
-}
 
-.lit-search-field {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
 
-.lit-search-icon {
-  position: absolute;
-  left: 11px;
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  pointer-events: none;
-}
 
-.lit-search-field input {
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 30px 6px 33px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--line-strong) 82%, transparent);
-  background: color-mix(in srgb, var(--surface-card) 82%, transparent);
-  color: var(--ink);
-  font-size: 13px;
-  box-shadow: inset 0 1px 2px rgb(15 23 42 / 4%);
-  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
-}
 
-.lit-search-field input:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
-  background: var(--surface-card);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-}
+
+
+
+
+
 
 .lit-search-clear {
   position: absolute;
@@ -1429,57 +1381,21 @@ onBeforeUnmount(() => {
 }
 
 /* Sidebar List Area */
-.lit-list-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 10px 10px 14px;
-  display: flex;
-  flex-direction: column;
-}
 
-.lit-list-skeleton {
-  display: grid;
-  gap: 8px;
-}
 
-.lit-skeleton-card {
-  padding: 12px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--surface-card) 58%, transparent);
-  display: grid;
-  gap: 8px;
-}
 
-.sk-line {
-  height: 10px;
-  border-radius: 99px;
-  background: var(--surface-tint);
-}
 
-.sk-short { width: 42%; }
-.sk-mid { width: 68%; }
-.sk-full { width: 92%; }
 
-.lit-list-quiet-empty {
-  margin: auto 8px;
-  padding: 28px 14px;
-  display: grid;
-  justify-items: center;
-  text-align: center;
-  gap: 7px;
-}
 
-.lit-quiet-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface-card));
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
-}
+
+
+
+
+
+
+
+
+
 
 .lit-quiet-icon.is-lg {
   width: 44px;
@@ -1487,29 +1403,11 @@ onBeforeUnmount(() => {
   border-radius: 13px;
 }
 
-.lit-quiet-icon svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
 
-.lit-list-quiet-empty strong {
-  font-size: 13.5px;
-  font-weight: 620;
-  color: var(--ink);
-}
 
-.lit-list-quiet-empty p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.65;
-  color: var(--muted);
-  max-width: 220px;
-}
+
+
+
 
 .lit-quiet-action {
   min-height: 30px;
@@ -2655,7 +2553,6 @@ onBeforeUnmount(() => {
     padding-right: 39px;
   }
 
-  .lit-detail-empty-actions { display: none; }
 
   .lit-refinement :deep(.ui-select-trigger),
   .lit-search-field input,
@@ -2753,20 +2650,13 @@ onBeforeUnmount(() => {
 }
 
 /* V2.6 Left-Rail Mode Switcher, Multi-select Batch Bar & Frontiers Pane */
-.lit-rail-mode {
-  flex: none;
-  padding: 10px 12px 2px;
-}
 
-.lit-rail-segmented {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: 100%;
-}
 
-.lit-rail-segmented button {
-  justify-content: center;
-}
+
+
+
+
+
 
 .lit-frontiers-body,
 .lit-library-body {
@@ -2898,5 +2788,22 @@ onBeforeUnmount(() => {
 
 .lit-arxiv-link:hover {
   text-decoration: underline;
+}
+
+/* Keep the library switch in the existing detail toolbar, not in a separate row. */
+.lit-space-mobile { display: none; }
+@media (min-width: 981px) {
+  .lit-detail-bar { flex-wrap: wrap; }
+  .lit-detail-bar-empty {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    padding-inline: 14px;
+  }
+  .lit-detail-bar-empty .lit-detail-space { grid-column: 2; }
+}
+@media (max-width: 980px) {
+  .lit-detail-space { display: none; }
+  .lit-space-mobile { display: block; padding: 8px 12px 2px; flex: none; }
 }
 </style>

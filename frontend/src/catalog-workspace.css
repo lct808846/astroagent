@@ -1,6 +1,6 @@
 /* Shared Astronomy Catalog Workspace (Siderfolio 3.0) */
 
-.catalog-workspace {
+.workbench.workspace-panes.catalog-workspace {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -8,6 +8,8 @@
   min-height: 0;
   padding: 0;
   gap: 0;
+  width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   overflow: hidden;
 }
@@ -637,6 +639,17 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: clamp(16px, 2.2vw, 26px);
+}
+
+/* Keep a compact overview inside the viewport; clip only animated contents at the
+   overview card boundary so their translate transforms cannot extend the scroll range. */
+.catalog-scroll:has(.catalog-overview-card) .catalog-overview-card {
+  overflow: clip;
+}
+@media (min-width: 681px) {
+  .catalog-scroll:has(.catalog-overview-card) {
+    padding-block: clamp(10px, 1.25vh, 16px);
+  }
 }
 
 .catalog-scroll.is-tool-workbench {
@@ -2012,6 +2025,8 @@
   border-spacing: 0;
   text-align: start;
   font-size: 13px;
+  background: var(--paper);
+  color: var(--ink);
 }
 
 .catalog-data-table th,
@@ -2019,6 +2034,8 @@
   text-align: start;
   padding: 9px 13px;
   border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  color: var(--ink);
   white-space: nowrap;
 }
 
@@ -2036,6 +2053,22 @@
   max-width: 42ch;
   white-space: normal;
   overflow-wrap: anywhere;
+  background: transparent;
+  vertical-align: middle;
+}
+
+.catalog-preview-table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
+.catalog-preview-table td.is-scalar {
+  max-width: none;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .catalog-data-table tbody tr:hover {
@@ -4678,6 +4711,15 @@
   border-collapse: collapse;
   font-family: var(--font-ui);
   font-size: 12.5px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.cmp-sp-cols tbody tr:hover {
+  background: var(--hover-veil);
+}
+.cmp-sp-cols td {
+  background: transparent;
+  color: var(--ink);
 }
 .cmp-sp-cols th,
 .cmp-sp-cols td {

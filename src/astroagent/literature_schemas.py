@@ -679,6 +679,9 @@ class LiteratureBatchConfirmRequest(BaseModel):
 
 
 class LiteratureExportRequest(BaseModel):
+    subject: str = Field(default="", max_length=64)
+    kind: str = Field(default="", max_length=64)
+    fmt: Literal["", "pdf", "epub"] = ""
     key_style: Literal["bibcode", "author_year_title"] = "bibcode"
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

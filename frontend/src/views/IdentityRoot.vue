@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import GuideDialog from '../components/GuideDialog.vue'
+import { provideGuides } from '../stores/guides'
 import InteractionHints from '../components/InteractionHints.vue'
 import AstroBackdrop from '../components/AstroBackdrop.vue'
 import ResearchAlerts from '../components/ResearchAlerts.vue'
@@ -14,12 +16,12 @@ const IdentityWorkspace = defineAsyncComponent(() => import('./IdentityWorkspace
 const SettingsWorkspace = defineAsyncComponent(() => import('./SettingsWorkspace.vue'))
 const AdminWorkspace = defineAsyncComponent(() => import('./AdminWorkspace.vue'))
 const FeedbackWorkspace = defineAsyncComponent(() => import('./FeedbackWorkspace.vue'))
-const PdfReaderWorkspace = defineAsyncComponent(() => import('./PdfReaderWorkspace.vue'))
 const route = useRoute()
+provideGuides()
 const appearance = useAppearance()
 const { t } = useI18n()
 
-type PortalTransition = 'portal-enter' | 'portal-return' | 'portal-switch' | ''
+type PortalTransition = 'portal-enter' | 'portal-return' | 'portal-switch' | 'portal-public' | ''
 const routeReady = computed(() => route.matched.length > 0)
 const transitionName = ref<PortalTransition>('')
 const portalVeilActive = ref(false)
@@ -28,7 +30,7 @@ let portalVeilTimer: ReturnType<typeof setTimeout> | null = null
 let lastSwitchAt = 0
 
 const showAstroBackdrop = computed(
-  () => routeReady.value && route.path !== '/' && route.path !== '/pdf-reader' && !isIdentityPage(route.path) && appearance.astroBackdrop && identityReady.value && !!identityUser.value,
+  () => routeReady.value && route.path !== '/' && !isIdentityPage(route.path) && appearance.astroBackdrop && identityReady.value && !!identityUser.value,
 )
 
 function triggerPortalVeil(soft = false) {
@@ -50,8 +52,8 @@ function routePageKey(path: string): string {
   if (isIdentityPage(path)) return 'identity'
   if (path === '/settings' || path === '/account') return 'settings'
   if (path.startsWith('/admin')) return 'admin'
-  if (path === '/pdf-reader') return 'pdf-reader'
   if (path === '/feedback') return 'feedback'
+  if (path === '/library' || path.startsWith('/library/')) return 'library'
   if (path === '/literature' || path.startsWith('/literature/')) return 'literature'
   if (path === '/catalogs' || path.startsWith('/catalogs/')) return 'catalogs'
   if (path === '/images' || path.startsWith('/images/')) return 'images'
@@ -82,7 +84,12 @@ watch(
       transitionName.value = ''
       return
     }
-    if (fromKey === 'home' && toKey !== 'identity') {
+    if ((fromKey === 'home' && toKey === 'identity') || (fromKey === 'identity' && toKey === 'home')) {
+      // Public pages share a continuous dark canvas; avoid the extra glow veil.
+      transitionName.value = 'portal-public'
+      if (portalVeilTimer) clearTimeout(portalVeilTimer)
+      portalVeilActive.value = false
+    } else if (fromKey === 'home' && toKey !== 'identity') {
       transitionName.value = 'portal-enter'
       triggerPortalVeil(false)
     } else if (toKey === 'home') {
@@ -120,6 +127,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
+  <GuideDialog v-if="identityReady && identityUser?.approval_status === 'approved'" :key="'guide-' + identityUser.id" />
   <ResearchAlerts v-if="identityUser && identityReady && identityUser.approval_status === 'approved'" :key="identityUser.id" :owner="identityUser.id" />
   <AstroBackdrop v-if="showAstroBackdrop" />
   <div v-if="portalVeilActive" class="route-portal-veil" :class="{ 'is-soft': portalVeilSoft }" aria-hidden="true" />
@@ -136,7 +144,7 @@ onBeforeUnmount(() => {
     </div>
     <AdminWorkspace v-else-if="route.path.startsWith('/admin') && identityUser.admin" key="admin" />
     <FeedbackWorkspace v-else-if="route.path === '/feedback'" key="feedback" />
-    <PdfReaderWorkspace v-else-if="route.path === '/pdf-reader'" key="pdf-reader" />
+
     <App v-else :key="`workbench-${identityUser.id}`" />
   </Transition>
 </template>
@@ -147,7 +155,7 @@ onBeforeUnmount(() => {
   min-height: 100dvh;
   place-items: center;
   color: var(--muted, #61736e);
-  background: var(--bg, #ffffff);
+  background: var(--bg, #011826);
   font-size: 13.5px;
   letter-spacing: 0.02em;
 }
@@ -176,6 +184,22 @@ onBeforeUnmount(() => {
 /* Outgoing exits only — entering views mount cleanly at opacity 1 so each
    element's staggered choreography in page-transitions.css unfolds crisply
    without whole-page opacity muting or blur. */
+.portal-public-leave-active {
+  transition: opacity 160ms ease-in;
+}
+
+.portal-public-leave-to {
+  opacity: 0;
+}
+
+.portal-public-enter-active {
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.portal-public-enter-from {
+  opacity: 0;
+}
+
 .portal-enter-leave-active {
   transition: opacity 210ms cubic-bezier(0.4, 0, 0.2, 1), transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -220,6 +244,8 @@ onBeforeUnmount(() => {
     display: none;
   }
 
+  .portal-public-leave-active,
+  .portal-public-enter-active,
   .portal-enter-leave-active,
   .portal-return-leave-active,
   .portal-switch-leave-active {

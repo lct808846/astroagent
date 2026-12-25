@@ -20,7 +20,7 @@ LOGO_PATH = Path(__file__).parent / "auth_data" / "siderfolio-logo.png"
 LOGO_CID = "siderfolio-logo@siderfolio"
 
 NOTICE_SUBJECTS = {
-    "workspace_summary": "苍穹系统 · 科研动态汇总",
+    "workspace_summary": "苍穹数智系统 · 科研动态汇总",
     "security": "Firmament 安全通知",
     "feedback_received": "Firmament 收到新反馈",
     "feedback_reply": "Firmament 反馈已回复",

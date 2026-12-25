@@ -1,6 +1,6 @@
 /* ==========================================================================
    Siderfolio Collaborative Paper Studio (Overleaf-Inspired Scientific IDE)
-   Built strictly on workspace-theme.css semantic tokens & 6-theme adaptation.
+   Built strictly on workspace-theme.css semantic tokens & light/dark adaptation.
    ========================================================================== */
 
 :root {
@@ -13,7 +13,7 @@
   --paper-syn-bracket: #566963;
   --paper-syn-operator: #8f4134;
 
-  /* Overleaf-inspired emerald primary CTA, harmonizing with all 6 themes */
+  /* Overleaf-inspired emerald primary CTA, harmonizing with light and dark themes */
   --ov-cta-bg: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, #1e8f56) 0%, var(--accent) 100%);
   --ov-cta-bg-hover: linear-gradient(180deg, var(--accent) 0%, var(--accent-hover) 100%);
   --ov-cta-border: color-mix(in srgb, var(--accent-hover) 62%, var(--accent));
@@ -44,12 +44,6 @@
   --ov-cta-bg: linear-gradient(180deg, #2b9468 0%, #1f7652 100%);
   --ov-cta-bg-hover: linear-gradient(180deg, #35aa79 0%, #268a60 100%);
   --ov-cta-border: rgb(118 228 182 / 36%);
-}
-
-:root[data-theme='dome'] {
-  --ov-cta-bg: var(--button-primary-bg);
-  --ov-cta-bg-hover: var(--button-primary-hover-bg);
-  --ov-cta-border: var(--button-primary-border);
 }
 
 .papers-workspace {

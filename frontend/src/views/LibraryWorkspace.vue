@@ -1,0 +1,328 @@
+<script setup lang="ts">
+import LiteratureSpaceNav from '../components/LiteratureSpaceNav.vue'
+import '../catalog-workspace.css'
+import '../literature-rail.css'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { request } from '../api'
+import { emptyFilters, management, personal, root, useBookLabels, type Edition, type Listing, type Submission } from '../api/library'
+import { identityUser } from '../identity-state'
+import { useI18n } from '../stores/locale'
+import LibraryFilters from '../components/LibraryFilters.vue'
+import LibraryReader from '../components/LibraryReader.vue'
+import LibraryReview from '../components/LibraryReview.vue'
+import LibraryUpload from '../components/LibraryUpload.vue'
+import StatusNotice from '../components/StatusNotice.vue'
+import SuccessToast from '../components/SuccessToast.vue'
+import UiSelect from '../components/UiSelect.vue'
+import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
+import { useSidebarResize } from '../utils/useSidebarResize'
+
+type Entry = Edition | Submission
+type Candidate = { id: string; bibcode: string; title: string; year: number | null }
+const route = useRoute()
+const router = useRouter()
+const { bi, intlLocale } = useI18n()
+const { subjects, kinds, options } = useBookLabels()
+const admin = computed(() => !!identityUser.value?.admin)
+const sidebar = ref<HTMLElement | null>(null)
+const { width: sidebarWidth, resizing: resizingSidebar, start: startSidebarResize, step: stepSidebarResize, reset: resetSidebarResize } = useSidebarResize(sidebar, {
+  storageKey: 'astroagent.literature.sidebar_width.v1',
+  minWidth: 248,
+  maxWidth: 540,
+  defaultWidth: 320,
+})
+const mode = ref<'catalog' | 'mine' | 'review'>('catalog')
+const filters = ref(emptyFilters())
+const status = ref('')
+const statuses = computed<Record<string, string>>(() => ({
+  pending: bi('待审核', 'Pending'), returned: bi('已退回', 'Returned'),
+  withdrawn: bi('已撤回', 'Withdrawn'), published: bi('已发布', 'Published'), removed: bi('已下架', 'Removed'),
+}))
+const q = ref('')
+const page = ref(1)
+const more = ref(false)
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+const notice = ref('')
+const items = ref<Entry[]>([])
+const detail = ref<Entry>()
+const upload = ref<InstanceType<typeof LibraryUpload>>()
+const candidates = ref<Candidate[]>([])
+const selection = ref('')
+let listSeq = 0
+let detailSeq = 0
+let timer: ReturnType<typeof setTimeout>
+
+async function load() {
+  const seq = ++listSeq
+  loading.value = true
+  try {
+    const params = new URLSearchParams({ q: q.value, page: String(page.value) })
+    const catalog = mode.value === 'catalog'
+    if (catalog) {
+      for (const [key, value] of Object.entries(filters.value)) if (value) params.set(key, value)
+    } else params.set('status', status.value)
+    const path = catalog ? root + '/editions' : mode.value === 'mine' ? root + '/submissions/mine' : management + '/submissions'
+    const result = await request<Listing<Entry>>(path + '?' + params)
+    if (seq !== listSeq) return
+    items.value = result.items
+    more.value = result.has_more
+  } catch (e) {
+    if (seq === listSeq) error.value = (e as Error).message
+  } finally {
+    if (seq === listSeq) loading.value = false
+  }
+}
+function search(reset = true) {
+  listSeq++
+  clearTimeout(timer)
+  if (reset) page.value = 1
+  items.value = []
+  if (mode.value !== 'catalog') detail.value = undefined
+  timer = setTimeout(load, 200)
+}
+async function show(id: string) {
+  const seq = ++detailSeq
+  detail.value = undefined
+  candidates.value = []
+  selection.value = ''
+  if (!id || mode.value !== 'catalog') return
+  try {
+    const entry = await request<Edition>(root + '/editions/' + encodeURIComponent(id))
+    if (seq === detailSeq) detail.value = entry
+  } catch (e) { if (seq === detailSeq) error.value = (e as Error).message }
+}
+function switchTo(next: typeof mode.value) {
+  detailSeq++
+  detail.value = undefined
+  mode.value = next
+  status.value = next === 'review' ? 'pending' : ''
+  q.value = ''
+  if (route.params.editionId) void router.push('/library')
+  search()
+}
+async function changed(id?: string) {
+  notice.value = bi('馆藏记录已更新', 'Library updated')
+  if (id) {
+    mode.value = 'catalog'
+    if (id === route.params.editionId) await show(id)
+    else await router.push('/library/' + id)
+  } else {
+    detail.value = undefined
+    if (route.params.editionId) await router.replace('/library')
+  }
+  await load()
+}
+async function onUploaded(id: string) {
+  if (!id) switchTo('mine')
+  await changed(id)
+}
+async function withdraw(entry: Submission) {
+  busy.value = true
+  try {
+    await request(root + '/submissions/' + entry.id + '/withdraw?revision=' + entry.revision, 'POST', {})
+    await changed()
+  } catch (e) { error.value = (e as Error).message }
+  finally { busy.value = false }
+}
+async function collect(entry: Edition) {
+  busy.value = true
+  try {
+    const result = await request<{ item_id?: string; candidates?: Candidate[] }>(personal + '/library-links', 'POST', {
+      edition_id: entry.id, item_id: selection.value && selection.value !== 'new' ? selection.value : null,
+      separate: selection.value === 'new',
+    })
+    if (detail.value?.id !== entry.id) return
+    candidates.value = result.candidates ?? []
+    if (result.item_id) {
+      entry.item_id = result.item_id
+      notice.value = bi('已加入个人文献库', 'Added to personal library')
+    }
+  } catch (e) { error.value = (e as Error).message }
+  finally { busy.value = false }
+}
+watch([filters, status, q], () => search(), { deep: true })
+watch(page, () => search(false))
+watch(() => route.params.editionId, value => {
+  if (value && mode.value !== 'catalog') { mode.value = 'catalog'; search() }
+  void show(typeof value === 'string' ? value : '')
+}, { immediate: true })
+onBeforeUnmount(() => { clearTimeout(timer); listSeq++; detailSeq++ })
+void load()
+</script>
+
+<template>
+  <div
+class="workspace-panes shared-library" :data-detail="!!detail" :data-resizing="resizingSidebar || undefined"
+    :style="sidebarWidth === null ? undefined : { '--literature-sidebar-width': `${sidebarWidth}px` }">
+    <StatusNotice v-model:message="error" />
+    <SuccessToast v-model:message="notice" />
+    <LibraryUpload ref="upload" shared @saved="onUploaded" />
+    <aside ref="sidebar" class="library-rail lit-list-pane" :aria-label="bi('公共图书馆目录', 'Public library directory')">
+      <header class="lit-pane-header">
+        <div class="lit-pane-title-group"><h1>{{ bi('公共图书馆', 'Public library') }}</h1></div>
+        <button type="button" class="button-primary lit-header-import-btn" @click="upload?.open()">
+          {{ admin ? bi('上传发布', 'Publish') : bi('投稿', 'Contribute') }}
+        </button>
+      </header>
+      <div class="library-space-mobile"><LiteratureSpaceNav current="public" /></div>
+      <div class="lit-rail-mode">
+        <div class="ui-segmented lit-rail-segmented" :class="{ 'is-admin': admin }" :aria-label="bi('公共图书馆视图', 'Public library mode')">
+          <button :aria-pressed="mode === 'catalog'" @click="switchTo('catalog')">{{ bi('馆藏', 'Catalog') }}</button>
+          <button :aria-pressed="mode === 'mine'" @click="switchTo('mine')">{{ bi('我的投稿', 'My submissions') }}</button>
+          <button v-if="admin" :aria-pressed="mode === 'review'" @click="switchTo('review')">{{ bi('审核', 'Review') }}</button>
+        </div>
+      </div>
+      <div class="lit-filters">
+        <label class="lit-search-field">
+          <span class="sr-only">{{ bi('检索', 'Search') }}</span>
+          <svg class="lit-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <input v-model.trim="q" type="search" maxlength="200" :placeholder="mode === 'catalog' ? bi('标题、作者或标识符', 'Title, author or identifier') : bi('标题、标识符或投稿日期', 'Title, identifier or submission date')" />
+        </label>
+        <LibraryFilters v-if="mode === 'catalog'" v-model="filters" />
+        <UiSelect v-else v-model="status" :options="options(statuses, bi('全部状态', 'All statuses'))" :aria-label="bi('状态', 'Status')" />
+      </div>
+      <div class="lit-list-scroll" :aria-busy="loading">
+        <div v-if="loading && !items.length" class="lit-list-skeleton" role="status" :aria-label="bi('正在加载…', 'Loading…')">
+          <div v-for="n in 3" :key="n" class="lit-skeleton-card" aria-hidden="true">
+            <span class="sk-line sk-short" /><span class="sk-line sk-full" /><span class="sk-line sk-mid" />
+          </div>
+        </div>
+        <div v-else-if="!items.length" class="lit-list-quiet-empty">
+          <span class="lit-quiet-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" /></svg></span>
+          <strong>{{ bi('暂无匹配记录', 'No matching records') }}</strong>
+        </div>
+        <div v-else class="library-rows">
+          <button
+v-for="entry in items" :key="entry.id" class="library-row" :aria-pressed="entry.id === detail?.id"
+            @click="'status' in entry ? detail = entry : router.push('/library/' + entry.id)">
+            <strong>{{ entry.book.title }}</strong>
+            <small>{{ [entry.book.authors, entry.book.edition, entry.book.identifier].filter(Boolean).join(' · ') }}</small>
+            <span class="ui-pill-list">
+              <span v-if="'status' in entry" class="ui-pill">{{ statuses[entry.status] }} · {{ new Date(entry.submitted_at).toLocaleDateString(intlLocale) }}</span>
+              <span v-for="file in ('files' in entry ? entry.files : [entry])" :key="file.id" class="ui-pill ui-pill-accent">{{ file.format.toUpperCase() }}</span>
+            </span>
+          </button>
+        </div>
+      </div>
+      <footer v-if="page > 1 || more" class="library-pagination">
+        <button :disabled="loading || page === 1" @click="page--">{{ bi('上一页', 'Previous') }}</button>
+        <span>{{ page }}</span>
+        <button :disabled="loading || !more" @click="page++">{{ bi('下一页', 'Next') }}</button>
+      </footer>
+      <footer class="workspace-account-footer"><WorkspaceAccountMenu /></footer>
+    </aside>
+    <div
+class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientation="vertical"
+      :aria-label="bi('调整文献侧边栏宽度', 'Resize literature sidebar')" tabindex="0"
+      @pointerdown="startSidebarResize" @dblclick="resetSidebarResize"
+      @keydown.left.prevent="stepSidebarResize(-20)" @keydown.right.prevent="stepSidebarResize(20)" @keydown.home.prevent="resetSidebarResize" />
+    <main class="library-detail lit-detail-pane">
+      <header class="library-detail-header lit-detail-bar"><LiteratureSpaceNav current="public" /></header>
+      <div class="library-detail-body">
+      <article v-if="detail" :key="detail.id">
+        <button class="back" @click="mode === 'catalog' ? router.push('/library') : detail = undefined">{{ bi('返回列表', 'Back') }}</button>
+        <div class="ui-pill-list">
+          <span class="ui-pill ui-pill-accent">{{ kinds[detail.book.kind] || bi('待补充', 'Unclassified') }}</span>
+          <span v-for="key in detail.book.subjects" :key="key" class="ui-pill">{{ subjects[key] }}</span>
+        </div>
+        <h1>{{ detail.book.title }}</h1>
+        <p>{{ detail.book.authors }}</p>
+        <p class="muted">{{ [detail.book.edition, detail.book.identifier].filter(Boolean).join(' · ') }}</p>
+        <template v-if="'files' in detail">
+          <LibraryReader :files="detail.files" />
+          <small v-for="file in detail.files.filter(f => f.identifier && f.identifier !== detail?.book.identifier)" :key="file.id">{{ file.format.toUpperCase() }} · {{ file.identifier }}</small>
+          <RouterLink v-if="detail.item_id" :to="'/literature/' + detail.item_id">{{ bi('已加入 · 打开个人文献', 'Saved · Open personal record') }} →</RouterLink>
+          <template v-else>
+            <UiSelect
+v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书目，请选择', 'Choose a possible match')" :aria-label="bi('关联个人书目', 'Match personal record')"
+              :options="[{ value: 'new', label: bi('另存为新书目', 'Create new record') }, ...candidates.map(c => ({ value: c.id, label: c.title + ' · ' + c.bibcode }))]" />
+            <button class="button-primary" :disabled="busy || (!!candidates.length && !selection)" @click="collect(detail)">{{ bi('加入个人文献库', 'Add to personal library') }}</button>
+          </template>
+          <LibraryReview v-if="admin" :entry="detail" @changed="changed" />
+        </template>
+        <template v-else>
+          <span>{{ statuses[detail.status] }} · {{ bi('修订', 'Revision') }} {{ detail.revision }}</span>
+          <p>{{ bi('传播授权依据', 'Distribution permission') }} · {{ detail.rights }}</p>
+          <p v-if="detail.reason">{{ bi('处理原因', 'Reason') }} · {{ detail.reason }}</p>
+          <small>{{ bi('分类依据', 'Classification') }} · {{ detail.vocabulary }} · {{ Object.values(detail.evidence ?? {}).join(' · ') }}</small>
+          <RouterLink v-if="detail.status === 'published'" :to="'/library/' + detail.edition_id">{{ bi('打开馆藏', 'Open edition') }} →</RouterLink>
+          <template v-else-if="detail.status !== 'removed'">
+            <LibraryReader :files="[detail]" scope="submission" />
+            <LibraryReview v-if="mode === 'review' && admin && detail.status === 'pending'" :entry="detail" @changed="changed" />
+            <div v-if="mode === 'mine'" class="ui-pill-list">
+              <button v-if="detail.status !== 'withdrawn'" :disabled="busy" @click="withdraw(detail)">{{ bi('撤回投稿', 'Withdraw') }}</button>
+              <button @click="upload?.open(detail)">{{ bi('修改并重提', 'Revise and resubmit') }}</button>
+            </div>
+          </template>
+        </template>
+      </article>
+      <div v-else class="library-detail-empty">
+        <span class="lit-quiet-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" /></svg></span>
+        <h3>{{ bi('选择一条记录查看详情', 'Select a record to view details') }}</h3>
+      </div>
+      </div>
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.shared-library {
+  display: grid;
+  grid-template-columns: var(--literature-sidebar-width, clamp(296px, 24vw, 356px)) var(--workspace-gap) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+}
+.library-rail, .library-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-surface);
+  background: var(--paper);
+  box-shadow: var(--glass-shadow);
+}
+.library-rail {
+  background: var(--surface-sidebar);
+  -webkit-backdrop-filter: blur(24px) saturate(165%);
+  backdrop-filter: blur(24px) saturate(165%);
+}
+.lit-pane-title-group h1 { overflow: hidden; text-overflow: ellipsis; }
+.lit-header-import-btn { flex: none; min-height: 30px; padding: 5px 11px; white-space: nowrap; }
+.library-sidebar-resizer { width: var(--workspace-gap); }
+.shared-library[data-resizing] .library-sidebar-resizer::after { opacity: 1; height: 52px; background: var(--accent); }
+.lit-rail-segmented.is-admin { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lit-rail-segmented button { min-width: 0; padding-inline: 5px; white-space: normal; }
+.library-rows, article, .library-row { display: grid; gap: var(--space-3); align-content: start; grid-template-columns: minmax(0, 1fr) }
+.library-row { text-align: start; white-space: normal; padding: var(--space-3); gap: var(--space-1); overflow-wrap: anywhere; }
+.library-row strong { font-size: var(--r2-label, 16px); }
+.library-row[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft) }
+.library-row small { color: var(--muted); font-size: 12px; }
+.library-pagination { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
+.library-detail-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; padding-inline: 14px; }
+.library-detail-header > * { grid-column: 2; }
+.library-detail-body { padding: var(--space-4); overflow: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; }
+.library-detail-empty { display: grid; justify-items: center; text-align: center; gap: 12px; margin: auto; color: var(--muted); }
+.library-detail-empty h3 { font-size: var(--r2-title, 21px); font-weight: 600; }
+article { max-width: 760px; width: 100%; margin-inline: auto; padding: var(--pane-padding); justify-items: start; overflow-wrap: anywhere; }
+article > * { max-width: 100%; }
+.back, .library-space-mobile { display: none; }
+@media (max-width: 980px) {
+  .shared-library { grid-template-columns: minmax(0, 1fr); }
+  .library-sidebar-resizer { display: none; }
+  .shared-library[data-detail=true] .library-rail, .shared-library[data-detail=false] .library-detail { display: none; }
+  .back, .library-space-mobile { display: block; }
+  .library-space-mobile { padding: 8px 12px 2px; flex: none; }
+  .library-detail-header { display: none; }
+  .lit-pane-header { min-height: 56px; padding: 6px 12px; }
+  article { padding: 0; }
+}
+</style>

@@ -56,7 +56,13 @@ def patch_defaults(body: WorkspaceDefaults, service: Service) -> WorkspaceDefaul
         )
         row = db.execute("SELECT record FROM workspace_defaults WHERE id=1 FOR UPDATE").fetchone()
         merged = _strip_retired(WorkspaceDefaults.model_validate_json(row[0]).values)
-        merged.update(_strip_retired(body.values))
+        for key, value in _strip_retired(body.values).items():
+            if key.startswith("guide"):
+                if value not in {"completed", "skipped"}:
+                    raise ServiceError(422, "guide_progress_invalid", "无效的导览进度。")
+                if merged.get(key) == "completed":
+                    continue
+            merged[key] = value
         result = WorkspaceDefaults(values=merged)
         db.execute(
             ("UPDATE workspace_defaults SET record=? WHERE id=1"), (result.model_dump_json(),)

@@ -1,6 +1,6 @@
 import { optionalProject } from './resourceScope'
 import { activeDomain } from '../domains'
-import { request } from './index'
+import { ApiError, request } from './index'
 import { downloadBinary, multipartRequest } from './tables'
 import type { Locale } from '../i18n/messages'
 import type { components, paths } from '../types/generated'
@@ -16,10 +16,10 @@ export type CatalogDetail = Schema['CatalogDetail']
 export type CatalogPage = Schema['CatalogPage']
 export type CatalogQuery = Schema['CatalogQuery']
 export type CatalogQueryInput = Schema['CatalogQueryInput']
-export type CatalogResult = Schema['CatalogResult']
+export type CatalogResult = Schema['CatalogPreview'] & { ordered?: boolean }
 export type CatalogMatchRequest = Schema['CatalogMatchRequest']
 export type CatalogMatchResult = Schema['CatalogMatchResult']
-export type CatalogRegionItem = Schema['CatalogRegionItem']
+export type CatalogRegionItem = Schema['CatalogRegionPreview']
 export type CatalogRegionSearch = Schema['CatalogRegionSearch']
 export type CatalogSearch = Schema['CatalogSearch']
 export type CatalogPosition = Schema['CatalogPosition']
@@ -179,8 +179,23 @@ export function assetTypeLabel(type: AssetType, locale: Locale): string {
   return (locale === 'en' ? ASSET_TYPE_LABELS_EN : ASSET_TYPE_LABELS)[type] || type
 }
 
+const boundedPreview = import.meta.env.VITE_CATALOG_PREVIEW !== '0'
+const resultPath = (path: string) => root() + (boundedPreview ? '/preview/' : '/') + path
+
+function legacyPreview(result: Schema['CatalogResult']): CatalogResult {
+  const limit = Math.min(50, result.query.row_limit)
+  const rows = result.rows.slice(0, limit)
+  return {
+    ...result, rows, returned_rows: rows.length, preview_limit: limit,
+    limit_reached: rows.length === result.query.row_limit,
+    has_more: Math.min(result.total_rows, result.query.row_limit) > rows.length,
+  }
+}
+
 export const catalogsApi = {
-  sql: (statement: string, offset = 0) => request<CatalogRows>(`${root()}/sql`, 'POST', { statement, offset }),
+  sql: (statement: string) => request<CatalogRows & { ordered?: boolean; total_rows?: number | null }>(
+    resultPath('sql'), 'POST', { statement, offset: 0 },
+  ),
   exportSql: (statement: string, format: CatalogFormat) =>
     downloadBinary(`${root()}/sql/export`, 'catalog-sql.zip', { statement, format }),
   tasks: () => request<CatalogTask[]>(`${root()}/tasks`),
@@ -190,7 +205,7 @@ export const catalogsApi = {
   taskDownload: (id: string) => downloadBinary(`${root()}/tasks/${encodeURIComponent(id)}/download`, 'catalog-result.zip'),
   plotData: (id: string, version: number, payload: unknown) =>
     request<CatalogPlotData>(versioned(id, version, 'plot-data'), 'POST', payload),
-  positionMatch: (payload: CatalogPositionRequest) => request<CatalogRows>(`${root()}/position-match`, 'POST', payload),
+  positionMatch: (payload: CatalogPositionRequest) => request<CatalogRows>(resultPath('position-match'), 'POST', payload),
   exportPositions: (payload: CatalogPositionRequest) =>
     downloadBinary(`${root()}/position-match/export`, 'position-match.zip', payload),
   downloadCsv: (id: string, version: number) => downloadBinary(versioned(id, version, 'csv-archive'), 'catalog.csv.gz'),
@@ -234,7 +249,10 @@ export const catalogsApi = {
   facets: () => request<{ tags: string[]; facilities: string[] }>(`${root()}/facets`),
   resolveTarget: (target_name: string) => request<TargetResolveResult>('/api/v1/catalogs/resolve-target', 'POST', { target_name }),
   detail: (id: string, version?: number) => request<CatalogDetail>(item(id) + (version ? `?version=${version}` : '')),
-  query: (id: string, version: number, query: CatalogQueryInput) => request<CatalogResult>(versioned(id, version, 'query'), 'POST', query),
+  query: async (id: string, version: number, query: CatalogQueryInput) => {
+    if (boundedPreview) return request<CatalogResult>(versioned(id, version, 'preview'), 'POST', query)
+    return legacyPreview(await request<Schema['CatalogResult']>(versioned(id, version, 'query'), 'POST', query))
+  },
   spectrum: (id: string, version: number) => request<SpectrumPreviewResponse>(versioned(id, version, 'spectrum')),
   imagePreviewUrl: (
     id: string,
@@ -250,20 +268,24 @@ export const catalogsApi = {
     })
     return `${item(id)}/image-preview?${qs.toString()}`
   },
-  region: (payload: CatalogRegionSearch) => request<CatalogRegionItem[]>(`${root()}/region`, 'POST', payload),
+  region: async (payload: CatalogRegionSearch): Promise<CatalogRegionItem[]> => {
+    if (boundedPreview) return request<CatalogRegionItem[]>(resultPath('region'), 'POST', payload)
+    const items = await request<Schema['CatalogRegionItem'][]>(resultPath('region'), 'POST', payload)
+    return items.map(item => ({ ...item, result: item.result ? legacyPreview(item.result) : null }))
+  },
   regionColumns: (payload: Schema['CatalogLocator']) =>
     request<Schema['CatalogLocator'] & { columns: CatalogColumn[]; longitude: string | null; latitude: string | null }>(
       `${root()}/region/columns`, 'POST', payload,
     ),
   searchCompile: (payload: Omit<Schema['CatalogSearchCompile'], 'query'> & { query: Partial<CatalogQuery> }) =>
     request<{ sql: string; notes: string[] }>(`${root()}/search/compile`, 'POST', payload),
-  regionExport: (payload: {
+  regionExport: (payload: Omit<CatalogRegionSearch, 'catalogs'> & {
     catalogs: { catalog_id: string; version: number; columns: string[] | null }[]
     cone: CatalogRegionSearch['cone']
     format: CatalogFormat
   }) => downloadBinary(`${root()}/region/export`, 'region-search.zip', payload),
-  match: (payload: CatalogMatchRequest) => request<CatalogMatchResult>(`${root()}/match`, 'POST', payload),
-  matchMulti: (payload: CatalogMultiMatchRequest) => request<CatalogMultiMatchResult>(`${root()}/match/multi`, 'POST', payload),
+  match: (payload: CatalogMatchRequest) => request<CatalogMatchResult>(resultPath('match'), 'POST', payload),
+  matchMulti: (payload: CatalogMultiMatchRequest) => request<CatalogMultiMatchResult>(resultPath('match/multi'), 'POST', payload),
   downloadMatch: (match: CatalogMatchRequest, format: CatalogFormat) => downloadBinary(`${root()}/match/export`, 'crossmatch.zip', { match, format }),
   matchMultiExport: (match: CatalogMultiMatchRequest, format: CatalogFormat) => downloadBinary(`${root()}/match/multi/export`, 'crossmatch.zip', { match, format }),
   copyMatch: (match: CatalogMatchRequest, project_id: string, conversation_id?: string) =>
@@ -305,4 +327,19 @@ export const catalogsApi = {
     form.set('metadata', JSON.stringify(payload))
     return multipartRequest<CatalogDetail>(`${root()}/publish`, form, '发布天文数据失败。')
   },
+}
+
+export async function previewCatalog(id: string, version: number, input: CatalogQueryInput): Promise<CatalogResult> {
+  try {
+    return await catalogsApi.query(id, version, input)
+  } catch (error) {
+    if (!input.statement || !(error instanceof ApiError)
+      || !['catalog_statement_invalid', 'catalog_table_mismatch'].includes(error.code)) throw error
+    const output = await catalogsApi.sql(input.statement)
+    return {
+      ...output, ordered: output.ordered ?? false, total_rows: output.total_rows ?? null,
+      preview_limit: 50, returned_rows: output.rows.length, reference: { catalog_id: id, version }, limit_reached: false,
+      query: { offset: 0, row_limit: 250000, page_size: 50, descending: false },
+    } satisfies CatalogResult
+  }
 }

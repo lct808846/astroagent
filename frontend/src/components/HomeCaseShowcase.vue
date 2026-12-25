@@ -22,7 +22,6 @@ interface CaseStep {
   tag: string
   summary: string
   metrics: CaseMetric[]
-  caption: string
 }
 
 interface CaseSpec {
@@ -45,7 +44,7 @@ const activeStepIndex = ref(0)
 const systemReducedMotion = ref(false)
 const userPaused = ref(false)
 const zoomDialog = ref<HTMLDialogElement | null>(null)
-const zoomedItem = ref<{ plate: ScientificPlateId; title: string; caption: string } | null>(null)
+const zoomedItem = ref<{ plate: ScientificPlateId; title: string } | null>(null)
 
 let motionQuery: MediaQueryList | null = null
 let autoplayTimer: ReturnType<typeof setInterval> | null = null
@@ -92,7 +91,6 @@ const cases = computed<CaseSpec[]>(() => [
           { label: bi('坐标框架', 'Frame'), value: 'ICRS' },
           { label: 'source_id', value: bi('64 位保真', '64-bit exact') },
         ],
-        caption: bi('系统自动提示未校正消光与零点误差，避免科学误判。', 'Automatically surfaces extinction and zero-point caveats.'),
       },
       {
         id: 'stats',
@@ -107,7 +105,6 @@ const cases = computed<CaseSpec[]>(() => [
           { label: 'slope (a)', value: '0.7543 ± 0.0137' },
           { label: 'RMSE / dof', value: '0.1011 / 15' },
         ],
-        caption: bi('严禁模型口算数值，全部统计量均附带软件版本与 SHA-256 哈希。', 'Zero LLM mental math; every metric records solver versions and SHA-256.'),
       },
       {
         id: 'plot',
@@ -122,7 +119,6 @@ const cases = computed<CaseSpec[]>(() => [
           { label: bi('运行隔离', 'Sandbox'), value: '--network none' },
           { label: bi('打包文件', 'Bundle'), value: '7 files + ZIP' },
         ],
-        caption: bi('下载产物包含原始数据、派生数据、绘图脚本与 manifest.json。', 'Exports raw CSV, derived data, script.py, and manifest.json.'),
       },
     ],
   },
@@ -134,8 +130,8 @@ const cases = computed<CaseSpec[]>(() => [
       'Numerical Setup → Parameter Review → Orbit & Error Diagnostics',
     ),
     courseTask: bi(
-      '设置含内双星与外伴星的层级三星系统，核对初始条件，再查看轨道与能量偏差。',
-      'Set up a hierarchical triple, review its initial conditions, and inspect the orbits and energy drift.',
+      '设置含内双星与外伴星的层级三星系统，核对初始条件，再查看样例轨道与能量偏差（非在线 NbodyCP 计算）。',
+      'Set up a hierarchical triple, review its initial conditions, and inspect sample orbits and energy drift (not a live NbodyCP run).',
     ),
     deliverables: [
       bi('已审阅初始条件 (AU/yr/M☉)', 'Reviewed ICs (AU/yr/M☉)'),
@@ -160,7 +156,6 @@ const cases = computed<CaseSpec[]>(() => [
           { label: bi('总质量', 'Total Mass'), value: '1.8 M☉' },
           { label: bi('积分时长', 'Duration'), value: '5.2 yr · 129 frames' },
         ],
-        caption: bi('轨道与误差均为样例数据，不提供 NbodyCP 在线计算。', 'Orbits and errors use sample data. Live NbodyCP runs are not available.'),
       },
       {
         id: 'review',
@@ -175,7 +170,6 @@ const cases = computed<CaseSpec[]>(() => [
           { label: 'Star-C', value: '0.4 M☉ @ 3.036 AU' },
           { label: bi('总能量 E₀', 'Total E₀'), value: '-23.721' },
         ],
-        caption: bi('每次重跑保留独立任务 ID 与参数快照，绝不覆盖旧实验。', 'Each run keeps an immutable task ID and parameter snapshot.'),
       },
       {
         id: 'diagnose',
@@ -190,7 +184,6 @@ const cases = computed<CaseSpec[]>(() => [
           { label: bi('最大能量偏差', 'Max |ΔE/E₀|'), value: '1.2000e-13' },
           { label: bi('绝对误差', 'Abs Error'), value: '2.8000e-12' },
         ],
-        caption: bi('支持一键切换轨道轨迹、位置快照与能量偏差视图。', 'Switch smoothly between trajectories, snapshots, and energy error charts.'),
       },
     ],
   },
@@ -238,7 +231,6 @@ async function openZoom(step: CaseStep) {
   zoomedItem.value = {
     plate: step.id,
     title: `${activeCase.value.title} — ${step.title}`,
-    caption: step.caption,
   }
   await nextTick()
   if (zoomDialog.value && !zoomDialog.value.open) {
@@ -510,9 +502,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-
-        <p class="case-visual-caption">{{ activeStep.caption }}</p>
-      </div>
+</div>
     </div>
 
     <!-- Mode B: Unboxed Static Step-by-Step Overview (Zero Animation) -->
@@ -542,9 +532,7 @@ onBeforeUnmount(() => {
             <dd>{{ m.value }}</dd>
           </div>
         </dl>
-
-        <p class="case-static-caption">{{ step.caption }}</p>
-      </article>
+</article>
     </div>
 
     <!-- Native Modal Zoom Lightbox -->
@@ -570,8 +558,7 @@ onBeforeUnmount(() => {
         <div class="case-zoom-plate">
           <HomeScientificPlate :plate="zoomedItem.plate" :paused="isPaused" />
         </div>
-        <p class="case-zoom-caption">{{ zoomedItem.caption }}</p>
-      </div>
+</div>
     </dialog>
   </div>
 </template>
@@ -1227,12 +1214,6 @@ onBeforeUnmount(() => {
   stroke-linejoin: round;
 }
 
-.case-visual-caption {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--home-muted, var(--muted));
-}
 
 /* Simultaneous Optical Crossfade (Zero Blank Flash) */
 .case-dissolve-enter-active,
@@ -1340,12 +1321,6 @@ onBeforeUnmount(() => {
   font-size: 11.5px;
 }
 
-.case-static-caption {
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--home-muted, var(--muted));
-}
 
 /* Native Modal Zoom Lightbox */
 .case-zoom-dialog {
@@ -1413,12 +1388,6 @@ onBeforeUnmount(() => {
   height: min(66dvh, 480px);
 }
 
-.case-zoom-caption {
-  margin: 0;
-  font-size: 13px;
-  color: var(--home-muted, var(--muted));
-  text-align: center;
-}
 
 /* Animations */
 @keyframes detail-fade {

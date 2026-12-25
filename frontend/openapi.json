@@ -3557,6 +3557,20 @@
         "title": "Body_inspect_api_v1_catalogs_inspect_post",
         "type": "object"
       },
+      "Body_inspect_api_v1_library_inspect_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_inspect_api_v1_library_inspect_post",
+        "type": "object"
+      },
       "Body_inspect_paper_zip_api_v1_papers_import_inspect_post": {
         "properties": {
           "file": {
@@ -3633,6 +3647,29 @@
         "title": "Body_publish_catalog_resource_api_v1_catalogs_resources_post",
         "type": "object"
       },
+      "Body_save_file_api_v1_literature_files_post": {
+        "properties": {
+          "data": {
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "$ref": "#/components/schemas/Book"
+            },
+            "title": "Data",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "data"
+        ],
+        "title": "Body_save_file_api_v1_literature_files_post",
+        "type": "object"
+      },
       "Body_submit_feedback_api_v1_feedback_post": {
         "properties": {
           "category": {
@@ -3685,6 +3722,29 @@
         "title": "Body_submit_feedback_api_v1_feedback_post",
         "type": "object"
       },
+      "Body_upload_api_v1_library_submissions_post": {
+        "properties": {
+          "data": {
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "$ref": "#/components/schemas/SubmissionInput"
+            },
+            "title": "Data",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "data"
+        ],
+        "title": "Body_upload_api_v1_library_submissions_post",
+        "type": "object"
+      },
       "Body_upload_avatar_api_v1_profile_avatar_post": {
         "properties": {
           "file": {
@@ -3721,6 +3781,54 @@
           "file"
         ],
         "title": "Body_upload_paper_file_api_v1_papers__paper_id__files_upload_post",
+        "type": "object"
+      },
+      "Book": {
+        "additionalProperties": false,
+        "properties": {
+          "authors": {
+            "maxLength": 1000,
+            "title": "Authors",
+            "type": "string"
+          },
+          "edition": {
+            "maxLength": 160,
+            "title": "Edition",
+            "type": "string"
+          },
+          "identifier": {
+            "maxLength": 256,
+            "title": "Identifier",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Subjects",
+            "type": "array"
+          },
+          "title": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subjects",
+          "kind",
+          "title",
+          "authors",
+          "identifier",
+          "edition"
+        ],
+        "title": "Book",
         "type": "object"
       },
       "CatalogAssetUpdate": {
@@ -6008,6 +6116,80 @@
         "title": "CatalogPositionRequest",
         "type": "object"
       },
+      "CatalogPreview": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "limit_reached": {
+            "title": "Limit Reached",
+            "type": "boolean"
+          },
+          "preview_limit": {
+            "title": "Preview Limit",
+            "type": "integer"
+          },
+          "query": {
+            "$ref": "#/components/schemas/CatalogQuery"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/CatalogLocator"
+          },
+          "returned_rows": {
+            "title": "Returned Rows",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Rows"
+          }
+        },
+        "required": [
+          "reference",
+          "query",
+          "columns",
+          "rows",
+          "total_rows",
+          "preview_limit",
+          "returned_rows",
+          "has_more",
+          "limit_reached"
+        ],
+        "title": "CatalogPreview",
+        "type": "object"
+      },
       "CatalogPublish": {
         "additionalProperties": false,
         "properties": {
@@ -6432,6 +6614,17 @@
             "title": "Catalogs",
             "type": "array"
           },
+          "conditions": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/CatalogCondition"
+              },
+              "maxItems": 12,
+              "type": "array"
+            },
+            "title": "Conditions",
+            "type": "object"
+          },
           "cone": {
             "$ref": "#/components/schemas/CatalogCone"
           },
@@ -6449,6 +6642,24 @@
             ],
             "title": "Format",
             "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "searches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CatalogSearch"
+            },
+            "maxProperties": 10,
+            "title": "Searches",
+            "type": "object"
           }
         },
         "required": [
@@ -6529,6 +6740,39 @@
           "status"
         ],
         "title": "CatalogRegionItem",
+        "type": "object"
+      },
+      "CatalogRegionPreview": {
+        "properties": {
+          "reference": {
+            "$ref": "#/components/schemas/CatalogLocator"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "success",
+              "unavailable",
+              "invalid_coordinates",
+              "timeout"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "status"
+        ],
+        "title": "CatalogRegionPreview",
         "type": "object"
       },
       "CatalogRegionSearch": {
@@ -7108,6 +7352,80 @@
           "statement"
         ],
         "title": "CatalogSqlExport",
+        "type": "object"
+      },
+      "CatalogSqlPreview": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "has_more": {
+            "default": false,
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "ordered": {
+            "title": "Ordered",
+            "type": "boolean"
+          },
+          "preview_limit": {
+            "title": "Preview Limit",
+            "type": "integer"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogLocator"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "returned_rows": {
+            "title": "Returned Rows",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Rows"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "references",
+          "total_rows",
+          "preview_limit",
+          "returned_rows",
+          "ordered"
+        ],
+        "title": "CatalogSqlPreview",
         "type": "object"
       },
       "CatalogSqlRequest": {
@@ -8043,6 +8361,29 @@
           "answer"
         ],
         "title": "ChatResponse",
+        "type": "object"
+      },
+      "Classification": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Subjects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "subjects",
+          "kind"
+        ],
+        "title": "Classification",
         "type": "object"
       },
       "CodeInput": {
@@ -9137,6 +9478,76 @@
         "title": "DatasetColumn",
         "type": "object"
       },
+      "Decision": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "publish",
+              "return"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "book": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Book"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edition Id"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "work_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Id"
+          }
+        },
+        "required": [
+          "action",
+          "revision",
+          "sha256"
+        ],
+        "title": "Decision",
+        "type": "object"
+      },
       "DefaultModelInput": {
         "additionalProperties": false,
         "properties": {
@@ -9753,6 +10164,153 @@
           "created_at"
         ],
         "title": "DocumentVersion",
+        "type": "object"
+      },
+      "Edition": {
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "work_id": {
+            "format": "uuid",
+            "title": "Work Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "work_id",
+          "revision",
+          "book",
+          "files"
+        ],
+        "title": "Edition",
+        "type": "object"
+      },
+      "EditionDetail": {
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "work_id": {
+            "format": "uuid",
+            "title": "Work Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "work_id",
+          "revision",
+          "book",
+          "files"
+        ],
+        "title": "EditionDetail",
+        "type": "object"
+      },
+      "EditionLink": {
+        "properties": {
+          "book": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Book"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edition_id": {
+            "format": "uuid",
+            "title": "Edition Id",
+            "type": "string"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LibraryFile"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          }
+        },
+        "required": [
+          "edition_id",
+          "book",
+          "files"
+        ],
+        "title": "EditionLink",
+        "type": "object"
+      },
+      "EditionPage": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Edition"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "EditionPage",
         "type": "object"
       },
       "EmailInput": {
@@ -15661,6 +16219,58 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Inspection": {
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "evidence": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "object"
+          },
+          "format": {
+            "enum": [
+              "pdf",
+              "epub"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "vocabulary": {
+            "title": "Vocabulary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book",
+          "format",
+          "sha256",
+          "evidence",
+          "vocabulary",
+          "missing",
+          "size"
+        ],
+        "title": "Inspection",
+        "type": "object"
+      },
       "InviteCodeItem": {
         "properties": {
           "code": {
@@ -16131,6 +16741,161 @@
           "status"
         ],
         "title": "LegacyTurnTimeline",
+        "type": "object"
+      },
+      "LibraryCandidate": {
+        "properties": {
+          "bibcode": {
+            "title": "Bibcode",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "bibcode",
+          "year"
+        ],
+        "title": "LibraryCandidate",
+        "type": "object"
+      },
+      "LibraryFile": {
+        "properties": {
+          "format": {
+            "enum": [
+              "pdf",
+              "epub"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "identifier": {
+            "default": "",
+            "title": "Identifier",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "format",
+          "sha256",
+          "size"
+        ],
+        "title": "LibraryFile",
+        "type": "object"
+      },
+      "LibraryReceipt": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          }
+        },
+        "title": "LibraryReceipt",
+        "type": "object"
+      },
+      "LibraryStatus": {
+        "properties": {
+          "private": {
+            "title": "Private",
+            "type": "boolean"
+          },
+          "public": {
+            "title": "Public",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "public",
+          "private"
+        ],
+        "title": "LibraryStatus",
+        "type": "object"
+      },
+      "LinkInput": {
+        "properties": {
+          "edition_id": {
+            "format": "uuid",
+            "title": "Edition Id",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "separate": {
+            "default": false,
+            "title": "Separate",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "edition_id"
+        ],
+        "title": "LinkInput",
         "type": "object"
       },
       "LinkedLiteratureSummary": {
@@ -16880,6 +17645,16 @@
       "LiteratureExportRequest": {
         "additionalProperties": false,
         "properties": {
+          "fmt": {
+            "default": "",
+            "enum": [
+              "",
+              "pdf",
+              "epub"
+            ],
+            "title": "Fmt",
+            "type": "string"
+          },
           "format": {
             "default": "bibtex",
             "enum": [
@@ -16920,6 +17695,12 @@
             "title": "Key Style",
             "type": "string"
           },
+          "kind": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Kind",
+            "type": "string"
+          },
           "project_id": {
             "anyOf": [
               {
@@ -16935,6 +17716,12 @@
             "default": "",
             "maxLength": 200,
             "title": "Q",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Subject",
             "type": "string"
           },
           "tag": {
@@ -19592,6 +20379,72 @@
         "title": "MailQuotaUsage",
         "type": "object"
       },
+      "Maintenance": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "edit",
+              "remove",
+              "merge"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "book": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Book"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          }
+        },
+        "required": [
+          "action",
+          "revision",
+          "reason"
+        ],
+        "title": "Maintenance",
+        "type": "object"
+      },
       "ManualMemoryCreateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -19606,6 +20459,78 @@
           "summary"
         ],
         "title": "ManualMemoryCreateRequest",
+        "type": "object"
+      },
+      "MatchPreview": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "preview_limit": {
+            "title": "Preview Limit",
+            "type": "integer"
+          },
+          "returned_rows": {
+            "title": "Returned Rows",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          },
+          "unmatched": {
+            "title": "Unmatched",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "total_rows",
+          "matched",
+          "unmatched",
+          "warnings",
+          "preview_limit",
+          "returned_rows",
+          "has_more"
+        ],
+        "title": "MatchPreview",
         "type": "object"
       },
       "Membership": {
@@ -20705,6 +21630,101 @@
           "preview_digest"
         ],
         "title": "MovePreviewResponse",
+        "type": "object"
+      },
+      "MultiMatchPreview": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "per_table": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "title": "Per Table",
+            "type": "array"
+          },
+          "preview_limit": {
+            "title": "Preview Limit",
+            "type": "integer"
+          },
+          "returned_rows": {
+            "title": "Returned Rows",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          },
+          "unmatched": {
+            "title": "Unmatched",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "total_rows",
+          "matched",
+          "unmatched",
+          "warnings",
+          "preview_limit",
+          "returned_rows",
+          "has_more"
+        ],
+        "title": "MultiMatchPreview",
         "type": "object"
       },
       "NBodyParticleInput": {
@@ -25181,6 +26201,150 @@
         "title": "PlotStatus",
         "type": "object"
       },
+      "PositionPreview": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/TableColumnMeta"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "has_more": {
+            "default": false,
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "preview_limit": {
+            "title": "Preview Limit",
+            "type": "integer"
+          },
+          "returned_rows": {
+            "title": "Returned Rows",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "preview_limit",
+          "returned_rows",
+          "total_rows"
+        ],
+        "title": "PositionPreview",
+        "type": "object"
+      },
+      "PrivateAttachment": {
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "evidence": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "object"
+          },
+          "format": {
+            "enum": [
+              "pdf",
+              "epub"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "identifier": {
+            "default": "",
+            "title": "Identifier",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "vocabulary": {
+            "title": "Vocabulary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "format",
+          "sha256",
+          "size",
+          "book",
+          "evidence",
+          "vocabulary"
+        ],
+        "title": "PrivateAttachment",
+        "type": "object"
+      },
+      "PrivateFiles": {
+        "properties": {
+          "classification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Classification"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PrivateAttachment"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/EditionLink"
+            },
+            "title": "Links",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "links",
+          "classification"
+        ],
+        "title": "PrivateFiles",
+        "type": "object"
+      },
       "ProfileAccountInfo": {
         "properties": {
           "active_sessions": {
@@ -28915,6 +30079,198 @@
         "title": "SpectrumPreviewResponse",
         "type": "object"
       },
+      "Submission": {
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "edition_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edition Id"
+          },
+          "evidence": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "object"
+          },
+          "format": {
+            "enum": [
+              "pdf",
+              "epub"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "identifier": {
+            "default": "",
+            "title": "Identifier",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rights": {
+            "title": "Rights",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "withdrawn",
+              "returned",
+              "published",
+              "removed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          },
+          "vocabulary": {
+            "title": "Vocabulary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "format",
+          "sha256",
+          "size",
+          "book",
+          "rights",
+          "status",
+          "reason",
+          "submitted_at",
+          "revision",
+          "edition_id",
+          "evidence",
+          "vocabulary"
+        ],
+        "title": "Submission",
+        "type": "object"
+      },
+      "SubmissionInput": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "rights": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rights",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book",
+          "rights",
+          "confirmed",
+          "sha256"
+        ],
+        "title": "SubmissionInput",
+        "type": "object"
+      },
+      "SubmissionPage": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Submission"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "SubmissionPage",
+        "type": "object"
+      },
+      "SubmissionRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "$ref": "#/components/schemas/Book"
+          },
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rights": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Rights",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "book",
+          "rights",
+          "confirmed",
+          "sha256",
+          "revision"
+        ],
+        "title": "SubmissionRevision",
+        "type": "object"
+      },
       "TableAnalysisProposalResult": {
         "additionalProperties": false,
         "properties": {
@@ -32333,7 +33689,7 @@
   },
   "info": {
     "title": "Siderfolio",
-    "version": "2.7.4"
+    "version": "2.8.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -37059,6 +38415,175 @@
         ]
       }
     },
+    "/api/v1/admin/library/editions/{key}": {
+      "patch": {
+        "operationId": "maintain_api_v1_admin_library_editions__key__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Maintenance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Maintain",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/admin/library/submissions": {
+      "get": {
+        "operationId": "review_api_v1_admin_library_submissions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "maxLength": 200,
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/admin/library/submissions/{key}/decision": {
+      "post": {
+        "operationId": "decision_api_v1_admin_library_submissions__key__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decision",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/v1/admin/mail": {
       "get": {
         "operationId": "mail_api_v1_admin_mail_get",
@@ -40193,6 +41718,215 @@
         ]
       }
     },
+    "/api/v1/catalogs/preview/match": {
+      "post": {
+        "operationId": "preview_match_api_v1_catalogs_preview_match_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogMatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Match",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/preview/match/multi": {
+      "post": {
+        "operationId": "preview_match_multi_api_v1_catalogs_preview_match_multi_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogMultiMatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MultiMatchPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Match Multi",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/preview/position-match": {
+      "post": {
+        "operationId": "preview_position_match_api_v1_catalogs_preview_position_match_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogPositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Position Match",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/preview/region": {
+      "post": {
+        "operationId": "preview_region_api_v1_catalogs_preview_region_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogRegionSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogRegionPreview"
+                  },
+                  "title": "Response Preview Region Api V1 Catalogs Preview Region Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Region",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/preview/sql": {
+      "post": {
+        "operationId": "preview_sql_api_v1_catalogs_preview_sql_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogSqlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSqlPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Sql",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
     "/api/v1/catalogs/publish": {
       "post": {
         "operationId": "publish_api_v1_catalogs_publish_post",
@@ -41491,6 +43225,70 @@
           }
         },
         "summary": "Set Policy",
+        "tags": [
+          "catalogs"
+        ]
+      }
+    },
+    "/api/v1/catalogs/{catalog_id}/preview": {
+      "post": {
+        "operationId": "preview_api_v1_catalogs__catalog_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catalog_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Catalog Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogQueryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview",
         "tags": [
           "catalogs"
         ]
@@ -45723,6 +47521,538 @@
         ]
       }
     },
+    "/api/v1/library/editions": {
+      "get": {
+        "operationId": "editions_api_v1_library_editions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Subject",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fmt",
+            "required": false,
+            "schema": {
+              "default": "",
+              "enum": [
+                "",
+                "pdf",
+                "epub"
+              ],
+              "title": "Fmt",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Editions",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/editions/{edition_id}": {
+      "get": {
+        "operationId": "edition_api_v1_library_editions__edition_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "edition_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Edition Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edition",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/files/{file_id}/{action}": {
+      "get": {
+        "operationId": "get_file_api_v1_library_files__file_id___action__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "preview",
+                "download"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "public",
+              "enum": [
+                "public",
+                "private",
+                "submission"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chapter",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 511,
+              "minimum": 0,
+              "title": "Chapter",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get File",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/inspect": {
+      "post": {
+        "operationId": "inspect_api_v1_library_inspect_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_inspect_api_v1_library_inspect_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inspection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/status": {
+      "get": {
+        "operationId": "status_api_v1_library_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/submissions": {
+      "post": {
+        "operationId": "upload_api_v1_library_submissions_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_api_v1_library_submissions_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/submissions/from-private/{file_id}": {
+      "post": {
+        "operationId": "from_private_api_v1_library_submissions_from_private__file_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmissionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "From Private",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/submissions/mine": {
+      "get": {
+        "operationId": "mine_api_v1_library_submissions_mine_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mine",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/submissions/{key}": {
+      "patch": {
+        "operationId": "revise_api_v1_library_submissions__key__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmissionRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revise",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/submissions/{key}/withdraw": {
+      "post": {
+        "operationId": "withdraw_api_v1_library_submissions__key__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/v1/literature/digests/entries/{entry_id}/dismiss": {
       "post": {
         "operationId": "dismiss_digest_entry_api_v1_literature_digests_entries__entry_id__dismiss_post",
@@ -46368,6 +48698,105 @@
         ]
       }
     },
+    "/api/v1/literature/files": {
+      "post": {
+        "operationId": "save_file_api_v1_literature_files_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_save_file_api_v1_literature_files_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save File",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/literature/files/{file_id}": {
+      "delete": {
+        "operationId": "delete_file_api_v1_literature_files__file_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete File",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/v1/literature/import/batch/confirm": {
       "post": {
         "operationId": "confirm_batch_import_api_v1_literature_import_batch_confirm_post",
@@ -47004,6 +49433,43 @@
                 }
               ],
               "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Subject",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fmt",
+            "required": false,
+            "schema": {
+              "default": "",
+              "enum": [
+                "",
+                "pdf",
+                "epub"
+              ],
+              "title": "Fmt",
+              "type": "string"
             }
           },
           {
@@ -47904,6 +50370,57 @@
         ]
       }
     },
+    "/api/v1/literature/items/{item_id}/classification": {
+      "patch": {
+        "operationId": "correct_api_v1_literature_items__item_id__classification_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Classification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/v1/literature/items/{item_id}/fetch-arxiv-pdf": {
       "post": {
         "operationId": "fetch_arxiv_pdf_api_v1_literature_items__item_id__fetch_arxiv_pdf_post",
@@ -48034,6 +50551,49 @@
         "summary": "Fetch Arxiv Pdf",
         "tags": [
           "literature"
+        ]
+      }
+    },
+    "/api/v1/literature/items/{item_id}/files": {
+      "get": {
+        "operationId": "files_api_v1_literature_items__item_id__files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivateFiles"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Files",
+        "tags": [
+          "library"
         ]
       }
     },
@@ -48726,6 +51286,88 @@
         "summary": "Save Item Relations",
         "tags": [
           "literature"
+        ]
+      }
+    },
+    "/api/v1/literature/library-links": {
+      "post": {
+        "operationId": "link_api_v1_literature_library_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/literature/library-links/{key}": {
+      "delete": {
+        "operationId": "unlink_api_v1_literature_library_links__key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlink",
+        "tags": [
+          "library"
         ]
       }
     },

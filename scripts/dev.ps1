@@ -17,8 +17,13 @@ $devDirectory = Join-Path $repo '.astroagent/dev'
 $runtime = Join-Path $devDirectory 'runtime.env'
 $settingsPath = Join-Path $repo '.env.dev'
 $ownerLabel = 'io.astroagent.dev.workspace'
-$dockerExe = (Get-Command docker.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$dockerArgs = @('--host', 'npipe:////./pipe/dockerDesktopLinuxEngine')
+if ($IsMacOS) {
+    $dockerExe = '/Applications/Docker.app/Contents/Resources/bin/docker'
+    $dockerArgs = @('--host', "unix://$HOME/.docker/run/docker.sock")
+} else {
+    $dockerExe = (Get-Command docker.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $dockerArgs = @('--host', 'npipe:////./pipe/dockerDesktopLinuxEngine')
+}
 $previewPort = 5173
 $preview = "http://127.0.0.1:$previewPort"
 
@@ -85,9 +90,10 @@ function Read-DevSettings {
 function Set-ModelDirectory([string]$Name) {
     $value = Get-DevSetting $Name
     if (-not $value) { return $false }
-    if ($value -notmatch '^[a-zA-Z]:/[^$\r\n]+$' -or
+    $pattern = if ($IsMacOS) { '^/[^$\r\n]+$' } else { '^[a-zA-Z]:/[^$\r\n]+$' }
+    if ($value -notmatch $pattern -or
         -not (Test-Path -LiteralPath $value -PathType Container)) {
-        throw "$Name must identify an existing local model directory such as D:/models/embedding."
+        throw "$Name must be an absolute path to an existing local model directory."
     }
     [Environment]::SetEnvironmentVariable($Name, $value, 'Process')
     return $true
@@ -230,13 +236,14 @@ try {
     }
 
     if ($Action -ne 'Config') {
-        $lock = New-Object Threading.Mutex($false, 'Global\AstroAgentDevDocker')
+        $mutexName = if ($IsMacOS) { 'AstroAgentDevDocker' } else { 'Global\AstroAgentDevDocker' }
+        $lock = New-Object Threading.Mutex($false, $mutexName)
         try { $locked = $lock.WaitOne(0) }
         catch [Threading.AbandonedMutexException] { $locked = $true }
         if (-not $locked) { throw 'Another development update is already running.' }
         $engine = Invoke-DevDocker @('info', '--format', '{{.OSType}}/{{.OperatingSystem}}')
         if ($engine -ne 'linux/Docker Desktop') {
-            throw 'Use the local Linux engine in Windows Docker Desktop.'
+            throw 'Use the local Linux engine in Docker Desktop.'
         }
         foreach ($id in (Get-DevContainers)) { Confirm-DevResource 'container' $id }
         $volumes = @(Invoke-DevDocker @('volume', 'ls', '--format', '{{.Name}}') |

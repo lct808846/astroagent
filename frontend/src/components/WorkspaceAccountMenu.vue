@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 11px;
   width: 100%;
-  min-height: 46px;
+  min-height: 54px;
   padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 11px;
@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
   line-height: 1.25;
 }
 .sidebar-user-name {
-  font-size: 13px;
+  font-size: var(--r2-label, 16px);
   font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
@@ -249,8 +249,8 @@ onBeforeUnmount(() => {
 }
 .sidebar-user-role {
   margin-top: 2px;
-  font-size: 11px;
-  color: var(--ink-tertiary, var(--muted));
+  font-size: var(--r2-small, 15px);
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

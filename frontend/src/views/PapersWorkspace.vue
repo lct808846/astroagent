@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BRAND } from '../i18n/brand'
 import '../papers-workspace.css'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -1430,8 +1431,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="ov-main-bar-right">
-            <RouterLink class="button-secondary" :to="{ name: 'pdf-reader' }">{{ bi('PDF 阅读器', 'PDF Reader') }}</RouterLink>
-            <div v-if="navSection !== 'invites' && papers.length" class="ov-search-box">
+<div v-if="navSection !== 'invites' && papers.length" class="ov-search-box">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input
                 v-model="searchQuery"
@@ -1500,7 +1500,7 @@ onBeforeUnmount(() => {
               <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
             </div>
             <h3>{{ bi('暂无待处理的私密论文邀请', 'No Pending Private Invitations') }}</h3>
-            <p class="small muted">{{ bi('当导师或合作者通过您的 苍穹系统 账号向您发送审阅或共同编辑邀请时，会在此呈现。', 'Private review or co-editing invitations sent to your Firmament account will appear here.') }}</p>
+            <p class="small muted">{{ bi(`当导师或合作者通过您的 ${BRAND.productName} 账号向您发送审阅或共同编辑邀请时，会在此呈现。`, 'Private review or co-editing invitations sent to your Firmament account will appear here.') }}</p>
           </div>
 
           <!-- Editorial Onboarding Hero or Clean Overleaf Projects Table -->
