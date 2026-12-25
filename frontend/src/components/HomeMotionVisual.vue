@@ -23,6 +23,7 @@ const visible = ref(false)
 const seen = ref(false)
 const pageVisible = ref(true)
 const ready = ref(false)
+const posterReady = ref(false)
 const source = ref('')
 const offsetX = ref(0)
 const offsetY = ref(0)
@@ -32,6 +33,62 @@ let parent: HTMLElement | null = null
 let pointerFrame = 0
 let pointerX = 0
 let pointerY = 0
+let frameRequest: number | undefined
+let frameVideo: HTMLVideoElement | undefined
+let paintRaf = 0
+
+function cancelPendingFrame() {
+  if (frameRequest !== undefined) {
+    frameVideo?.cancelVideoFrameCallback?.(frameRequest)
+    frameRequest = undefined
+  }
+  frameVideo = undefined
+  if (paintRaf) cancelAnimationFrame(paintRaf)
+  paintRaf = 0
+}
+
+function hideMedia() {
+  cancelPendingFrame()
+  ready.value = false
+}
+
+function revealMedia() {
+  const video = media.value
+  if (!video || restricted.value || ready.value) return
+  cancelPendingFrame()
+  const presented = () => {
+    frameRequest = undefined
+    frameVideo = undefined
+    paintRaf = 0
+    if (media.value === video && !restricted.value && video.readyState >= 2 && video.videoWidth > 0) {
+      ready.value = true
+    }
+  }
+  // The playback event alone does not mean the compositor has a video frame.
+  // Keep the still artwork visible, including during buffering and source changes.
+  if (typeof video.requestVideoFrameCallback === 'function') {
+    frameVideo = video
+    frameRequest = video.requestVideoFrameCallback(presented)
+  } else {
+    paintRaf = requestAnimationFrame(() => {
+      paintRaf = requestAnimationFrame(presented)
+    })
+  }
+}
+
+async function revealPoster(event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  const currentSource = image.currentSrc
+  try {
+    // A baseline JPEG can expose its still-undecoded white rows on a slow connection.
+    if (typeof image.decode === 'function') await image.decode()
+    if (image.isConnected && image.currentSrc === currentSource && image.complete && image.naturalWidth > 0) {
+      posterReady.value = true
+    }
+  } catch {
+    posterReady.value = false
+  }
+}
 
 function selectSource() {
   const bounds = root.value?.getBoundingClientRect()
@@ -69,17 +126,19 @@ function resetPointer() {
 
 watch([media, visible, pageVisible, restricted], () => {
   const video = media.value
-  if (restricted.value) {
-    ready.value = false
-    resetPointer()
+  if (restricted.value) resetPointer()
+  if (!video || restricted.value) {
+    hideMedia()
+    return
   }
-  if (!video) return
-  if (!visible.value || !pageVisible.value || restricted.value) {
+  if (!visible.value || !pageVisible.value) {
     video.pause()
     return
   }
   video.muted = true
-  void video.play().catch(() => { ready.value = false })
+  void video.play().catch(() => {
+    if (media.value === video) hideMedia()
+  })
 }, { flush: 'post' })
 
 onMounted(() => {
@@ -114,6 +173,7 @@ onBeforeUnmount(() => {
   parent?.removeEventListener('pointermove', onPointerMove)
   parent?.removeEventListener('pointerleave', resetPointer)
   document.removeEventListener('visibilitychange', onVisibility)
+  cancelPendingFrame()
   media.value?.pause()
   resetPointer()
 })
@@ -129,23 +189,27 @@ onBeforeUnmount(() => {
     <img
       :src="poster"
       :alt="alt"
-      loading="lazy"
+      :class="{ 'is-poster-ready': posterReady }"
+      :loading="asset === 'login' ? 'eager' : 'lazy'"
       decoding="async"
+      @load="revealPoster"
+      @error="posterReady = false"
     />
     <video
       v-if="seen && source && !restricted"
       ref="media"
       :class="{ 'is-ready': ready }"
       :src="source"
-      :poster="poster"
       preload="metadata"
       muted
       loop
       playsinline
       disablepictureinpicture
       aria-hidden="true"
-      @playing="ready = true"
-      @error="ready = false"
+      @playing="revealMedia"
+      @waiting="hideMedia"
+      @emptied="hideMedia"
+      @error="hideMedia"
     />
   </div>
 </template>
@@ -153,6 +217,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .home-motion-visual {
   overflow: hidden;
+  background: #011826;
   pointer-events: none;
 }
 
@@ -169,11 +234,25 @@ onBeforeUnmount(() => {
   transition: transform 360ms cubic-bezier(.2, .65, .3, 1), opacity 240ms ease;
 }
 
+.home-motion-visual img {
+  background: #011826;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.home-motion-visual img.is-poster-ready {
+  visibility: visible;
+  opacity: 1;
+}
+
 .home-motion-visual video {
+  background: #011826;
+  visibility: hidden;
   opacity: 0;
 }
 
 .home-motion-visual video.is-ready {
+  visibility: visible;
   opacity: 1;
 }
 

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -131,9 +132,31 @@ class PresentationSlideSpec(BaseModel):
     notes: str = Field(default="", max_length=2000, description="演讲者备注（Speaker Notes）。")
 
 
-class CreatePresentationInput(BaseModel):
+class BrandedDeliverableInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    include_institute_branding: bool = Field(
+        default=True,
+        description="默认添加大理大学天文与信息研究院的标识。由模型结合当前和历史用户指令判断；用户明确要求不加机构/院徽/标识、无品牌或采用排斥此标识的模板时传 false，否则保留 true。",
+    )
+    branding_language: Literal["zh", "en"] = Field(
+        default="zh", description="机构署名语言，按文档主体语言选择 zh 或 en。"
+    )
+
+
+def _institute_branding(spec: BrandedDeliverableInput) -> dict[str, str] | None:
+    if not spec.include_institute_branding:
+        return None
+    name = (
+        "Institute of Astronomy and Information, Dali University"
+        if spec.branding_language == "en"
+        else "大理大学天文与信息研究院"
+    )
+    emblem = Path(__file__).parent / "brand_data" / "dali-iai-emblem.png"
+    return {"name": name, "emblem_png": base64.b64encode(emblem.read_bytes()).decode("ascii")}
+
+
+class CreatePresentationInput(BrandedDeliverableInput):
     filename: str = Field(
         default="presentation.pptx",
         max_length=120,
@@ -141,9 +164,7 @@ class CreatePresentationInput(BaseModel):
     )
     title: str = Field(min_length=1, max_length=160, description="演示文稿总标题。")
     subtitle: str = Field(default="", max_length=260, description="副标题。")
-    author: str = Field(
-        default="Firmament · Siderfolio", max_length=120, description="作者或机构。"
-    )
+    author: str = Field(default="Firmament", max_length=120, description="作者或机构。")
     date_label: str = Field(default="", max_length=60, description="日期或会议名称。")
     theme: Literal[
         "observatory_dark",
@@ -182,9 +203,7 @@ class DocumentSectionSpec(BaseModel):
     caption: str = Field(default="", max_length=220)
 
 
-class CreateDocumentInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateDocumentInput(BrandedDeliverableInput):
     filename: str = Field(
         default="research_report.docx",
         max_length=120,
@@ -195,7 +214,7 @@ class CreateDocumentInput(BaseModel):
     )
     title: str = Field(min_length=1, max_length=200)
     subtitle: str = Field(default="", max_length=280)
-    author: str = Field(default="Firmament · Siderfolio", max_length=120)
+    author: str = Field(default="Firmament", max_length=120)
     date_label: str = Field(default="", max_length=60)
     abstract: str = Field(default="", max_length=1600, description="文档摘要或核心发现总览。")
     sections: list[DocumentSectionSpec] = Field(min_length=1, max_length=24)
@@ -232,9 +251,7 @@ class SpreadsheetSheetSpec(BaseModel):
     chart: SpreadsheetChartSpec | None = None
 
 
-class CreateSpreadsheetInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class CreateSpreadsheetInput(BrandedDeliverableInput):
     filename: str = Field(default="analysis_workbook.xlsx", max_length=120)
     title: str = Field(default="科研数据分析工作簿", max_length=160)
     sheets: list[SpreadsheetSheetSpec] = Field(default_factory=list, max_length=12)
@@ -250,6 +267,7 @@ class CreateSpreadsheetInput(BaseModel):
 # ---------------------------------------------------------------------------
 
 _PPTX_SCRIPT_TEMPLATE = r'''
+import base64
 import gc
 import io
 import json
@@ -269,6 +287,8 @@ from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 SPEC = json.loads(Path("/input/presentation_spec.json").read_text(encoding="utf-8"))
+BRAND = SPEC.get("institute_branding")
+EMBLEM = base64.b64decode(BRAND["emblem_png"]) if BRAND else b""
 
 THEMES = {
     "observatory_dark": {
@@ -722,8 +742,11 @@ def add_header(slide, sspec, page_num, total_pages, dark=False):
     else:
         line_y = 1.20
     add_rect(slide, 0.65, line_y, 12.03, 0.015, (52, 74, 112) if dark else T["card_border"])
-    footer_left = sspec.get("citation") or SPEC.get("author") or "Firmament · Siderfolio"
-    add_textbox(slide, 0.65, 7.06, 9.8, 0.28, footer_left, size=9.5, color=fg_muted, auto_fit=False)
+    footer_left = sspec.get("citation") or SPEC.get("author") or "Firmament"
+    footer_width = 6.25 if BRAND else 9.8
+    add_textbox(slide, 0.65, 7.06, footer_width, 0.28, footer_left, size=9.5, color=fg_muted, auto_fit=True, min_pt=8)
+    if BRAND:
+        add_textbox(slide, 7.10, 7.06, 4.18, 0.28, BRAND["name"], size=9, color=fg_muted, align=PP_ALIGN.RIGHT, auto_fit=True, min_pt=7.5)
     add_textbox(slide, 11.4, 7.06, 1.28, 0.28, f"{page_num:02d} / {total_pages:02d}", size=9.5, color=fg_muted, align=PP_ALIGN.RIGHT, bold=True, auto_fit=False)
     return line_y + 0.20
 
@@ -827,6 +850,9 @@ for idx, s in enumerate(slides_spec, start=1):
         if s.get("image_path") and not hero_img:
             missing_images.append(str(s.get("image_path")))
 
+        if BRAND:
+            slide.shapes.add_picture(io.BytesIO(EMBLEM), Inches(0.95), Inches(0.43), width=Inches(0.61))
+            add_textbox(slide, 1.70, 0.51, 10.8, 0.41, BRAND["name"], size=14, color=T["cover_title"], auto_fit=True)
         text_w = 6.95 if hero_img else 11.2
         kicker = str(s.get("kicker") or "FIRMAMENT BRIEFING").strip().upper()
         kw = min(4.6, max(1.6, _visual_units(kicker) * 0.115 + 0.5))
@@ -858,6 +884,8 @@ for idx, s in enumerate(slides_spec, start=1):
         add_textbox(slide, 0.95, 3.52, 10.8, 1.35, st_title, size=fit_pt(st_title, 10.8, 1.35, 34, min_pt=24), color=T["cover_title"], bold=True, auto_fit=False)
         if s.get("subtitle"):
             add_textbox(slide, 0.95, 4.92, 10.4, 1.0, s["subtitle"], size=17, color=T["cover_sub"])
+        if BRAND:
+            add_textbox(slide, 0.95, 7.06, 10.2, 0.28, BRAND["name"], size=9.5, color=(148, 163, 184), auto_fit=False)
         add_textbox(slide, 11.4, 7.06, 1.28, 0.28, f"{idx:02d} / {total_slides:02d}", size=9.5, color=(148, 163, 184), align=PP_ALIGN.RIGHT, bold=True, auto_fit=False)
 
     elif layout == "summary":
@@ -1461,6 +1489,13 @@ if SPEC.get("render_preview_sheet", True):
                     draw.rectangle([bx, cy_co, bx + 4, cy_co + 24], fill=T["accent"])
                     _draw_wrapped(draw, bx + 12, cy_co + 5, s["callout"], _font(8.2, False), fg_b, bw - 18, 1)
 
+            if BRAND:
+                if ly == "title":
+                    with Image.open(io.BytesIO(EMBLEM)) as emblem:
+                        sheet.paste(emblem.convert("RGB").resize((26, 26), Image.Resampling.LANCZOS), (ox + 40, oy + 16))
+                    _draw_wrapped(draw, ox + 72, oy + 24, BRAND["name"], _font(9, True), T["cover_title"], tw - 94, 1)
+                else:
+                    _draw_wrapped(draw, ox + 27, oy + th - 19, BRAND["name"], _font(8.5, False), fg_m, tw - 80, 1)
             # Slide number pill in bottom-right corner
             draw.text((ox + tw - 34, oy + th - 19), f"{idx_i + 1:02d}", font=_font(10, True), fill=T["accent"])
 
@@ -1488,12 +1523,16 @@ print(json.dumps({
 '''
 
 _DOCX_PDF_SCRIPT_TEMPLATE = r"""
+import base64
+import io
 import json
 from pathlib import Path
 
 SPEC = json.loads(Path("/input/document_spec.json").read_text(encoding="utf-8"))
 FMT = SPEC.get("format", "docx")
 STEM = Path(SPEC["filename"]).stem
+BRAND = SPEC.get("institute_branding")
+EMBLEM = base64.b64decode(BRAND["emblem_png"]) if BRAND else b""
 
 
 def resolve_img(p):
@@ -1518,6 +1557,16 @@ if FMT in ("docx", "both"):
         sec.bottom_margin = Inches(0.85)
         sec.left_margin = Inches(0.95)
         sec.right_margin = Inches(0.95)
+        if BRAND:
+            sec.header_distance = Inches(0.30)
+            header = sec.header.paragraphs[0]
+            header.paragraph_format.space_after = Pt(0)
+            header.add_run().add_picture(io.BytesIO(EMBLEM), width=Inches(0.35))
+            run = header.add_run("  " + BRAND["name"])
+            run.font.name = "Microsoft YaHei"
+            run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "Microsoft YaHei")
+            run.font.size = Pt(9)
+            run.font.color.rgb = RGBColor(71, 85, 105)
 
     normal = doc.styles["Normal"]
     normal.font.name = "Microsoft YaHei"
@@ -1706,14 +1755,30 @@ if FMT in ("pdf", "both"):
         for idx_r, ref in enumerate(SPEC["references"], start=1):
             story.append(Paragraph(escape(f"[{idx_r}] {ref}"), st_cap))
 
-    doc_pdf.build(story)
+    def draw_brand(canvas, document):
+        from reportlab.lib.utils import ImageReader
+        _, page_h = document.pagesize
+        x, y = document.leftMargin, page_h - 42
+        canvas.saveState()
+        canvas.drawImage(ImageReader(io.BytesIO(EMBLEM)), x, y, width=24, height=24, mask="auto")
+        canvas.setFont("WQY", 9)
+        canvas.setFillColor(colors.HexColor("#475569"))
+        canvas.drawString(x + 31, y + 8, BRAND["name"])
+        canvas.restoreState()
+
+    if BRAND:
+        doc_pdf.build(story, onFirstPage=draw_brand, onLaterPages=draw_brand)
+    else:
+        doc_pdf.build(story)
     created.append({"filename": pdf_path.name, "size_bytes": pdf_path.stat().st_size})
 
 print(json.dumps({"verified": True, "files": created}, ensure_ascii=False))
 """
 
 _XLSX_SCRIPT_TEMPLATE = r"""
+import base64
 import csv
+import io
 import json
 from pathlib import Path
 
@@ -1723,6 +1788,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 SPEC = json.loads(Path("/input/spreadsheet_spec.json").read_text(encoding="utf-8"))
+BRAND = SPEC.get("institute_branding")
 
 wb = Workbook()
 wb.remove(wb.active)
@@ -1851,6 +1917,27 @@ if not wb.sheetnames:
     ws = wb.create_sheet(title="Summary")
     populate_sheet(ws, ["Item", "Value"], [["Title", SPEC.get("title", "Workbook")]])
 
+if BRAND:
+    from openpyxl.drawing.image import Image as XLImage
+    for data_sheet in wb.worksheets:
+        data_sheet.oddFooter.center.text = BRAND["name"]
+        data_sheet.oddFooter.center.size = 9
+    # Keep existing data coordinates, formulas, filters and imported CSVs intact.
+    info = wb.create_sheet(title=safe_sheet_name("文档信息" if SPEC.get("branding_language") != "en" else "Document info"))
+    info.sheet_view.showGridLines = False
+    info.column_dimensions["A"].width = 13
+    info.column_dimensions["B"].width = 76
+    info.row_dimensions[1].height = 38
+    info.row_dimensions[2].height = 24
+    icon = XLImage(io.BytesIO(base64.b64decode(BRAND["emblem_png"])))
+    icon.width = icon.height = 64
+    info.add_image(icon, "A1")
+    info["B1"] = BRAND["name"]
+    info["B1"].font = Font(name="Microsoft YaHei", size=14, bold=True, color="1E3A8A")
+    info["B1"].alignment = Alignment(vertical="center", wrap_text=True)
+    info["B2"] = SPEC.get("title", "Workbook")
+    info["B2"].font = body_font
+
 out_path = Path("/output") / SPEC["filename"]
 wb.save(str(out_path))
 print(json.dumps({
@@ -1931,6 +2018,7 @@ def execute_deliverable_tool(
         safe_name = _safe_filename(parsed.filename, "astronomy_presentation", ".pptx")
         spec = parsed.model_dump(mode="json")
         spec["filename"] = safe_name
+        spec["institute_branding"] = _institute_branding(parsed)
         img_paths = [s.image_path for s in parsed.slides if s.image_path]
         result = _run_sandbox_generator(
             sandbox_service,
@@ -1956,6 +2044,7 @@ def execute_deliverable_tool(
         safe_name = _safe_filename(parsed.filename, "research_report", req_ext)
         spec = parsed.model_dump(mode="json")
         spec["filename"] = safe_name
+        spec["institute_branding"] = _institute_branding(parsed)
         img_paths = [s.image_path for s in parsed.sections if s.image_path]
         result = _run_sandbox_generator(
             sandbox_service,
@@ -1979,6 +2068,7 @@ def execute_deliverable_tool(
         safe_name = _safe_filename(parsed.filename, "analysis_workbook", ".xlsx")
         spec = parsed.model_dump(mode="json")
         spec["filename"] = safe_name
+        spec["institute_branding"] = _institute_branding(parsed)
         result = _run_sandbox_generator(
             sandbox_service,
             scope_kind=scope_kind,

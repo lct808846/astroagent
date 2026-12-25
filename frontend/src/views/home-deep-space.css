@@ -225,12 +225,14 @@
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  background-color: #011826;
 }
 
 .ds-home .ds-hero-visual picture {
   position: absolute;
   inset: 0;
   display: block;
+  background-color: #011826;
 }
 
 .ds-home .ds-hero-visual :is(img, video) {
@@ -256,11 +258,25 @@
   transition: transform 450ms ease-out, opacity 240ms ease;
 }
 
+.ds-home .ds-hero-visual picture img {
+  background-color: #011826;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.ds-home .ds-hero-visual picture img.is-poster-ready {
+  visibility: visible;
+  opacity: 1;
+}
+
 .ds-home .ds-hero-motion {
+  background-color: #011826;
+  visibility: hidden;
   opacity: 0;
 }
 
 .ds-home .ds-hero-motion.is-ready {
+  visibility: visible;
   opacity: 1;
 }
 
@@ -558,7 +574,16 @@
 .ds-home .home-stage-tabs {
   max-width: 100%;
   overflow-x: auto;
-  scrollbar-width: thin;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.ds-home .home-stage-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ds-home .home-stage-tab:focus-visible {
+  outline-offset: -3px;
 }
 
 .ds-home .home-stage-tab {

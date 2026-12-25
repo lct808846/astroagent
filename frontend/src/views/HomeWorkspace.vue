@@ -241,8 +241,64 @@ const heroVisible = ref(true)
 const heroMedia = ref<HTMLVideoElement | null>(null)
 const heroMediaSource = ref('')
 const heroMediaReady = ref(false)
+const heroPosterReady = ref(false)
 let heroObserver: IntersectionObserver | undefined
 let stageObserver: IntersectionObserver | undefined
+let heroFrameRequest: number | undefined
+let heroFrameVideo: HTMLVideoElement | undefined
+let heroPaintRaf = 0
+
+function cancelHeroFrame() {
+  if (heroFrameRequest !== undefined) {
+    heroFrameVideo?.cancelVideoFrameCallback?.(heroFrameRequest)
+    heroFrameRequest = undefined
+  }
+  heroFrameVideo = undefined
+  if (heroPaintRaf) cancelAnimationFrame(heroPaintRaf)
+  heroPaintRaf = 0
+}
+
+function hideHeroMedia() {
+  cancelHeroFrame()
+  heroMediaReady.value = false
+}
+
+function revealHeroMedia() {
+  const video = heroMedia.value
+  if (!video || motionRestricted.value || heroMediaReady.value) return
+  cancelHeroFrame()
+  const presented = () => {
+    heroFrameRequest = undefined
+    heroFrameVideo = undefined
+    heroPaintRaf = 0
+    if (heroMedia.value === video && !motionRestricted.value && video.readyState >= 2 && video.videoWidth > 0) {
+      heroMediaReady.value = true
+    }
+  }
+  // A playing event can precede the first composited frame. Keep the real
+  // still image on screen until a video frame has actually been presented.
+  if (typeof video.requestVideoFrameCallback === 'function') {
+    heroFrameVideo = video
+    heroFrameRequest = video.requestVideoFrameCallback(presented)
+  } else {
+    heroPaintRaf = requestAnimationFrame(() => {
+      heroPaintRaf = requestAnimationFrame(presented)
+    })
+  }
+}
+
+async function revealHeroPoster(event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  const currentSource = image.currentSrc
+  try {
+    if (typeof image.decode === 'function') await image.decode()
+    if (image.isConnected && image.currentSrc === currentSource && image.complete && image.naturalWidth > 0) {
+      heroPosterReady.value = true
+    }
+  } catch {
+    heroPosterReady.value = false
+  }
+}
 
 function selectHeroMedia() {
   const width = window.innerWidth
@@ -254,7 +310,7 @@ function selectHeroMedia() {
 watch([heroMedia, heroVisible, pageVisible, motionRestricted], () => {
   const video = heroMedia.value
   if (!video || motionRestricted.value) {
-    heroMediaReady.value = false
+    hideHeroMedia()
     return
   }
   if (!heroVisible.value || !pageVisible.value) {
@@ -264,7 +320,7 @@ watch([heroMedia, heroVisible, pageVisible, motionRestricted], () => {
   video.muted = true
   void video.play().catch(() => {
     // Autoplay may be blocked by browser preferences. Keep the poster visible.
-    heroMediaReady.value = false
+    hideHeroMedia()
   })
 }, { flush: 'post' })
 function updateVisibility() {
@@ -744,6 +800,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', updateVisibility)
   stageObserver?.disconnect()
   heroObserver?.disconnect()
+  cancelHeroFrame()
   heroMedia.value?.pause()
   if (scrollFrame) cancelAnimationFrame(scrollFrame)
   motionQuery?.removeEventListener('change', updateReducedMotion)
@@ -884,10 +941,14 @@ onBeforeUnmount(() => {
             <img
               :src="'/home-deep-space/m45-motion-poster.jpg?v=2'"
               :alt="bi('M45 昴星团与蓝色反射星云的艺术重建', 'Artistic reconstruction of M45, the Pleiades star cluster')"
+              :class="{ 'is-poster-ready': heroPosterReady }"
               width="1920"
               height="1080"
               fetchpriority="high"
+              loading="eager"
               decoding="async"
+              @load="revealHeroPoster"
+              @error="heroPosterReady = false"
             />
           </picture>
           <video
@@ -896,15 +957,16 @@ onBeforeUnmount(() => {
             class="ds-hero-motion"
             :class="{ 'is-ready': heroMediaReady }"
             :src="heroMediaSource"
-            :poster="'/home-deep-space/m45-motion-poster.jpg?v=2'"
             preload="metadata"
             muted
             loop
             playsinline
             disablepictureinpicture
             aria-hidden="true"
-            @playing="heroMediaReady = true"
-            @error="heroMediaReady = false"
+            @playing="revealHeroMedia"
+            @waiting="hideHeroMedia"
+            @emptied="hideHeroMedia"
+            @error="hideHeroMedia"
           />
 
           <div class="ds-hero-shade" aria-hidden="true"></div>
@@ -2439,7 +2501,7 @@ cx="300" cy="205" r="47"
   box-sizing: border-box;
   position: absolute;
   left: 0;
-  bottom: -1px;
+  bottom: 0;
   width: calc(var(--sf-pill-w, 0px) - 24px);
   height: 2px;
   border-radius: 2px;
@@ -2487,7 +2549,7 @@ cx="300" cy="205" r="47"
   position: absolute;
   left: 14px;
   right: 14px;
-  bottom: -1px;
+  bottom: 0;
   height: 2px;
   border-radius: 2px;
   background: var(--home-accent);
