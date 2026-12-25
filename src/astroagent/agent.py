@@ -889,31 +889,21 @@ class AstroAgent:
                 r"(?:只|仅).{0,5}(?:提纲|大纲|思路)|不要(?:生成)?(?:文件|PPT)", message, re.I
             )
         )
-        ppt_research_calls = 0
         ppt_retry_used = False
         ppt_generated = False
         ppt_missing = "尚未生成可下载的 PowerPoint 文件。已核实的资料不等于完成了 PPT。"
-        ppt_source_tools = {
-            "search_web",
-            "fetch_web_page",
-            "search_ads",
-            "explore_ads_citations",
-            "query_simbad",
-            "query_gaia",
-            "query_vizier",
-        }
         if ppt_target:
             prompt += (
                 "\n本轮必须交付可下载的 PPTX。普通科普先依已知可靠事实拟稿，"
-                "最多执行两次资料查询；不明数字可省略，不编造。主题示意图可选，"
+                "按主题复杂度自主决定资料查询数量；不明数字可省略，不编造。主题示意图可选，"
                 "不要因等待配图或完整溯源而推迟 create_presentation。"
                 "追问 PPT 在哪里，如果前一轮没有文件，沿用会话中最近的主题和页数生成。"
                 "只有实际保存可下载的 PPTX 后才可说已完成，否则明确说文件未生成。"
             )
         if news_turn and not web_search_disabled:
             prompt += (
-                "\n新闻检索：优先官方发布和论文原文。最多三次搜索，正文只读取最有价值的来源。"
-                "不要为凑够条数而重复检索；不足时直接列出已核实的条目和链接。"
+                "\n新闻检索：优先官方发布和论文原文，按任务复杂度自主安排检索与正文核实次数。"
+                "不要为凑够条数而重复检索；证据足够后及时完成，有缺口时继续有针对性地核查。"
                 "区分事件日期与来源发布日期；仅找到搜索摘要的条目标为未核实。"
             )
         if web_search_disabled:
@@ -975,8 +965,6 @@ class AstroAgent:
         workspace_actions_count = 0
         sandbox_actions_count = 0
         web_actions_count = 0
-        web_search_calls = 0
-        first_web_round: int | None = None
         verified_pages: dict[str, tuple[str, str]] = {}
 
         def _verified_web_fallback() -> str:
@@ -1059,8 +1047,6 @@ class AstroAgent:
             workspace_actions_count = int(rs.get("workspace_actions_count") or 0)
             sandbox_actions_count = int(rs.get("sandbox_actions_count") or 0)
             web_actions_count = int(rs.get("web_actions_count") or 0)
-            web_search_calls = int(rs.get("web_search_calls") or 0)
-            first_web_round = rs.get("first_web_round")
             for item in rs.get("verified_pages") or ():
                 if (
                     isinstance(item, list)
@@ -1070,7 +1056,6 @@ class AstroAgent:
                     url, label, date = item
                     if url.startswith(("https://", "http://")):
                         verified_pages[url] = (label, date)
-            ppt_research_calls = int(rs.get("ppt_research_calls") or 0)
             ppt_retry_used = rs.get("ppt_retry_used") is True
             ppt_generated = rs.get("ppt_generated") is True
             start_round = int(rs.get("next_round_index") or 0)
@@ -1095,12 +1080,9 @@ class AstroAgent:
                 "workspace_actions_count": workspace_actions_count,
                 "sandbox_actions_count": sandbox_actions_count,
                 "web_actions_count": web_actions_count,
-                "web_search_calls": web_search_calls,
-                "first_web_round": first_web_round,
                 "verified_pages": [
                     [url, label, date] for url, (label, date) in verified_pages.items()
                 ],
-                "ppt_research_calls": ppt_research_calls,
                 "ppt_retry_used": ppt_retry_used,
                 "ppt_generated": ppt_generated,
                 "next_round_index": next_round_idx,
@@ -1147,6 +1129,136 @@ class AstroAgent:
             if "error" in box:
                 raise box["error"]
             return box.get("value")
+
+        # Model-format recovery has its own small per-turn budget. Retrying only inference
+        # (never a completed tool call) preserves receipts, sources and execution state.
+        model_recovery_attempts = 0
+        recoverable_model_errors = {
+            "model_invalid_response",
+            "model_invalid_tool_call",
+            "model_empty_response",
+        }
+
+        def _validate_model_round(response: AIMessage, *, final_only: bool = False):
+            if not response.tool_calls:
+                if isinstance(response.content, list):
+                    # Providers may return ordinary text in typed content blocks.
+                    parts = [
+                        part if isinstance(part, str) else part["text"]
+                        for part in response.content
+                        if isinstance(part, str)
+                        or (
+                            isinstance(part, dict)
+                            and part.get("type") == "text"
+                            and isinstance(part.get("text"), str)
+                        )
+                    ]
+                    response = response.model_copy(update={"content": "".join(parts)})
+                if not isinstance(response.content, str) or not response.content.strip():
+                    raise ServiceError(502, "model_empty_response", "模型未返回有效回答。")
+                return response
+            # Reject the entire malformed batch before appending it to protocol history or
+            # reserving any tool IDs/counters. Existing per-tool authorization remains in force.
+            seen = set()
+            try:
+                if final_only:
+                    raise ValueError("Tools not allowed during final synthesis")
+                for call in response.tool_calls:
+                    name, call_id, args = call["name"], call.get("id"), call["args"]
+                    entry = active_catalog.get(name)
+                    if (
+                        entry is None
+                        or not isinstance(call_id, str)
+                        or not call_id.strip()
+                        or call_id in call_ids
+                        or call_id in seen
+                        or not isinstance(args, dict)
+                    ):
+                        raise ValueError("Unsupported tool")
+                    seen.add(call_id)
+                    if entry.source != "external_mcp":
+                        if entry.input_model is None:
+                            raise ValueError("Unsupported tool schema")
+                        # Agent-mode validation errors already receive per-tool correction
+                        # messages from the execution pipeline; keep that existing behavior.
+                        if hooks is None:
+                            entry.input_model.model_validate(args)
+            except (KeyError, TypeError, ValueError, ValidationError) as exc:
+                raise ServiceError(
+                    502, "model_invalid_tool_call", "模型返回了不支持的工具或无效参数。"
+                ) from exc
+            return response
+
+        def _record_model_recovery(span, label, error):
+            if trace_recorder is None or span is None:
+                return None
+            trace_recorder.record_span(
+                span_id=span[0],
+                started_at=span[1],
+                started_mono=span[2],
+                kind="model",
+                name=label,
+                status="error",
+                transport="internal",
+                provider=provider_label,
+                model=model_label,
+                error_code=error.error.code,
+            )
+            return trace_recorder.start_span(
+                kind="model",
+                name=label,
+                transport="internal",
+                provider=provider_label,
+                model=model_label,
+            )
+
+        def _invoke_model_with_recovery(
+            inference_messages,
+            *,
+            on_delta=None,
+            on_tool_start=None,
+            on_retry,
+            final_only: bool = False,
+        ):
+            nonlocal model_recovery_attempts
+            first_error = None
+            retry_messages = inference_messages
+            while True:
+                try:
+                    # If the streaming parser was corrupt, a fresh non-streaming inference
+                    # avoids replaying a malformed SSE sequence or exposing broken deltas.
+                    response = _run_interruptible(
+                        lambda batch=retry_messages, fresh=(first_error is None): self._invoke(
+                            batch,
+                            on_delta=on_delta if fresh else None,
+                            on_tool_start=on_tool_start if fresh else None,
+                        )
+                    )
+                    return _validate_model_round(response, final_only=final_only)
+                except ServiceError as error:
+                    if error.error.code not in recoverable_model_errors:
+                        raise
+                    if first_error is None:
+                        first_error = error
+                    if model_recovery_attempts >= 2:
+                        raise first_error from None
+                    if hooks is not None:
+                        if hooks.stop_event.is_set():
+                            raise ServiceError(
+                                409, "generation_stopped", "已停止当前任务。"
+                            ) from None
+                        hooks.retries_used += 1
+                    model_recovery_attempts += 1
+                    on_retry(error)
+                    hint = (
+                        "系统自动恢复：上一次模型响应格式无效，未执行该批工具。"
+                        "继续原请求并保留已返回的结果与文件，不要重复已经执行的操作。"
+                        "如需新工具，只使用目录允许的工具、全新的调用 ID 和合法 JSON 参数。"
+                        "不要声称尚未完成的操作已成功。"
+                    )
+                    if final_only:
+                        hint += "本轮仅输出基于已有结果的最终文本，不调用工具。"
+                    retry_messages = [*inference_messages, SystemMessage(content=hint)]
 
         def _call_astro_with_retry(tool_name: str, tool_args, *, entry_obj, sid: str):
             nonlocal current_step_attempt
@@ -1380,12 +1492,6 @@ class AstroAgent:
                     if hooks.stop_event.is_set():
                         _capture_resume_state(round_index)
                         raise ServiceError(409, "generation_stopped", "已停止当前任务。")
-            if (
-                news_turn
-                and first_web_round is not None
-                and (round_index - first_web_round >= 4 or web_actions_count >= 7)
-            ):
-                break
             streamed_in_round = False
             model_span = (
                 trace_recorder.start_span(
@@ -1509,9 +1615,8 @@ class AstroAgent:
                         if flags["preamble_flushed"]:
                             return
                         flags["preamble_flushed"] = True
-                        lead_text = "".join(chunks).strip()
-                        if lead_text:
-                            on_event({"type": "message_note", "text": lead_text[:2000]})
+                        # Show tool preparation immediately, but publish the model's
+                        # preamble only after the full response has passed validation.
                         if flags["streamed"]:
                             on_event({"type": "reset"})
                         prep_label = (
@@ -1528,15 +1633,33 @@ class AstroAgent:
                             }
                         )
 
-                    response = _run_interruptible(
-                        lambda: self._invoke(
-                            messages,
-                            on_delta=handle_delta,
-                            on_tool_start=handle_tool_start,
-                        )
+                def retry_model_round(
+                    error, index=round_index, flags=round_flags, chunks=round_text_chunks
+                ):
+                    nonlocal model_span, streamed_in_round
+                    model_span = _record_model_recovery(
+                        model_span, f"模型推理（第 {index + 1} 轮）", error
                     )
-                else:
-                    response = _run_interruptible(lambda: self._invoke(messages))
+                    if on_event is not None:
+                        if streamed_in_round and not flags["preamble_flushed"]:
+                            on_event({"type": "reset"})
+                        chunks.clear()
+                        flags.update(preamble_flushed=False, streamed=False)
+                        streamed_in_round = False
+                        on_event(
+                            {
+                                "type": "status",
+                                "phase": "thinking",
+                                "label": "模型响应格式异常，正在自动纠正并继续…",
+                            }
+                        )
+
+                response = _invoke_model_with_recovery(
+                    messages,
+                    on_delta=handle_delta if on_event is not None else None,
+                    on_tool_start=handle_tool_start if on_event is not None else None,
+                    on_retry=retry_model_round,
+                )
             except ServiceError as exc:
                 if trace_recorder is not None and model_span is not None:
                     trace_recorder.record_span(
@@ -1554,6 +1677,13 @@ class AstroAgent:
                 if exc.error.code == "generation_stopped":
                     _capture_resume_state(round_index)
                     raise
+                if (
+                    exc.error.code in recoverable_model_errors
+                    and streamed_in_round
+                    and on_event is not None
+                    and not round_flags["preamble_flushed"]
+                ):
+                    on_event({"type": "reset"})
                 if has_partial_work():
                     return self._fallback(
                         results,
@@ -1612,7 +1742,8 @@ class AstroAgent:
                             content=(
                                 "你的答复未交付文件；请现在用 "
                                 "create_presentation 生成所要求的 PPTX。"
-                                "沿用原主题和页数，使用已有材料，不要再联网，也不要只给提纲。"
+                                "沿用原主题和页数，优先使用已有材料，必要时核实缺失的关键事实，"
+                                "不要重复检索，也不要只给提纲。"
                             )
                         )
                     )
@@ -1648,11 +1779,11 @@ class AstroAgent:
                 if ppt_target and not ppt_generated:
                     final.status = "partial"
                 return final
-            if on_event is not None and not round_flags["preamble_flushed"]:
+            if on_event is not None:
                 lead_text = response.content.strip() if isinstance(response.content, str) else ""
                 if lead_text:
                     on_event({"type": "message_note", "text": lead_text[:2000]})
-                if streamed_in_round:
+                if streamed_in_round and not round_flags["preamble_flushed"]:
                     on_event({"type": "reset"})
             non_plan_count = sum(1 for c in response.tool_calls if c.get("name") != "update_plan")
             calls += non_plan_count
@@ -1730,13 +1861,6 @@ class AstroAgent:
                         )
                         proposal_errors.append((call, hint))
                         continue
-                    if ppt_target and name in ppt_source_tools:
-                        if ppt_retry_used or ppt_research_calls >= 2:
-                            proposal_errors.append(
-                                (call, "已达到 PPT 的资料检索上限，请生成文件。")
-                            )
-                            continue
-                        ppt_research_calls += 1
                     validated.append((call, entry, parsed))
             except (ValueError, KeyError, TypeError, ValidationError) as exc:
                 error = ServiceError(
@@ -2950,38 +3074,12 @@ class AstroAgent:
                             )
                         )
                         continue
-                    if web_actions_count >= (7 if news_turn else 10) or (
-                        name == "search_web" and web_search_calls >= (3 if news_turn else 5)
-                    ):
-                        messages.append(
-                            ToolMessage(
-                                content='{"status":"limit","message":"联网预算已用完，请整理已有来源。"}',
-                                tool_call_id=call["id"],
-                                name=name,
-                            )
-                        )
-                        continue
-                    if first_web_round is None:
-                        first_web_round = round_index
+                    # Web calls are not subject to a separate search quota;
+                    # the model chooses how much evidence it needs within the
+                    # normal turn lifecycle and the tool's input validation.
                     web_actions_count += 1
-                    if name == "search_web":
-                        web_search_calls += 1
-                        arguments = arguments.model_copy(
-                            update={
-                                "max_results": min(arguments.max_results, 5),
-                                **(
-                                    {"freshness": "week"}
-                                    if recent_news and arguments.freshness == "any"
-                                    else {}
-                                ),
-                            }
-                        )
-                    else:
-                        arguments = arguments.model_copy(
-                            update={
-                                "max_chars": min(arguments.max_chars, 3200 if news_turn else 8000),
-                            }
-                        )
+                    if name == "search_web" and recent_news and arguments.freshness == "any":
+                        arguments = arguments.model_copy(update={"freshness": "week"})
                     w_name = "实时联网搜索" if name == "search_web" else "读取公开网页"
                     w_span = (
                         trace_recorder.start_span(
@@ -3403,6 +3501,25 @@ class AstroAgent:
                 if trace_recorder is not None
                 else None
             )
+            synthesis_streamed = False
+
+            def retry_synthesis(error):
+                nonlocal synthesis_span, synthesis_streamed
+                synthesis_span = _record_model_recovery(
+                    synthesis_span, "模型整理回答（收尾轮）", error
+                )
+                if on_event is not None:
+                    if synthesis_streamed:
+                        on_event({"type": "reset"})
+                    synthesis_streamed = False
+                    on_event(
+                        {
+                            "type": "status",
+                            "phase": "thinking",
+                            "label": "模型响应格式异常，正在重新整理已有结果…",
+                        }
+                    )
+
             try:
                 if on_event is not None:
                     on_event(
@@ -3414,11 +3531,18 @@ class AstroAgent:
                     )
 
                     def handle_final_delta(text: str):
+                        nonlocal synthesis_streamed
+                        if hooks is not None and hooks.stop_event.is_set():
+                            raise ServiceError(409, "generation_stopped", "已停止当前任务。")
+                        synthesis_streamed = True
                         on_event({"type": "delta", "text": text})
 
-                    final_response = self._invoke(synthesis_messages, on_delta=handle_final_delta)
-                else:
-                    final_response = self._invoke(synthesis_messages)
+                final_response = _invoke_model_with_recovery(
+                    synthesis_messages,
+                    on_delta=handle_final_delta if on_event is not None else None,
+                    on_retry=retry_synthesis,
+                    final_only=True,
+                )
                 if trace_recorder is not None and synthesis_span is not None:
                     usage = extract_message_usage(
                         final_response,
@@ -3471,6 +3595,11 @@ class AstroAgent:
                         model=model_label,
                         error_code=exc.error.code,
                     )
+                if exc.error.code == "generation_stopped":
+                    _capture_resume_state(round_index + 1)
+                    raise
+                if synthesis_streamed and on_event is not None:
+                    on_event({"type": "reset"})
                 if verified_pages:
                     return self._fallback(
                         results,

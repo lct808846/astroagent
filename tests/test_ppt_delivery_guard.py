@@ -8,14 +8,14 @@ from astroagent.config import Settings
 from astroagent.tool_catalog import build_turn_tool_catalog
 
 
-def run_ppt(message, replies, *, outputs=()):
+def run_ppt(message, replies, *, outputs=(), web=None):
     model = Mock()
     model.invoke.side_effect = replies
     executor = Mock(return_value={"status": "success", "outputs": outputs})
     hooks = AgentRunHooks("r", "c", None, "agent", message, sandbox_executor=executor)
     token = active_run_hooks.set(hooks)
     try:
-        agent = AstroAgent(model, Mock(), Settings(_env_file=None))
+        agent = AstroAgent(model, Mock(), Settings(_env_file=None), web_search=web)
         response = agent._run(
             message, tool_catalog=build_turn_tool_catalog(include_agent_tools=True)
         )
@@ -62,3 +62,28 @@ def test_followup_cannot_claim_file_if_sandbox_only_produced_preview():
     )
     assert response.status == "partial"
     assert "尚未生成可下载的 PowerPoint" in response.answer
+
+
+def test_ppt_research_can_exceed_two_searches_and_still_deliver():
+    web = Mock()
+    web.search.return_value = {"status": "success", "results": []}, []
+    searches = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "search_web", "id": f"search-{i}", "args": {"query": f"moon topic {i}"}}
+            ],
+        )
+        for i in range(4)
+    ]
+    response, _, executor = run_ppt(
+        "生成月球主题的 PPT，核实多个来源",
+        [*searches, make_slides(), AIMessage(content="已生成 PowerPoint。")],
+        web=web,
+        outputs=(
+            {"path": "results/moon.pptx", "download_url": "/artifact/moon", "size_bytes": 500},
+        ),
+    )
+    assert response.status == "success"
+    assert web.search.call_count == 4
+    assert executor.call_count == 1

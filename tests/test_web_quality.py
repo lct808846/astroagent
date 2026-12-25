@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
 from astroagent.agent import AstroAgent
@@ -101,15 +102,28 @@ def turn(*calls):
 
 def build(model, web):
     return AstroAgent(
-        model, Mock(), Settings(_env_file=None, agent_max_tool_calls=12), web_search=web
+        model,
+        Mock(),
+        Settings(_env_file=None, agent_max_tool_calls=12, agent_max_rounds=8),
+        web_search=web,
     )
 
 
-def test_news_oversized_batches_are_bounded_and_results_reach_final_summary():
+@pytest.mark.parametrize(
+    "question,freshness",
+    [
+        ("最近有什么航天新闻？", "week"),
+        ("请调研四个科技主题并整理报告", "any"),
+    ],
+)
+def test_web_search_has_no_dedicated_search_or_fetch_count_limit(question, freshness):
     web = Mock()
     web.search.return_value = {"status": "success", "results": []}, []
-    web.fetch_page.return_value = {"status": "error", "code": "http_403"}, []
-    a = turn(*(call("search_web", f"s{i}", query="NASA latest", max_results=10) for i in range(5)))
+    web.fetch_page.return_value = {"status": "success", "content": "Evidence."}, []
+    # Six searches and five reads exceed both former general and news-specific quotas.
+    a = turn(
+        *(call("search_web", f"s{i}", query=f"NASA topic {i}", max_results=10) for i in range(6))
+    )
     b = turn(
         *(
             call("fetch_web_page", f"f{i}", url=f"https://www.nasa.gov/{i}", max_chars=16000)
@@ -117,16 +131,34 @@ def test_news_oversized_batches_are_bounded_and_results_reach_final_summary():
         )
     )
     model = ScriptedModel(a, b, AIMessage(content="整理结果。"))
-    response = build(model, web).chat("最近有什么航天新闻？")
+    response = build(model, web).chat(question)
     assert response.answer == "整理结果。"
-    assert web.search.call_count == 3
+    assert web.search.call_count == 6
     assert all(
-        c.args[0].max_results == 5 and c.args[0].freshness == "week"
+        c.args[0].max_results == 10 and c.args[0].freshness == freshness
         for c in web.search.call_args_list
     )
-    assert web.fetch_page.call_count == 4
-    assert all(c.args[0].max_chars == 3200 for c in web.fetch_page.call_args_list)
-    assert any("limit" in m.content for m in model.calls[-1] if isinstance(m, ToolMessage))
+    assert web.fetch_page.call_count == 5
+    assert all(c.args[0].max_chars == 16000 for c in web.fetch_page.call_args_list)
+    assert not any(
+        "联网预算已用完" in m.content for m in model.calls[-1] if isinstance(m, ToolMessage)
+    )
+
+
+def test_news_search_does_not_force_summary_after_four_rounds():
+    web = Mock()
+    web.search.return_value = {"status": "success", "results": []}, []
+    web.fetch_page.return_value = {"status": "success", "content": "Evidence."}, []
+    model = ScriptedModel(
+        *(turn(call("search_web", f"s{i}", query=f"NASA topic {i}")) for i in range(5)),
+        turn(call("fetch_web_page", "f1", url="https://www.nasa.gov/news/")),
+        AIMessage(content="核实后整理。"),
+    )
+    response = build(model, web).chat("最近有什么航天新闻？")
+    assert response.answer == "核实后整理。"
+    assert web.search.call_count == 5
+    assert web.fetch_page.call_count == 1
+    assert len(model.calls) == 7
 
 
 def test_model_failure_returns_only_pages_actually_read_in_fallback():
