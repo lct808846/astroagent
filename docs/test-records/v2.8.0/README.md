@@ -2,7 +2,7 @@
 
 ## 范围与环境
 
-- 候选版本：`2.8.0`；开发工作树基线 `b4d2f1da9cec58cf2f96ce1913dd36485ef0375a`，本地验收代码提交 `739bed172c6cdcc422b9dd95e9a22889e5d10a12`（后一提交仅补充验收记录），CI 结果在正式推送后追加。
+- 候选版本：`2.8.0`；开发工作树基线 `b4d2f1da9cec58cf2f96ce1913dd36485ef0375a`，本地验收代码提交 `739bed172c6cdcc422b9dd95e9a22889e5d10a12`（后一提交仅补充验收记录），候选 CI 提交 `26748042942288350bcccd2ba93ab078db219026`， [Tests #51767683988](https://github.com/lct808846/astroagent/actions/runs/51767683988) 于 2026-12-25 通过 11/11 个作业；本次随后的提交仅补充 CI 验收记录。
 - 2026-12-25，Apple Silicon macOS / Docker Desktop linux/amd64 开发镜像；前端 Node 24、Vue/Vite、Vitest，后端 Python 3.12.13，隔离 PostgreSQL/pgvector。所有写操作测试使用一次性容器和合成数据，未测试真实账户数据或变更生产库。
 - 本地运行状态与测试结果分开记录。本机实际模型尚未配置，不把合成模型、静态检查或浏览器页面探活等同于真实大模型端到端验收。
 
@@ -22,6 +22,10 @@
 | 迁移演练 | 通过 | 全新合成库，应用角色 astroagent，pg_dump -Fc → pg_restore 完整读取 → 事务迁移；核对原合成用户 1 条不变、新增 5 张表、schema 所有者 astroagent、发布视图与初始化函数存在；未执行真实生产库迁移 |
 | Mac Edge 真机 | 部分通过 | 七个动态场景播放、按视区暂停、鼠标视差、登录粒子效果、设置同步行左对齐、工作台周末欢迎语显示；尚无全面真机移动端、实际 AI 生成、真实协作或外部天文服务验收 |
 | 浏览器自动化 | 46 通过、2 跳过、0 失败 | 独立 Playwright Chromium / 合成模型，6 分钟；跳过真实隔离绘图容器及已有 PDF 原件测试（需另设环境）。已生成 5 张新版截图。论文、个人文献与公共图书馆截图使用契约一致的只读展示夹具（不作为后端验收证据） |
+
+## GitHub 候选持续集成
+
+[Tests #51767683988](https://github.com/lct808846/astroagent/actions/runs/51767683988) **11/11 通过**。Python 静态检查、离线测试、PostgreSQL 验收、前端类型/单元/浏览器检查（含邮件导航）、API 生成契约、依赖审计，以及 backend、frontend、plot-executor、latex-compiler、postgres、ingress、sandbox、compute-worker 八类镜像检查全部成功。后续 main 和正式 Release 的部署结果以相应 Actions 报告为准。
 
 ## 发布前条件
 
