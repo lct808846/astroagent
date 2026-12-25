@@ -1,6 +1,6 @@
 """FastAPI 应用入口。"""
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -52,6 +52,7 @@ from astroagent.api.workspace_preferences import router as preferences_router
 from astroagent.auth_access import IdentityAccess
 from astroagent.catalog_domain import mount_domain
 from astroagent.config import LocalSettings, Settings
+from astroagent.deployment_gate import DeploymentAdmission, configured_gate
 from astroagent.domains import enabled_domains
 from astroagent.errors import ServiceError
 from astroagent.export_schemas import ExportRequest
@@ -104,7 +105,10 @@ async def lifespan(app):
         from astroagent.agent_scheduler import AgentScheduler, agent_scheduler_enabled
         from astroagent.agent_worker import AgentWorker, agent_worker_enabled
         from astroagent.compute_tasks import Dispatcher, enabled
-        from astroagent.digest_scheduler import DigestScheduler, digest_scheduler_enabled
+        from astroagent.digest_scheduler import (
+            DigestScheduler,
+            digest_scheduler_enabled,
+        )
 
         if app.state.identity is not None and enabled():
             dispatcher = Dispatcher(app.state.identity.store)
@@ -121,7 +125,9 @@ async def lifespan(app):
             agent_scheduler = AgentScheduler(app.state.identity)
             agent_scheduler.start()
             app.state.agent_scheduler = agent_scheduler
-        yield
+        gate = configured_gate()
+        with gate.runtime() if gate is not None else nullcontext():
+            yield
     finally:
         close_mcp_runtime()
         if agent_scheduler is not None:
@@ -186,6 +192,7 @@ app.include_router(images_router)
 for domain in enabled_domains():
     if domain.key != "astronomy":
         mount_domain(app, catalog_api, domain)
+app.add_middleware(DeploymentAdmission)
 app.add_middleware(ExportBodyLimit)
 app.add_middleware(LocalAccess)
 app.add_middleware(IdentityAccess)

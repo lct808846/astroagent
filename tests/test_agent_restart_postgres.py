@@ -4,7 +4,9 @@ from uuid import uuid4
 
 import pytest
 from test_identity_postgres import account, post
-from test_identity_postgres import identity_client as identity_client
+from test_identity_postgres import identity_client as _identity_client
+
+identity_client = _identity_client
 
 pytestmark = [pytest.mark.identity, pytest.mark.postgres]
 
@@ -205,5 +207,230 @@ def test_worker_recovers_only_complete_checkpoint_and_preserves_other_steps(
         worker._execute_claimed(worker._claim_next())
         assert store.get_run(cancelling).state == "cancelled"
         execute.assert_not_called()
+    finally:
+        worker.close()
+
+
+def test_done_orphans_close_without_replay_and_fence_only_matching_tenant(
+    identity_client, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
+    from unittest.mock import Mock
+
+    from astroagent.agent_schema import install_v27_control_plane
+    from astroagent.agent_worker import AgentWorker
+    from astroagent.conversation_schemas import TurnRequest
+
+    client = identity_client
+    account(client, email="done-orphan@example.org")
+    with client.store.connect() as db:
+        install_v27_control_plane(db)
+        user = dict(
+            db.execute(
+                "SELECT * FROM public.auth_users WHERE email_key=%s", ("done-orphan@example.org",)
+            ).fetchone()
+        )
+    tenant = client.identity.tenants.for_user(user)
+    store = tenant.runs.store
+    worker = AgentWorker(client.identity)
+    execute = Mock()
+    monkeypatch.setattr(tenant.runs, "_execute_run_sync", execute)
+    with closing(client.fresh()) as other:
+        other.store = client.store
+        account(other, email="done-orphan-stranger@example.org")
+        with client.store.connect() as db:
+            stranger = dict(
+                db.execute(
+                    "SELECT * FROM public.auth_users WHERE email_key=%s",
+                    ("done-orphan-stranger@example.org",),
+                ).fetchone()
+            )
+        stranger_store = client.identity.tenants.for_user(stranger).runs.store
+
+        def seed(
+            *,
+            state="running",
+            queue_state="done",
+            live_lease=False,
+            wrong_namespace=False,
+            wrong_conversation=False,
+        ):
+            conv = post(client, "conversations", {"title": "Synthetic interrupted conversation"})
+            assert conv.status_code == 201, conv.text
+            cid = conv.json()["id"]
+            request_id = str(uuid4())
+            run, _ = store.create_or_get_run(
+                conversation_id=cid,
+                project_id=None,
+                client_request_id=request_id,
+                mode="agent",
+                goal="Synthetic orphan",
+            )
+            req = TurnRequest(
+                message="Synthetic orphan", client_request_id=request_id, expected_revision=0
+            )
+            store.start_step(run.id, step_id="done-step", kind="tool", action="save", title="Saved")
+            store.finish_step(run.id, step_id="done-step", result_summary="Committed once")
+            store.record_artifact(
+                run.id,
+                kind="file",
+                title="Retained result",
+                path="synthetic.txt",
+                content_bytes=b"Synthetic retained bytes",
+            )
+            store.save_checkpoint(
+                run.id,
+                data={"turn_request": req.model_dump(mode="json"), "stable": "preserve exact"},
+            )
+            store.start_step(
+                run.id, step_id="running-step", kind="tool", action="save", title="Interrupted"
+            )
+            if state != "running":
+                store.append_event(run.id, event_type="run.state", state=state)
+            assert store.record_lease_generation(run.id, 4)
+            with client.store.connect() as db:
+                db.execute(
+                    "INSERT INTO public.agent_run_queue "
+                    "(run_id,user_id,user_namespace,conversation_id,state,"
+                    "lease_generation,lease_until) "
+                    "VALUES (%s,%s,%s,%s,%s,4,CASE WHEN %s THEN "
+                    "clock_timestamp()+interval '1 minute' "
+                    "ELSE clock_timestamp()-interval '5 seconds' END)",
+                    (
+                        run.id,
+                        user["id"],
+                        stranger["namespace"] if wrong_namespace else user["namespace"],
+                        str(uuid4()) if wrong_conversation else cid,
+                        queue_state,
+                        live_lease,
+                    ),
+                )
+            return run.id
+
+        try:
+            eligible = [
+                seed(state=state) for state in ("running", "planning", "verifying", "cancelling")
+            ]
+            untouched = [
+                seed(state="waiting_approval"),
+                seed(state="succeeded"),
+                seed(live_lease=True),
+                seed(queue_state="running"),
+                seed(wrong_namespace=True),
+                seed(wrong_conversation=True),
+            ]
+            before = {run_id: store.get_run(run_id).model_dump(mode="json") for run_id in untouched}
+            retained = {
+                run_id: (store.get_latest_checkpoint(run_id), store.get_run(run_id).artifacts[0])
+                for run_id in eligible
+            }
+            assert stranger_store.close_orphaned_done_run(eligible[0], str(user["id"])) is False
+            assert store.close_orphaned_done_run(eligible[0], str(stranger["id"])) is False
+            # Two reconciliation passes may discover the same orphan. Row locks,
+            # recheck and terminal state ensure each run is finished once.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                counts = list(pool.map(lambda _: worker.reconcile_done_orphans(), range(2)))
+            assert sum(counts) == len(eligible)
+            assert worker.reconcile_done_orphans() == 0
+            execute.assert_not_called()
+            for run_id in eligible:
+                snap = store.get_run(run_id)
+                assert snap.state == ("cancelled" if run_id == eligible[-1] else "failed")
+                assert snap.error_code == "run_interrupted"
+                assert snap.steps[0].status == "completed"
+                assert snap.steps[0].result_summary == "Committed once"
+                assert snap.steps[1].status == snap.steps[1].attempts[0].status == snap.state
+                assert store.get_latest_checkpoint(run_id) == retained[run_id][0]
+                assert snap.artifacts[0] == retained[run_id][1]
+                assert sum(ev.type == "run.finished" for ev in snap.events) == 1
+                assert store.is_lease_current(run_id, 4) is False
+                with client.store.connect() as db:
+                    row = db.execute(
+                        "SELECT state, lease_generation, lease_until FROM public.agent_run_queue "
+                        "WHERE run_id=%s",
+                        (run_id,),
+                    ).fetchone()
+                    assert row["state"] == "done"
+                    assert row["lease_generation"] == 5
+                    assert row["lease_until"] is None
+            for run_id in untouched:
+                assert store.get_run(run_id).model_dump(mode="json") == before[run_id]
+            # A done pointer became active after discovery. The locked store
+            # recheck must refuse intervention and preserve the running task.
+            raced = seed()
+            prior = store.get_run(raced).model_dump(mode="json")
+            with client.store.connect() as db:
+                db.execute(
+                    "UPDATE public.agent_run_queue SET state='running', "
+                    "lease_until=clock_timestamp()+interval '1 minute' WHERE run_id=%s",
+                    (raced,),
+                )
+            assert store.close_orphaned_done_run(raced, str(user["id"])) is False
+            assert store.get_run(raced).model_dump(mode="json") == prior
+        finally:
+            worker.close()
+
+
+def test_deployment_gate_waits_for_safe_orphan_recovery(identity_client, tmp_path):
+    from astroagent.agent_schema import install_v27_control_plane
+    from astroagent.agent_worker import AgentWorker
+    from astroagent.conversation_schemas import TurnRequest
+    from astroagent.deployment_gate import Gate, active_jobs, activity_summary
+
+    client = identity_client
+    account(client, email="gate-orphan@example.org")
+    with client.store.connect() as db:
+        install_v27_control_plane(db)
+        user = dict(
+            db.execute(
+                "SELECT * FROM public.auth_users WHERE email_key=%s", ("gate-orphan@example.org",)
+            ).fetchone()
+        )
+    conv = post(client, "conversations", {"title": "Synthetic gate orphan"})
+    assert conv.status_code == 201, conv.text
+    cid = conv.json()["id"]
+    tenant = client.identity.tenants.for_user(user)
+    store = tenant.runs.store
+    req = TurnRequest(
+        message="Synthetic orphan", client_request_id=str(uuid4()), expected_revision=0
+    )
+    run, _ = store.create_or_get_run(
+        conversation_id=cid,
+        project_id=None,
+        client_request_id=req.client_request_id,
+        mode="agent",
+        goal=req.message,
+    )
+    store.start_step(run.id, step_id="save", kind="tool", action="save", title="Already saved")
+    store.finish_step(run.id, step_id="save", result_summary="Retained")
+    store.save_checkpoint(run.id, data={"turn_request": req.model_dump(mode="json")})
+    assert store.record_lease_generation(run.id, 1)
+    with client.store.connect() as db:
+        db.execute(
+            "INSERT INTO public.agent_run_queue "
+            "(run_id,user_id,user_namespace,conversation_id,state,lease_generation,lease_until) "
+            "VALUES (%s,%s,%s,%s,'done',1,NULL)",
+            (run.id, user["id"], user["namespace"], cid),
+        )
+    worker = AgentWorker(client.identity)
+    gate = Gate(tmp_path)
+    try:
+        before = activity_summary()
+        assert before["possible_historical_orphan_runs"] == 1
+        assert before["blocking_records"]["agent_runs"] == 1
+        assert store.get_run(run.id).state == "running"
+        with gate.runtime():
+            assert gate.begin("test-bootstrap", active_jobs) is False
+            assert not gate.marker.exists()
+            assert worker.reconcile_done_orphans() == 1
+            after = activity_summary()
+            assert after["possible_historical_orphan_runs"] == 0
+            assert after["active_count"] == 0
+            assert store.get_run(run.id).state == "failed"
+            assert store.get_run(run.id).steps[0].status == "completed"
+            assert gate.begin("test-bootstrap", active_jobs) is True
+            gate.end("test-bootstrap")
+        assert not gate.marker.exists()
     finally:
         worker.close()

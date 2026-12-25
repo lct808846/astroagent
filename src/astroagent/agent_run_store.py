@@ -425,6 +425,111 @@ class AgentRunStore:
         )
         return True
 
+    def close_orphaned_done_run(self, run_id: str, user_id: str) -> bool:
+        """Fence and finish a tenant run whose durable worker pointer is already done."""
+        identity = self.repository.identity
+        if identity is None or str(identity[0]) != user_id:
+            return False
+        self.initialize()
+        namespace = self.repository.namespace
+        now = _now_iso()
+        msg = (
+            "后台任务已结束但原运行状态未同步，已将其标记为中断。"
+            "此前完成的步骤、成果和检查点均已保留；为避免重复操作，不再自动执行。"
+        )
+        with self.repository.connection() as db, self.repository.transaction(db):
+            # Lock the public pointer first and recheck the tenant/identity and lease.
+            # Neither a read request nor a stale discovery result can change an active run.
+            pointer = db.execute(
+                "SELECT q.lease_generation, q.conversation_id, q.project_id "
+                "FROM public.agent_run_queue q JOIN public.auth_users u ON u.id=q.user_id "
+                "WHERE q.run_id=? AND q.user_id=? AND q.user_namespace=? "
+                "AND q.state='done' AND (q.lease_until IS NULL OR q.lease_until<clock_timestamp()) "
+                "AND u.namespace=q.user_namespace AND u.generation=? "
+                "AND u.active AND NOT u.disabled AND u.approval_status='approved' "
+                "FOR UPDATE OF q",
+                (run_id, user_id, namespace, identity[1]),
+            ).fetchone()
+            if not pointer:
+                return False
+            row = db.execute(
+                "SELECT state, last_seq, record, lease_generation FROM agent_runs "
+                "WHERE id=? AND conversation_id=? AND project_id IS NOT DISTINCT FROM ? "
+                "FOR UPDATE",
+                (run_id, pointer["conversation_id"], pointer["project_id"]),
+            ).fetchone()
+            if not row or row["state"] not in (
+                "queued",
+                "planning",
+                "running",
+                "verifying",
+                "pausing",
+                "cancelling",
+            ):
+                return False
+            rec = _loads(row["record"], {})
+            if not isinstance(rec, dict):
+                return False
+            generation = (
+                max(
+                    int(pointer["lease_generation"]),
+                    int(row["lease_generation"]),
+                    int(rec.get("lease_generation") or 0),
+                )
+                + 1
+            )
+            rec.update(lease_generation=generation, error_code="run_interrupted", error_message=msg)
+            status = "cancelled" if row["state"] == "cancelling" else "failed"
+            # Advance both fences in the same transaction. Do not requeue, retry,
+            # rewrite checkpoints, or erase already completed attempts/artifacts.
+            db.execute(
+                "UPDATE public.agent_run_queue SET lease_generation=?, lease_until=NULL, "
+                "updated_at=clock_timestamp() WHERE run_id=?",
+                (generation, run_id),
+            )
+            for table in ("agent_steps", "agent_attempts"):
+                rows = db.execute(
+                    f"SELECT id, record FROM {table} WHERE run_id=? AND status='running'",
+                    (run_id,),
+                ).fetchall()
+                for item in rows:
+                    saved = _loads(item["record"], {})
+                    if not isinstance(saved, dict):
+                        saved = {}
+                    saved.update(error_code="run_interrupted", error_message=msg, ended_at=now)
+                    timestamp = "updated_at" if table == "agent_steps" else "ended_at"
+                    db.execute(
+                        f"UPDATE {table} SET status=?, record=?, {timestamp}=? "
+                        "WHERE run_id=? AND id=?",
+                        (status, _dumps(saved), now, run_id, item["id"]),
+                    )
+            seq = int(row["last_seq"]) + 1
+            payload = {"state": status, "error_code": "run_interrupted", "error_message": msg}
+            db.execute(
+                "UPDATE agent_runs SET state=?, last_seq=?, updated_at=?, finished_at=?, "
+                "unread=TRUE, lease_generation=?, record=? WHERE id=?",
+                (status, seq, now, now, generation, _dumps(rec), run_id),
+            )
+            db.execute(
+                "INSERT INTO agent_events "
+                "(run_id, seq, event_type, step_id, attempt, summary, payload, created_at) "
+                "VALUES (?, ?, 'run.finished', NULL, NULL, ?, ?, ?)",
+                (run_id, seq, msg, _dumps(payload), now),
+            )
+        self.broker.publish(
+            namespace,
+            run_id,
+            AgentEvent(
+                run_id=run_id,
+                seq=seq,
+                type="run.finished",
+                summary=msg,
+                payload=payload,
+                created_at=now,
+            ),
+        )
+        return True
+
     def has_active_run_for_conversation(
         self, conversation_id: str, *, exclude_run_id: str | None = None
     ) -> bool:

@@ -36,6 +36,7 @@ from astroagent.agent_schemas import (
 from astroagent.api.chat import get_agent, get_agent_for_model
 from astroagent.chat_paper_execution import apply_paper_command, paper_request_runner
 from astroagent.conversation_schemas import TurnRequest
+from astroagent.deployment_gate import tracked_activity
 from astroagent.errors import ServiceError
 from astroagent.tool_catalog import build_turn_tool_catalog
 
@@ -320,6 +321,7 @@ class AgentRunService:
             daemon=True,
         ).start()
 
+    @tracked_activity
     def _execute_run_sync(
         self,
         *,
