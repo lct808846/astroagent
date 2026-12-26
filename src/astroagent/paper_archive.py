@@ -373,12 +373,15 @@ def _iter_archive_entries(raw: bytes, fmt: str) -> list[tuple[str, bytes]]:
     elif fmt == "7z":
         try:
             import py7zr
+            from py7zr.io import Py7zIO, WriterFactory
         except ImportError as exc:
             raise ServiceError(
                 503, "7z_unsupported", "当前服务未安装 7z 解压组件，请改用 ZIP 或 TAR 压缩包。"
             ) from exc
         try:
-            with py7zr.SevenZipFile(io.BytesIO(raw), mode="r") as zf:
+            with py7zr.SevenZipFile(
+                io.BytesIO(raw), mode="r", max_extract_size=MAX_UNCOMPRESSED_TOTAL_BYTES
+            ) as zf:
                 selected: list[str] = []
                 declared_total = 0
                 # Inspect every entry (including ignored files) before decompression:
@@ -408,10 +411,57 @@ def _iter_archive_entries(raw: bytes, fmt: str) -> list[tuple[str, bytes]]:
                                 422, "archive_too_many_files", "压缩包内文件数量超过上限。"
                             )
                 if selected:
-                    data = zf.read(targets=selected)
+                    # py7zr 1.x uses an explicit writer factory rather than read().
+                    # Do not write user-controlled paths to disk, and enforce the
+                    # actual byte limits before each memory write, not afterwards.
+                    class BoundedWriter(Py7zIO):
+                        def __init__(self):
+                            self.buffer = io.BytesIO()
+
+                        def write(self, chunk):
+                            nonlocal total_uncompressed
+                            total_uncompressed += len(chunk)
+                            if total_uncompressed > MAX_UNCOMPRESSED_TOTAL_BYTES:
+                                raise ServiceError(
+                                    413,
+                                    "archive_uncompressed_too_large",
+                                    "压缩包解压总大小超过上限。",
+                                )
+                            if self.buffer.tell() + len(chunk) > MAX_SINGLE_BINARY_BYTES:
+                                raise ServiceError(
+                                    413, "paper_file_too_large", "压缩包包含超大文件。"
+                                )
+                            return self.buffer.write(chunk)
+
+                        def read(self, size=None):
+                            return self.buffer.read(-1 if size is None else size)
+
+                        def seek(self, offset, whence=0):
+                            return self.buffer.seek(offset, whence)
+
+                        def flush(self):
+                            self.buffer.flush()
+
+                        def size(self):
+                            return self.buffer.getbuffer().nbytes
+
+                    class BoundedFactory(WriterFactory):
+                        def __init__(self):
+                            self.products = {}
+
+                        def create(self, filename):
+                            if filename not in selected or filename in self.products:
+                                raise ServiceError(
+                                    422, "invalid_archive", "压缩包输出路径与预检查不一致。"
+                                )
+                            writer = BoundedWriter()
+                            self.products[filename] = writer
+                            return writer
+
+                    factory = BoundedFactory()
+                    zf.extract(targets=selected, factory=factory)
                     for raw_name in selected:
-                        content = data[raw_name].read()
-                        guard(raw_name, content, bytearray())
+                        content = factory.products[raw_name].buffer.getvalue()
                         entries.append((raw_name, content))
         except ServiceError:
             raise

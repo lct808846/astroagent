@@ -28,3 +28,7 @@
 ## 最终候选和部署
 
 - 候选提交与 CI run 由发布流程记录；本机证据不能代替最终候选 CI。待候选通过后合入 main、确认 main 门禁、打正式标签和验证线上 HTTP 与身份边界。尚未宣称公网或学院已升级。
+
+### 首次候选 CI（47e36f9664f33ab798b58eb95cfd4058e1fab810）
+
+[Tests 51960619629](https://github.com/lct808846/astroagent/actions/runs/51960619629)：10/11 作业通过，含完整 PostgreSQL 116 项、前端及八个容器构建；后端 Ruff/离线测试 933 passed、15 skipped、131 deselected 均完成。唯一失败为 Python 安全扫描：旧 `py7zr 0.22.0` 的多个已修复安全公告，不允许绕过门禁。官方 PyPI 1.1.3 元数据无已知漏洞，升级 `py7zr` 与其必要 `pyppmd` 依赖，移除不再使用的旧 `pyzstd` 依赖；新版内存 writer 在实际写入前限制单文件及总字节，`max_extract_size` 独立限制解压，保留路径、链接和数量预检查。独立容器新库 ZIP/TAR/7z、多文件、总大小及链接拒绝 8/8 通过。等待新候选 CI 全绿，不视前次 CI 为通过。

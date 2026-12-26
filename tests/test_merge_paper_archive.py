@@ -52,3 +52,43 @@ def test_invalid_zip_returns_service_error():
     with pytest.raises(ServiceError) as error:
         extract_latex_archive(b"PK\x03\x04broken", "template.zip")
     assert error.value.status_code == 422
+
+
+def test_7z_nested_files_are_extracted_to_memory_only():
+    py7zr = pytest.importorskip("py7zr")
+    buffer = io.BytesIO()
+    with py7zr.SevenZipFile(buffer, "w") as archive:
+        archive.writestr(TEX, "template/main.tex")
+        archive.writestr(b"@article{sample,title={Synthetic}}", "template/refs.bib")
+        archive.writestr(b"ignored", "template/.DS_Store")
+    files, _, _ = extract_latex_archive(buffer.getvalue(), "template.7z")
+    assert {file.path for file in files} == {"main.tex", "refs.bib"}
+    assert next(file for file in files if file.path == "main.tex").text_content == TEX.decode()
+
+
+def test_7z_declared_bounds_are_checked_before_extract(monkeypatch):
+    py7zr = pytest.importorskip("py7zr")
+    from astroagent import paper_archive
+
+    buffer = io.BytesIO()
+    with py7zr.SevenZipFile(buffer, "w") as archive:
+        archive.writestr(TEX, "main.tex")
+        archive.writestr(b"synthetic note text", "note.txt")
+    monkeypatch.setattr(paper_archive, "MAX_UNCOMPRESSED_TOTAL_BYTES", len(TEX) + 1)
+    with pytest.raises(ServiceError) as error:
+        extract_latex_archive(buffer.getvalue(), "template.7z")
+    assert error.value.status_code == 413
+
+
+def test_7z_links_are_rejected(tmp_path):
+    py7zr = pytest.importorskip("py7zr")
+    target = tmp_path / "main.tex"
+    target.write_bytes(TEX)
+    link = tmp_path / "linked.tex"
+    link.symlink_to(target.name)
+    buffer = io.BytesIO()
+    with py7zr.SevenZipFile(buffer, "w", dereference=False) as archive:
+        archive.write(link, "linked.tex")
+    with pytest.raises(ServiceError) as error:
+        extract_latex_archive(buffer.getvalue(), "template.7z")
+    assert error.value.status_code == 422
