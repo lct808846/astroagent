@@ -166,7 +166,12 @@ test('member can submit without a distribution note and withdraw pending submiss
 // Measure the real visible control rather than a hidden compact/desktop copy.
 // In every route the leading toolbar slot must remain stable as details load.
 async function spaceSwitchGeometry(page: Page) {
-  const nav = page.locator('.literature-space-nav:visible')
+  const current = new URL(page.url()).pathname.startsWith('/library') ? '/library' : '/literature'
+  // Route URL can change before the async page has mounted. Measure only
+  // the active destination's navigation, not the previous route's DOM.
+  const nav = page.locator('.literature-space-nav:visible').filter({
+    has: page.locator(`a[href="${current}"][aria-current="page"]`),
+  })
   await expect(nav).toHaveCount(1)
   await expect(nav).toBeVisible()
   return nav.evaluate(el => {
@@ -267,9 +272,9 @@ test('space switch stays visible in the same mobile header position on list and 
   expect(detail.y).toBeCloseTo(list.y, 0)
   await page.locator('.literature-space-nav:visible a[href="/library"]').click()
   await expect(page).toHaveURL(/\/library$/)
-  const publicList = await spaceSwitchGeometry(page)
-  expect(publicList.x).toBeCloseTo(list.x, 0)
-  expect(publicList.y).toBeCloseTo(list.y, 0)
+  await expect(page.locator('.shared-library .library-space-mobile')).toBeVisible()
+  await expect.poll(async () => (await spaceSwitchGeometry(page)).x).toBeCloseTo(list.x, 0)
+  await expect.poll(async () => (await spaceSwitchGeometry(page)).y).toBeCloseTo(list.y, 0)
   await page.goto('/library/' + editionId)
   await expect(page.locator('.shared-library').getByRole('heading', { name: book.title })).toBeVisible()
   const publicDetail = await spaceSwitchGeometry(page)

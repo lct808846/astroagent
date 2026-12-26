@@ -1,7 +1,31 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+
+async function dragBefore(page: Page, source: Locator, target: Locator) {
+  await expect(source).toHaveAttribute('draggable', 'true')
+  // Wait for the native source/target to settle before initiating the gesture.
+  // Hover twice in the upper half of the target so Chromium delivers dragover
+  // (a single edge-pixel move can miss HTML5 dragover under runner load).
+  await source.hover()
+  const start = await source.boundingBox()
+  const end = await target.boundingBox()
+  if (!start || !end) throw new Error('Visible drag source and target are required')
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
+  await page.mouse.down()
+  try {
+    const x = end.x + end.width / 2
+    const y = end.y + end.height / 4
+    await page.mouse.move(x, y, { steps: 12 })
+    await page.mouse.move(x + 3, y, { steps: 2 })
+    await expect(target).toHaveClass(/catalog-drop-before/)
+  } finally {
+    await page.mouse.up()
+  }
+}
 
 test('sidebar star table sorting appears immediately, never clears rows while saving, and rolls back on failure', async ({ page }) => {
   page.setDefaultTimeout(15000)
+  // This test verifies reorder/persistence, not the separate animation choreography.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   const groups = [{ id: '11111111-1111-4111-8111-111111111111', name: '合成排序分类', role: 'admin' }]
   const entries = [0, 1].map(i => ({
     id: String(i + 1).padStart(8, '0') + '-1111-4111-8111-111111111111',
@@ -47,7 +71,7 @@ test('sidebar star table sorting appears immediately, never clears rows while sa
   await expect(cards).toHaveText(entries.map(entry => entry.name))
   const beforeReads = directoryReads
   const initialIndexReads = indexReads
-  await rows.nth(1).locator('button').dragTo(rows.nth(0), { targetPosition: { x: 50, y: 2 } })
+  await dragBefore(page, rows.nth(1).locator('button'), rows.nth(0))
   await expect.poll(() => writes).toBe(1)
   // The POST remains deliberately unresolved; the visible rows must have moved already.
   await expect(names).toHaveText([entries[1]!.name, entries[0]!.name])
@@ -63,7 +87,7 @@ test('sidebar star table sorting appears immediately, never clears rows while sa
   // The next drag remains available even while the preceding quiet index
   // verification is unresolved. Failed second write rolls back.
   rejectWrite = true
-  await rows.nth(1).locator('button').dragTo(rows.nth(0), { targetPosition: { x: 50, y: 2 } })
+  await dragBefore(page, rows.nth(1).locator('button'), rows.nth(0))
   await expect.poll(() => writes).toBe(2)
   await expect(names).toHaveText([entries[1]!.name, entries[0]!.name])
   const refreshed = page.waitForResponse(response => response.url().includes('/catalogs/index?') && response.ok())

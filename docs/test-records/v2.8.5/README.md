@@ -36,3 +36,7 @@
 ### 修复后正式候选 CI（8b8369073ac088274745ad8401292e4bfb6f90aa）
 
 [Tests 51961629865](https://github.com/lct808846/astroagent/actions/runs/51961629865) 全部 11/11 成功：Python 936 passed、15 skipped、131 deselected，PostgreSQL 116 passed，前端 Vitest 96 passed、Playwright 工作区浏览器 70 passed、邮件导航浏览器 9 passed，八个容器构建全过；新版 7z 安全扫描不再报告旧漏洞。保留事先审核的单一 Pillow 13.0.0 未修复公告例外（CVE-2026-137940，2027-01-22 UTC 到期，正式审计脚本仍校验其无可用修复及限定范围）。本条补录仅变更文档；合入 main 后再次确认 Tests 与 College gate，正式标签及生产部署仍独立验收。
+
+### main 首次复验（de071753050e4a451dd437d73f1cf6a47c583881）
+
+[Tests 51962478568](https://github.com/lct808846/astroagent/actions/runs/51962478568) 10/11；[College gate 51962478659](https://github.com/lct808846/astroagent/actions/runs/51962478659) 通过。前端两条间歇性浏览器用例失败（拖拽未到达实际 `dragover`，手机切换时 URL 先于目标异步页面挂载）：仍保留原严格写入、回滚和几何断言，排序测试用真实双移动手势等待实际插入提示且尊重关闭动效，几何测试等待目的页面和当前激活入口后严格比较位置。实际本机 Edge 合成页面连续三轮两次原生鼠标拖拽（分别成功写入、失败回滚）全部通过；390px 个人列表/详情/公共列表三者入口位置每轮均为 (12,64) px，0 页面异常。Git 切分支后本地 index.html 单文件挂载失效，确认任务均为 0 后仅重启前端，本地恢复 HTTP 200。变更限于两条测试时序和本记录，产品功能无回退。最终 main 须再次全绿才打正式标签。
