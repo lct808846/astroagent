@@ -335,7 +335,7 @@ class TableService:
                 **({"retained": True} if req.save_as_durable else {}),
             }
             raw_bytes = encode(turn.response.model_dump(mode="json")).encode("utf-8")
-            default_name = "Gaia DR3 查询表"
+            default_name = "Gaia 查询表"
             source_cid = req.conversation_id
             dedupe_seed = f"siderfolio:gaia:turn:{project_id}:{req.conversation_id}:{req.turn_id}:{req.query_index}:{req.save_as_durable}"  # noqa: E501
 
@@ -351,7 +351,7 @@ class TableService:
         if not data_rows:
             raise ServiceError(422, "table_gaia_empty", "该 Gaia 查询结果不包含任何数据行。")
 
-        parsed = self._parsed_table_from_gaia_rows(data_rows)
+        parsed = self._parsed_table_from_gaia_rows(data_rows, result)
         is_truncated = bool(result.get("truncated") or result.get("has_more"))
         if req.idempotency_key:
             dataset_id = str(uuid5(NAMESPACE_URL, f"{dedupe_seed}:{req.idempotency_key}"))
@@ -392,8 +392,22 @@ class TableService:
         )
 
     @staticmethod
-    def _parsed_table_from_gaia_rows(data_rows: list[dict]) -> ParsedTable:
-        col_names = [k for k, v in data_rows[0].items() if not isinstance(v, (dict, list))]
+    def _parsed_table_from_gaia_rows(data_rows: list[dict], result=None) -> ParsedTable:
+        result = result or {}
+        release = result.get("release") or (
+            "Gaia DR3" if data_rows[0].get("ref_epoch") == 2016.0 else "Gaia DR4"
+        )
+        old = release == "Gaia DR3"
+        epoch = data_rows[0].get("ref_epoch") or (2016.0 if old else 2017.5)
+        table = result.get("table") or ("gaiadr3.gaia_source" if old else "gaiadr4.gaia_source")
+        omit = (
+            {"astrometric_params", "unreliable_astrometry"}
+            if old
+            else {"astrometric_params_solved", "duplicated_source"}
+        )
+        col_names = [
+            k for k, v in data_rows[0].items() if k not in omit and not isinstance(v, (dict, list))
+        ]
         str_rows = [
             ["" if row.get(k) is None else str(row[k]) for k in col_names] for row in data_rows
         ]
@@ -411,8 +425,8 @@ class TableService:
             rows=norm_rows,
             format="ecsv",
             coordinate_frame="ICRS",
-            ref_epoch="J2016.0",
-            header_meta={"RELEASE": "Gaia DR3", "TABLE": "gaiadr3.gaia_source"},
+            ref_epoch=f"J{epoch}",
+            header_meta={"RELEASE": release, "TABLE": table},
             warnings=list(SCIENTIFIC_BOUNDARY_WARNINGS),
         )
 
@@ -467,13 +481,13 @@ class TableService:
                     and query.get("dec_deg") is not None
                 ):
                     name = (
-                        f"Gaia DR3 (RA {float(query['ra_deg']):.2f}°, "
+                        f"{g.release} (RA {float(query['ra_deg']):.2f}°, "
                         f"Dec {float(query['dec_deg']):.2f}°, {len(data_rows)}行)"
                     )
                 elif query.get("source_id"):
-                    name = f"Gaia DR3 {query['source_id']}"
+                    name = f"{g.release} {query['source_id']}"
                 else:
-                    name = f"Gaia DR3 ({len(data_rows)}行)"
+                    name = f"{g.release} ({len(data_rows)}行)"
                 # Deduplicate strictly by (conversation_id, turn_id, family, index).
                 dataset_id = str(
                     uuid5(
@@ -498,7 +512,7 @@ class TableService:
                         name=name[:128],
                         source="gaia_turn",
                         source_sha256=sha256_hex(encode(g_dict).encode("utf-8")),
-                        parsed=self._parsed_table_from_gaia_rows(data_rows),
+                        parsed=self._parsed_table_from_gaia_rows(data_rows, g_dict),
                         lineage=TableLineage(
                             source="gaia_turn",
                             parent_dataset_ids=[],
@@ -904,7 +918,7 @@ class TableService:
                 pass
         scope_line = f"- Project ID: {run.project_id}" if run.project_id else "- Scope: account"
         readme = (
-            f"# Siderfolio 天文表分析复现包\n\n"
+            f"# AstroAgent 天文表分析复现包\n\n"
             f"- Run ID: {run.id}\n"
             f"{scope_line}\n"
             f"- Operator: {run.operator}\n"

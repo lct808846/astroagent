@@ -215,6 +215,7 @@ class CatalogIndexEntry(BaseModel):
     band: str = ""
     facility: str = ""
     target_name: str = ""
+    tags: list[str] = Field(default_factory=list)
 
 
 class CatalogIndexResponse(BaseModel):

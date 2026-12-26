@@ -1,6 +1,7 @@
 """真实 SIMBAD 名称查询；不使用硬编码天体数据或模型生成的字段。"""
 
 import math
+import time
 from datetime import UTC, datetime
 from urllib.parse import urlencode
 
@@ -9,11 +10,17 @@ from astroquery.simbad import Simbad
 from pyvo.dal.exceptions import DALFormatError, DALQueryError, DALServiceError
 from requests import Session
 from requests.exceptions import ConnectionError, HTTPError, Timeout
+from urllib3.util import Timeout as HttpTimeout
 
 from astroagent.schemas import ErrorInfo, ObjectData, ObjectQuery, QueryResult, Source
 from astroagent.usage import reserve_request
 
-SIMBAD_SERVERS = ("simbad.cds.unistra.fr", "simbad.cfa.harvard.edu")
+# Official CDS fallback mirrors: https://simbad.cds.unistra.fr/
+SIMBAD_SERVERS = (
+    "simbad.cds.unistra.fr",
+    "simbad.cfa.harvard.edu",
+    "simbad.idia.ac.za",
+)
 
 
 class BoundedSession(Session):
@@ -22,9 +29,15 @@ class BoundedSession(Session):
     def __init__(self, timeout: float):
         super().__init__()
         self.timeout = timeout
+        self.deadline = time.monotonic() + timeout
 
     def request(self, method, url, **kwargs):
-        kwargs["timeout"] = self.timeout
+        # Metadata discovery may issue multiple requests before the actual TAP query.
+        # Share one endpoint budget so the next mirror gets a chance to run.
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise Timeout("SIMBAD endpoint deadline exceeded")
+        kwargs["timeout"] = HttpTimeout(total=remaining, connect=remaining, read=remaining)
         return super().request(method, url, **kwargs)
 
 
@@ -73,7 +86,7 @@ def _unreachable(exc):
         code = item.code if isinstance(item, DALServiceError) else None
         if isinstance(item, HTTPError) and item.response is not None:
             code = item.response.status_code
-        if isinstance(code, int) and (code in (408, 429) or 500 <= code <= 599):
+        if isinstance(code, int) and (code in (403, 404, 408, 429) or 500 <= code <= 599):
             return True
     # Metadata discovery may discard its connection error. Do not turn an
     # explicitly wrapped query/format error into a transport retry.
@@ -98,18 +111,25 @@ class SimbadService:
             try:
                 return self._query(name, server, source)
             except Exception as exc:
-                if index == 0 and _unreachable(exc):
+                unreachable = _unreachable(exc)
+                if index < len(SIMBAD_SERVERS) - 1 and unreachable:
                     continue
                 timed_out = _is_timeout(exc)
+                if unreachable:
+                    message = (
+                        "SIMBAD 主站及两个官方镜像暂时不可用，不能据此判定天体不存在。"
+                        "本轮不要重复同一检索；如已知可靠 ICRS 坐标和半径或 Gaia DR4 source_id，"
+                        "可独立查询 Gaia DR4。否则请用户提供这些条件，稍后再试 SIMBAD。"
+                    )
+                else:
+                    message = "SIMBAD 返回无效响应，无法获取真实数据，请稍后重试。"
                 return QueryResult(
                     object_name=name,
                     status="error",
                     source=source,
                     error=ErrorInfo(
                         code="simbad_timeout" if timed_out else "simbad_unavailable",
-                        message="SIMBAD 查询超时，请稍后重试。"
-                        if timed_out
-                        else "SIMBAD 查询失败，暂时无法获取真实数据。",
+                        message=message,
                         retryable=True,
                     ),
                 )
@@ -121,7 +141,7 @@ class SimbadService:
             client = Simbad()
             client._session.close()
             client._session = session
-            # astroquery 0.4.x lists the legacy simbad.harvard.edu alias only.
+            # astroquery 0.4.x may not list the current official mirror hostnames.
             # Its TAP getter uses this per-instance host; avoid mutating conf.server
             # or conf.servers_list, which are shared by concurrent queries.
             client._server = server

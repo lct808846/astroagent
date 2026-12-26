@@ -13,6 +13,8 @@ Firmament, developed in the AstroAgent repository, brings catalog search, image 
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
+This documentation tracks the v2.8.4 release candidate. See the [release acceptance record](docs/test-records/v2.8.4/README.md) for verified tests and deployment boundaries. The college deployment must be verified separately. Historical screenshots do not show all changes in this version.
+
 ## Screenshots
 
 Responsive light and dark themes and interactive astronomical visuals. See the [homepage visual credits](docs/HOME_VISUAL_ASSETS.md) for source and reconstruction information.
@@ -33,7 +35,7 @@ Start with a sample catalog, target, or literature query and organize conversati
 
 ### Literature and library
 
-Organize private PDF / EPUB files and read them online. Authorized submissions become shared holdings only after administrator review; signed-in members can read, download or save references.
+Organize private PDF, EPUB, DOCX, TXT, Markdown, TeX, and HTML files and read them online. Authorized submissions become shared holdings only after administrator review; signed-in members can read, download or save references.
 
 ![Literature workspace](docs/assets/screenshots/v2.8.0/literature.jpg)
 
@@ -49,11 +51,11 @@ Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or imp
 
 | Area | Capabilities |
 | --- | --- |
-| Astronomy databases | Query SIMBAD, NASA ADS, Gaia DR3, and VizieR. Review units, coordinate epochs, source links, and result limits. |
+| Astronomy databases | Query SIMBAD (Strasbourg, Harvard, and South Africa failover), NASA ADS, Gaia DR4, and VizieR; retain historical Gaia DR3 data. Review units, coordinate epochs, source links, and result limits. |
 | Research projects | Organize conversations, datasets, and reproducible snapshots; compare or rerun tool queries; archive projects or export project materials as a ZIP file. Exports default to literature metadata only (full source files require separate confirmation), analysis tables and full simulation results are exported separately, and project ZIP files cannot directly restore a project. |
 | Catalog analysis | Import FITS tables, VOTable, ECSV, CSV, and TSV; filter, transform coordinates, cross-match on the sky, fit, and plot data while retaining provenance. Initial previews are limited to 50 rows without truncating full exports or matches. |
-| Shared library and reading | Private PDF / EPUB files, subject classification, submissions with rights confirmation, administrator review, and shared holdings for authenticated users. |
-| FITS image library | Search by sky region and observing conditions, inspect footprints and thumbnails, and download cutouts or original files. |
+| Shared library and reading | Private PDF, EPUB, DOCX, TXT, Markdown, TeX, and HTML files (100 MiB per PDF/EPUB/DOCX; 10 MiB per text file), subject classification, submissions with rights confirmation, administrator review, and shared holdings for authenticated users. |
+| FITS image library | Search by sky region and observing conditions, inspect footprints and thumbnails, and download cutouts or original files. Projects may reference images without copying the shared original. Additional databases are placeholders, not available services. |
 | Literature and project knowledge | Organize ADS records and import references by DOI or ADS bibcode. Retrieve evidence from uploaded PDF or Markdown files with lexical and vector search. |
 | Scientific plotting and simulation | An explicit chat request runs supported Matplotlib charts or queues REBOUND and PeTar simulations. The plotting workspace handles custom Python and Gnuplot scripts. |
 | LaTeX collaboration | Manage source files, versions, review comments, and collaborators. Build PDFs in a dedicated XeLaTeX container. |
@@ -74,8 +76,8 @@ The browser reaches FastAPI through a same-origin gateway. The backend coordinat
 
 | Layer | Technologies |
 | --- | --- |
-| Frontend | Vue 3, TypeScript, Vite, Pinia, Vue Router, KaTeX |
-| Backend and storage | Python 3.12+, FastAPI, Uvicorn, Pydantic, psycopg, PostgreSQL 16, pgvector, pg_trgm |
+| Frontend | Vue 3, TypeScript, Vite, Pinia, Vue Router, KaTeX, markdown-it, PDF.js |
+| Backend and storage | Python 3.12+, FastAPI, Uvicorn, Pydantic, psycopg, PostgreSQL (17 in CI), pgvector, pg_trgm |
 | Astronomy and computing | Astropy, astroquery, NumPy, Matplotlib, Gnuplot, REBOUND, PeTar, XeLaTeX |
 | Deployment and testing | Docker Compose, Caddy, GitHub Actions, GHCR, Pytest, Ruff, Vitest, Playwright |
 
@@ -92,28 +94,30 @@ docs/                 Architecture, testing, and operations guides
 
 ## Quick start
 
-### Docker development on Windows
+### Docker development on macOS
 
-Open Docker Desktop with its WSL2 Linux engine enabled, then run from the repository root:
+Open Docker Desktop and have PowerShell 7 available, then run from the repository root:
 
-```powershell
-.\scripts\dev.ps1 -Action Start
+```bash
+./scripts/dev-mac.sh -Action Start
 ```
 
 Open [the local workbench](http://127.0.0.1:5173). The development stack uses its own PostgreSQL database and supports frontend and backend hot reload. For a fresh instance, follow the [development guide](docs/DEVELOPMENT_AND_RELEASE.md) to initialize identity and create a local account. Configure local models and compute services only if you need them.
 
-```powershell
-.\scripts\dev.ps1 -Action Update
-.\scripts\dev.ps1 -Action Status
-.\scripts\dev.ps1 -Action Logs -Service backend
-.\scripts\dev.ps1 -Action Stop
+```bash
+./scripts/dev-mac.sh -Action Update
+./scripts/dev-mac.sh -Action Status
+./scripts/dev-mac.sh -Action Logs -Service backend
+./scripts/dev-mac.sh -Action Stop
 ```
+
+Windows remains an optional alternative using WSL2 Docker Desktop and `.\scripts\dev.ps1 -Action Start` in PowerShell. Each machine has its own data volumes.
 
 ### Run from source
 
-Install Python 3.12+, Node.js 24.15+, and PostgreSQL 16 with pgvector and pg_trgm. Copy the relevant settings from [the example environment file](.env.example) and initialize the database and local account before starting the backend.
+Install Python 3.12+, Node.js 24.15+, and PostgreSQL matching the instance major version (17 in CI) with pgvector and pg_trgm. Copy the relevant settings from [the example environment file](.env.example) and initialize the database and local account before starting the backend.
 
-```powershell
+```bash
 python -m pip install -e ".[dev,mcp,rag]"
 python -m uvicorn astroagent.main:app --host 127.0.0.1 --port 8000 --workers 1
 
@@ -127,7 +131,7 @@ Keep model keys, ADS tokens, database credentials, SMTP settings, and MCP creden
 
 ## Checks and tests
 
-```powershell
+```bash
 python -m ruff check src tests scripts
 python -m ruff format --check src tests scripts
 python -m pytest -m "not live and not postgres" -q
@@ -150,3 +154,7 @@ The detailed guides are currently in Chinese.
 - [UI design](docs/UI_DESIGN_SPEC.md)
 - [Domain email and feedback](docs/SIDERFOLIO_MAIL_AND_FEEDBACK.md)
 - [Testing](docs/TESTING.md)
+- [Brand guidelines](docs/BRAND_GUIDELINES.md)
+- [Visual assets and credits](docs/HOME_VISUAL_ASSETS.md)
+- [Deployment task draining](docs/DEPLOYMENT_DRAIN.md)
+- [College deployment](containers/college/README.md)

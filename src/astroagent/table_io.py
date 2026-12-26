@@ -53,6 +53,7 @@ _IDENTIFIER_NAMES = {
     "gaia_source_id",
     "gaiadr2",
     "gaiadr3",
+    "gaiadr4",
     "designation",
     "bibcode",
     "identifier",

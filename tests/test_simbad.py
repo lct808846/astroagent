@@ -5,7 +5,7 @@ import pytest
 from astropy.table import MaskedColumn, Table
 from pyvo.dal.exceptions import DALServiceError
 from requests import Session
-from requests.exceptions import ConnectionError, ReadTimeout
+from requests.exceptions import ConnectionError, ReadTimeout, Timeout
 
 from astroagent.simbad import BoundedSession, SimbadService
 
@@ -105,7 +105,7 @@ def test_session_limits_even_metadata_requests(monkeypatch):
     monkeypatch.setattr(Session, "request", request)
     with BoundedSession(7) as session:
         session.get("https://example.test", timeout=None)
-    assert captured["timeout"] == 7
+    assert 0 < captured["timeout"].total <= 7
 
 
 def test_first_capabilities_request_uses_bounded_session(monkeypatch):
@@ -120,5 +120,25 @@ def test_first_capabilities_request_uses_bounded_session(monkeypatch):
     assert result.status == "error" and result.error.code == "simbad_timeout"
     assert requests
     assert all(
-        isinstance(session, BoundedSession) and timeout == 7 for session, timeout in requests
+        isinstance(session, BoundedSession) and 0 < timeout.total <= 7
+        for session, timeout in requests
     )
+
+
+def test_metadata_and_query_share_endpoint_deadline(monkeypatch):
+    now = [100.0]
+    captured = []
+    monkeypatch.setattr("astroagent.simbad.time.monotonic", lambda: now[0])
+
+    def request(self, method, url, **kwargs):
+        captured.append(kwargs["timeout"].total)
+
+    monkeypatch.setattr(Session, "request", request)
+    with BoundedSession(7) as session:
+        session.get("https://example.test/capabilities")
+        now[0] += 5
+        session.get("https://example.test/sync")
+        now[0] += 2
+        with pytest.raises(Timeout):
+            session.get("https://example.test/another-metadata-request")
+    assert captured == [7, 2]

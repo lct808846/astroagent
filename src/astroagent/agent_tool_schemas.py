@@ -170,7 +170,7 @@ class SandboxExecuteToolQuery(BaseModel):
         max_length=12,
         description=(
             "挂载到只读 /input/<文件名> 目录的工作区相对路径列表，例如 ['data/"
-            "queries/gaia_dr3_step2.csv']。"
+            "queries/gaia_dr4_step2.csv']。"
         ),
     )
     save_outputs: bool = Field(

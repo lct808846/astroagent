@@ -50,5 +50,5 @@ metadata:
 ## 2. BibTeX 规范与入稿联动
 
 1. 优先通过 `search_personal_literature` 复用用户个人文献库中已收藏的真实 `bibcode` / `citekey`，若不足再调用 `search_ads` 或 `explore_ads_citations` 核验补全，绝不编造任何 citekey 或 bibcode。
-2. BibTeX 键优先采用 NASA ADS `bibcode`（如 `2018A&A...616A...1G`），避免重名冲突；标题中的专有名词与缩写（如 `{Gaia}`、`{DR3}`、`{NGC}`）用花括号保护大小写。
+2. BibTeX 键优先采用 NASA ADS `bibcode`（如 `2018A&A...616A...1G`），避免重名冲突；标题中的专有名词与缩写（如 `{Gaia}`、`{DR4}`、`{NGC}`）用花括号保护大小写。
 3. 若用户已有目标协作论文，先用 `list_collaborative_papers` 定位，再用 `prepare_paper_handoff`（`insert_latex_draft` 或 `sync_bibtex`）生成一键同步卡片供用户核对提交。

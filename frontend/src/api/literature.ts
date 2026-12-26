@@ -5,10 +5,6 @@ import type {
   LiteratureBatchConfirmRequest,
   LiteratureBatchPreviewRequest,
   LiteratureBatchPreviewResponse,
-  LiteratureDigestEntryItem,
-  LiteratureDigestRunDetail,
-  LiteratureDigestRunsResponse,
-  LiteratureDigestSaveEntryRequest,
   LiteratureExportRequest,
   LiteratureFetchArxivPdfRequest,
   LiteratureImportConfirmRequest,
@@ -24,10 +20,6 @@ import type {
   LiteratureRelationsResponse,
   LiteratureSaveReceipt,
   LiteratureStatusResponse,
-  LiteratureSubscriptionCreateRequest,
-  LiteratureSubscriptionItem,
-  LiteratureSubscriptionsResponse,
-  LiteratureSubscriptionUpdateRequest,
   LiteratureUpdateRequest,
   RunTrace,
   ZoteroCollectionsResponse,
@@ -248,6 +240,12 @@ export const literatureApi = {
     return (await res.json()) as LiteratureAttachPdfResponse
   },
 
+  fetchFulltext(itemId: string, projectId: string) {
+    return request<LiteratureAttachPdfResponse>(prefix + '/items/' + encodeURIComponent(itemId) + '/fetch-fulltext', 'POST', {
+      project_id: projectId, client_request_id: crypto.randomUUID(), confirmed: true,
+    })
+  },
+
   fetchArxivPdf(itemId: string, payload: LiteratureFetchArxivPdfRequest): Promise<LiteratureAttachPdfResponse> {
     return request<LiteratureAttachPdfResponse>(
       `${prefix}/items/${encodeURIComponent(itemId)}/fetch-arxiv-pdf`,
@@ -260,64 +258,6 @@ export const literatureApi = {
     return request<void>(
       `${prefix}/items/${encodeURIComponent(itemId)}/knowledge-links/${encodeURIComponent(linkId)}`,
       'DELETE',
-    )
-  },
-
-  // Automated arXiv / ADS Subscriptions & Digests
-  listSubscriptions(): Promise<LiteratureSubscriptionsResponse> {
-    return request<LiteratureSubscriptionsResponse>(`${prefix}/subscriptions`)
-  },
-
-  createSubscription(payload: LiteratureSubscriptionCreateRequest): Promise<LiteratureSubscriptionItem> {
-    return request<LiteratureSubscriptionItem>(`${prefix}/subscriptions`, 'POST', payload)
-  },
-
-  updateSubscription(
-    subscriptionId: string,
-    payload: LiteratureSubscriptionUpdateRequest,
-  ): Promise<LiteratureSubscriptionItem> {
-    return request<LiteratureSubscriptionItem>(
-      `${prefix}/subscriptions/${encodeURIComponent(subscriptionId)}`,
-      'PATCH',
-      payload,
-    )
-  },
-
-  deleteSubscription(subscriptionId: string): Promise<void> {
-    return request<void>(`${prefix}/subscriptions/${encodeURIComponent(subscriptionId)}`, 'DELETE')
-  },
-
-  runSubscription(subscriptionId: string): Promise<LiteratureDigestRunDetail> {
-    return request<LiteratureDigestRunDetail>(
-      `${prefix}/subscriptions/${encodeURIComponent(subscriptionId)}/run`,
-      'POST',
-    )
-  },
-
-  listDigestRuns(subscriptionId?: string, limit = 30): Promise<LiteratureDigestRunsResponse> {
-    const query = new URLSearchParams()
-    if (subscriptionId) query.set('subscription_id', subscriptionId)
-    if (limit) query.set('limit', String(limit))
-    const suffix = query.toString()
-    return request<LiteratureDigestRunsResponse>(`${prefix}/digests/runs${suffix ? `?${suffix}` : ''}`)
-  },
-
-  digestRunDetail(runId: string): Promise<LiteratureDigestRunDetail> {
-    return request<LiteratureDigestRunDetail>(`${prefix}/digests/runs/${encodeURIComponent(runId)}`)
-  },
-
-  saveDigestEntry(entryId: string, payload: LiteratureDigestSaveEntryRequest): Promise<LiteratureSaveReceipt> {
-    return request<LiteratureSaveReceipt>(
-      `${prefix}/digests/entries/${encodeURIComponent(entryId)}/save`,
-      'POST',
-      payload,
-    )
-  },
-
-  dismissDigestEntry(entryId: string, dismissed = true): Promise<LiteratureDigestEntryItem> {
-    return request<LiteratureDigestEntryItem>(
-      `${prefix}/digests/entries/${encodeURIComponent(entryId)}/dismiss?dismissed=${dismissed ? 'true' : 'false'}`,
-      'POST',
     )
   },
 

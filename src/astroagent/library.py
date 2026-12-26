@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from astroagent.document_limits import MAX_DOCUMENT_BYTES
 from astroagent.errors import ServiceError
 from astroagent.literature_schemas import (
     MAX_LITERATURE_ITEMS_PER_ACCOUNT,
@@ -25,25 +26,45 @@ from astroagent.literature_schemas import (
 )
 from astroagent.usage import require_storage
 
-MAX_BYTES = 32 * 1024**2
+MAX_BYTES = MAX_DOCUMENT_BYTES
 _PARSERS = threading.BoundedSemaphore(2)
 VOCABULARY = "2026.12"
 SUBJECTS = {
     "medicine.imaging": r"医学影像|医学图像|medical imag|radiolog|磁共振",
     "medicine": r"医学|临床|医药|medicin|clinical|disease|health care",
-    "biology": r"生物|生命科学|基因|biolog|genom|genetic",
     "astronomy.stellar": r"星团|恒星|星系自行|stellar|star cluster|proper motion",
-    "astronomy": r"天文|星系|银河系|宇宙|astronom|astrophys|galax|cosmolog",
-    "physics": r"物理|量子|physics|quantum",
-    "math": r"数学|代数|几何学|mathemat|algebra|geometry",
-    "statistics": r"统计|statistic|bayesian",
-    "computing.data": r"大规模.{0,8}数据|大数据|分布式数据|big data|distributed data",
+    "astronomy": r"天文|星系|银河系|宇宙|astronom|astrophys|galax|cosmolog|gaia dr",
+    "data": (
+        r"大规模.{0,8}数据|大数据|分布式数据|数据挖掘|统计分析|"
+        r"big data|distributed data|data mining"
+    ),
     "computing": r"计算机|算法|机器学习|深度学习|computer science|machine learning|algorithm",
-    "engineering": r"工程|engineering|robotics",
-    "agriculture": r"农业|农学|agricultur|agronom",
-    "humanities": r"人文|社会学|经济学|历史学|humanities|sociolog|economics|social science",
+    "ecology": r"生态|环境科学|生态系统|ecolog|ecosystem|environmental science",
+    "aviation": r"低空|无人机|无人飞行器|\buav\b|drone|low.altitude",
+    "other": r"(?!)",
 }
+LEGACY_SUBJECTS = {
+    "computing.data": "data",
+    "statistics": "data",
+    "biology": "other",
+    "engineering": "other",
+    "physics": "other",
+    "math": "other",
+    "agriculture": "other",
+    "humanities": "other",
+}
+
+
+def subject_keys(key):
+    current = LEGACY_SUBJECTS.get(key, key)
+    keys = [k for k in SUBJECTS if k == current or k.startswith(current + ".")]
+    return keys + [k for k, v in LEGACY_SUBJECTS.items() if v in keys]
+
+
 KINDS = {
+    "patent": r"专利|patent number",
+    "dataset": r"数据集|data set description|dataset publication",
+    "software": r"科研软件|software package|astrophysics source code library",
     "thesis": r"学位论文|博士论文|硕士论文|dissertation|thesis",
     "guideline": r"指南|guideline",
     "standard": r"国家标准|行业标准|\bISO \d|GB/T|technical standard",
@@ -68,9 +89,10 @@ class Classification(BaseModel):
     @field_validator("subjects")
     @classmethod
     def valid_subjects(cls, values):
+        values = [LEGACY_SUBJECTS.get(k, k) for k in values]
         if not set(values) <= SUBJECTS.keys():
             raise ValueError("未知学科")
-        return list(dict.fromkeys(values))
+        return list(dict.fromkeys(values)) or ["other"]
 
     @field_validator("kind")
     @classmethod
@@ -89,7 +111,7 @@ class Book(Classification):
 
 class Inspection(BaseModel):
     book: Book
-    format: Literal["pdf", "epub"]
+    format: Literal["pdf", "epub", "docx", "txt", "md", "tex", "html"]
     sha256: str
     evidence: dict[str, str]
     vocabulary: str
@@ -100,7 +122,7 @@ class Inspection(BaseModel):
 class SubmissionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     book: Book
-    rights: str = Field(min_length=1, max_length=500)
+    rights: str = Field(default="", max_length=500)
     confirmed: Literal[True]
     sha256: str = Field(pattern="^[a-f0-9]{64}$")
 
@@ -143,7 +165,7 @@ class LibraryStatus(BaseModel):
 
 class LibraryFile(BaseModel):
     id: UUID
-    format: Literal["pdf", "epub"]
+    format: Literal["pdf", "epub", "docx", "txt", "md", "tex", "html"]
     sha256: str
     size: int
     identifier: str = ""
@@ -164,9 +186,11 @@ class EditionDetail(Edition):
 class EditionPage(BaseModel):
     items: list[Edition]
     has_more: bool
+    total: int = 0
 
 
 class Submission(LibraryFile):
+    submitter: str = ""
     book: Book
     rights: str
     status: Literal["pending", "withdrawn", "returned", "published", "removed"]
@@ -181,6 +205,7 @@ class Submission(LibraryFile):
 class SubmissionPage(BaseModel):
     items: list[Submission]
     has_more: bool
+    total: int = 0
 
 
 class PrivateAttachment(LibraryFile):
@@ -234,29 +259,34 @@ def classify(text, fmt):
     if "chapter" in kinds:
         kinds.pop("book", None)
     kind = next(iter(kinds)) if len(kinds) == 1 else ""
-    return list(subjects), kind, {**subjects, **kinds}
+    return list(subjects) or ["other"], kind, {**subjects, **kinds}
 
 
 def parse_document(file):
     raw = file.file.read(MAX_BYTES + 1)
     if not raw or len(raw) > MAX_BYTES:
-        raise ServiceError(413, "library_size", "文件须在 32 MiB 以内且不能为空。")
+        raise ServiceError(413, "library_size", "文件须在 100 MiB 以内且不能为空。")
     if not _PARSERS.acquire(blocking=False):
         raise ServiceError(429, "library_busy", "正在解析其他文献，请稍后重试。")
     try:
         process = subprocess.run(
-            [sys.executable, "-I", str(Path(__file__).with_name("library_parser.py").resolve())],
+            [
+                sys.executable,
+                "-I",
+                str(Path(__file__).with_name("library_parser.py").resolve()),
+                Path(file.filename or "").suffix.lower().lstrip("."),
+            ],
             input=raw,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            timeout=12,
+            timeout=30,
             check=True,
             cwd="/",
             env={"PATH": os.defpath, "LANG": "C.UTF-8"},
         )
         parsed = json.loads(process.stdout)
     except (subprocess.SubprocessError, ValueError, OSError) as exc:
-        raise ServiceError(422, "library_invalid", "无法读取此 PDF 或 EPUB 文件。") from exc
+        raise ServiceError(422, "library_invalid", "无法解析文档，请核对文件格式和内容。") from exc
     finally:
         _PARSERS.release()
     title = parsed["title"].strip() or Path(file.filename or "Untitled").stem.strip() or "Untitled"
@@ -302,22 +332,69 @@ def ensure_private(db, service):
         db.execute("SELECT research_library.prepare_private()")
 
 
+def classify_item(item: LiteratureItem) -> Classification:
+    """Derive a read-only fallback for metadata imports and older records."""
+    text = " ".join([item.title or "", item.publication or "", (item.abstract or "")[:4000]])
+    subjects, kind, _ = classify(text, "")
+    if not kind:
+        if item.arxiv_id and not item.publication:
+            kind = "preprint"
+        elif item.publication and item.provider == "ADS":
+            kind = "article"
+    return Classification(subjects=subjects, kind=kind)
+
+
 def private_filter(db, subject, kind, fmt):
-    if not private_ready(db):
-        return set()
-    return {
-        row[0]
-        for row in db.execute(
-            "SELECT i.id FROM literature_items i LEFT JOIN literature_classification c "
-            "ON c.item_id=i.id WHERE (?='' OR EXISTS (SELECT FROM unnest(c.subjects) s "
-            "WHERE s=? OR s LIKE ?)) AND (?='' OR c.kind=?) AND (?='' OR EXISTS "
-            "(SELECT FROM literature_files f WHERE f.item_id=i.id AND f.format=?) OR EXISTS "
-            "(SELECT FROM literature_library_links l JOIN research_library.published p "
-            "ON p.id=l.edition_id, jsonb_array_elements(p.files) f "
-            "WHERE ? AND l.item_id=i.id AND f->>'format'=?))",
-            (subject, subject, subject + ".%", kind, kind, fmt, fmt, enabled(), fmt),
-        ).fetchall()
-    }
+    private = private_ready(db)
+    file_ids = set()
+    if (
+        fmt == "pdf"
+        and db.execute("SELECT to_regclass('literature_knowledge_links')").fetchone()[0]
+    ):
+        file_ids.update(
+            row[0]
+            for row in db.execute(
+                "SELECT DISTINCT literature_item_id FROM literature_knowledge_links"
+            ).fetchall()
+        )
+    if fmt and private:
+        file_ids.update(
+            row[0]
+            for row in db.execute(
+                "SELECT item_id FROM literature_files WHERE format=? UNION "
+                "SELECT l.item_id FROM literature_library_links l "
+                "JOIN research_library.published p "
+                "ON p.id=l.edition_id, jsonb_array_elements(p.files) f "
+                "WHERE ? AND f->>'format'=?",
+                (fmt, enabled(), fmt),
+            ).fetchall()
+        )
+    if not (subject or kind):
+        return file_ids
+
+    saved = {}
+    if private:
+        saved = {
+            row[0]: (row[1], row[2])
+            for row in db.execute(
+                "SELECT item_id,subjects,kind FROM literature_classification"
+            ).fetchall()
+        }
+    subjects = set(subject_keys(subject))
+    matches = set()
+    for row in db.execute("SELECT id,record FROM literature_items").fetchall():
+        key = row[0]
+        if fmt and key not in file_ids:
+            continue
+        if key in saved:
+            labels, genre = saved[key]
+            labels = labels or ["other"]
+        else:
+            derived = classify_item(LiteratureItem.model_validate_json(row[1]))
+            labels, genre = derived.subjects, derived.kind
+        if (not subject or subjects.intersection(labels)) and (not kind or genre == kind):
+            matches.add(key)
+    return matches
 
 
 def private_item(db, book, item_id=None, *, match=False, separate=False):

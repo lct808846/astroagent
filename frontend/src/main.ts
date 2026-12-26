@@ -96,7 +96,7 @@ const router = createRouter({
     { path: '/conversations/:id', component: { render: () => null } },
     { path: '/projects', redirect: '/workbench' },
     { path: '/projects/:projectId', component: { render: () => null } },
-    { path: '/projects/:projectId/resources/:resource(workspace|knowledge|tables|plot|compute|snapshots|schedules)', name: 'project-resources', component: { render: () => null } },
+    { path: '/projects/:projectId/resources/:resource(workspace|knowledge|images|tables|plot|compute|snapshots|schedules)', name: 'project-resources', component: { render: () => null } },
     { path: '/projects/:projectId/overview', redirect: to => '/projects/' + to.params.projectId },
     { path: '/projects/:projectId/knowledge/:documentId?', redirect: retiredPageRedirect },
     { path: '/projects/:projectId/workflows/:runId?', redirect: retiredPageRedirect },
@@ -114,6 +114,7 @@ router.addRoute({
     query: typeof to.params.projectId === 'string' ? { project: to.params.projectId } : {},
   }),
 })
+router.addRoute({ path: '/extensions', component: { render: () => null } })
 router.addRoute({ path: '/images/:imageId?', component: { render: () => null } })
 router.addRoute({ path: '/account', redirect: { path: '/settings', query: { section: 'account' } } })
 for (const path of ['/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/application-status', '/admin', '/feedback']) router.addRoute({ path, component: { render: () => null } })

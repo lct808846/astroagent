@@ -1018,6 +1018,16 @@ class AgentRunService:
         event_loop: asyncio.AbstractEventLoop | None = None,
     ) -> tuple[AgentRunSnapshot, int]:
         """Persist the run before any model request so clients can follow planning live."""
+        worker = getattr(getattr(app, "state", None), "agent_worker", None)
+        if worker is not None and auth_store is not None and principal is not None:
+            with auth_store.connect() as db:
+                if not control_plane_ready(db):
+                    raise ServiceError(
+                        503,
+                        "agent_control_plane_unavailable",
+                        "任务调度服务尚未初始化，请联系管理员完成数据库升级。",
+                        retryable=True,
+                    )
         detail = self._assert_conversation_exists(conversation_id)
         project_id = self._project_for_conversation(conversation_id)
         frozen = freeze_effective_settings(self.service.repository, request.response_preferences)
@@ -1065,7 +1075,6 @@ class AgentRunService:
         )
         snapshot = self.store.get_run(run_id)
 
-        worker = getattr(getattr(app, "state", None), "agent_worker", None)
         has_active_sibling = self.store.has_active_run_for_conversation(
             conversation_id, exclude_run_id=run_id
         )

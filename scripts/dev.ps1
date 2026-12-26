@@ -459,6 +459,15 @@ try {
             throw 'The isolated database is not empty and has no identity schema. Review its data before continuing.'
         }
         Invoke-DevCompose @('run', '--rm', '--no-deps', 'backend', '-m', 'astroagent.identity_cli', 'initialize')
+        # Only a previously verified empty development database may be initialized automatically.
+        Invoke-DevCompose @('run', '--rm', '--no-deps', 'backend', '-m', 'astroagent.identity_cli',
+            'install-v27', '--expect-database', 'astroagent_dev')
+    }
+    # CSRF/HTTP health can pass even when AgentWorker cannot claim any runs.
+    # For an existing database, do not silently migrate it; require explicit initialization.
+    $agentSchema = Invoke-DevSql "SELECT to_regclass('public.agent_run_queue') IS NOT NULL AND to_regclass('public.agent_schedule_index') IS NOT NULL"
+    if ($agentSchema -ne 't') {
+        throw 'Development agent scheduling schema is missing. Back up astroagent_dev and explicitly run scripts/dev-mac.sh -Action InitV27 (or scripts/dev.ps1 -Action InitV27 on Windows).'
     }
     $services = @('backend', 'frontend', 'latex-compiler')
     Ensure-DevImage 'latex-compiler' "astroagent-dev-latex:$env:ASTRO_DEV_LATEX_KEY"

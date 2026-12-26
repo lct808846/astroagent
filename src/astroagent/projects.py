@@ -280,7 +280,8 @@ class ProjectRepository:
         bounded recent rows."""
         with self.repo.connection() as db:
             db.execute("BEGIN")
-            project = normalize_project_record(self._project(db, identifier))
+            raw_project = self._project(db, identifier)
+            project = normalize_project_record(raw_project)
             is_pg = getattr(db, "dialect", None) == "postgresql"
             base_counts = db.execute(
                 "SELECT "
@@ -300,6 +301,7 @@ class ProjectRepository:
                 "running_workflows": int(base_counts[4]),
                 "tables": 0,
                 "saved_tables": 0,
+                "images": len(raw_project.get("image_refs", {})),
                 "plots": 0,
                 "compute_tasks": 0,
             }
@@ -340,13 +342,13 @@ class ProjectRepository:
             next_step = None
             if is_pg:
                 from astroagent.plot_store import ready as plot_ready
-                from astroagent.table_store import _IS_SAVED_EXPR
+                from astroagent.table_store import _CLEANUP_CID_EXPR, _IS_SAVED_EXPR
                 from astroagent.table_store import ready as table_ready
 
                 if table_ready(db):
                     trow = db.execute(
                         f"SELECT count(*) AS total_tables, "
-                        f"coalesce(sum(CASE WHEN {_IS_SAVED_EXPR} THEN 1 ELSE 0 END), 0) AS saved_tables "  # noqa: E501
+                        f"coalesce(sum(CASE WHEN {_IS_SAVED_EXPR} OR {_CLEANUP_CID_EXPR}='' THEN 1 ELSE 0 END), 0) AS saved_tables "  # noqa: E501
                         "FROM analysis_datasets WHERE project_id=?",
                         (identifier,),
                     ).fetchone()
@@ -475,6 +477,29 @@ class ProjectRepository:
                 "next_step": next_step,
                 "pending_memory_candidates": pending_candidates,
             }
+
+    def image_refs(self, identifier: str, changes=None):
+        with self.repo.connection() as db, self.repo.transaction(db):
+            project = self._project(db, identifier)
+            refs = project.setdefault("image_refs", {})
+            if changes is None:
+                return refs
+            if project.get("archived_at"):
+                raise ServiceError(409, "project_archived", "请先恢复已归档的项目。")
+            for key, value in changes.items():
+                if value is None:
+                    refs.pop(key, None)
+                else:
+                    if key in refs and "note" in value:
+                        refs[key]["note"] = value["note"]
+                    else:
+                        refs[key] = {**refs.get(key, {}), **value}
+            if len(refs) > 2000:
+                raise ServiceError(409, "image_limit", "每个项目最多收藏 2000 张图像。")
+            self._put(db, "projects", project)
+            self._touch(db, identifier)
+            self._budget(db)
+            return refs
 
     def update(self, identifier, request):
         with self.repo.connection() as db, self.repo.transaction(db):

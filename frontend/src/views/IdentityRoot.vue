@@ -56,6 +56,7 @@ function routePageKey(path: string): string {
   if (path === '/library' || path.startsWith('/library/')) return 'library'
   if (path === '/literature' || path.startsWith('/literature/')) return 'literature'
   if (path === '/catalogs' || path.startsWith('/catalogs/')) return 'catalogs'
+  if (path === '/extensions') return 'extensions'
   if (path === '/images' || path.startsWith('/images/')) return 'images'
   if (path === '/papers' || path.startsWith('/papers/')) return 'papers'
   if (path === '/profile') return 'profile'

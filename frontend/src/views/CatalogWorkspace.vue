@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { catalogResultCount, surveyFor, surveyGroups } from '../catalogSurvey'
 import { preferences } from '../stores/workspacePreferences'
 import '../catalog-workspace.css'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
@@ -238,14 +239,20 @@ const groupFilterOptions = computed(() => [
 ])
 const versionOptions = computed(() => detail.value?.versions.map(value => ({ value, label: bi(`第 ${value} 版`, `v${value}`) })) || [])
 
-const totalCatalogCount = computed(() =>
-  directory.value?.counts_by_type?.catalog ?? displayedAssets.value.length,
-)
+const totalCatalogCount = computed(() => catalogResultCount(directory.value))
 
 function isSidebarCatalogActive(entryId: string): boolean {
   if (mode.value === 'sql') return (sqlCatalogId.value || catalogId.value) === entryId
   if (mode.value === 'region' || mode.value === 'match') return false
   return catalogId.value === entryId
+}
+
+const surveysOpen = ref(true)
+const surveys = computed(() => indexComplete.value
+  ? surveyGroups(allCatalogEntries.value.filter(entry => entry.asset_type === 'catalog')) : [])
+function openSurveys(event: Event) {
+  surveysOpen.value = (event.target as HTMLDetailsElement).open
+  if (surveysOpen.value) void loadEntries()
 }
 
 const projectTree = computed<ProjectTreeNode[]>(() => {
@@ -532,7 +539,7 @@ function catalogPage(filters: typeof directoryFilters.value | { asset_type: 'cat
 
 const indexRequests = new Map<string, Promise<void>>()
 
-function indexEntryToCatalogEntry(item: CatalogIndexEntry): CatalogEntry {
+function indexEntryToCatalogEntry(item: CatalogIndexEntry & { tags?: string[] }): CatalogEntry {
   const existing = directory.value?.items.find(entry => entry.id === item.id)
     || allCatalogEntries.value.find(entry => entry.id === item.id)
     || indexedGroups.value.get(item.group_id)?.find(entry => entry.id === item.id)
@@ -543,6 +550,7 @@ function indexEntryToCatalogEntry(item: CatalogIndexEntry): CatalogEntry {
       group_name: item.group_name,
       key: item.key,
       name: item.name,
+      tags: item.tags ?? existing.tags,
       asset_type: item.asset_type,
       display_order: item.display_order ?? existing.display_order ?? null,
       latest_version: item.latest_version,
@@ -559,7 +567,7 @@ function indexEntryToCatalogEntry(item: CatalogIndexEntry): CatalogEntry {
     key: item.key,
     name: item.name,
     description: '',
-    tags: [],
+    tags: item.tags ?? [],
     latest_version: item.latest_version,
     can_manage: item.can_manage,
     display_order: item.display_order ?? null,
@@ -616,7 +624,7 @@ function invalidateIndexGroups(groupIds: string[]) {
 }
 
 async function refreshAffectedGroups(groupIds: string[]) {
-  if (mode.value !== 'directory') {
+  if (mode.value !== 'directory' || (isAstro.value && surveysOpen.value)) {
     await loadEntries('')
     return
   }
@@ -634,7 +642,7 @@ function loadEntries(group = ''): Promise<void> {
   const task = (async () => {
     const result = await catalogsApi.index(group || undefined, 'catalog')
     if (revision !== indexRevision || indexComplete.value) return
-    const items = result.items.map(indexEntryToCatalogEntry)
+    const items = result.items.filter(item => item.asset_type === 'catalog').map(indexEntryToCatalogEntry)
     if (group) {
       const next = new Map(indexedGroups.value)
       next.set(group, items)
@@ -657,7 +665,7 @@ function loadEntries(group = ''): Promise<void> {
 
 async function readCatalogIndex() {
   if (indexComplete.value) return
-  if (mode.value !== 'directory') return loadEntries()
+  if (mode.value !== 'directory' || (isAstro.value && surveysOpen.value)) return loadEntries()
   const ids = groups.value.filter(group => isProjectExpanded(group.id)).map(group => group.id)
   if (detail.value?.entry.can_manage) ids.push(detail.value.entry.group_id)
   await Promise.all(ids.map(loadEntries))
@@ -1219,6 +1227,24 @@ function bandLabel(band: string): string {
             </div>
 
             <template v-else-if="directory">
+              <details v-if="isAstro" class="survey-browser" :open="surveysOpen" @toggle.self="openSurveys">
+                <summary>{{ bi('按巡天来源与版本浏览', 'Browse by survey and release') }}</summary>
+                <small v-if="busyGroups.has('')">{{ bi('加载中…', 'Loading…') }}</small>
+                <details v-for="survey in surveys" :key="survey.id">
+                  <summary>{{ survey.name }} · {{ survey.items.length }}</summary>
+                  <small>{{ survey.description }}</small>
+                  <button
+                    v-for="item in survey.items"
+                    :key="item.id"
+                    type="button"
+                    class="catalog-directory-item"
+                    @click="handleDirectoryClick(item)"
+                  >
+                    {{ item.name }}
+                  </button>
+                </details>
+              </details>
+              <small v-if="isAstro">{{ bi('管理分组', 'Managed collections') }}</small>
               <div v-if="!projectTree.length && !loading" class="catalog-sidebar-empty">
                 <p class="ui-empty-inline">{{ bi('当前数据库暂无已发布' + tableWord + '。', 'No published catalogs in archive yet.') }}</p>
               </div>
@@ -1500,7 +1526,7 @@ function bandLabel(band: string): string {
                     <div class="catalog-title-block">
                       <div class="catalog-title-row">
                         <h2>{{ detail.entry.name }}</h2>
-                        <span class="ui-pill ui-pill-accent">{{ groupLabel(detail.entry.group_name) }}</span>
+                        <span class="ui-pill ui-pill-accent">{{ isAstro ? surveyFor(detail.entry).description : groupLabel(detail.entry.group_name) }}</span>
                       </div>
                       <p class="catalog-desc">{{ catalogDescription(detail.entry) }}</p>
                     </div>
@@ -1523,9 +1549,7 @@ function bandLabel(band: string): string {
                     <div class="catalog-phone-arrange-body">
                       <label class="catalog-phone-select">
                         <span>{{ bi('移动到分类', 'Move to group') }}</span>
-                        <select v-model="phoneMoveGroup" :disabled="phoneSortBusy">
-                          <option v-for="group in groupFilterOptions.filter(item => item.value)" :key="group.value" :value="group.value">{{ group.label }}</option>
-                        </select>
+                        <UiSelect v-model="phoneMoveGroup" :options="groupFilterOptions.filter(item => item.value)" :disabled="phoneSortBusy" />
                       </label>
                       <button type="button" class="catalog-phone-btn is-primary" :disabled="phoneSortBusy || !phoneMoveGroup || phoneMoveGroup === detail.entry.group_id" @click="reorderPhoneCatalog('group')">{{ bi('移动', 'Move') }}</button>
                       <button type="button" class="catalog-phone-btn" :disabled="phoneSortBusy || !phoneSortNeighbors.before" @click="reorderPhoneCatalog('up')">{{ bi('上移一位', 'Move up') }}</button>
@@ -1690,9 +1714,7 @@ function bandLabel(band: string): string {
                 <div class="catalog-phone-filterbar">
                   <label class="catalog-phone-select">
                     <span>{{ bi('分类', 'Group') }}</span>
-                    <select :value="filterCategoryId" @change="focusProject(($event.target as HTMLSelectElement).value)">
-                      <option v-for="group in groupFilterOptions" :key="group.value" :value="group.value">{{ group.label }}</option>
-                    </select>
+                    <UiSelect :model-value="filterCategoryId" :options="groupFilterOptions" @update:model-value="focusProject" />
                   </label>
                   <button
                     type="button"
@@ -1905,7 +1927,7 @@ function bandLabel(band: string): string {
                       <p class="catalog-asset-desc">{{ catalogDescription(entry) }}</p>
 
                       <div class="ui-pill-list catalog-asset-meta-pills">
-                        <span class="ui-pill ui-pill-neutral">{{ groupLabel(entry.group_name) }}</span>
+                        <span class="ui-pill ui-pill-neutral">{{ isAstro ? surveyFor(entry).description : groupLabel(entry.group_name) }}</span>
                         <span v-if="entry.band" class="ui-pill ui-pill-neutral">{{ bandLabel(entry.band) }}</span>
                         <span v-if="entry.facility" class="ui-pill ui-pill-ads">{{ entry.facility }}</span>
                         <span v-if="entry.icrs_ra !== null && entry.icrs_ra !== undefined" class="ui-pill ui-pill-mono">
@@ -2109,3 +2131,10 @@ v-else-if="modalKind === 'tasks'" @error="showError"
     <SuccessToast v-model:message="toast" />
   </div>
 </template>
+
+<style scoped>
+.survey-browser { margin-bottom: 12px; color: var(--ink); font-size: 13px; }
+.survey-browser summary { padding: 7px 0; cursor: pointer; }
+.survey-browser details { padding-inline-start: 12px; }
+.survey-browser small { display: block; color: var(--muted); margin-block: 4px; }
+</style>

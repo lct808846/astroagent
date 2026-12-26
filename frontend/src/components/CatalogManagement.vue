@@ -312,7 +312,7 @@ function createCollection() {
         <div class="catalog-actions catalog-inline-form">
           <label>
             {{ bi('分类名称', 'Group Name') }}
-            <input v-model.trim="groupName" maxlength="128" :placeholder="bi('例如：Gaia DR3 疏散星团 / 2MASS 近红外巡天', 'e.g. Gaia DR3 Open Clusters / 2MASS NIR')" required />
+            <input v-model.trim="groupName" maxlength="128" :placeholder="bi('例如：Gaia DR4 疏散星团 / 2MASS 近红外巡天', 'e.g. Gaia DR4 Open Clusters / 2MASS NIR')" required />
           </label>
           <button type="submit" class="button-primary" :disabled="busy || !groupName">{{ bi('创建分类', 'Create Group') }}</button>
         </div>
@@ -451,7 +451,7 @@ function createCollection() {
 
           <div v-if="isAstro" class="catalog-input-row">
             <label>{{ bi('波段', 'Band') }}<UiSelect v-model="form.band" :options="bandOptionItems" :aria-label="bi('波段分类', 'Band category')" /></label>
-            <label>{{ bi('望远镜 / 巡天 / 仪器', 'Facility / Survey / Instrument') }}<input v-model.trim="form.facility" maxlength="128" :placeholder="bi('例如：Gaia DR3 / 2MASS', 'e.g. Gaia DR3 / 2MASS')" /></label>
+            <label>{{ bi('望远镜 / 巡天 / 仪器', 'Facility / Survey / Instrument') }}<input v-model.trim="form.facility" maxlength="128" :placeholder="bi('例如：Gaia DR4 / 2MASS', 'e.g. Gaia DR4 / 2MASS')" /></label>
             <label>{{ bi('天体目标名', 'Target Name') }}<input v-model.trim="form.target_name" maxlength="128" :placeholder="bi('例如：M67 / NGC 2682', 'e.g. M67 / NGC 2682')" /></label>
           </div>
 
@@ -486,7 +486,7 @@ function createCollection() {
           </div>
           <div v-if="form.longitude" class="catalog-input-row">
             <label>{{ bi('原表坐标系', 'Coordinate Frame') }}<UiSelect v-model="form.frame" :options="frameOptions" :aria-label="bi('原表坐标系', 'Coordinate frame')" /></label>
-            <label>{{ bi('参考历元', 'Reference Epoch') }}<input v-model.trim="form.epoch" maxlength="80" :placeholder="bi('例如：J2016.0（未知可留空）', 'e.g. J2016.0 (optional)')" /></label>
+            <label>{{ bi('参考历元', 'Reference Epoch') }}<input v-model.trim="form.epoch" maxlength="80" :placeholder="bi('例如：J2017.5（未知可留空）', 'e.g. J2017.5 (optional)')" /></label>
           </div>
 
           <div v-if="!existing" class="catalog-checks">

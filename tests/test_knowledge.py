@@ -290,10 +290,15 @@ def test_public_pdf_when_explicitly_provided(client):
     assert any(hit["evidence"]["page"] == 1 for hit in result.json()["hits"])
 
 
-def test_oversized_upload_does_not_create_document(client):
+def test_oversized_upload_does_not_create_document(client, monkeypatch):
+    from astroagent.document_limits import MAX_DOCUMENT_BYTES
+
+    assert MAX_DOCUMENT_BYTES == 100 * 1024**2
+    # Preserve boundary semantics without allocating hundreds of MiB in the test process.
+    monkeypatch.setattr("astroagent.api.knowledge.MAX_DOCUMENT_BYTES", 1024**2)
     p = project(client)
     base = f"/api/v1/projects/{p['id']}"
-    response = upload(client, base, b"x" * (20 * 1024**2 + 1), 0)
+    response = upload(client, base, b"x" * (1024**2 + 1), 0)
     assert response.status_code == 413, response.text
     assert client.get(base + "/documents").json() == []
     assert client.get(base).json()["revision"] == 0
@@ -354,12 +359,16 @@ def test_multipart_rejects_extra_field_and_oversized_options(client):
     assert client.get(base).json()["revision"] == 0
 
 
-def test_upload_transport_actual_bytes_and_content_encoding_are_bounded(client):
+def test_upload_transport_actual_bytes_and_content_encoding_are_bounded(client, monkeypatch):
+    from astroagent.document_limits import MAX_DOCUMENT_BYTES
+
+    assert MAX_DOCUMENT_BYTES == 100 * 1024**2
+    monkeypatch.setattr("astroagent.local_access.MAX_DOCUMENT_BYTES", 1024**2)
     p = project(client)
     base = f"/api/v1/projects/{p['id']}"
     headers = {"Content-Type": "multipart/form-data; boundary=synthetic"}
     oversized = client.post(
-        base + "/documents", headers=headers, content=b"x" * (20 * 1024**2 + 64 * 1024 + 1)
+        base + "/documents", headers=headers, content=b"x" * (1024**2 + 64 * 1024 + 1)
     )
     assert oversized.status_code == 413, oversized.text
     assert oversized.json()["error"]["code"] == "knowledge_upload_too_large"

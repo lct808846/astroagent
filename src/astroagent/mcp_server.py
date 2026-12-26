@@ -44,7 +44,7 @@ from astroagent.mcp_contract import (
 )
 from astroagent.mcp_stdio import bounded_stdio_server
 from astroagent.schemas import ErrorInfo, GaiaQuery, LiteratureQuery, ObjectQuery
-from astroagent.simbad import SimbadService
+from astroagent.simbad import SIMBAD_SERVERS, SimbadService
 from astroagent.table_schemas import VizierQuery
 from astroagent.vizier import VizierService
 
@@ -163,7 +163,14 @@ def build_astronomy_mcp_server(
     """创建可复用现有四类查询服务的 MCP Server 实例。"""
     resolved_config = config if config is not None else McpServerConfig.from_env()
     simbad_service = (
-        simbad if simbad is not None else SimbadService(resolved_config.simbad_timeout_seconds)
+        simbad
+        if simbad is not None
+        else SimbadService(
+            min(
+                resolved_config.simbad_timeout_seconds,
+                resolved_config.call_timeout_seconds * 0.9 / len(SIMBAD_SERVERS),
+            )
+        )
     )
     ads_service = (
         ads

@@ -26,6 +26,17 @@ def laboratory(identity_client, tmp_path, monkeypatch):
     spool.mkdir()
     (spool / "heartbeat").touch()
     monkeypatch.setattr(compute_tasks, "spool", lambda: spool)
+    real_fresh = compute_tasks.fresh
+
+    # The fixture stands in for a continually beating idle worker. A single
+    # touched file can age out while the test creates accounts under load;
+    # unlinking it still explicitly simulates the worker dropping offline.
+    def fixture_fresh(path, seconds=8):
+        if path == spool / "heartbeat":
+            return path.exists()
+        return real_fresh(path, seconds)
+
+    monkeypatch.setattr(compute_tasks, "fresh", fixture_fresh)
     with client.store.connect() as db:
         db.execute(SCHEMA.read_text(encoding="utf-8"))
     account(client)

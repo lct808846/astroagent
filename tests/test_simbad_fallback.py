@@ -13,7 +13,7 @@ from requests.exceptions import ConnectionError, ReadTimeout
 from astroagent.simbad import SIMBAD_SERVERS, BoundedSession, SimbadService
 
 
-def client_factory(monkeypatch, primary, mirror):
+def client_factory(monkeypatch, primary, mirror, south_africa=None):
     calls = []
     sessions = []
     before = conf.server, tuple(conf.servers_list)
@@ -42,7 +42,9 @@ def client_factory(monkeypatch, primary, mirror):
             assert not wildcard and self.ROW_LIMIT == 1
             calls.append((self._server, name))
             sessions.append(self._session)
-            value = primary if self._server == SIMBAD_SERVERS[0] else mirror
+            value = dict(zip(SIMBAD_SERVERS, (primary, mirror, south_africa), strict=True))[
+                self._server
+            ]
             if isinstance(value, Exception):
                 raise value
             return value
@@ -61,6 +63,8 @@ def result_table():
         ReadTimeout("private"),
         ConnectionError("private"),
         DALServiceError("HTTP failure", code=503),
+        DALServiceError("HTTP failure", code=404),
+        DALServiceError("HTTP failure", code=403),
         DALServiceError("Unable to access capabilities endpoint"),
         DALServiceError("wrapped", cause=ConnectionError("private")),
     ],
@@ -70,7 +74,7 @@ def test_unreachable_primary_falls_back_once_with_real_mirror_source(monkeypatch
     name = "synthetic + &α"
     result = SimbadService(7).query(name)
     assert result.status == "success" and result.data.ra_deg == 56.75
-    assert calls == [(host, name) for host in SIMBAD_SERVERS]
+    assert calls == [(host, name) for host in SIMBAD_SERVERS[:2]]
     assert sessions[0] is not sessions[1]
     source = urlparse(result.source.url)
     assert source.hostname == "simbad.cfa.harvard.edu" and source.path == "/simbad/sim-id"
@@ -114,15 +118,46 @@ def test_mirror_no_match_is_a_terminal_result(monkeypatch):
     assert urlparse(result.source.url).hostname == SIMBAD_SERVERS[1]
 
 
-def test_both_timeouts_keep_safe_error_and_mirror_provenance(monkeypatch):
+def test_south_africa_fallback_after_both_primary_and_harvard_fail(monkeypatch):
+    calls, sessions, before = client_factory(
+        monkeypatch,
+        DALServiceError("not reachable", code=404),
+        ReadTimeout("mirror"),
+        result_table(),
+    )
+    result = SimbadService().query("M 45")
+    assert result.status == "success"
+    assert result.data.ra_deg == 56.75
+    assert [host for host, _ in calls] == list(SIMBAD_SERVERS)
+    assert len({id(session) for session in sessions}) == 3
+    assert urlparse(result.source.url).hostname == "simbad.idia.ac.za"
+    assert (conf.server, tuple(conf.servers_list)) == before
+
+
+def test_all_timeouts_keep_safe_error_and_mirror_provenance(monkeypatch):
     calls, _, _ = client_factory(
-        monkeypatch, ReadTimeout("primary private"), ReadTimeout("mirror private")
+        monkeypatch,
+        ReadTimeout("primary private"),
+        ReadTimeout("mirror private"),
+        ReadTimeout("south africa private"),
     )
     result = SimbadService().query("synthetic")
-    assert len(calls) == 2 and result.error.code == "simbad_timeout"
+    assert len(calls) == 3 and result.error.code == "simbad_timeout"
     assert result.status == "error" and result.data is None and result.error.retryable
     assert "private" not in result.model_dump_json()
-    assert urlparse(result.source.url).hostname == SIMBAD_SERVERS[1]
+    assert "不能据此判定天体不存在" in result.error.message
+    assert "Gaia DR4 source_id" in result.error.message
+    assert urlparse(result.source.url).hostname == SIMBAD_SERVERS[2]
+
+
+def test_malformed_harvard_result_is_not_reported_as_all_mirrors_down(monkeypatch):
+    calls, _, _ = client_factory(
+        monkeypatch, ConnectionError("primary private"), ValueError("bad table"), result_table()
+    )
+    result = SimbadService().query("synthetic")
+    assert len(calls) == 2 and result.status == "error"
+    assert "返回无效响应" in result.error.message
+    assert result.data is None
 
 
 def test_concurrent_queries_do_not_change_global_server(monkeypatch):

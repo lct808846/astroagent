@@ -92,9 +92,12 @@ def test_mcp_transport_wires_chat_factory_without_direct_fallback(monkeypatch):
         close_mcp_runtime()
 
 
-def test_runtime_transport_switch_verifies_mcp_and_recycles_on_direct():
+def test_runtime_transport_switch_verifies_mcp_and_recycles_on_direct(monkeypatch):
+    # A short SDK default makes the connection-specific startup budget
+    # regression deterministic without needing to sleep for ten seconds.
+    monkeypatch.setattr("mcp.client.session.DISCOVER_TIMEOUT_SECONDS", 0.01)
     close_mcp_runtime()
-    local = LocalSettings(_env_file=None)
+    local = LocalSettings(_env_file=None, mcp_startup_timeout_seconds=30)
     settings = Settings(_env_file=None)
     try:
         assert effective_astronomy_transport(local) == "direct"
@@ -152,7 +155,12 @@ def test_client_pool_round_trip_crash_recovery_and_partial_fallback(tmp_path):
         """,
     )
     pool = McpClientPool(
-        McpPoolConfig(pool_size=1, startup_timeout_seconds=10, call_timeout_seconds=10),
+        McpPoolConfig(
+            pool_size=1,
+            startup_timeout_seconds=30,
+            call_timeout_seconds=10,
+            acquire_timeout_seconds=0.1,
+        ),
         server_params_factory=lambda: StdioServerParameters(
             command=sys.executable, args=[str(script)]
         ),
@@ -210,7 +218,7 @@ def test_client_rejects_incompatible_protocol_and_bad_contract_and_oversized(tmp
         """,
     )
     pool_bad = McpClientPool(
-        McpPoolConfig(pool_size=1, startup_timeout_seconds=5, call_timeout_seconds=5),
+        McpPoolConfig(pool_size=1, startup_timeout_seconds=30, call_timeout_seconds=5),
         server_params_factory=lambda: StdioServerParameters(
             command=sys.executable, args=[str(incompat)]
         ),
@@ -280,7 +288,7 @@ def test_client_rejects_incompatible_protocol_and_bad_contract_and_oversized(tmp
     pool_wire = McpClientPool(
         McpPoolConfig(
             pool_size=1,
-            startup_timeout_seconds=5,
+            startup_timeout_seconds=30,
             call_timeout_seconds=5,
             max_message_bytes=64 * 1024,
         ),
@@ -341,6 +349,7 @@ def test_client_cancel_timeout_and_pool_saturation(tmp_path):
     pool = McpClientPool(
         McpPoolConfig(
             pool_size=1,
+            startup_timeout_seconds=30,
             call_timeout_seconds=1.5,
             acquire_timeout_seconds=0.2,
         ),
@@ -382,3 +391,19 @@ def test_client_cancel_timeout_and_pool_saturation(tmp_path):
     finally:
         pool.close()
         _ = json.dumps({})
+
+
+def test_configured_startup_deadline_rejects_unresponsive_server(tmp_path):
+    script = _write_fake_server(tmp_path, "import time\ntime.sleep(60)\n")
+    pool = McpClientPool(
+        McpPoolConfig(pool_size=1, startup_timeout_seconds=1),
+        server_params_factory=lambda: StdioServerParameters(
+            command=sys.executable, args=[str(script)]
+        ),
+    )
+    try:
+        with pytest.raises(ServiceError) as exc:
+            pool.verify_startup()
+        assert exc.value.error.code == "mcp_timeout"
+    finally:
+        pool.close()

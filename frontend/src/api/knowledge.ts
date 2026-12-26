@@ -1,3 +1,4 @@
+import { maxDocumentBytes } from '../documentLimits'
 import { sessionFetch } from '../session-http'
 import { ApiError, apiUrl, assertApiConfiguration, request } from './index'
 import type { DocumentDetail, DocumentResult, DocumentUpload, DocumentVersion, KnowledgeDocument, KnowledgeOperation } from '../types'
@@ -11,7 +12,7 @@ export const knowledgeApi = {
 }
 export async function uploadDocument(project: string, file: File, options: DocumentUpload): Promise<DocumentResult> {
   assertApiConfiguration()
-  if (!file.size || file.size > 20 * 1024 ** 2) throw new ApiError('knowledge_file_size', '文件必须非空且不超过20 MiB。')
+  if (!file.size || file.size > maxDocumentBytes) throw new ApiError('knowledge_file_size', '文件必须非空且不超过100 MiB。')
   const body = new FormData(); body.append('file', file); body.append('options', JSON.stringify(options))
   let response: Response
   try { response = await sessionFetch(apiUrl(`${root(project)}/documents`), { method: 'POST', body, cache: 'no-store' }) }

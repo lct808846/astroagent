@@ -681,6 +681,9 @@ def _configure_matplotlib_fonts() -> None:
     if "DejaVu Sans" not in chosen:
         chosen.append("DejaVu Sans")
     mpl.rcParams["font.sans-serif"] = chosen
+    # Use actual font names as a fallback chain for mixed CJK/Latin scientific labels.
+    # WenQuanYi covers Chinese; DejaVu also supplies symbols such as Unicode minus.
+    mpl.rcParams["font.family"] = chosen
     mpl.rcParams["axes.unicode_minus"] = False
 
 

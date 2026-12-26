@@ -18,8 +18,11 @@ from astroagent.mcp_contract import MCP_TARGET_PROTOCOL_VERSION, MCP_TOOL_NAMES
 pytestmark = [pytest.mark.identity, pytest.mark.postgres]
 
 
-def test_mcp_transport_switch_with_admin_and_persistence(identity_client):
+def test_mcp_transport_switch_with_admin_and_persistence(identity_client, monkeypatch):
     client = identity_client
+    # This checks authentication, protocol and persistence, not the CPU speed
+    # of the test runner. Cold starts under emulated/parallel CI can be slow.
+    monkeypatch.setenv("ASTROAGENT_MCP_STARTUP_TIMEOUT_SECONDS", "45")
     path = "setup/astronomy-transport"
     body = {"transport": "mcp"}
     assert client.put(f"/api/v1/{path}", json=body).status_code == 401

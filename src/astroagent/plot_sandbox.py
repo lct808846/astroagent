@@ -124,6 +124,28 @@ class Sandbox:
     def valid_input_mount(self, mount, run_id):
         return True
 
+    def cleanup_unstarted(self, container):
+        # Docker may finish a create after its CLI times out. Remove only the
+        # exact inspected, never-started job belonging to this executor.
+        try:
+            detail = json.loads(self.call("inspect", container))[0]
+            labels = detail.get("Config", {}).get("Labels", {})
+            identifier = detail.get("Id", "")
+            if (
+                detail.get("Name") != "/" + container
+                or labels.get("org.astroagent.plot-job") != "1"
+                or labels.get("org.astroagent.executor-owner")
+                != getattr(self.settings, "plot_executor_owner", "native")
+                or detail.get("State", {}).get("Status") != "created"
+                or not re.fullmatch(r"[0-9a-f]{64}", identifier)
+            ):
+                return
+            # Never force-remove on ambiguous create: if another worker has
+            # begun running this exact container, Docker will refuse removal.
+            self.call("rm", identifier)
+        except Exception:
+            pass
+
     def run(self, proposal, data, run_id, admitted):
         image, image_id = admitted
         container = "astroagent-plot-" + run_id
@@ -262,6 +284,8 @@ class Sandbox:
                     "timeout_seconds": self.settings.plot_timeout_seconds,
                 }
             except subprocess.TimeoutExpired as exc:
+                if not created:
+                    self.cleanup_unstarted(container)
                 raise ServiceError(
                     504,
                     "plot_execution_timeout",

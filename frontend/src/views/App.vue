@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { keyCombination } from '../utils/workbenchShortcuts'
+import { visibleChatCatalogCards } from '../utils/chatCatalogCards'
 import { preferences } from '../stores/workspacePreferences'
 import { ACCOUNT_SCOPE, optionalProject } from '../api/resourceScope'
 import { responsePreferences } from '../stores/researchProfile'
@@ -8,6 +9,7 @@ import PreferenceConfirm from '../components/PreferenceConfirm.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
 import DomainBanner from '../components/DomainBanner.vue'
+import ExtensionWorkspace from './ExtensionWorkspace.vue'
 import { activeDomain } from '../domains'
 import WorkspaceHeader from '../components/WorkspaceHeader.vue'
 import WorkbenchStarterHeading from '../components/WorkbenchStarterHeading.vue'
@@ -87,6 +89,7 @@ const projectsStore = useProjects()
 const appearance = useAppearance()
 const { bi, intlLocale } = useI18n()
 const innerWorkspaceKey = computed(() => {
+  if (route.path === '/extensions') return 'extensions'
   if (route.path === '/library' || route.path.startsWith('/library/')) return 'library'
   if (route.path === '/literature' || route.path.startsWith('/literature/')) return 'literature'
   if (route.path === '/catalogs' || route.path.startsWith('/catalogs/')) return `catalogs-${activeDomain.key}`
@@ -106,6 +109,7 @@ const shellHeaderTitle = computed(() => {
       ? bi('天文数据库', 'Astronomical Catalogs')
       : `${activeDomain.label || activeDomain.key}数据库`
   }
+  if (route.path === '/extensions') return bi('扩展数据库', 'Extensions')
   if (route.path === '/images' || route.path.startsWith('/images/')) return bi('天文图像库', 'Astronomical Image Library')
   if (route.path === '/papers' || route.path.startsWith('/papers/')) return bi('论文协作', 'Paper Studio')
   return bi('本地科研工作台', 'Research Workbench')
@@ -1872,11 +1876,11 @@ async function applyWorkbenchHandoff() {
     const matched = store.turns.find(t => t.turn_id === requestedTurn)
     const isLatestTurn = Boolean(matched && matched.turn_id === newest.value)
     draft.value = matched && !isLatestTurn
-      ? `请基于第 ${matched.revision} 轮的 Gaia DR3 查询结果绘制科研图形：`
-      : '请基于刚才的 Gaia DR3 查询结果绘制科研图形：'
+      ? `请基于第 ${matched.revision} 轮的 Gaia 查询结果绘制科研图形：`
+      : '请基于刚才的 Gaia 查询结果绘制科研图形：'
     void nextTick(() => input.value?.focus())
   } else if (requestedPlotSnapshot && !draft.value.trim()) {
-    draft.value = '请基于当前项目快照的 Gaia DR3 查询结果绘制科研图形：'
+    draft.value = '请基于当前项目快照的 Gaia 查询结果绘制科研图形：'
     void nextTick(() => input.value?.focus())
   }
   if (hasToolQuery) {
@@ -2037,6 +2041,7 @@ onBeforeUnmount(() => {
         v-else-if="route.path === '/catalogs' || route.path.startsWith('/catalogs/')"
         :key="'catalogs-' + activeDomain.key + '-' + catalogRevision"
       />
+      <ExtensionWorkspace v-else-if="route.path === '/extensions'" key="extensions" />
       <ImageLibrary v-else-if="route.path === '/images' || route.path.startsWith('/images/')" key="images" />
       <PapersWorkspace v-else-if="route.path === '/papers' || route.path.startsWith('/papers/')" key="papers" />
       <div v-else key="workbench" class="workbench workspace-panes primary-workspace conversation-layout" :style="workbenchResizeStyle" :data-panel="profileMode ? (store.panel === 'history' ? 'history' : 'chat') : store.panel" :data-sidebar-collapsed="sidebarCollapsed" :data-results-open="!profileMode && store.panel==='results'" :data-results-restoring="restoringResults" :data-resizing="resizingSide || undefined">
@@ -2235,7 +2240,7 @@ onBeforeUnmount(() => {
                   </button>
                 </div>
                 <ChatCatalogCard
-                  v-for="(card, index) in (entry.turn.response?.catalog_actions || []).filter(item => !['directory', 'import', 'manage'].includes(item.action))"
+                  v-for="(card, index) in visibleChatCatalogCards(entry.turn.response?.catalog_actions)"
                   :key="`${entry.turn.turn_id}-catalog-${index}`"
                   :card="card"
                   :initial-open="entry.turn.turn_id === store.turns.at(-1)?.turn_id"

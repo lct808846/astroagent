@@ -420,3 +420,23 @@ def test_historical_v03_snapshots_remain_exportable():
         request = {"schema_version": "1", "snapshot": recorded["body"], "plots": []}
         archive, _ = unpack(exports.build_package(parse(request)))
         assert json.loads(archive.read("snapshot.json")) == recorded["body"]
+
+
+def test_export_historical_dr3_snapshot_after_dr4_upgrade():
+    body = synthetic_request()
+    gaia = body["snapshot"]["gaia_results"][0]
+    gaia["release"] = "Gaia DR3"
+    gaia["table"] = "gaiadr3.gaia_source"
+    gaia["endpoint"] = "https://gaia.ari.uni-heidelberg.de/tap/sync"
+    gaia["adql"] = gaia["adql"].replace("gaiadr4.", "gaiadr3.")
+    gaia["units"].pop("astrometric_params")
+    gaia["units"].pop("unreliable_astrometry")
+    gaia["units"].update(astrometric_params_solved="1", duplicated_source="1")
+    for row in gaia["data"]:
+        row.pop("astrometric_params")
+        row.pop("unreliable_astrometry")
+    assert parse(body).snapshot.gaia_results[0].release == "Gaia DR3"
+    # A mismatch must never label a historical DR3 result as DR4.
+    gaia["table"] = "gaiadr4.gaia_source"
+    with pytest.raises(ValueError):
+        parse(body)

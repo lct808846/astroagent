@@ -3,7 +3,7 @@ import { BRAND } from '../i18n/brand'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { conversationExport, orderedConversations, readPinnedConversations, saveConversationExport, savePinnedConversations } from '../conversation-tools'
 import { useProjects } from '../stores/projects'
 import { useAgentRuns } from '../stores/agentRuns'
@@ -409,8 +409,11 @@ async function openDialog(kind: 'rename' | 'delete' | 'export', values?: Convers
   if (locked.value) return
   const choices = values || (menuTarget.value ? [menuTarget.value] : [])
   if (!choices.length || (kind === 'delete' && choices.some(item => isBusyConversation(item.id)))) return
-  targets.value = choices.map(value => ({ ...value }))
-  title.value = choices[0]?.title || ''
+  targets.value = choices.map(value => {
+    const current = store.current
+    return { ...(current?.id === value.id && current.metadata_revision >= value.metadata_revision ? current : value) }
+  })
+  title.value = targets.value[0]?.title || ''
   action.value = kind; error.value = ''; message.value = ''
   if (kind === 'delete') actionToast.value = ''
   closeMenu()
@@ -607,7 +610,24 @@ async function execute() {
     const target = targets.value[0]!
     if (action.value === 'rename') {
       if (!title.value.trim()) return
-      const value = await api.rename(target.id, title.value.trim(), target.metadata_revision)
+      let value: Conversation
+      try {
+        value = await api.rename(target.id, title.value.trim(), target.metadata_revision)
+      } catch (failure) {
+        if (!(failure instanceof ApiError) || failure.code !== 'conversation_revision_conflict') throw failure
+        // Refresh authoritative metadata, but don't silently overwrite another
+        // client's title. Keep the user's draft for an explicit second save.
+        const latest = await api.detail(target.id)
+        store.conversations = store.conversations.map(item => item.id === latest.id && item.metadata_revision <= latest.metadata_revision
+          ? { ...item, title: latest.title, metadata_revision: latest.metadata_revision } : item)
+        if (store.current?.id === latest.id && store.current.metadata_revision <= latest.metadata_revision) {
+          store.current.title = latest.title
+          store.current.metadata_revision = latest.metadata_revision
+        }
+        targets.value = [{ ...latest }]
+        error.value = bi('会话已更新，当前名称：' + latest.title + '。请核对后再次保存。', 'Conversation updated. Current title: ' + latest.title + '. Review and save again.')
+        return
+      }
       store.conversations = store.conversations.map(item => item.id === value.id ? value : item)
       if (store.current?.id === value.id) { store.current.title = value.title; store.current.metadata_revision = value.metadata_revision }
       message.value = bi('会话已重命名。', 'Conversation renamed.')

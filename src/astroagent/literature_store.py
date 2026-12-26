@@ -1682,7 +1682,8 @@ class LiteratureStore:
                     "INSERT INTO literature_knowledge_links "
                     "(id, literature_item_id, project_id, document_id, "
                     "source_kind, arxiv_id, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT (literature_item_id, project_id, document_id) DO NOTHING",
                     (
                         link_id,
                         literature_item_id,
@@ -1709,7 +1710,14 @@ class LiteratureStore:
                             (now, _dump(updated), literature_item_id),
                         )
         links = self.list_knowledge_links_for_item(literature_item_id)
-        found = next((lnk for lnk in links if lnk.id == link_id), None)
+        found = next(
+            (
+                lnk
+                for lnk in links
+                if lnk.document_id == document_id and lnk.project_id == project_id
+            ),
+            None,
+        )
         if found is None:
             raise ServiceError(404, "knowledge_link_not_found", "未找到已建立的文献知识库关联。")
         return found
@@ -1728,7 +1736,9 @@ class LiteratureStore:
             ).fetchall()
             result: list[LiteratureKnowledgeLinkItem] = []
             for row in rows:
-                link_id, lit_id, proj_id, doc_id, source_kind, arxiv_id, created_at = row
+                link_id, lit_id, proj_id, doc_id, source_kind, arxiv_id, created_at = (
+                    row[i] for i in range(7)
+                )
                 proj_row = db.execute(
                     "SELECT record FROM projects WHERE id=?", (proj_id,)
                 ).fetchone()
@@ -1815,7 +1825,8 @@ class LiteratureStore:
             (project_id,),
         ).fetchall()
         mapping: dict[str, LinkedLiteratureSummary] = {}
-        for doc_id, raw_record in rows:
+        for row in rows:
+            doc_id, raw_record = row[0], row[1]
             if doc_id in mapping:
                 continue
             item = LiteratureItem.model_validate_json(raw_record)
@@ -1866,7 +1877,7 @@ class LiteratureStore:
             next_run_at,
             created_at,
             updated_at,
-        ) = row
+        ) = (row[i] for i in range(14))
         rec = json.loads(record_raw) if record_raw else {}
         return LiteratureSubscriptionItem(
             id=sub_id,

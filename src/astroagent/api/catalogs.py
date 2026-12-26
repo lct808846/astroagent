@@ -401,10 +401,12 @@ def list_catalogs(
 
 
 @router.get("/index", response_model=CatalogIndexResponse)
-def catalog_index(context: Context, group_id: UUID | None = None):
+def catalog_index(
+    context: Context, group_id: UUID | None = None, asset_type: AssetType | None = None
+):
     store, user = context
     with store.access(user, "directory") as db:
-        return store.lightweight_index(db, user, group_id=group_id)
+        return store.lightweight_index(db, user, group_id=group_id, asset_type=asset_type)
 
 
 @router.get("/facets", response_model=CatalogFacets)

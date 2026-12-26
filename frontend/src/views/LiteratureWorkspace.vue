@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import LibraryUpload from '../components/LibraryUpload.vue'
+import LibraryOverview from '../components/LibraryOverview.vue'
 import LiteratureSpaceNav from '../components/LiteratureSpaceNav.vue'
 import { preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
@@ -11,7 +13,6 @@ import LibraryFilters from '../components/LibraryFilters.vue'
 import PrivateLibraryFiles from '../components/PrivateLibraryFiles.vue'
 import { emptyFilters, libraryStatus } from '../api/library'
 import { literatureApi } from '../api/literature'
-import LiteratureFrontiersView from '../components/LiteratureFrontiersView.vue'
 import LiteratureStart from '../components/LiteratureStart.vue'
 import LiteratureImportDialog, { type ImportDialogMode } from '../components/LiteratureImportDialog.vue'
 import LiteratureKnowledgePanel from '../components/LiteratureKnowledgePanel.vue'
@@ -33,9 +34,6 @@ import { useSidebarResize } from '../utils/useSidebarResize'
 const route = useRoute()
 const router = useRouter()
 const { bi } = useI18n()
-const workspaceTab = ref<'library' | 'frontiers'>(
-  route.query.tab === 'frontiers' ? 'frontiers' : 'library',
-)
 const selectionMode = ref(false)
 const selectedIds = ref<string[]>([])
 const exporting = ref(false)
@@ -45,7 +43,7 @@ const { width: sidebarWidth, resizing: resizingSidebar, start: startSidebarResiz
   storageKey: 'astroagent.literature.sidebar_width.v1',
   minWidth: 248,
   maxWidth: 540,
-  defaultWidth: 320,
+  defaultWidth: 282,
 })
 
 function isCompactViewport() {
@@ -106,6 +104,21 @@ const bibcodeCopied = ref(false)
 const deleteDialog = ref<HTMLDialogElement | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
+const fileUpload = ref<InstanceType<typeof LibraryUpload>>()
+const attachmentRevision = ref(0)
+const importWarning = ref('')
+async function privateFileSaved(id: string) {
+  attachmentRevision.value++
+  filters.value = emptyFilters()
+  searchText.value = selectedTag.value = selectedYear.value = ''
+  await fetchList(true)
+  if (route.path.startsWith('/literature')) await openItem(id)
+}
+function attachmentsChanged() {
+  attachmentRevision.value++
+  void fetchList()
+}
+
 const importDialog = ref<InstanceType<typeof LiteratureImportDialog> | null>(null)
 const importToast = ref('')
 
@@ -208,10 +221,6 @@ async function fetchList(resetPage = false) {
     })
     if (token !== listToken) return
     listing.value = result
-    const rows = result.items || []
-    if (!routeItemId.value && rows.length > 0 && !activeItem.value && !isCompactViewport()) {
-      await openItem(rows[0]!.id, false)
-    }
   } catch (reason) {
     if (token !== listToken) return
     listError.value = reason instanceof Error ? reason.message : '无法加载文献库列表。'
@@ -251,6 +260,11 @@ async function openItem(itemId: string, switchMobile = true) {
   }
 }
 
+async function showOverview() {
+  if (routeItemId.value) await router.push('/literature')
+  mobilePane.value = 'detail'
+}
+
 function backToList() {
   mobilePane.value = 'list'
   if (routeItemId.value) {
@@ -285,6 +299,7 @@ async function openImportDialog(initialMode: ImportDialogMode = 'identifier', id
 }
 
 async function onImported(receipt: LiteratureSaveReceipt) {
+  attachmentRevision.value++
   const count = (receipt.items || []).length
   if (count) importIdentifier.value = ''
   const added = receipt.added_count || 0
@@ -308,6 +323,8 @@ async function onImported(receipt: LiteratureSaveReceipt) {
   selectedYear.value = ''
   selectedTag.value = ''
   await fetchList(true)
+  if (receipt.warnings?.length) importWarning.value = receipt.warnings.join(' · ')
+  if (!route.path.startsWith('/literature')) return
   const firstId = receipt.items?.[0]?.item_id
   if (firstId) {
     await openItem(firstId)
@@ -380,19 +397,6 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
 async function onRelationSaved(msg: string) {
   importToast.value = msg
   await fetchList(false)
-}
-
-function switchWorkspaceTab(tab: 'library' | 'frontiers') {
-  workspaceTab.value = tab
-  if (tab === 'frontiers' && isCompactViewport()) {
-    mobilePane.value = 'detail'
-  }
-}
-
-async function openItemFromFrontiers(itemId: string) {
-  workspaceTab.value = 'library'
-  await fetchList(false)
-  await openItem(itemId)
 }
 
 function addTag(explicit?: string) {
@@ -476,11 +480,15 @@ async function confirmDelete() {
   try {
     await literatureApi.remove(target.id, target.revision)
     deleteDialog.value?.close()
-    activeItem.value = null
-    syncDraft(null)
-    mobilePane.value = 'list'
-    await router.replace('/literature')
-    await fetchList(false)
+    if (route.path.startsWith('/literature')) {
+      if (routeItemId.value === target.id) {
+        activeItem.value = null
+        syncDraft(null)
+        mobilePane.value = 'list'
+        await router.replace('/literature')
+      }
+      await fetchList(false)
+    }
   } catch (reason) {
     deleteError.value = reason instanceof Error ? reason.message : '移除文献失败。'
   } finally {
@@ -506,6 +514,9 @@ watch(routeItemId, id => {
     void loadDetail(id)
     void nextTick(() => { if (detailScroll.value) detailScroll.value.scrollTop = 0 })
   } else {
+    detailToken++
+    detailLoading.value = false
+    detailError.value = ''
     mobilePane.value = 'list'
     if (isCompactViewport()) void nextTick(() => { if (listScroll.value) listScroll.value.scrollTop = mobileListTop })
     activeItem.value = null
@@ -523,6 +534,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  listToken++
+  detailToken++
   clearTimeout(searchTimer)
   clearTimeout(copyTimer)
 })
@@ -547,28 +560,10 @@ onBeforeUnmount(() => {
           </button>
         </header>
 
-        <div v-if="workspaceTab === 'library'" class="lit-space-mobile"><LiteratureSpaceNav current="personal" /></div>
-        <div class="lit-rail-mode">
-          <div class="ui-segmented lit-rail-segmented" role="tablist" :aria-label="bi('文献空间视图', 'Literature mode')">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="workspaceTab === 'library'"
-              :class="{ active: workspaceTab === 'library' }"
-              @click="switchWorkspaceTab('library')"
-            >
-              {{ bi('文献库', 'Library') }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="workspaceTab === 'frontiers'"
-              :class="{ active: workspaceTab === 'frontiers' }"
-              @click="switchWorkspaceTab('frontiers')"
-            >
-              {{ bi('前沿追踪', 'Frontiers') }}
-            </button>
-          </div>
+        <div class="lit-space-mobile"><LiteratureSpaceNav current="personal" /></div>
+        <div class="ui-pill-list">
+          <button class="lit-quiet-action" @click="showOverview">{{ bi('文献总览', 'Overview') }}</button>
+          <button v-if="services.private" class="lit-quiet-action" @click="fileUpload?.open()">{{ bi('上传文档', 'Upload document') }}</button>
         </div>
 
         <div class="lit-filters">
@@ -738,9 +733,9 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="lit-row"
-                :class="{ active: workspaceTab === 'library' && activeItem?.id === item.id }"
-                :aria-current="workspaceTab === 'library' && activeItem?.id === item.id ? 'true' : undefined"
-                @click="selectionMode ? toggleItemSelected(item.id) : (workspaceTab = 'library', openItem(item.id))"
+                :class="{ active: activeItem?.id === item.id }"
+                :aria-current="activeItem?.id === item.id ? 'true' : undefined"
+                @click="selectionMode ? toggleItemSelected(item.id) : openItem(item.id)"
               >
                 <div class="lit-row-top">
                   <span class="lit-row-year">{{ item.year || '年份未知' }}</span>
@@ -785,19 +780,13 @@ onBeforeUnmount(() => {
       <!-- Right Studio Reading Pane -->
       <main class="lit-detail-pane" aria-label="文献详情与个人笔记">
         <!-- Unified 56px Top Bar aligned 1:1 with left rail -->
-        <header class="lit-detail-bar" :class="{ 'lit-detail-bar-empty': !activeItem && workspaceTab === 'library' }">
+        <header class="lit-detail-bar" :class="{ 'lit-detail-bar-empty': !activeItem }">
           <button type="button" class="lit-mobile-back" aria-label="返回文献列表" @click="backToList">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
             <span>列表</span>
           </button>
-          <LiteratureSpaceNav v-if="workspaceTab === 'library'" class="lit-detail-space" current="personal" />
-          <template v-if="workspaceTab === 'frontiers'">
-            <div class="lit-detail-bar-meta">
-              <span class="lit-bar-heading">{{ bi('前沿追踪', 'Frontiers') }}</span>
-              <span class="lit-bar-sub">{{ bi('arXiv / ADS 订阅与定时简报', 'arXiv / ADS tracking & scheduled digests') }}</span>
-            </div>
-          </template>
-          <template v-else-if="activeItem">
+          <LiteratureSpaceNav class="lit-detail-space" current="personal" />
+          <template v-if="activeItem">
             <div class="lit-detail-bar-meta">
               <span class="ui-pill ui-pill-ads">{{ activeItem.year || '年份未知' }}</span>
               <button
@@ -860,17 +849,7 @@ onBeforeUnmount(() => {
           </template>
         </header>
 
-        <Transition name="lit-pane-switch" mode="out-in">
-        <div v-if="workspaceTab === 'frontiers'" key="frontiers" class="lit-frontiers-body">
-          <LiteratureFrontiersView
-            @toast="msg => { importToast = msg }"
-            @error="msg => { listError = msg }"
-            @library-changed="fetchList(false)"
-            @open-item="openItemFromFrontiers"
-          />
-        </div>
-
-        <div v-else key="library" class="lit-library-body">
+        <div class="lit-library-body">
         <nav v-if="activeItem" class="lit-mobile-reading-nav" aria-label="文献详情章节目次">
           <button type="button" @click="jumpToDetailSection('abstract')">摘要</button>
           <button type="button" @click="jumpToDetailSection('origin')">来源</button>
@@ -888,29 +867,26 @@ onBeforeUnmount(() => {
             <button type="button" class="lit-quiet-action" @click="router.replace('/literature')">返回文献列表</button>
           </div>
 
-          <LiteratureStart v-else-if="!activeItem && isLibraryCompletelyEmpty" v-model="importIdentifier" @start="openImportDialog" />
-
-          <!-- Calm Empty Selection State when library has items (or active filter has 0 results) -->
-          <div v-else-if="!activeItem" class="lit-detail-state">
-            <div class="lit-quiet-icon is-lg" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-              </svg>
+          <LibraryOverview
+            v-else-if="!activeItem"
+            :title="hasActiveFilter ? bi('检索结果', 'Results') : bi('个人文献总览', 'Personal collection')"
+            :loading="listLoading" :total="listing.total ?? 0"
+            :rows="(listing.items ?? []).map(item => ({
+              id: item.id, title: item.title || item.bibcode, badge: String(item.year ?? '—'),
+              description: [item.authors?.slice(0, 3).join(', '), item.publication].filter(Boolean).join(' · '),
+            }))" @open="openItem">
+            <template v-if="isLibraryCompletelyEmpty" #empty>
+              <LiteratureStart v-model="importIdentifier" @start="openImportDialog" />
+            </template>
+            <div v-if="listing.available_tags?.length" class="ui-pill-list">
+              <button v-for="tag in listing.available_tags?.slice(0, 6)" :key="tag" @click="selectedTag = tag; fetchList(true)"># {{ tag }}</button>
             </div>
-            <h3>{{ hasActiveFilter ? '当前筛选条件下无匹配文献' : '从左侧选择一篇文献' }}</h3>
-            <p class="small muted">
-              {{
-                hasActiveFilter
-                  ? '清空或放宽左侧筛选条件即可重新浏览已收藏的论文。'
-                  : '选中后将在此完整呈现 ADS 书目摘要、入库来源与个人笔记。'
-              }}
-            </p>
-          </div>
+          </LibraryOverview>
 
           <!-- Populated Editorial Monograph Detail View -->
           <article v-else class="lit-detail-content">
             <!-- Section 1: ADS Original Snapshot -->
-            <section class="lit-glass-card lit-monograph" aria-labelledby="lit-sec-ads">
+            <section class="lit-glass-card lit-monograph reading-sheet" aria-labelledby="lit-sec-ads">
               <div class="lit-monograph-kicker">
                 <span class="ui-pill" :class="activeItem.provider === 'manual' ? 'ui-pill-neutral' : 'ui-pill-ads'">
                   {{ activeItem.provider === 'manual' ? bi('个人书目', 'Personal record') : bi('ADS 原始书目', 'ADS record') }}
@@ -927,7 +903,10 @@ onBeforeUnmount(() => {
                 {{ activeItem.authors?.length ? activeItem.authors.join('、') : '作者未提供' }}
               </p>
 
-              <PrivateLibraryFiles v-if="services.private" :key="activeItem.id" :item-id="activeItem.id" :shared="services.public" @changed="fetchList()" />
+              <a v-if="activeItem.doi_urls?.[0] && safeLink(activeItem.doi_urls[0])" :href="safeLink(activeItem.doi_urls[0])!" target="_blank" rel="noopener noreferrer">{{ bi('前往原文阅读', 'Read at publisher') }} ↗</a>
+              <a v-else-if="activeItem.arxiv_id" :href="'https://arxiv.org/pdf/' + encodeURIComponent(activeItem.arxiv_id)" target="_blank" rel="noopener noreferrer">{{ bi('在线阅读', 'Read online') }} ↗</a>
+              <a v-else-if="activeItem.source?.url && safeLink(activeItem.source.url)" :href="safeLink(activeItem.source.url)!" target="_blank" rel="noopener noreferrer">{{ bi('前往来源网站', 'Open source record') }} ↗</a>
+              <PrivateLibraryFiles v-if="services.private" :key="activeItem.id + ':' + attachmentRevision" :item-id="activeItem.id" :shared="services.public" @changed="attachmentsChanged" />
               <dl class="lit-meta-strip">
                 <div class="lit-meta-tile">
                   <dt class="lit-meta-tile-head">
@@ -983,7 +962,7 @@ onBeforeUnmount(() => {
             </section>
 
             <!-- Section 2: Provenance & Model Explanation -->
-            <section class="lit-glass-card" aria-labelledby="lit-sec-origin">
+            <section class="lit-glass-card reading-sheet" aria-labelledby="lit-sec-origin">
               <div class="lit-section-head">
                 <div class="lit-section-title-row">
                   <h2 id="lit-sec-origin" tabindex="-1">入库来源与模型说明</h2>
@@ -1021,7 +1000,7 @@ onBeforeUnmount(() => {
             </section>
 
             <!-- Section 3: Personal Tags & Reading Notes -->
-            <section class="lit-glass-card" aria-labelledby="lit-sec-personal">
+            <section class="lit-glass-card reading-sheet" aria-labelledby="lit-sec-personal">
               <div class="lit-section-head">
                 <h2 id="lit-sec-personal" tabindex="-1">个人标签与阅读备注</h2>
                 <span class="lit-rev-meta">r{{ activeItem.revision }} · 更新于 {{ formatUtc(activeItem.updated_at) }}</span>
@@ -1107,6 +1086,8 @@ onBeforeUnmount(() => {
 
             <!-- Section 4: Full-Text & Project Knowledge Base Links (V2.6) -->
             <LiteratureKnowledgePanel
+              :key="activeItem.id + ':' + attachmentRevision"
+              class="reading-sheet"
               :item="activeItem"
               @toast="msg => { importToast = msg }"
               @error="msg => { saveError = msg }"
@@ -1115,6 +1096,7 @@ onBeforeUnmount(() => {
             <!-- Section 5: ADS Citation / Reference / Similar Traversal (V2.6) -->
             <LiteratureRelationsPanel
               v-if="!isSyntheticBibcode(activeItem.bibcode)"
+              class="reading-sheet"
               :item-id="activeItem.id"
               :bibcode="activeItem.bibcode"
               @saved="onRelationSaved"
@@ -1124,11 +1106,12 @@ onBeforeUnmount(() => {
           </article>
         </div>
         </div>
-        </Transition>
       </main>
     </div>
 
     <SuccessToast v-model:message="importToast" />
+    <StatusNotice v-model:message="importWarning" :title="bi('文献导入提示', 'Import notice')" />
+    <LibraryUpload v-if="services.private" ref="fileUpload" @saved="privateFileSaved" />
     <LiteratureImportDialog ref="importDialog" @saved="onImported" />
     <LiteraturePushPaperDialog ref="pushPaperDialog" @pushed="onPushedToPaper" />
 
@@ -1169,7 +1152,7 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--literature-sidebar-width, clamp(296px, 24vw, 356px)) var(--workspace-gap) minmax(0, 1fr);
+  grid-template-columns: var(--literature-sidebar-width, clamp(252px, 22vw, 300px)) var(--workspace-gap) minmax(0, 1fr);
 }
 
 .lit-sidebar-resizer {
@@ -2658,47 +2641,12 @@ onBeforeUnmount(() => {
 
 
 
-.lit-frontiers-body,
 .lit-library-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-}
-
-.lit-pane-switch-enter-active {
-  transition:
-    opacity 320ms var(--sf-ease-emerge, var(--ease-out)),
-    transform 360ms var(--sf-ease-emerge, var(--ease-out));
-}
-
-.lit-pane-switch-leave-active {
-  transition:
-    opacity 150ms var(--sf-ease-exit, var(--ease-standard)),
-    transform 150ms var(--sf-ease-exit, var(--ease-standard));
-}
-
-.lit-pane-switch-enter-from {
-  opacity: 0;
-  transform: translate3d(0, 14px, 0) scale(0.992);
-}
-
-.lit-pane-switch-leave-to {
-  opacity: 0;
-  transform: translate3d(0, -6px, 0);
-}
-
-:root[data-motion='reduced'] .lit-pane-switch-enter-active,
-:root[data-motion='reduced'] .lit-pane-switch-leave-active {
-  transition-duration: 1ms;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lit-pane-switch-enter-active,
-  .lit-pane-switch-leave-active {
-    transition-duration: 1ms;
-  }
 }
 
 .lit-select-toggle {

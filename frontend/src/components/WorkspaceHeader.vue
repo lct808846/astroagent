@@ -47,6 +47,7 @@ function current(path: string, descendants = false) {
 const destinations = computed(() => [
   { key: 'workbench', to: workbenchTarget.value, label: t('nav.workbench'), active: isWorkbenchRoute.value },
   { key: 'astronomy', to: '/catalogs', label: t('nav.catalogs'), domain: 'astronomy', active: current('/catalogs', true) && activeDomain.key === 'astronomy' },
+  { key: 'extensions', to: '/extensions', label: bi('扩展数据库', 'Extensions'), active: current('/extensions') },
   ...extraDomains.map(d => ({ key: d.key, to: '/catalogs', label: d.nav_label, domain: d.key, active: current('/catalogs', true) && activeDomain.key === d.key })),
   { key: 'images', to: '/images', label: bi('图像库', 'Image Library'), active: current('/images', true) },
   { key: 'literature', to: '/literature', label: t('nav.literature'), active: isLiteratureRoute.value },

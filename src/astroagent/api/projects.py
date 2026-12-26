@@ -4,10 +4,13 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel, Field
 
+from astroagent.api.catalogs import Context
 from astroagent.api.conversations import Service
 from astroagent.conversation_schemas import ArtifactInfo, ArtifactRequest
 from astroagent.errors import ServiceError
+from astroagent.image_service import project_images, require_image_library
 from astroagent.project_archives import export_archive, export_manifest_preview
 from astroagent.project_schemas import (
     CompareRequest,
@@ -83,6 +86,52 @@ def detail(project_id: UUID, service: Projects):
 @router.get("/{project_id}/summary", response_model=ProjectSummary)
 def summary_view(project_id: UUID, service: Projects):
     return service.repository.summary_view(str(project_id))
+
+
+class ProjectImagesChange(BaseModel):
+    ids: list[UUID] = Field(min_length=1, max_length=100)
+    remove: bool = False
+    note: str | None = Field(default=None, max_length=500)
+
+
+def _image_rows(ctx, ids):
+    store, user = ctx
+    with store.access(user, "image_search") as db:
+        require_image_library(db)
+        return project_images(db, ids, admin=bool(user.get("admin")))
+
+
+@router.get("/{project_id}/images")
+def list_project_images(project_id: UUID, service: Projects, ctx: Context):
+    refs = service.repository.image_refs(str(project_id))
+    rows = _image_rows(ctx, list(refs)) if refs else []
+    for row in rows:
+        ref = refs[row["id"]]
+        row["note"] = ref.get("note", "")
+        row["changed"] = ref["sha256"] != row.pop("sha256")
+    visible = {row["id"] for row in rows}
+    return {"items": rows, "unavailable": [key for key in refs if key not in visible]}
+
+
+@router.post("/{project_id}/images")
+def change_project_images(
+    project_id: UUID, payload: ProjectImagesChange, service: Projects, ctx: Context
+):
+    ids = list(dict.fromkeys(str(key) for key in payload.ids))
+    if payload.remove:
+        changes = dict.fromkeys(ids)
+    else:
+        rows = _image_rows(ctx, ids)
+        if len(rows) != len(ids):
+            raise ServiceError(404, "image_not_found", "所选图像已不可用。")
+        changes = {
+            row["id"]: ({"note": payload.note} if payload.note is not None else {})
+            | {"sha256": row["sha256"]}
+            for row in rows
+        }
+    with service.conversations.gate:
+        refs = service.repository.image_refs(str(project_id), changes)
+    return {"total": len(refs)}
 
 
 @router.patch("/{project_id}", response_model=Project)

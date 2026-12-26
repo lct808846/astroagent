@@ -38,8 +38,13 @@ test('provider editor, directory, default, key omission, conflict and removal', 
   await page.getByRole('button', { name: '＋ 添加模型服务商', exact: true }).click()
   const editor = page.getByRole('dialog', { name: '添加模型服务商', exact: true })
   await editor.getByLabel('显示名称', { exact: true }).fill('Synthetic provider')
-  await editor.getByRole('button', { name: /^API 协议：/ }).click()
+  const protocol = editor.getByRole('button', { name: /^API 协议：/ })
+  await protocol.click()
+  const choices = editor.getByRole('listbox', { name: 'API 协议' })
+  await expect(choices).toBeVisible()
+  await expect(choices.getByRole('option', { name: /OpenAI Chat Completions/ })).toBeFocused()
   await page.keyboard.press('End')
+  await expect(choices.getByRole('option', { name: /Google Gemini/ })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(editor.getByRole('button', { name: 'API 协议：Google Gemini', exact: true })).toBeVisible()
   await editor.getByLabel('API 地址', { exact: true }).fill('https://models.example.org/v1beta')
@@ -86,6 +91,36 @@ test('provider editor, directory, default, key omission, conflict and removal', 
   await page.getByRole('dialog').getByRole('button', { name: '删除服务商', exact: true }).click()
   await expect(page.locator('.provider-card')).toHaveCount(0)
   expect(await page.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage))).not.toContain('synthetic-not-a-credential')
+})
+
+
+test('provider card follows the R3 dark and light surface tokens', async ({ page }, info) => {
+  const provider = {
+    id: 'synthetic-theme-provider', name: 'Synthetic provider', protocol: 'openai_chat',
+    base_url: 'https://models.example.org/v1', enabled: true, key_configured: true,
+    models: [{ id: 'synthetic-model', label: 'Synthetic model', enabled: true, selection_id: 'synthetic-model' }],
+  }
+  await page.route('**/api/v1/model-providers', route => route.fulfill({
+    json: { revision: 1, providers: [provider], default_model: 'synthetic-model' },
+  }))
+  await page.route('**/api/v1/admin/model-providers', route => route.fulfill({
+    json: { revision: 1, providers: [provider], default_model: 'synthetic-model' },
+  }))
+  await page.goto('/settings?section=models')
+  for (const [theme, surface, line] of [
+    ['obsidian', 'rgb(13, 45, 66)', 'rgb(36, 67, 88)'],
+    ['emerald', 'rgb(251, 253, 255)', 'rgb(209, 225, 237)'],
+  ]) {
+    await page.evaluate(value => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: value })), theme)
+    await page.reload()
+    const card = page.locator('.provider-card')
+    await expect(card).toBeVisible()
+    await expect(card.getByRole('heading', { name: 'Synthetic provider' })).toBeVisible()
+    await expect(card).toHaveCSS('background-color', surface)
+    await expect(card).toHaveCSS('border-top-color', line)
+    await expect(card).toHaveCSS('opacity', '1')
+    await card.screenshot({ path: info.outputPath('provider-card-' + theme + '.png'), animations: 'disabled' })
+  }
 })
 
 test('MCP switch shows the saved transport and rolls back a rejected change', async ({ page }) => {

@@ -74,8 +74,8 @@ function buildCopyPool(date: Date): { items: StarterCopyItem[]; periodCount: num
       {
         headingZh: `这个${dayZh}上午，先从哪颗天体查起？`,
         headingEn: `Which target shall we look up this ${dayEn} morning?`,
-        subtitleZh: '检索 SIMBAD、Gaia DR3 与 VizieR，所有结果自动保留溯源信息',
-        subtitleEn: 'Query SIMBAD, Gaia DR3, and VizieR with full provenance preserved.',
+        subtitleZh: '检索内置星表与 Gaia DR4，所有结果自动保留溯源信息',
+        subtitleEn: 'Query built-in catalogs and Gaia DR4 with full provenance preserved.',
       },
       {
         headingZh: '上午精力正好，打算攻克哪个问题？',
@@ -120,8 +120,8 @@ function buildCopyPool(date: Date): { items: StarterCopyItem[]; periodCount: num
       {
         headingZh: `这个${dayZh}下午，想先画张科学图吗？`,
         headingEn: `Ready to plot a science figure this ${dayEn} afternoon?`,
-        subtitleZh: '基于 Gaia DR3 或本地数据表绘制颜色星等图与分布图，支持一键入稿',
-        subtitleEn: 'Plot Gaia DR3 or local tables into publication-ready figures for your paper.',
+        subtitleZh: '基于 Gaia DR4 或本地数据表绘制颜色星等图与分布图，支持一键入稿',
+        subtitleEn: 'Plot Gaia DR4 or local tables into publication-ready figures for your paper.',
       },
       {
         headingZh: `${dayZh}下午，要交叉匹配哪几份星表？`,

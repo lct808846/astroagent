@@ -126,7 +126,7 @@ def build_figure_environment(
     label: str = "",
 ) -> str:
     """Build a clean, publication-ready LaTeX figure block."""
-    safe_caption = caption.strip() or "Scientific figure generated in Siderfolio."
+    safe_caption = caption.strip() or "Scientific figure generated in AstroAgent."
     safe_label = re.sub(r"[^A-Za-z0-9:_-]", "_", label.strip()) or "fig:siderfolio_plot"
     return (
         "\\begin{figure}[htbp]\n"
@@ -444,7 +444,7 @@ def _paper_tool_definitions(*, allow_external_search: bool) -> list[dict[str, An
                                 "query": {
                                     "type": "string",
                                     "description": (
-                                        'ADS 检索式，如 abs:"Gaia DR3" "open cluster" '
+                                        'ADS 检索式，如 abs:"Gaia DR4" "open cluster" '
                                         "year:2022-2026。"
                                     ),
                                 },
@@ -553,7 +553,9 @@ def _build_system_prompt(
 
     ext_note = (
         "需要核实真实天体数据或补充参考文献 BibTeX 时，可调用 query_simbad_for_paper / "
-        "search_ads_for_paper；严禁凭记忆编造参考文献、bibcode、DOI 或观测数值。"
+        "search_ads_for_paper；SIMBAD 已自动尝试官方镜像，"
+        "服务故障时不要重复同一查询或当成天体不存在。"
+        "严禁凭记忆编造参考文献、bibcode、DOI 或观测数值。"
         if allow_external_search
         else "当前已关闭外部数据库检索；请仅基于论文内已有文件与用户提供的信息回答，"
         "切勿编造外部文献或观测数值。"

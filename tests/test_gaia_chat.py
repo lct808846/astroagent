@@ -240,3 +240,30 @@ def test_initialization_and_openapi_do_not_access_databases(monkeypatch):
 def test_invalid_gaia_timeout(value):
     with pytest.raises(ValidationError):
         Settings(_env_file=None, gaia_timeout_seconds=value)
+
+
+def test_simbad_outage_does_not_repeat_network_lookup_and_gaia_still_runs():
+    failed = result("M45", status="error")
+    failed.error.code = "simbad_timeout"
+    failed.error.message = "SIMBAD 主站及官方镜像暂时不可用"
+    simbad = StubSimbad(failed)
+    gaia = StubGaia(found())
+    repeated = {
+        "name": "query_simbad",
+        "id": "repeat-simbad",
+        "args": {"object_name": "M45"},
+    }
+    model = ScriptedModel(
+        query_reply("M45"),
+        AIMessage(content="", tool_calls=[repeated]),
+        AIMessage(content="", tool_calls=[gaia_call("independent-gaia")]),
+        AIMessage(content="SIMBAD 服务故障；用户提供的 DR4 编号已查询。"),
+    )
+    body = run(model, simbad=simbad, gaia=gaia).json()
+    assert simbad.names == ["M45"]
+    assert len(gaia.queries) == 1
+    assert body["status"] == "partial"
+    assert body["results"][0]["status"] == "error"
+    assert body["gaia_results"][0]["status"] == "success"
+    assert "本轮不要重复失败的名称查询" in SYSTEM_PROMPT
+    assert "已有用户确认的 DR4 source_id" in SYSTEM_PROMPT

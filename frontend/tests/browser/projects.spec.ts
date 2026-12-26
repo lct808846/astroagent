@@ -71,7 +71,7 @@ test('projects: full snapshots, explicit rerun, compare, ZIP export and preserve
     await projectPage.getByRole('button', { name: '查看快照 原始完整样本' }).click()
     await page.locator('.project-view').evaluate(el => { el.scrollTop = 0 }); await screenshot('desktop')
     let rerunRequests = 0; page.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/reruns')) rerunRequests++ })
-    await chooseUiOption(page, page.getByRole('button', { name: '选择单条工具查询重跑', exact: true }), 'Gaia DR3 第1次查询')
+    await chooseUiOption(page, page.getByRole('button', { name: '选择单条工具查询重跑', exact: true }), 'Gaia DR4 第1次查询')
     await page.getByRole('button', { name: '核对并重跑单条查询' }).click()
     const rerunDialog = page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: '确认执行这条工具查询？' }) })
     await expect(rerunDialog).toBeVisible(); expect(rerunRequests).toBe(0)

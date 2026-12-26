@@ -10,7 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, create_model, mode
 
 from astroagent.analysis import analyze_sources
 from astroagent.gaia import GAIA_UNITS, build_adql
-from astroagent.schemas import ChatResponse, GaiaQuery, LiteratureQuery, ObjectQuery, PaperData
+from astroagent.schemas import (
+    ChatResponse,
+    GaiaQuery,
+    GaiaSourceData,
+    LiteratureQuery,
+    ObjectQuery,
+    PaperData,
+)
 from astroagent.skill_schemas import SkillResolution
 from astroagent.source_schemas import Source
 from astroagent.table_schemas import VizierQuery
@@ -45,6 +52,16 @@ def _strict_type(annotation):
                         )
                     )
                     or (annotation is SkillResolution and name in ("skill_ids", "skill_titles"))
+                    or (
+                        annotation is GaiaSourceData
+                        and name
+                        in (
+                            "astrometric_params",
+                            "unreliable_astrometry",
+                            "astrometric_params_solved",
+                            "duplicated_source",
+                        )
+                    )
                     or (annotation is PaperData and name == "arxiv_id")
                     or (annotation is Source and name == "title")
                 )
@@ -181,11 +198,23 @@ def validate_snapshot(snapshot):
     for result in snapshot.gaia_results:
         query = GaiaQuery.model_validate(result.query)
         n = len(result.data)
+        expected_units = GAIA_UNITS
+        if result.release == "Gaia DR3":
+            expected_units = {
+                key: unit
+                for key, unit in GAIA_UNITS.items()
+                if key not in ("astrometric_params", "unreliable_astrometry")
+            } | {"astrometric_params_solved": "1", "duplicated_source": "1"}
+        expected_table = {
+            "Gaia DR3": "gaiadr3.gaia_source",
+            "Gaia DR4": "gaiadr4.gaia_source",
+        }[result.release]
         if (
             result.query != query.effective_parameters()
             or result.source.name != "Gaia"
             or (result.status == "not_found" and result.error is None)
-            or result.units != GAIA_UNITS
+            or result.table != expected_table
+            or result.units != expected_units
             or result.maxrec != build_adql(query)[1]
             or not result.adql.strip()
             or n > (query.limit if query.mode == "cone" else 1)

@@ -14,13 +14,13 @@ from astroagent.catalog_schemas import (
 )
 from astroagent.catalog_service import prepare_version
 from astroagent.errors import ServiceError
-from astroagent.gaia import GAIA_ARI_MIRROR_ENDPOINT, GAIA_ENDPOINT
+from astroagent.gaia import GAIA_AIP_MIRROR_ENDPOINT, GAIA_ENDPOINT
 from astroagent.table_io import parse_table_bytes, sha256_hex
 from astroagent.table_schemas import MAX_TABLE_COLUMNS, TableColumnMeta
 from astroagent.vizier import VIZIER_ENDPOINT
 
 SOURCE_ENDPOINTS = {
-    "gaia": (GAIA_ENDPOINT, GAIA_ARI_MIRROR_ENDPOINT),
+    "gaia": (GAIA_ENDPOINT, GAIA_AIP_MIRROR_ENDPOINT),
     "vizier": (VIZIER_ENDPOINT,),
     "sdss": ("https://skyserver.sdss.org/dr17/SkyServerWS/SearchTools/SqlSearch",),
 }
@@ -101,6 +101,10 @@ def fetch_remote(options):
         r"^\s*SELECT\b", options.query, re.I
     ) or ";" in options.query.rstrip().removesuffix(";"):
         raise ServiceError(422, "catalog_remote_query", "外部导入需要一条 SELECT 查询。")
+    if options.source == "gaia" and re.search(
+        r"\bgaiae?dr[123]\s*[\x22]?\s*\.", options.query, re.I
+    ):
+        raise ServiceError(422, "catalog_gaia_release", "请使用 Gaia DR4 数据库并核对相应字段。")
     endpoints = _endpoints(options)
     last_error: ServiceError | None = None
     for idx, endpoint in enumerate(endpoints):

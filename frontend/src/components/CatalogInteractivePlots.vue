@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { catalogsApi } from '../api/catalogs'
-import type { CatalogColumn, CatalogDetail, CatalogPlotData, CatalogQuery } from '../api/catalogs'
+import type { CatalogColumn, CatalogDetail, CatalogPlotData, CatalogQuery, CatalogWorkbenchCard } from '../api/catalogs'
 import { activeDomain } from '../domains'
 import UiSelect from './UiSelect.vue'
 
-const props = defineProps<{ detail: CatalogDetail; selection?: CatalogQuery | null }>()
+const props = defineProps<{ detail: CatalogDetail; selection?: CatalogQuery | null; initialPlot?: CatalogWorkbenchCard['statistics'] }>()
 const emit = defineEmits<{ error: [unknown] }>()
 const isAstronomy = computed(() => activeDomain.key === 'astronomy')
 
@@ -69,7 +69,7 @@ const AX = '#8a9a9a'
 const TX = '#33403f'
 
 const f = reactive({
-  kind: isAstronomy.value ? 'sky' : 'scatter', dim: '3d', x: '', y: '', z: '', color: '', size: '', colorMinus: '', extinction: '', category: '',
+  kind: (props.initialPlot?.kind || (isAstronomy.value ? 'sky' : 'scatter')) as string, dim: props.initialPlot ? '2d' : '3d', x: '', y: '', z: '', color: '', size: '', colorMinus: '', extinction: '', category: '',
   frame: 'galactic', projection: 'aitoff', skyDensity: false, origin: 'sun', absolute: false, requireRv: false,
   plxZp: '-0.017', plxSnrMin: '', maxDist: '', absBMin: '', relErr: '', clip: '', keepMissing: false,
   logX: false, logY: false, logZ: false, bins: 40, cumulative: false, normalize: false, maxPoints: 50000,
@@ -512,6 +512,11 @@ onMounted(() => {
   window.addEventListener('mousemove', onMove)
   window.addEventListener('mouseup', onUp)
   if (wrap.value && typeof ResizeObserver !== 'undefined') { ro = new ResizeObserver(() => requestRender()); ro.observe(wrap.value) }
+  if (props.initialPlot) {
+    f.x = props.initialPlot.x || f.x
+    f.y = props.initialPlot.y || f.y
+    void run()
+  }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onMove)

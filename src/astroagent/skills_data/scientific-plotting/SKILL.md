@@ -25,7 +25,7 @@ metadata:
     - matplotlib
     - gnuplot
   example_prompts:
-    - 根据刚才 M45 的 Gaia DR3 数据生成一份色星等图（BP-RP vs G）Python 绘图脚本
+    - 根据刚才 M45 的 Gaia DR4 数据生成一份色星等图（BP-RP vs G）Python 绘图脚本
     - 用 Matplotlib 为当前项目交叉匹配派生表绘制颜色-星等图并标出物理单位
     - 为刚才上传的测光表生成带误差棒的 Gnuplot 散点图方案
   delivery_summary: 生成保留真实数据引用与单位的独立 Python/Gnuplot 科研绘图脚本，交由用户在卡片中核对后在隔离容器中出图。

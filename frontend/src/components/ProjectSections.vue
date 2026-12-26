@@ -12,6 +12,7 @@ export function normalizeProjectTab(raw: unknown): CanonicalProjectTab {
 </script>
 
 <script setup lang="ts">
+import { maxDocumentBytes } from '../documentLimits'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -45,7 +46,7 @@ import type {
   Snapshot,
 } from '../types'
 
-const MAX_SOURCE_BYTES = 20 * 1024 * 1024
+const MAX_SOURCE_BYTES = maxDocumentBytes
 
 const props = defineProps<{
   project: ProjectDetail
@@ -74,6 +75,7 @@ const workbench = useWorkbench()
 const activeTab = computed<CanonicalProjectTab>(() => normalizeProjectTab(props.tab))
 const current = computed(() => props.project)
 const documents = ref<KnowledgeDocument[]>([])
+const tableCount = ref<number | null>(null)
 const projectTables = ref<AnalysisDataset[]>([])
 const experimentItems = ref<Record<string, unknown>[]>([])
 const exportManifest = ref<ProjectExportManifest | null>(null)
@@ -194,7 +196,7 @@ const tools = computed(() => {
   return [
     ...(response.results || []).map((r, i) => ({ value: `simbad:${i}`, label: `SIMBAD ${r.object_name}`, parameters: { object_name: r.object_name }, source: r.source })),
     ...(response.literature_results || []).map((r, i) => ({ value: `ads:${i}`, label: bi(`ADS 第${i + 1}次检索`, `ADS Query #${i + 1}`), parameters: { query: r.query, rows: r.rows, start: r.start, sort: r.sort }, source: r.source })),
-    ...(response.gaia_results || []).map((r, i) => ({ value: `gaia:${i}`, label: bi(`Gaia DR3 第${i + 1}次查询`, `Gaia DR3 Query #${i + 1}`), parameters: r.query, source: r.source })),
+    ...(response.gaia_results || []).map((r, i) => ({ value: `gaia:${i}`, label: bi(`${r.release} 第${i + 1}次查询`, `${r.release} Query #${i + 1}`), parameters: r.query, source: r.source })),
     ...(response.vizier_results || []).map((r, i) => ({ value: `vizier:${i}`, label: bi(`VizieR 第${i + 1}次检索 (${r.catalog_id})`, `VizieR #${i + 1} (${r.catalog_id})`), parameters: { catalog_id: r.catalog_id, query: r.query }, source: r.source })),
   ]
 })
@@ -245,14 +247,22 @@ async function loadTab() {
   const id = current.value.id
   try {
     if (activeTab.value === 'data') {
-      const [docs, tablePage] = await Promise.all([
-        knowledgeApi.list(id),
-        props.resource === 'knowledge' ? null : tablesApi.list(id, { savedOnly: true, limit: 40 }).catch(() => null),
+      tableCount.value = null
+      projectTables.value = []
+      documents.value = []
+      const fail = (reason: unknown) => { if (token === tabToken) report(reason) }
+      await Promise.all([
+        knowledgeApi.list(id).then(docs => {
+          if (token !== tabToken) return
+          documents.value = docs
+          projectsStore.setSourceCount(id, docs.filter(d => d.state === 'ready' || d.state === 'partial').length)
+        }).catch(fail),
+        props.resource === 'knowledge' ? null : tablesApi.list(id, { savedOnly: true, limit: 40 }).then(page => {
+          if (token !== tabToken) return
+          projectTables.value = page.datasets || []
+          tableCount.value = page.total_datasets ?? projectTables.value.length
+        }).catch(fail),
       ])
-      if (token !== tabToken) return
-      documents.value = docs
-      projectTables.value = tablePage?.datasets || []
-      projectsStore.setSourceCount(id, docs.filter(d => d.state === 'ready' || d.state === 'partial').length)
     } else if (activeTab.value === 'experiments') {
       const [expRes] = await Promise.all([
         props.resource === 'snapshots' ? { items: [] } : projectsApi.experiments(id),
@@ -270,7 +280,7 @@ async function loadTab() {
   }
 }
 
-watch(activeTab, loadTab, { immediate: true })
+watch([activeTab, () => current.value.id, () => props.resource], loadTab, { immediate: true })
 watch([archiveFormat, knowledgeMode], () => {
   if (activeTab.value === 'settings') void loadExportManifest()
 })
@@ -420,7 +430,7 @@ async function addSources(fileList: FileList | File[], title?: string) {
       continue
     }
     if (!file.size || file.size > MAX_SOURCE_BYTES) {
-      rejected.push(bi(`${file.name}（需非空且 ≤ 20 MiB）`, `${file.name} (must be non-empty and ≤ 20 MiB)`))
+      rejected.push(bi(`${file.name}（需非空且 ≤ 100 MiB）`, `${file.name} (must be non-empty and ≤ 100 MiB)`))
       continue
     }
     valid.push(file)
@@ -727,7 +737,7 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
           <div class="drawer-card-title">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 4v16" /></svg>
             <h3>{{ bi('已保存的项目数据表', 'Saved Project Tables') }}</h3>
-            <span class="ui-pill ui-pill-neutral">{{ projectTables.length }}</span>
+            <span class="ui-pill ui-pill-neutral">{{ tableCount ?? '—' }}</span>
           </div>
           <button type="button" class="drawer-inline-btn" @click="router.push(resourceLink(current.id, 'tables'))">
             {{ bi('查看数据表', 'View tables') }}<ProjectIcon name="arrow" />
@@ -749,7 +759,7 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
             </button>
           </li>
         </ul>
-        <p v-else class="ui-empty-inline">{{ bi('暂无已保存的项目数据表。在对话中点击「保存到项目」即可固化数据表版本。', 'No saved project tables yet. Save any table from chat to version it here.') }}</p>
+        <p v-else-if="tableCount === 0" class="ui-empty-inline">{{ bi('暂无已保存的项目数据表。在对话中点击「保存到项目」即可固化数据表版本。', 'No saved project tables yet. Save any table from chat to version it here.') }}</p>
       </section>
 
       <section
@@ -809,9 +819,9 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg>
           <strong>{{ bi('点击或拖入项目资料', 'Click or drop PDF / Markdown files') }}</strong>
-          <small>{{ bi('支持 PDF 和 Markdown，每个文件最多 20 MiB。', 'PDF or Markdown, up to 20 MiB per file.') }}</small>
+          <small>{{ bi('支持 PDF 和 Markdown，每个文件最多 100 MiB。', 'PDF or Markdown, up to 100 MiB per file.') }}</small>
         </button>
-        <p v-else class="drawer-footnote">{{ bi('可继续拖入 PDF 或 Markdown，每份最多 20 MiB。', 'Drop more PDF or Markdown files, up to 20 MiB each.') }}</p>
+        <p v-else class="drawer-footnote">{{ bi('可继续拖入 PDF 或 Markdown，每份最多 100 MiB。', 'Drop more PDF or Markdown files, up to 100 MiB each.') }}</p>
         <ul v-if="documents.length" class="drawer-source-list">
           <li v-for="doc in documents" :key="doc.id" class="drawer-source-item">
             <span class="ui-file-badge">{{ docKind(doc.filename) }}</span>
@@ -942,7 +952,7 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
             ]"
           />
           <label for="drawer-snapshot-name">{{ bi('快照名称', 'Snapshot Name') }}</label>
-          <input id="drawer-snapshot-name" v-model="snapshotName" maxlength="100" :placeholder="bi('例如：M45 Gaia DR3 5′ 样本', 'e.g., M45 Gaia DR3 5′ sample')">
+          <input id="drawer-snapshot-name" v-model="snapshotName" maxlength="100" :placeholder="bi('例如：M45 Gaia DR4 5′ 样本', 'e.g., M45 Gaia DR4 5′ sample')">
           <div class="drawer-task-actions">
             <small v-if="!members.length">{{ bi('项目里有会话和完整查询结果后，即可保存。', 'Add a conversation with a complete query result to save a snapshot.') }}</small>
             <button type="submit" class="button-primary" :disabled="busy || !saveTurn || !snapshotName.trim()">

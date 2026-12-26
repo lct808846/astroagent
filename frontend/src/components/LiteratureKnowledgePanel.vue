@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { maxDocumentBytes } from '../documentLimits'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { knowledgeApi, originalContent } from '../api/knowledge'
 import { literatureApi } from '../api/literature'
 import type { LiteratureItem, LiteratureKnowledgeLinkItem } from '../types'
 import { useI18n } from '../stores/locale'
@@ -21,6 +23,35 @@ const { bi } = useI18n()
 const router = useRouter()
 const projectsStore = useProjects()
 
+const PdfCanvas = defineAsyncComponent(() => import('./PaperMobilePdf.vue'))
+const reading = shallowRef<Blob>()
+const reader = ref<HTMLDialogElement>()
+const opening = ref(false)
+async function readLink(link: LiteratureKnowledgeLinkItem) {
+  if (opening.value) return
+  opening.value = true
+  try {
+    const document = await knowledgeApi.detail(link.project_id, link.document_id)
+    const version = document.versions.find(v => v.id === link.version_id)
+    if (!version || !version.content_available || version.media_type !== 'application/pdf') {
+      throw new Error(bi('此版本暂无 PDF 原件。', 'No PDF available for this version.'))
+    }
+    reading.value = await originalContent(link.project_id, link.document_id, version)
+    reader.value?.showModal()
+  } catch (e) { emit('error', (e as Error).message) }
+  finally { opening.value = false }
+}
+async function getFulltext() {
+  if (fetchingArxiv.value || !selectedProjectId.value) return
+  fetchingArxiv.value = true
+  try {
+    const saved = await literatureApi.fetchFulltext(props.item.id, selectedProjectId.value)
+    projectsStore.invalidateProject(saved.project_id)
+    emit('toast', saved.message)
+    await loadLinks()
+  } catch (e) { emit('error', (e as Error).message) }
+  finally { fetchingArxiv.value = false }
+}
 const links = ref<LiteratureKnowledgeLinkItem[]>([])
 const loading = ref(false)
 const uploading = ref(false)
@@ -60,7 +91,7 @@ async function loadLinks() {
 
 async function ensureProjects() {
   await projectsStore.load().catch(() => undefined)
-  if (!selectedProjectId.value) selectedProjectId.value = projectsStore.activeCustomProjectId
+  if (!selectedProjectId.value) selectedProjectId.value = projectsStore.activeCustomProjectId || projectsStore.customProjects[0]?.id || ''
 }
 
 watch(projectOptions, options => {
@@ -72,8 +103,8 @@ async function onLocalPdfSelected(event: Event) {
   const file = input.files?.[0] || null
   input.value = ''
   if (!file || !selectedProjectId.value) return
-  if (file.size > 20 * 1024 * 1024) {
-    emit('error', bi('PDF 文件不能超过 20 MiB。', 'PDF file must be <= 20 MiB.'))
+  if (file.size > maxDocumentBytes) {
+    emit('error', bi('PDF 文件不能超过 100 MiB。', 'PDF file must be <= 100 MiB.'))
     return
   }
   uploading.value = true
@@ -84,6 +115,7 @@ async function onLocalPdfSelected(event: Event) {
       file,
       crypto.randomUUID(),
     )
+    projectsStore.invalidateProject(selectedProjectId.value)
     emit('toast', res.message)
     await loadLinks()
   } catch (err) {
@@ -117,6 +149,7 @@ async function confirmFetchArxiv() {
       arxiv_id: props.item.arxiv_id,
     })
     arxivDialogRef.value?.close()
+    projectsStore.invalidateProject(selectedProjectId.value)
     emit('toast', res.message)
     await loadLinks()
   } catch (err) {
@@ -164,6 +197,13 @@ watch(
 
 <template>
   <section class="ui-card lit-subpanel" aria-labelledby="lit-kb-heading">
+    <dialog ref="reader" class="catalog-modal-dialog is-xl" style="height: 86dvh" @close="reading = undefined">
+      <header class="catalog-modal-header">
+        <strong>PDF</strong>
+        <button @click="reader?.close()">{{ bi('关闭', 'Close') }}</button>
+      </header>
+      <PdfCanvas v-if="reading" :file="reading" standalone />
+    </dialog>
     <div class="lit-subpanel-head">
       <div class="lit-subpanel-title">
         <h3 id="lit-kb-heading">{{ bi('全文与项目资料', 'Full Text & Project Documents') }}</h3>
@@ -193,6 +233,11 @@ watch(
           @click="pdfInputRef?.click()"
         >
           {{ uploading ? bi('上传解析中…', 'Uploading…') : bi('上传本地 PDF', 'Upload Local PDF') }}
+        </button>
+        <button
+          v-if="!item.arxiv_id && (item.doi?.length || item.external_refs?.zotero_item_key)"
+          :disabled="!selectedProjectId || fetchingArxiv || uploading" @click="getFulltext">
+          {{ bi('获取全文', 'Get full text') }}
         </button>
         <button
           v-if="item.arxiv_id"
@@ -226,7 +271,7 @@ watch(
           <div class="lit-kb-meta">
             <span class="ui-pill ui-pill-ads">{{ lnk.project_name }}</span>
             <span class="ui-pill ui-pill-neutral">
-              {{ lnk.source_kind === 'arxiv_oa' ? 'arXiv OA' : bi('本地 PDF', 'Local PDF') }}
+              {{ lnk.source_kind === 'arxiv_oa' ? 'arXiv OA' : lnk.source_kind === 'manual_link' ? lnk.filename.split('-')[0] : bi('本地 PDF', 'Local PDF') }}
             </span>
             <span v-if="lnk.page_count != null" class="ui-pill ui-pill-mono">{{ lnk.page_count }}p</span>
             <span v-if="lnk.document_sha256_prefix" class="ui-pill ui-pill-mono">{{ lnk.document_sha256_prefix }}</span>
@@ -238,6 +283,7 @@ watch(
         </div>
 
         <div class="lit-kb-row-actions">
+          <button :disabled="opening" @click="readLink(lnk)">{{ bi('在线阅读', 'Read online') }}</button>
           <button type="button" class="button-secondary lit-kb-btn" @click="openProject(lnk)">
             {{ bi('带入项目分析 →', 'Analyze in Project →') }}
           </button>
@@ -279,7 +325,7 @@ watch(
             <strong>{{ selectedProjectName }}</strong>
           </div>
           <p class="small muted">
-            {{ bi('将校验 %PDF- 文件头与 20 MiB 体积上限，并计入当前账号存储配额。', 'Validates %PDF- header and 20 MiB cap; counts toward account storage quota.') }}
+            {{ bi('将校验 %PDF- 文件头与 100 MiB 体积上限，并计入当前账号存储配额。', 'Validates %PDF- header and 100 MiB cap; counts toward account storage quota.') }}
           </p>
         </div>
         <div class="dialog-actions">

@@ -14,14 +14,14 @@ def source_row(**updates):
         "source_id": SOURCE_ID,
         "ra": 56.75,
         "dec": 24.12,
-        "ref_epoch": 2016.0,
+        "ref_epoch": 2017.5,
         "parallax": 10.0,
         "parallax_error": 0.5,
         "pmra": 2.0,
         "pmdec": -3.0,
         "ruwe": 1.1,
-        "astrometric_params_solved": 31,
-        "duplicated_source": False,
+        "astrometric_params": 31,
+        "unreliable_astrometry": False,
         "separation_deg": 0.001,
         **updates,
     }
@@ -40,8 +40,8 @@ def votable(rows=None, *, before="OK", after=None, cone=False, missing=(), types
     for name in columns:
         datatype = {
             "source_id": "long",
-            "duplicated_source": "boolean",
-            "astrometric_params_solved": "short",
+            "unreliable_astrometry": "boolean",
+            "astrometric_params": "short",
         }.get(name, "double")
         unit = "deg" if name == "separation_deg" else GAIA_UNITS[name]
         field = ET.SubElement(

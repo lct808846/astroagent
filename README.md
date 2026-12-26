@@ -25,6 +25,8 @@
 
 [打开线上工作台](https://www.siderfolio.com/login) · [本地快速开始](#快速开始) · [系统架构](#系统架构)
 
+本文档对应 v2.8.4 发布候选；[版本验收记录](docs/test-records/v2.8.4/README.md)记录实际测试与部署边界。学院实例的实际更新状态须独立验收。历史截图不代表本版的全部改动。
+
 ## 界面一览
 
 深色与浅色主题、响应式布局、交互式星空动态视觉。首页与登录页素材来源见[视觉素材说明](docs/HOME_VISUAL_ASSETS.md)。
@@ -45,7 +47,7 @@
 
 ### 文献与图书馆
 
-个人文献支持私有 PDF / EPUB 附件、分类整理和在线阅读。经授权投稿的文件通过管理员审核后，才会进入公共图书馆（登录用户可阅读、下载和收藏）。
+个人文献支持私有 PDF、EPUB、DOCX、TXT、Markdown、TeX、HTML 文件、分类整理和在线阅读。经授权投稿的文件通过管理员审核后，才会进入公共图书馆（登录用户可阅读、下载和收藏）。
 
 ![文献库：个人文献与公共图书馆入口](docs/assets/screenshots/v2.8.0/literature.jpg)
 
@@ -63,12 +65,12 @@
 
 | 模块 | 能力说明 |
 | --- | --- |
-| **天文数据库查询** | 接入 **SIMBAD**（主站自动故障转移至哈佛镜像）、**NASA ADS**（精确检索式、分页与被引排序）与 **ESA Gaia DR3**（固定 `gaiadr3.gaia_source` TAP 查询、质量筛选与基础样本统计）；所有结果保留原始单位、历元、截断状态与来源链接，严禁模型凭记忆伪造测量值或论文。 |
+| **天文数据库查询** | 接入 **SIMBAD**（斯特拉斯堡、哈佛、南非三个官方节点依次故障转移）、**NASA ADS**（精确检索式、分页与被引排序）与 **Gaia DR4**（`gaiadr4.gaia_source` TAP 查询、质量筛选与基础样本统计，保留既有 DR3 历史数据）；所有结果保留原始单位、历元、截断状态与来源链接，严禁模型凭记忆伪造测量值或论文。 |
 | **科研项目与可复现快照** | 按课题组织会话、数据表、命名快照、单工具可复现重跑与双快照交集对比；支持归档项目及导出项目资料 ZIP。导出默认仅包含文献元数据，原文需另行确认；分析表和完整模拟结果需单独导出，项目 ZIP 无法直接恢复项目。 |
-| **星表分析** | 支持导入 FITS 表、VOTable、ECSV、CSV 和 TSV，也可将 Gaia DR3 与 VizieR 查询结果保存为独立数据表或项目数据表。首屏结果最多显示 50 行，完整导出与匹配不因预览截断。提供坐标变换、球面交叉匹配、统计、筛选与拟合，派生结果保留数据来源并可用于隔离绘图。 |
+| **星表分析** | 支持导入 FITS 表、VOTable、ECSV、CSV 和 TSV，也可将 Gaia 与 VizieR 查询结果保存为独立数据表或项目数据表。首屏结果最多显示 50 行，完整导出与匹配不因预览截断。提供坐标变换、球面交叉匹配、统计、筛选与拟合，派生结果保留数据来源并可用于隔离绘图。 |
 | **个人文献库与项目 RAG 知识库** | 支持对话内显式授权幂等入库与手动整理个人 ADS 文献；项目知识库支持导入 PDF / Markdown 原文，基于 PostgreSQL 词法检索与 `pgvector` 本地嵌入混合检索，按项目设置检索资料，也可指定本轮要查阅的文档；回答保留页码或行号引用。 |
-| **公共图书馆与在线阅读** | 私有 PDF / EPUB 原件、自动学科分类、授权投稿、管理员审核与公开馆藏；登录成员可在线阅读、下载或收藏，未投稿的原件保持账号隔离。 |
-| **FITS 图像库** | 按天区和观测条件检索 FITS 图像，查看足迹和缩略图，按需裁切或下载原始文件。 |
+| **公共图书馆与在线阅读** | 私有 PDF、EPUB、DOCX、TXT、Markdown、TeX、HTML 原件，分类、授权投稿、管理员审核与公开馆藏；PDF/EPUB/DOCX 单文件最多 100 MiB，文本格式最多 10 MiB；登录成员可在线阅读、下载或收藏，未投稿的原件保持账号隔离。 |
+| **FITS 图像库** | 按天区和观测条件检索 FITS 图像，查看足迹和缩略图，按需裁切或下载原始文件；项目可引用图像而非复制公共原件。扩展数据库仅保留未开放入口。 |
 | **LaTeX 论文协作** | 从内置模板或 ZIP 创建论文，管理源码、版本与批注，在独立 XeLaTeX 编译容器生成 PDF。 |
 | **隔离科研绘图与 N 体模拟** | 明确要求时，工作台直接执行标准 **Matplotlib** 绘图，或将 **REBOUND** / **PeTar** 模拟提交到独立计算队列。自定义 **Python / Gnuplot** 脚本仍在绘图工具中运行。 |
 | **多模态附件分析** | 支持上传 PDF、DOCX、TXT/Markdown、CSV/TSV、JSON 及 PNG/JPG/WebP/GIF 图片附件，后端离线解析文本并对图片执行校验、去元数据重编码与分辨率收敛后传入多模态模型。 |
@@ -95,9 +97,9 @@
 
 | 层级 | 技术与组件 |
 | --- | --- |
-| **前端界面** | Vue 3、TypeScript、Vite 7、Pinia、Vue Router、KaTeX、marked + DOMPurify、`popover="manual"` 顶层毛玻璃交互体系 |
+| **前端界面** | Vue 3、TypeScript、Vite 7、Pinia、Vue Router、KaTeX、markdown-it、PDF.js、`popover="manual"` 顶层毛玻璃交互体系 |
 | **后端服务** | Python 3.12+、FastAPI、Uvicorn、Pydantic v2、psycopg 3、LangChain Core / OpenAI / Anthropic / Gemini 多协议模型适配 |
-| **数据库与检索** | PostgreSQL 16、`pgvector`（语义向量检索）、`pg_trgm`（中英文词法检索）、`sentence-transformers`（本地多语言嵌入） |
+| **数据库与检索** | PostgreSQL（CI 使用 17）、`pgvector`（语义向量检索）、`pg_trgm`（中英文词法检索）、`sentence-transformers`（本地多语言嵌入） |
 | **天文与科学计算** | `astroquery`、`astropy`、`defusedxml`（严格 VOTable 解析）、NumPy、Matplotlib、Gnuplot、REBOUND、PeTar、Pillow、`pypdf` |
 | **工具协议与扩展** | `mcp`（Model Context Protocol，支持本地 `stdio` 与受控外部 Streamable HTTP）、内置 `SKILL.md` 技能规范 |
 | **认证与安全** | Argon2id（`argon2-cffi`）、Fernet 对称加密（`cryptography`）、TOTP MFA、CSRF 双重防护、出站 DNS/IP 校验 |
@@ -109,7 +111,7 @@
 ## 目录结构
 
 ```text
-siderfolio/
+astroagent/
 ├── src/astroagent/              # FastAPI 后端源码
 │   ├── api/                     # HTTP 路由（会话、项目、文献、知识库、技能、记忆、MCP、绘图、计算、管理等）
 │   ├── skills_data/             # 内置 SKILL.md 科研技能定义
@@ -146,34 +148,36 @@ siderfolio/
 
 ### 环境要求
 
-- **Docker 方式（推荐）**：Docker Desktop（Windows 需开启 WSL2 Linux 容器引擎）或 Linux Docker Engine + Docker Compose v2
-- **源码方式**：Python `3.12+`、Node.js `24.15+`、PostgreSQL `16`（启用 `pgvector` 与 `pg_trgm` 扩展）
+- **Docker 方式（推荐）**：macOS Docker Desktop + PowerShell 7（主要开发环境）；Windows WSL2 为备选
+- **源码方式**：Python `3.12+`、Node.js `24.15+`、PostgreSQL（需与本地实例主版本匹配，CI 使用 17）（启用 `pgvector` 与 `pg_trgm` 扩展）
 
 ### 1. 本机容器开发环境（推荐）
 
-Windows 上打开 Docker Desktop，确认使用 WSL2 Linux 容器引擎，再在仓库根目录启动开发环境：
+macOS 上打开 Docker Desktop，等待引擎就绪，再在仓库根目录启动开发环境：
 
-```powershell
+```bash
 # 可选：按需复制 .env.dev.example 为 .env.dev 配置本地模型或计算服务
-.\scripts\dev.ps1 -Action Start
+./scripts/dev-mac.sh -Action Start
 ```
 
 启动后打开 [本地开发预览](http://127.0.0.1:5173)。开发环境使用独立的 PostgreSQL 数据库；Vite 和 FastAPI 支持热重载。首次使用全新实例时，按[开发手册](docs/DEVELOPMENT_AND_RELEASE.md#2-本机启动更新和预览)初始化账号；本地小模型与计算组件按需配置。
 
 常用维护命令：
 
-```powershell
-.\scripts\dev.ps1 -Action Update                 # 增量更新并核对服务健康
-.\scripts\dev.ps1 -Action Status                 # 查看容器运行状态
-.\scripts\dev.ps1 -Action Logs -Service backend  # 查看指定服务日志
-.\scripts\dev.ps1 -Action Stop                   # 停止开发环境（保留数据卷）
+```bash
+./scripts/dev-mac.sh -Action Update                 # 增量更新并核对服务健康
+./scripts/dev-mac.sh -Action Status                 # 查看容器运行状态
+./scripts/dev-mac.sh -Action Logs -Service backend  # 查看指定服务日志
+./scripts/dev-mac.sh -Action Stop                   # 停止开发环境（保留数据卷）
 ```
+
+Windows 备选使用 PowerShell 执行 `.\scripts\dev.ps1 -Action Start`；不共享 Mac 的数据卷。
 
 ### 2. 本地源码手动启动
 
 源码模式不会替你启动数据库或初始化身份表。先按 `.env.example` 配好本地 PostgreSQL、身份认证密钥与允许来源，再按[部署说明](containers/gcp/README.md)中的身份初始化步骤准备数据库和本地账号。
 
-```powershell
+```bash
 # 后端
 python -m pip install -e ".[dev,mcp,rag]"
 python -m uvicorn astroagent.main:app --host 127.0.0.1 --port 8000 --workers 1
@@ -194,7 +198,7 @@ npm run dev
 
 ## 常用检查与测试
 
-```powershell
+```bash
 # 后端静态检查与离线单元测试（禁止外网 HTTP，无需真实密钥）
 python -m ruff check src tests scripts
 python -m ruff format --check src tests scripts
@@ -223,3 +227,7 @@ npm run test:browser
 - [UI 设计规范](docs/UI_DESIGN_SPEC.md) — 主题变量、毛玻璃组件、交互一致性与视觉审查清单
 - [域名邮件与用户反馈](docs/SIDERFOLIO_MAIL_AND_FEEDBACK.md) — SMTP 发信、配额监控与站内反馈机制
 - [测试文档](docs/TESTING.md) — 离线测试、PostgreSQL 集成与科学数值回归口径
+- [品牌规范](docs/BRAND_GUIDELINES.md) — 产品名、仓库名及科研文档署名
+- [视觉素材说明](docs/HOME_VISUAL_ASSETS.md) — 首页与登录页动态素材及来源
+- [生产更新与任务排空](docs/DEPLOYMENT_DRAIN.md) — 更新前等待活动任务结束
+- [学院部署说明](containers/college/README.md) — 学院独立实例、双入口及自动更新

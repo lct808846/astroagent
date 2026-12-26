@@ -10,6 +10,7 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
 from astroagent.api.conversations import Service
+from astroagent.document_limits import MAX_DOCUMENT_BYTES
 from astroagent.errors import ServiceError
 from astroagent.knowledge_schemas import (
     DocumentDelete,
@@ -83,8 +84,8 @@ async def read_upload(request):
             options = DocumentUpload.model_validate(strict_json(options.encode("utf-8")))
             data = bytearray()
             while chunk := await file.read(65536):
-                if len(data) + len(chunk) > 20 * 1024**2:
-                    raise ServiceError(413, "knowledge_file_size", "文件超过20 MiB。")
+                if len(data) + len(chunk) > MAX_DOCUMENT_BYTES:
+                    raise ServiceError(413, "knowledge_file_size", "文件超过100 MiB。")
                 data.extend(chunk)
             return file.filename, bytes(data), options
     except (AssertionError, TypeError, ModuleNotFoundError) as exc:

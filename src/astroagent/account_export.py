@@ -21,7 +21,7 @@ FILES = {
     "conversations.json": "Active and archived conversations, including user and assistant text",
     "chat.html": "Offline human-readable HTML transcript",
 }
-README = """Siderfolio account data export
+README = """AstroAgent account data export
 ==============================
 Open chat.html in a browser to read your conversations offline.
 See manifest.json for the export format and included files.
@@ -126,13 +126,13 @@ def _html(conversations):
     yield (
         '<!doctype html>\n<html lang="en"><meta charset="utf-8">'
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
-        "style-src 'unsafe-inline'\"><title>Siderfolio chat export</title>"
+        "style-src 'unsafe-inline'\"><title>AstroAgent chat export</title>"
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         "<style>body{font:16px/1.6 system-ui,sans-serif;max-width:56rem;margin:2rem auto;"
         "padding:0 1.2rem}section{margin-bottom:2rem;border-top:1px solid #aaa}"
         "article{margin:1.25rem 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;"
         "font:inherit;background:#f2f4f7;color:#15202b;padding:.75rem}</style>"
-        "<h1>Siderfolio chat export</h1>\n"
+        "<h1>AstroAgent chat export</h1>\n"
     )
     if not conversations:
         yield "<p>No conversations to export.</p>\n"
@@ -145,7 +145,7 @@ def _html(conversations):
         for turn in conversation["turns"]:
             yield f"<article><h3>You</h3><pre>{escape(turn['message'])}</pre>"
             if turn["answer"] is not None:
-                yield f"<h3>Siderfolio</h3><pre>{escape(turn['answer'])}</pre>"
+                yield f"<h3>AstroAgent</h3><pre>{escape(turn['answer'])}</pre>"
             elif turn["status"] != "completed":
                 yield f"<p>Reply status: {escape(turn['status'])}</p>"
             yield "</article>\n"

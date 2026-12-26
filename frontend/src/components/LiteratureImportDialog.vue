@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useProjects } from '../stores/projects'
+import { maxDocumentBytes } from '../documentLimits'
 import { preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
@@ -23,6 +25,43 @@ const emit = defineEmits<{
 }>()
 
 const { bi, intlLocale } = useI18n()
+
+const projects = useProjects()
+const destination = ref('')
+const includeFulltext = ref(true)
+const progress = ref('')
+const destinations = computed(() => projects.customProjects.map(p => ({ value: p.id, label: p.name })))
+
+async function linkSources(receipt: LiteratureSaveReceipt, original?: File | null) {
+  if (!includeFulltext.value) return
+  const rows = (receipt.items ?? []).filter(row => row.item_id && ['added', 'updated', 'already_saved'].includes(row.status))
+  if (!rows.length) return
+  if (!destination.value) {
+    try {
+      await projects.load()
+      const target = projects.customProjects[0] ?? await projects.create('个人空间')
+      destination.value = target.id
+    } catch (e) {
+      receipt.warnings = [...(receipt.warnings ?? []), bi('书目已保存，无法关联项目。', 'Metadata saved. Project unavailable. ') + (e as Error).message]
+      return
+    }
+  }
+  const failures: string[] = []
+  const target = destination.value
+  for (const [index, row] of rows.entries()) {
+    if (!row.item_id) continue
+    progress.value = bi('关联全文', 'Linking files') + ' ' + (index + 1) + '/' + rows.length
+    try {
+      if (original) await literatureApi.attachLocalPdf(row.item_id, target, original, crypto.randomUUID())
+      else await literatureApi.fetchFulltext(row.item_id, target)
+    } catch (e) {
+      failures.push((row.title || row.bibcode) + ' · ' + (e as Error).message)
+    }
+  }
+  progress.value = ''
+  projects.invalidateProject(target)
+  if (failures.length) receipt.warnings = [...(receipt.warnings ?? []), bi('书目已保留，全文未关联', 'Metadata saved, files unavailable') + ' (' + failures.length + ') ' + failures[0]]
+}
 
 const dialogEl = ref<HTMLDialogElement | null>(null)
 const step = ref<'input' | 'preview'>('input')
@@ -215,6 +254,12 @@ function resetForm() {
 
 async function open(initialMode: ImportDialogMode = 'identifier', identifier = '') {
   resetForm()
+  includeFulltext.value = true
+  destination.value = ''
+  void projects.load().then(() => {
+    destination.value ||= projects.customProjects.find(p => p.name === '个人空间')?.id
+      || projects.activeCustomProjectId || projects.customProjects[0]?.id || ''
+  }).catch(e => { error.value = (e as Error).message })
   mode.value = initialMode
   identifierInput.value = identifier
   await nextTick()
@@ -235,6 +280,7 @@ function close() {
 
 function switchMode(nextMode: ImportDialogMode) {
   if (isBusy.value) return
+  if (nextMode !== 'manual') uploadedPdf.value = null
   mode.value = nextMode
   step.value = 'input'
   error.value = ''
@@ -306,6 +352,10 @@ async function handleUploadedPaperFile(file: File | null) {
 
   if (!lower.endsWith('.pdf')) {
     error.value = bi('请上传 PDF 论文文件，或 .bib / .ris 书目文件。', 'Upload a PDF paper or a .bib / .ris bibliography file.')
+    return
+  }
+  if (!file.size || file.size > maxDocumentBytes) {
+    error.value = bi('请上传非空且不超过 100 MiB 的 PDF。', 'Choose a non-empty PDF up to 100 MiB.')
     return
   }
   uploadedPdf.value = file
@@ -635,6 +685,7 @@ async function confirmSave() {
         existing_item_id: existingItem.value?.id || null,
         expected_revision: existingItem.value?.revision || null,
       })
+      await linkSources(receipt, mode.value === 'manual' ? uploadedPdf.value : null)
       dialogEl.value?.close()
       emit('saved', receipt)
       return
@@ -690,6 +741,7 @@ async function confirmSave() {
         tags: parsedZoteroTags.value,
         entries: selected,
       })
+      await linkSources(receipt)
       dialogEl.value?.close()
       emit('saved', receipt)
     }
@@ -1292,7 +1344,7 @@ defineExpose({ open, close })
                 v-model="tagsInput"
                 type="text"
                 maxlength="240"
-                :placeholder="bi('例如：星团, Gaia DR3, 重点精读', 'e.g., open-cluster, Gaia DR3')"
+                :placeholder="bi('例如：星团, Gaia DR4, 重点精读', 'e.g., open-cluster, Gaia DR4')"
                 :disabled="saving"
               />
             </label>
@@ -1484,6 +1536,15 @@ defineExpose({ open, close })
         </template>
       </div>
 
+      <div v-if="step === 'preview' && mode !== 'batch'" class="ui-pill-list">
+        <label><input v-model="includeFulltext" type="checkbox" :disabled="isBusy" />
+          {{ bi('保存可用全文到项目', 'Save available full text to project') }}</label>
+        <UiSelect
+          v-if="includeFulltext && destinations.length" v-model="destination" :options="destinations"
+          :disabled="isBusy" :aria-label="bi('全文存入项目', 'Full-text destination')" />
+        <span v-if="progress" role="status">{{ progress }}</span>
+        <span v-if="includeFulltext && !destinations.length">{{ bi('创建个人空间', 'Create personal space') }}</span>
+      </div>
       <div class="project-actions lit-import-footer">
         <button
           v-if="step === 'preview'"

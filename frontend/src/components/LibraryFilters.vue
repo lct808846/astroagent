@@ -7,7 +7,7 @@ defineProps<{ disabled?: boolean }>()
 const filters = defineModel<Filters>({ required: true })
 const { bi } = useI18n()
 const { subjects, kinds, options } = useBookLabels()
-const formats = [{ value: 'pdf', label: 'PDF' }, { value: 'epub', label: 'EPUB' }] as const
+const formats = (['pdf', 'epub', 'docx', 'txt', 'md', 'tex', 'html'] as const).map(value => ({ value, label: value.toUpperCase() }))
 </script>
 
 <template>

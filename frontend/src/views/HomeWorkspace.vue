@@ -441,7 +441,7 @@ const currentPreview = computed(
 
 const telemetrySources = [
   'SIMBAD',
-  'Gaia DR3',
+  'Gaia DR4',
   'CDS VizieR',
   'NASA ADS',
   'NbodyCP',

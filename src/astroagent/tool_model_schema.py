@@ -34,7 +34,7 @@ _FIELD_GUIDANCE: dict[str, dict[str, str]] = {
     },
     "query_gaia": {
         "mode": "source_id 仅编号；cone 必填中心坐标和半径，可以加过滤条件。",
-        "source_id": "DR3 正 64 位十进制字符串，不转数值。",
+        "source_id": "DR4 正 64 位十进制字符串，不转数值。",
         "ra_deg": "ICRS 赤经（度）。",
         "dec_deg": "ICRS 赤纬（度）。",
         "radius_arcmin": "半径（角分）。",

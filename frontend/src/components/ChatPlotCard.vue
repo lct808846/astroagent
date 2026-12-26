@@ -127,7 +127,7 @@ const sourceSummary = computed(() => {
     return bi(`项目数据集：${props.proposal.dataset_id.slice(0, 8)}`, `Project dataset: ${props.proposal.dataset_id.slice(0, 8)}`)
   }
   if (resolvedGaiaTurn.value) {
-    return bi(`Gaia DR3 查询数据（${resolvedGaiaTurn.value.count} 行）`, `Gaia DR3 query (${resolvedGaiaTurn.value.count} rows)`)
+    return bi(`Gaia 查询数据（${resolvedGaiaTurn.value.count} 行）`, `Gaia query (${resolvedGaiaTurn.value.count} rows)`)
   }
   return bi('待指定数据源（可附加 CSV/TSV 或先查询 Gaia）', 'Data source pending (attach CSV/TSV or query Gaia first)')
 })

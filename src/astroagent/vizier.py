@@ -310,7 +310,7 @@ def _cell_value(raw_val: Any, col_name: str) -> str | int | float | bool | None:
         lower = col_name.lower()
         if (
             abs(raw_val) >= 10**15
-            or lower in {"source_id", "gaiadr2", "gaiadr3", "objid"}
+            or lower in {"source_id", "gaiadr2", "gaiadr3", "gaiadr4", "objid"}
             or lower.endswith("_id")
         ):
             return str(raw_val)
@@ -576,7 +576,7 @@ class VizierService:
         if ref_epoch:
             warnings_list.append(
                 f"星表 {arguments.catalog_id} 默认参考历元为 {ref_epoch}，"
-                "与 Gaia DR3 (J2016.0) 交叉匹配时应留意自行差异。"
+                "与 Gaia DR4 (J2017.5) 交叉匹配时应留意自行差异。"
             )
         else:
             warnings_list.append("自定义星表参考历元未在预设中锁定，跨星表匹配前请核对历元元数据。")

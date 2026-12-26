@@ -85,7 +85,7 @@ def test_create_preserves_explicit_project_membership_and_rejects_missing_projec
 
 def test_first_question_names_default_conversation_once_and_survives_follow_up(client):
     conversation = create(client, "新会话")
-    question = "查询 Gaia DR3 source_id 5853498713190525696 的测量信息并说明限制。"
+    question = "查询 Gaia DR4 source_id 5853498713190525696 的测量信息并说明限制。"
     assert submit(client, conversation, question).status_code == 200
     detail = client.get(f"/api/v1/conversations/{conversation['id']}").json()
     assert detail["title"] == conversation_title(question)

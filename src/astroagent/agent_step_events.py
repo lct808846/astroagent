@@ -15,7 +15,7 @@ from astroagent.table_schemas import VizierQueryResult
 
 TOOL_TITLE_MAP: dict[str, tuple[str, str]] = {
     "query_simbad": ("tool", "查询 SIMBAD"),
-    "query_gaia": ("tool", "查询 Gaia DR3"),
+    "query_gaia": ("tool", "查询 Gaia DR4"),
     "query_vizier": ("tool", "查询 VizieR"),
     "search_ads": ("tool", "检索 ADS 文献"),
     "search_web": ("tool", "联网搜索"),
@@ -76,7 +76,7 @@ def _infer_target_and_query(name: str, args: dict[str, Any]) -> tuple[str, str |
             target = (
                 f"({ra}, {dec}) r={rad}′"
                 if ra is not None and dec is not None
-                else "Gaia DR3 视场查询"
+                else "Gaia DR4 视场查询"
             )
         query_text = json.dumps(args, ensure_ascii=False, indent=2)
     elif name == "query_vizier":
@@ -334,12 +334,12 @@ def build_step_finished_events(
         elif isinstance(res, GaiaQueryResult):
             result_count = res.returned_count
             truncated = bool(res.truncated)
-            result_summary = f"返回 {res.returned_count} 行 Gaia DR3 记录" + (
+            result_summary = f"返回 {res.returned_count} 行 Gaia DR4 记录" + (
                 "（已截断）" if res.truncated else ""
             )
             if res.adql:
                 query_text = res.adql
-            sources = [{"label": "Gaia DR3 Archive", "url": res.source.url}]
+            sources = [{"label": "Gaia DR4 Archive", "url": res.source.url}]
         elif isinstance(res, VizierQueryResult):
             result_count = res.returned_count
             truncated = bool(res.truncated)

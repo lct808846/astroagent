@@ -1,32 +1,49 @@
 # 测试说明
 
-V1.0.0 验收正在进行，结果、Gaia 失败及未覆盖范围见 [本版测试记录](test-records/v1.0.0/README.md)；旧版报告不能代替本版结果。
+本手册说明当前测试方法，不代表所有场景已通过。截至 2026-12-26，GCP 正式发布基线为 v2.8.3，其[测试记录](test-records/v2.8.3/README.md)保留原始结果。v2.8.4 本地发布候选逐项验收依据[开发反馈清单](development/v3.0.0/MANUAL_FEEDBACK.md)，本次本机结果见[本地验收记录](test-records/v3.0.0/local-20261226/README.md)，不复用历史结论；[本次发布测试记录](test-records/v2.8.4/README.md)补录最终候选验收。
 
-V0.9.0 是未发布的开发版，已开始验收但尚未全部通过；本轮结果与缺口见 [验收记录](test-records/v0.9.0/README.md)，要求见 [验收清单](development/v0.9.0/ACCEPTANCE.md)。下列旧版报告不能代替本版结果。
+## 当前测试入口（Mac 优先）
 
-V0.8.0 已执行的测试及适用范围见 [本版测试记录](test-records/v0.8.0/README.md) 和 [验收清单](development/v0.8.0/ACCEPTANCE.md)；远端发布状态以 GitHub Releases 为准。旧版本报告不能代替本版通过。
+在项目根目录，用独立 Python 环境及现有依赖执行：
 
-V0.7.0 已于 2026-10-30 开始执行本地、浏览器和真实服务验收，结果与未覆盖范围见 [V0.7测试记录](test-records/v0.7.0/README.md)，验收要求见 [清单](development/v0.7.0/ACCEPTANCE.md)。历史V0.6结果不代表当前工作区已通过。
-
-## 准备与执行
-
-在项目根目录使用 conda 的 `agent` 环境：
-
-```powershell
-conda activate agent
+```bash
 python -m pip install -e ".[dev]"
-python -m pytest -q
+python -m ruff check src tests scripts
+python -m ruff format --check src tests scripts
+python -m pytest -m "not live and not postgres" -q
+python -m pip check
+python scripts/generate_frontend_types.py --check
+cd frontend
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run test:browser
 ```
 
-最近已有实际结果见 [V0.6 测试记录](test-records/v0.6.0/README.md)，历史见 [V0.5](test-records/v0.5.0/README.md)、[V0.4](test-records/v0.4.0/README.md)、[V0.3](test-records/v0.3.0/README.md)、[V0.2](test-records/v0.2.0/README.md)。查看各项名称可使用 `python -m pytest -v`。离线测试通过 fixture 阻止外部 HTTP 请求，不会消耗模型额度。`scripts/run_tests.py` 默认强制关闭全部三个联网开关，避免继承终端设置误用真实服务。
+离线 fixture 阻止外部 HTTP 请求，不能充当真实模型、SIMBAD、Gaia 或 SMTP 验收。安装依赖可能需要网络；未安装依赖或外部服务不可用，应明确记录阻塞。浏览器使用实际生产构建、合成 API 与独立临时数据目录，默认 Chromium；Windows 可补已安装的 Edge。可用 `ASTROAGENT_BROWSER_FRONT_PORT`、`ASTROAGENT_BROWSER_API_PORT` 指定空闲端口，避免影响现有 5173 开发环境。首次需准备 Playwright Chromium（`cd frontend && npx playwright install chromium`）。邮件导航验证使用 `npx playwright test --config playwright.mail-navigation.ts`，不发送真实 SMTP 邮件。
 
-## V0.6 网页手动测试
+PostgreSQL 集成测试必须使用独立、可丢弃且获准使用的测试数据库，不能指向开发业务库或任何生产库。CI 使用 PostgreSQL 17 与 pgvector；核对专用库连接地址及角色后，设置 `ASTROAGENT_RUN_POSTGRES_TESTS=1` 和 `ASTROAGENT_TEST_DATABASE_URL`，执行 `python -m pytest -m "postgres and not live" -q`。大型验收另按明确条件启用，失败与跳过如实记录；不要把 SQLite 或合成浏览器数据当作真实 PostgreSQL 验收。
+
+### v2.8.4 当前验收关注项
+
+- Gaia DR4 查询、历史 DR3 数据兼容及来源/历元/单位；SIMBAD 各官方节点和全部网络异常的降级行为；公共与个人图书馆七种格式、100 MiB 二进制文档和 10 MiB 文本限制、分类、阅读、投稿、撤回/审核与账号隔离。
+- 项目图像引用、搜索、备注及取消引用不删除公共原件；扩展数据库未开放入口；已移除的前沿追踪/订阅不得重新出现。
+- 生成 PPT、Word、PDF 等遵从用户文字署名偏好，不默认附院徽图片。浏览器检查首页/登录闪白、主题、动画、移动端及错误恢复；生产实际部署须独立检查更新门禁、数据迁移与活动任务保护。
+- 发布前记录每项实际测试命令、完整 Git SHA、未提交状态、环境、结果、外部失败和未覆盖范围。v2.8.4 的 `migrations/0003_library_formats.sql` 是须独立审批及核对备份的增量迁移；本机测试结果不证明生产已迁移。
+
+## 历史测试入口（仅供回溯）
+
+[V1.0](test-records/v1.0.0/README.md)、[V0.9](test-records/v0.9.0/README.md)、[V0.8](test-records/v0.8.0/README.md)、[V0.7](test-records/v0.7.0/README.md)、[V0.6](test-records/v0.6.0/README.md)、[V0.5](test-records/v0.5.0/README.md)、[V0.4](test-records/v0.4.0/README.md)、[V0.3](test-records/v0.3.0/README.md)、[V0.2](test-records/v0.2.0/README.md) 的旧报告及下方旧版脚本/流程仅供历史回溯，不能作为当前界面、数据库或已移除功能的操作指南，也不能代替本版结果。
+
+## V0.6 网页手动测试（历史）
 
 按README启动单worker后端及前端，访问 <http://127.0.0.1:5173/projects>。先在对话页取得一轮完整结果，再创建项目并加入该会话，保存命名快照。核对100行原始表、来源时间与条件，选择单条查询，检查确认弹窗；取消不触网，确认才生成独立重跑轮次与快照。选择新旧快照比较，查看执行状态和数据状态。
 
 导出项目 ZIP，核对完整结果及关系。刷新选中的快照，再生成预览和单轮 ZIP。最后删除测试项目，确认其会话仍存在于未归档列表。使用独立测试库，避免试验性删除个人历史。
 
-## V0.6 自动化检查
+## V0.6 自动化检查（历史）
 
 ```powershell
 conda activate agent
@@ -46,7 +63,7 @@ python scripts/verify_v06.py --live
 
 `--live`实际检查Gaia/ADS/SIMBAD的初次模型查询和无模型直接重跑，复验名称链路与三工具，并用真实响应完成比较、包校验、新库恢复和图表再生成。接入哈佛镜像后本次21/21通过，原失败报告保留；版本化证据见V0.6记录。
 
-## V0.5 前后端与会话验收
+## V0.5 前后端与会话验收（历史）
 
 `test_conversations.py`覆盖完整结果保存、幂等先于修订检查、运行中202、不重复收费执行、跨标签冲突、全局两任务与旧聊天共享、失败记录、配额、SQLite迁移备份/回滚/高版本拒绝、重启中断、六轮/64 KiB上下文、纯历史解释不复制新结果、产物同包哈希/过期/损坏/删除以及本机Host/Origin/CORS和实际分块接收边界。
 
@@ -139,7 +156,7 @@ try {
 
 三个开关互不启用；`--live-gaia` 仅运行 Gaia 测试文件，涵盖精确源、小圆锥、质量筛选、当次确认的空结果、真实模型、SIMBAD 名称衔接和三工具联合。显式启用后的外部错误按失败保存。归档入口将真实输入与完整结构化结果保存为独立 JSON；不能以离线模型测试代替真实解释验收。
 
-## 手动运行验收
+## 早期手动运行验收（历史）
 
 在已激活环境的终端启动：
 
@@ -207,11 +224,11 @@ V0.3 HTTP 脚本实际启动 Uvicorn，检查基础接口、Gaia 两种查询、
 
 V0.4 两种 HTTP 脚本运行模式均在 `finally` 停止自身服务并检查 PID 和端口。默认模式强制清空子进程的模型及 ADS 密钥，合成数据明确标记，不能作为实际观测；`--live` 需要实际凭证和外部网络，外部失败按失败记录，不得静默跳过。PNG 解码/尺寸检查不等同于视觉验收；人工打开实际 PNG 后，在独立 `figure-review/<UTC时间>/` 保存图像哈希与检查结论，原报告的 `pending_manual_inspection` 不覆盖修改。
 
-当前验证了服务提供 Swagger HTML 和正确 OpenAPI 定义，未在图形浏览器中检查 Swagger CDN 静态资源加载。模型的自然语言回答仍需对照 `results` 核查；本版本没有完整的模型科学准确性评测、压力测试或生产部署验收。
+历史验证曾确认服务提供 Swagger HTML 和正确 OpenAPI 定义，未在图形浏览器中检查 Swagger CDN 静态资源加载。模型的自然语言回答仍需对照 `results` 核查；上述历史记录不包含完整的模型科学准确性评测、压力测试或生产部署验收。
 
 
 ## SIMBAD 镜像故障转移复验
 
-主站网络不可达、超时或临时服务故障时自动尝试固定的哈佛镜像，不修改全局astroquery配置；未匹配、无效查询和损坏数据不换站重放。`test_simbad_fallback.py`覆盖实际来源、独立会话、包装异常、两站失败、并发和无匹配；原首次capabilities请求的有界超时测试保留。真实测试接受两站的准确来源域名，坐标和工具返回断言保持。
+当前版本使用固定三节点：`simbad.cds.unistra.fr`、`simbad.cfa.harvard.edu`、`simbad.idia.ac.za`。网络不可达、超时或临时服务故障时按共享时间预算尝试下一节点，不修改全局 astroquery 配置；成功无匹配、无效查询和损坏数据不换站重放。全部节点失败时必须说明失败，后续可用可信 Gaia ID 或用户确认的坐标查询，不得编造 SIMBAD 结果。`test_simbad_fallback.py`覆盖实际来源、独立会话、包装异常、三站故障与第三镜像、并发和无匹配；原首次capabilities请求的有界超时测试保留。真实测试接受三站的准确来源域名，坐标和工具返回断言保持。
 
-2026-10-29本次离线417项通过，真实SIMBAD两项回归和V0.6联网21项均通过；名称链路另核对实际SIMBAD坐标与Gaia参数一致，三工具确有三类新结果。`--live`日志中的30秒线程栈是诊断采样，并非断言失败，最终结果与JUnit为准。历史失败不覆盖。
+历史实测（2026-10-29，仅对应当次双节点实现）：离线417项通过，真实SIMBAD两项回归和V0.6联网21项均通过；名称链路另核对实际SIMBAD坐标与Gaia参数一致，三工具确有三类新结果。`--live`日志中的30秒线程栈是诊断采样，并非断言失败，最终结果与JUnit为准。历史失败不覆盖。

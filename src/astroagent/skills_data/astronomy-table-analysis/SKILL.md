@@ -61,7 +61,7 @@ metadata:
 
 ## 1. 先查清项目已有数据表与外部星表
 
-1. 对话中上传的 FITS / VOTable / ECSV / CSV / TSV 附件，以及本会话内检索得到的 Gaia DR3 / VizieR 星表结果均会自动同步为当前项目数据表。若用户要求对已有或刚查到的表执行分析，直接先调用 `list_project_tables` 获取真实 `dataset_id`、列名、类型、单位与参考历元（`ref_epoch`），禁止猜测表 ID 或列名，也不要让用户手动“存入项目数据表”。
+1. 对话中上传的 FITS / VOTable / ECSV / CSV / TSV 附件，以及本会话内检索得到的 Gaia DR4 / VizieR 星表结果均会自动同步为当前项目数据表。若用户要求对已有或刚查到的表执行分析，直接先调用 `list_project_tables` 获取真实 `dataset_id`、列名、类型、单位与参考历元（`ref_epoch`），禁止猜测表 ID 或列名，也不要让用户手动“存入项目数据表”。
 2. 需要补充 2MASS（`II/246/out`）、AllWISE（`II/328/allwise`）、Pan-STARRS DR1（`II/349/ps1`）、LAMOST DR7（`V/156/dr7lrs`）或 Cantat-Gaudin+2020 疏散星团成员表（`J/A+A/640/A1/nodup`）时，调用只读工具 `query_vizier`，返回结果随后可直接通过 `list_project_tables` 引用进入交叉匹配、统计或拟合。
 
 ## 2. 运行表分析（`prepare_table_analysis`）

@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import Field, StrictBool, StrictInt, field_validator
 
+from astroagent.document_limits import MAX_DOCUMENT_BYTES
 from astroagent.literature_schemas import LinkedLiteratureSummary
 from astroagent.project_schemas import Contract, Digest, Identifier, Revision
 
@@ -62,7 +63,7 @@ class DocumentVersion(Contract):
     filename: str = Field(min_length=1, max_length=200)
     media_type: Literal["application/pdf", "text/markdown"]
     sha256: Digest
-    bytes: StrictInt = Field(ge=1, le=20 * 1024**2)
+    bytes: StrictInt = Field(ge=1, le=MAX_DOCUMENT_BYTES)
     state: DocumentState
     content_available: StrictBool
     indexed: StrictBool = False

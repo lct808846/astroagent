@@ -27,7 +27,7 @@ export const choices = {
   epoch: ['auto','UTC','JD','MJD'],
   uncertainty: ['auto','±','上下限','独立误差列'],
   source: ['auto','SIMBAD','Gaia','VizieR','ADS'],
-  gaia: ['auto','DR3','EDR3','DR2'],
+  gaia: ['auto','DR4'],
   estimate: ['off','on'],
   confirmLarge: ['on','off'],
   saveQuery: ['off','on'],

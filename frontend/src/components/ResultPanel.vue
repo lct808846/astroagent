@@ -532,7 +532,7 @@ const conversationQueryEntries = computed<ScopedQueryEntry[]>(() => {
         key: `gaia:${t.turn_id}`,
         turnId: t.turn_id,
         kind: 'gaia',
-        title: bi(`Gaia DR3 星表查询 (${res.gaia_results.length})`, `Gaia DR3 Query (${res.gaia_results.length})`),
+        title: bi(`Gaia 星表查询 (${res.gaia_results.length})`, `Gaia Query (${res.gaia_results.length})`),
         subtitle: bi(`${totalRows} 行测量数据 · 表格与统计`, `${totalRows} rows · table & statistics`),
       })
     }
@@ -606,7 +606,7 @@ const hasTurnDataTabs = computed(() =>
 const turnDataTabs = computed<Array<{ key: ResultViewKey; label: string; count?: number }>>(() => {
   const list: Array<{ key: ResultViewKey; label: string; count?: number }> = []
   if (response.value?.gaia_results?.length) {
-    list.push({ key: 'gaia', label: 'Gaia DR3', count: response.value.gaia_results.length })
+    list.push({ key: 'gaia', label: 'Gaia', count: response.value.gaia_results.length })
   }
   if (response.value?.vizier_results?.length) {
     list.push({ key: 'vizier', label: 'VizieR', count: response.value.vizier_results.length })
@@ -963,7 +963,7 @@ const provenanceChips = computed<ProvenanceChip[]>(() => {
     chips.push({
       key: 'prov:gaia',
       tone: 'gaia',
-      badge: 'Gaia DR3',
+      badge: response.value?.gaia_results?.[0]?.release || 'Gaia',
       label: bi(`${gaiaRows} 颗源`, `${gaiaRows} sources`),
       action: () => openQueryEntry(gaiaEntry!),
     })
@@ -1277,7 +1277,7 @@ function saveCurrentGaiaToProject() {
   const queryIdx = index.value
   void saveDialog.value?.open({
     title: bi('将 Gaia 查询结果保存到项目', 'Save Gaia Result to Project'),
-    defaultName: `Gaia ${gaia.value.release || 'DR3'} (${gaia.value.returned_count} rows)`,
+    defaultName: `${gaia.value.release || 'Gaia DR4'} (${gaia.value.returned_count} rows)`,
     defaultProjectId: props.projectId && props.projectId !== ACCOUNT_SCOPE ? props.projectId : '',
     onSave: async (targetProjectId, name) => {
       const saved = await tablesApi.importFromGaia(targetProjectId, {
@@ -1333,7 +1333,7 @@ const dynamicHeading = computed(() => {
   if (view.value === 'compute') return props.projectScopedBrowse ? bi('空间 N 体模拟记录', 'Space N-Body Runs') : bi('N 体模拟结果', 'N-Body Simulation')
   if (view.value === 'plot') return activePlotTitle.value || props.plotTitle || bi('科研绘图画布', 'Scientific Plot')
   if (view.value === 'tables') return props.projectScopedBrowse ? bi('空间数据表与分析', 'Space Tables & Analysis') : bi('数据表与分析', 'Tables & Analysis')
-  if (view.value === 'gaia') return bi('Gaia DR3 观测证据', 'Gaia DR3 Evidence')
+  if (view.value === 'gaia') return bi((gaia.value?.release || 'Gaia') + ' 观测证据', (gaia.value?.release || 'Gaia') + ' Evidence')
   if (view.value === 'vizier') return bi('VizieR 星表证据', 'VizieR Catalog')
   if (view.value === 'ads') return bi('NASA ADS 学术文献', 'NASA ADS Literature')
   if (view.value === 'simbad') return bi('SIMBAD 天体目标', 'SIMBAD Objects')
@@ -2559,7 +2559,7 @@ PDF
           </div>
         </div>
 
-        <!-- Gaia DR3 -->
+        <!-- Gaia -->
         <section v-if="view === 'gaia' && response?.gaia_results?.length" class="source-section catalog-section">
           <label v-if="response.gaia_results.length > 1" class="field-label" for="query-index">{{ bi('Gaia 查询批次', 'Gaia Query Batch') }}</label>
           <UiSelect

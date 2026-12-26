@@ -2,12 +2,14 @@
 
 import hashlib
 import json
+import os
+import time
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from astroagent.compute_io import read
+from astroagent.compute_io import fresh, read
 from astroagent.compute_petar import read_snapshot, write_initial_conditions
 from astroagent.compute_schemas import ComputeConfirm, SimulationParameters, binary_template
 
@@ -68,3 +70,13 @@ def test_petar_snapshot_uses_native_columns_and_restores_input_order(tmp_path):
     for state, particle in zip(states, params.particles, strict=True):
         assert state["position"] == particle.position
         assert state["velocity"] == pytest.approx(particle.velocity)
+
+
+def test_worker_heartbeat_freshness_rejects_stale_and_missing_files(tmp_path):
+    heartbeat = tmp_path / "heartbeat"
+    assert not fresh(heartbeat)
+    heartbeat.touch()
+    assert fresh(heartbeat)
+    stale_at = time.time() - 60
+    os.utime(heartbeat, (stale_at, stale_at))
+    assert not fresh(heartbeat)

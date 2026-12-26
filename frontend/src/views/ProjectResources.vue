@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectImages from '../components/ProjectImages.vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ProjectIcon from '../components/ProjectIcon.vue'
@@ -123,6 +124,7 @@ v-for="tool in tools" :key="tool.id" :to="resourceLink(projectId, tool.id)"
           <WorkspaceFileTree scope-kind="project" :scope-id="projectId" />
           <SandboxTerminalPanel scope-kind="project" :scope-id="projectId" />
         </div>
+        <ProjectImages v-else-if="category === 'images'" :project-id="projectId" @changed="loadSummary(generation)" />
         <ProjectSchedulesPanel v-else-if="category === 'schedules'" :project-id="projectId" @changed="loadSummary(generation)" />
         <TableResultPanel
 v-else-if="category === 'tables'" project-page :project-id="projectId" :dataset-id="item"

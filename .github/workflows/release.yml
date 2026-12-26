@@ -311,5 +311,5 @@ jobs:
           else
             python scripts/release_assets.py notes "$VERSION" "$REVISION" "${GITHUB_REPOSITORY,,}" release-notes.md
             gh release create "$VERSION" release.json deployment-report.log --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --title "Siderfolio $VERSION" --notes-file release-notes.md
+              --verify-tag --title "AstroAgent $VERSION" --notes-file release-notes.md
           fi

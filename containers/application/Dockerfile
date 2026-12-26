@@ -22,6 +22,12 @@ RUN python -m pip install --no-deps --no-build-isolation . \
 USER 10001:10001
 
 FROM runtime AS backend
+# Table previews and PNG exports render Chinese labels directly in the backend.
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-wqy-zenhei \
+    && rm -rf /var/lib/apt/lists/*
+USER 10001:10001
 # This stage has no Docker CLI, socket, client certificates or executor ledger.
 ENTRYPOINT ["python", "-m", "astroagent.container_entrypoint"]
 CMD ["serve"]

@@ -18,7 +18,6 @@ from astroagent.api.conversations import Service
 from astroagent.auth_access import administrator
 from astroagent.errors import ServiceError
 from astroagent.library import (
-    SUBJECTS,
     Book,
     Classification,
     Decision,
@@ -33,6 +32,7 @@ from astroagent.library import (
     SubmissionInput,
     SubmissionPage,
     SubmissionRevision,
+    classify_item,
     enabled,
     ensure_private,
     installed,
@@ -40,6 +40,7 @@ from astroagent.library import (
     private_item,
     private_ready,
     set_classification,
+    subject_keys,
 )
 from astroagent.usage import require_storage
 
@@ -106,7 +107,7 @@ def editions(
     q: QueryText = "",
     subject: QueryText = "",
     kind: QueryText = "",
-    fmt: Literal["", "pdf", "epub"] = "",
+    fmt: Literal["", "pdf", "epub", "docx", "txt", "md", "tex", "html"] = "",
     page: Page = 1,
 ):
     clauses, args = [], []
@@ -117,11 +118,14 @@ def editions(
         )
         args.append(q.strip())
     if subject:
-        children = [s for s in SUBJECTS if s == subject or s.startswith(subject + ".")]
-        clauses.append(
+        children = subject_keys(subject)
+        matches = (
             "EXISTS (SELECT FROM jsonb_array_elements_text(book->'subjects') s "
             "WHERE s=ANY(?::text[]))"
         )
+        if subject == "other":
+            matches = "(" + matches + " OR coalesce(jsonb_array_length(book->'subjects'),0)=0)"
+        clauses.append(matches)
         args.append(children)
     if kind:
         clauses.append("book->>'kind'=?")
@@ -132,12 +136,17 @@ def editions(
     where = " AND ".join(clauses) or "TRUE"
     with access(service) as db:
         rows = db.execute(
-            "SELECT id,work_id,book,files,revision FROM research_library.published WHERE "
+            "SELECT id,work_id,book,files,revision,count(*) OVER() AS total "
+            "FROM research_library.published WHERE "
             + where
             + " ORDER BY published_at DESC,id LIMIT 21 OFFSET ?",
             (*args, (page - 1) * 20),
         ).fetchall()
-        return {"items": rows[:20], "has_more": len(rows) > 20}
+        return {
+            "items": rows[:20],
+            "has_more": len(rows) > 20,
+            "total": rows[0]["total"] if rows else 0,
+        }
 
 
 @router.get("/library/editions/{edition_id}", response_model=EditionDetail)
@@ -222,7 +231,7 @@ def from_private(file_id: UUID, data: SubmissionInput, request: Request, service
 def queue(service, user, status, q, page):
     clauses, args = [], []
     if user:
-        clauses.append("owner_id=?")
+        clauses.append("s.owner_id=?")
         args.append(user["id"])
     if status:
         clauses.append("s.status=?")
@@ -236,14 +245,22 @@ def queue(service, user, status, q, page):
     with access(service) as db:
         rows = db.execute(
             "SELECT s.id,s.book,s.revision,s.status,s.rights,s.reason,s.submitted_at,"
+            "count(*) OVER() AS total,"
+            "coalesce(nullif(trim(u.username), ''),nullif(split_part(u.email_display,'@',1),''),"
+            "left(s.owner_id,8),'') AS submitter,"
             "f.edition_id,f.format,f.size,f.sha256,f.identifier,"
             "f.analysis->'evidence' AS evidence,f.analysis->>'vocabulary' AS vocabulary "
-            "FROM research_library.submissions s JOIN research_library.files f USING(id) WHERE "
+            "FROM research_library.submissions s JOIN research_library.files f USING(id) "
+            "LEFT JOIN public.auth_users u ON u.id=s.owner_id WHERE "
             + (" AND ".join(clauses) or "TRUE")
-            + " ORDER BY submitted_at DESC,id LIMIT 21 OFFSET ?",
+            + " ORDER BY s.submitted_at DESC,s.id LIMIT 21 OFFSET ?",
             (*args, (page - 1) * 20),
         ).fetchall()
-        return {"items": rows[:20], "has_more": len(rows) > 20}
+        return {
+            "items": rows[:20],
+            "has_more": len(rows) > 20,
+            "total": rows[0]["total"] if rows else 0,
+        }
 
 
 @router.get("/library/submissions/mine", response_model=SubmissionPage)
@@ -461,9 +478,10 @@ def save_file(
 
 @router.get("/literature/items/{item_id}/files", response_model=PrivateFiles)
 def files(item_id: UUID, service: Service):
+    fallback = classify_item(service.literature.store.get_item(str(item_id)))
     with access(service, private=True) as db:
         if not private_ready(db):
-            return {"files": [], "links": [], "classification": None}
+            return {"files": [], "links": [], "classification": fallback}
         key = str(item_id)
         info = db.execute(
             "SELECT kind,subjects FROM literature_classification WHERE item_id=?", (key,)
@@ -483,7 +501,7 @@ def files(item_id: UUID, service: Service):
             if enabled()
             else []
         )
-        return {"files": rows, "links": links, "classification": info}
+        return {"files": rows, "links": links, "classification": info or fallback}
 
 
 @router.delete("/literature/files/{file_id}")
@@ -597,7 +615,7 @@ def read_file(db, user, key, scope, action, chapter, header):
     if not row:
         raise missing()
     fmt, size = row["format"], row["size"]
-    if action == "preview" and fmt == "epub":
+    if action == "preview" and fmt != "pdf":
         result = db.execute(
             "SELECT ARRAY(SELECT c->>'title' FROM jsonb_array_elements(f.analysis->'chapters') c)"
             " AS chapters,f.analysis->'chapters'->?::integer->>'text' AS text" + source,
@@ -624,7 +642,9 @@ def read_file(db, user, key, scope, action, chapter, header):
         content[0],
         status_code=206 if header else 200,
         headers=headers,
-        media_type="application/pdf" if fmt == "pdf" else "application/epub+zip",
+        media_type="application/pdf"
+        if fmt == "pdf"
+        else ("application/epub+zip" if fmt == "epub" else "application/octet-stream"),
     )
 
 

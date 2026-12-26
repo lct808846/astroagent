@@ -1703,7 +1703,7 @@ class PaperStore:
         cleaned = account_input.strip()
         if not cleaned:
             raise ServiceError(
-                422, "invalid_account", "请输入受邀成员的 Siderfolio 账号邮箱或用户名。"
+                422, "invalid_account", "请输入受邀成员的 Firmament 账号邮箱或用户名。"
             )
         row = db.execute(
             (
@@ -1719,20 +1719,20 @@ class PaperStore:
             raise ServiceError(
                 404,
                 "invitee_not_found",
-                "未找到匹配的已启用 Siderfolio 账号，请核对对方注册邮箱或用户名。",
+                "未找到匹配的已启用 Firmament 账号，请核对对方注册邮箱或用户名。",
             )
         if len(row) > 1:
             raise ServiceError(
                 409,
                 "invitee_ambiguous",
-                "存在多个相同用户名，请改用对方完整的 Siderfolio 登录邮箱发送邀请。",
+                "存在多个相同用户名，请改用对方完整的 Firmament 登录邮箱发送邀请。",
             )
         target = row[0]
         if not target["active"] or target["disabled"] or target["approval_status"] != "approved":
             raise ServiceError(
                 404,
                 "invitee_not_found",
-                "未找到匹配的已启用 Siderfolio 账号，请核对对方注册邮箱或用户名。",
+                "未找到匹配的已启用 Firmament 账号，请核对对方注册邮箱或用户名。",
             )
         return target
 

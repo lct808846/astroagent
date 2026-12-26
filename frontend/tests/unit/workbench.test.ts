@@ -167,3 +167,20 @@ it('allows a new draft while the originating agent turn is running, retaining le
   store.disconnectedRequest = { id: 'origin-chat', requestId: 'original', revision: 1, message: '未确认请求' }
   expect(await store.create(false)).toBeUndefined()
 })
+
+it('immediately synchronizes fresh bundle title and metadata revision to the sidebar', async () => {
+  const store = useWorkbench()
+  const old = { id: 'rename-race', title: '新会话', created_at: '', updated_at: '', revision: 0, metadata_revision: 0 }
+  const untouched = { ...old, id: 'untouched' }
+  store.conversations = [old, untouched]
+  store.current = { ...old, turns: [] }
+  const latest = { ...old, title: '自动命名后的对话', revision: 1, metadata_revision: 1, turns: [] }
+  vi.spyOn(api, 'bundlePage').mockResolvedValue(bundlePage({
+    conversation: latest, turns: [], has_more_before: false,
+  }))
+  await store.load(old.id, true)
+  expect(store.current?.metadata_revision).toBe(1)
+  expect(store.conversations[0]?.metadata_revision).toBe(1)
+  expect(store.conversations[0]?.title).toBe(latest.title)
+  expect(store.conversations[1]).toEqual(untouched)
+})

@@ -106,14 +106,14 @@ class PlotService:
             # Freeze the complete stored turn without creating a project snapshot.
             frozen = {
                 "project_id": None,
-                "name": "Gaia DR3 查询数据",
+                "name": "Gaia 查询数据",
                 "conversation_id": turn.conversation_id,
                 "turn_id": turn.turn_id,
                 "response": turn.response.model_dump(mode="json"),
                 "provenance": "local",
             }
         else:
-            frozen = self.store.projects.make_snapshot(project_id, "Gaia DR3 查询数据", turn)
+            frozen = self.store.projects.make_snapshot(project_id, "Gaia 查询数据", turn)
         frozen["id"] = identifier
         frozen["created_at"] = turn.completed_at or turn.received_at
         with self.store.repo.connection() as db:
@@ -242,12 +242,12 @@ class PlotService:
                 )
                 files[source_name] = original
                 files["README.md"] = (
-                    f"# Siderfolio 绘图记录\n\nEngine: {plan['proposal']['engine']}\n\n"
+                    f"# AstroAgent 绘图记录\n\nEngine: {plan['proposal']['engine']}\n\n"
                     + plan["proposal"]["explanation"]
                     + "\n\n"
                     + "\n".join(info["warnings"] + plan["proposal"]["warnings"])
                     + "\n\n在独立等价环境中，将data.csv放在/input/data.csv，脚本写入/output。"
-                    + f"实际执行脚本与下载字节一致。\nSiderfolio {__version__}\n"
+                    + f"实际执行脚本与下载字节一致。\nAstroAgent {__version__}\n"
                 ).encode()
                 manifest = {
                     "format": "astroagent-plot",

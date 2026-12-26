@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { surveyFor, surveyGroups } from '../catalogSurvey'
 import { preferences } from '../stores/workspacePreferences'
 import CatalogSearchPanel from './CatalogSearchPanel.vue'
 import CatalogMultiMatch from './CatalogMultiMatch.vue'
@@ -24,6 +25,7 @@ import UiSelect from './UiSelect.vue'
 const { bi, intlLocale } = useI18n()
 
 interface ProjectBucket {
+  description?: string
   id: string
   name: string
   items: CatalogEntry[]
@@ -100,13 +102,7 @@ const allEntries = computed(() => [
 ])
 
 const projectBuckets = computed<ProjectBucket[]>(() => {
-  const byGroup = new Map<string, ProjectBucket>()
-  for (const entry of allEntries.value) {
-    const existing = byGroup.get(entry.group_id)
-    if (existing) existing.items.push(entry)
-    else byGroup.set(entry.group_id, { id: entry.group_id, name: entry.group_name, items: [entry] })
-  }
-  return [...byGroup.values()].sort((a, b) => a.name.localeCompare(b.name, intlLocale.value))
+  return surveyGroups(allEntries.value).sort((a, b) => a.name.localeCompare(b.name, intlLocale.value))
 })
 
 const pairableProjects = computed(() => projectBuckets.value.filter(bucket => bucket.items.length >= 2))
@@ -114,8 +110,8 @@ const regionProjectOptions = computed(() =>
   projectBuckets.value.map(bucket => ({
     value: bucket.id,
     label: bi(
-      `${bucket.name}（${Math.min(bucket.items.length, 4)} 张星表）`,
-      `${bucket.name} (${Math.min(bucket.items.length, 4)} catalogs)`,
+      `${bucket.name}（${bucket.items.length} 张星表）`,
+      `${bucket.name} (${bucket.items.length} catalogs)`,
     ),
   })),
 )
@@ -146,8 +142,8 @@ const activePairedProjectId = computed(() => {
   if (!left.id || !right.id) return ''
   const leftEntry = allEntries.value.find(entry => entry.id === left.id)
   const rightEntry = allEntries.value.find(entry => entry.id === right.id)
-  if (leftEntry && rightEntry && leftEntry.group_id === rightEntry.group_id) {
-    return leftEntry.group_id
+  if (leftEntry && rightEntry && surveyFor(leftEntry).id === surveyFor(rightEntry).id) {
+    return surveyFor(leftEntry).id
   }
   return ''
 })
@@ -456,18 +452,30 @@ function swapSides() {
   activeMatch.value = null
 }
 
+const initialSampleLimits = computed(() => {
+  const request = props.initialMatch
+  if (!request || request.left.catalog_id !== left.id || request.right.catalog_id !== right.id
+      || request.left.version !== left.version || request.right.version !== right.version) return null
+  const a = request.left.selection?.row_limit
+  const b = request.right.selection?.row_limit
+  return a && b ? { left: a, right: b } : null
+})
+
 function buildMatch(): CatalogMatchRequest {
-  const selection = match.useCone
-    ? { cone: cone(), descending: false, offset: 0, page_size: 50, row_limit: 20000 }
-    : undefined
-  const include = (side: ReturnType<typeof newSide>) => ({
+  const include = (side: ReturnType<typeof newSide>, rowLimit?: number) => ({
     catalog_id: side.id,
     version: side.version,
     longitude: side.longitude,
     latitude: side.latitude,
-    selection,
+    selection: match.useCone || rowLimit
+      ? { ...(match.useCone ? { cone: cone() } : {}), descending: false, offset: 0, page_size: 50, row_limit: rowLimit || 20000 }
+      : undefined,
   })
-  return { left: include(left), right: include(right), radius_arcsec: match.radius, offset: 0 }
+  return {
+    left: include(left, initialSampleLimits.value?.left),
+    right: include(right, initialSampleLimits.value?.right),
+    radius_arcsec: match.radius, offset: 0,
+  }
 }
 
 const matchState = computed(() => JSON.stringify([props.mode, left.id, left.version, left.longitude,
@@ -525,7 +533,9 @@ function submitBulkMatch() {
 }
 
 function applyProject(projectId: string) {
+  const items = allEntries.value.filter(item => item.group_id === projectId)
   const bucket = projectBuckets.value.find(item => item.id === projectId)
+    || { id: projectId, name: items[0]?.group_name || '', items }
   if (!bucket || !bucket.items.length) return
   if (props.mode === 'region') {
     selectProjectForRegion(bucket)
@@ -673,6 +683,9 @@ onMounted(async () => {
               @update:model-value="selectProjectByIdForRegion"
             />
           </label>
+          <small v-if="activeRegionProjectId" class="cmp-pair-hint">
+            {{ projectBuckets.find(item => item.id === activeRegionProjectId)?.description }}
+          </small>
 
           <CatalogPicker
             :model-value="''"
@@ -946,7 +959,8 @@ v-for="catalogRef in regionRequest.catalogs" :key="catalogRef.catalog_id" type="
             :placeholder="bi('选择含 2 张以上星表的分类自动填入 A / B…', 'Pick a group with 2+ catalogs to fill A & B…')"
             @update:model-value="pairProjectById"
           />
-          <span class="cmp-pair-hint">{{ bi('亦可直接点击左侧目录星表或下方选择器自由跨分类组合', 'Or click entries in the sidebar / pickers below to pair across groups') }}</span>
+          <span v-if="activePairedProjectId" class="cmp-pair-hint">{{ pairableProjects.find(item => item.id === activePairedProjectId)?.description }}</span>
+          <span v-else class="cmp-pair-hint">{{ bi('亦可直接点击左侧目录星表或下方选择器自由跨分类组合', 'Or click entries in the sidebar / pickers below to pair across groups') }}</span>
         </div>
 
         <div class="cmp-match-sides">
@@ -1141,6 +1155,9 @@ v-for="catalogRef in regionRequest.catalogs" :key="catalogRef.catalog_id" type="
         <header class="sql-wb-results-bar">
           <div class="ui-pill-list" aria-live="polite">
             <strong class="sql-wb-results-title">{{ bi('匹配结果', 'Match Results') }}</strong>
+            <span v-if="initialSampleLimits" class="ui-pill ui-pill-neutral">
+              {{ bi(`${left.id === right.id ? '同源演示 · ' : ''}A 前 ${initialSampleLimits.left} 行 / B 前 ${initialSampleLimits.right} 行`, `${left.id === right.id ? 'Same-source demo · ' : ''}A first ${initialSampleLimits.left} / B first ${initialSampleLimits.right} rows`) }}
+            </span>
             <template v-if="result">
               <span class="ui-pill ui-pill-success">{{ bi(`匹配 ${result.matched} 行`, `${result.matched} matched`) }}</span>
               <span class="ui-pill ui-pill-neutral">{{ bi(`未匹配 ${result.unmatched} 行`, `${result.unmatched} unmatched`) }}</span>

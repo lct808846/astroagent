@@ -9,6 +9,7 @@ import time
 from uuid import uuid4
 
 from astroagent.conversations import encode, utc_now
+from astroagent.document_limits import MAX_DOCUMENT_BYTES
 from astroagent.errors import ServiceError
 from astroagent.knowledge import KnowledgeRepository, indexes_available
 from astroagent.knowledge_parser import parse_document
@@ -35,8 +36,8 @@ PARSER_SLOT = threading.BoundedSemaphore(1)
 
 
 def file_type(filename, data):
-    if not data or len(data) > 20 * 1024**2:
-        raise ServiceError(413, "knowledge_file_size", "文件必须非空且不超过20 MiB。")
+    if not data or len(data) > MAX_DOCUMENT_BYTES:
+        raise ServiceError(413, "knowledge_file_size", "文件必须非空且不超过100 MiB。")
     if (
         not filename
         or len(filename) > 200

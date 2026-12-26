@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const paths = {
+  images: 'M3 4h18v16H3ZM3 17l6-7 4 5 3-3 5 6M15 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
   overview: 'M3 4Q3 3 4 3H9V12H3ZM15 3H20Q21 3 21 4V8H15ZM3 16H9V21H4Q3 21 3 20ZM15 12H21V20Q21 21 20 21H15Z',
   chats: 'M20 12a8.5 8.5 0 0 1-12.4 7.6L3 21l1.3-4.8A8.5 8.5 0 1 1 20 12ZM8 10h7m-7 4h4',
   data: 'M3 7V6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18',
@@ -23,6 +24,8 @@ const paths = {
   plot: 'M3 3v16a2 2 0 0 0 2 2h16M7 15l4-6 4 3 6-8M7 9v.2M15 6v.2M19 14v.2',
   compute: 'M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM20 4C16 0-1 16 4 20S25 8 20 4ZM4 4C0 8 16 25 20 20S8 0 4 4Z',
   snapshot: 'M5 6h3l2-3h4l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm11 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  presentation: 'M3 3h18v13H3ZM8 21l4-5 4 5M7 12l3-3 3 2 4-5',
+  document: 'M5 3h9l5 5v13H5ZM14 3v5h5M8 12h8m-8 4h8',
   orbit: 'M21 12a9 9 0 1 1-9-9m0 5a4 4 0 1 0 4 4m2-10v7m-3.5-3.5h7',
 }
 defineProps<{ name: keyof typeof paths }>()

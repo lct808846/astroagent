@@ -12,6 +12,7 @@ import CatalogComparison from './CatalogComparison.vue'
 import CatalogManagement from './CatalogManagement.vue'
 import CatalogOnlineImport from './CatalogOnlineImport.vue'
 import CatalogPolicyActions from './CatalogPolicyActions.vue'
+import CatalogPlots from './CatalogPlots.vue'
 import CatalogQueryPane from './CatalogQueryPane.vue'
 import CatalogTaskCenter from './CatalogTaskCenter.vue'
 import StatusNotice from './StatusNotice.vue'
@@ -30,7 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{ copied: [{ projectId: string; conversationId: string; datasetId: string }] }>()
 const titles = computed(() => ({
   directory: bi('天文星表目录', 'Catalog Directory'),
-  query: bi('天文星表查询', 'Catalog Query'),
+  query: props.card.statistics && props.card.statistics.kind !== 'stats' ? bi('科研绘图', 'Science Plot') : bi('天文星表查询', 'Catalog Query'),
   import: bi('导入星表', 'Import Catalog'),
   manage: bi('星表维护', 'Catalog Maintenance'),
   region: bi('跨库天区查询', 'Cross-Catalog Sky Query'),
@@ -256,8 +257,17 @@ onMounted(() => { if (props.initialOpen) void reveal() })
         <RouterLink :to="{ path: `/catalogs/${detail.entry.id}`, query: { version: detail.data.version } }">{{ bi('在天文数据库打开 →', 'Open in Catalog Archive →') }}</RouterLink>
       </div>
 
+      <CatalogPlots
+        v-if="detail && card.action === 'query' && card.statistics && card.statistics.kind !== 'stats'"
+        :key="`plot-${detail.entry.id}:${detail.data.version}`"
+        :detail="detail"
+        :selection="card.statistics.selection || card.query"
+        :initial-plot="card.statistics"
+        @error="handleError"
+      />
+
       <CatalogQueryPane
-        v-if="detail && (card.action === 'query' || card.action === 'directory' || published)"
+        v-else-if="detail && (card.action === 'query' || card.action === 'directory' || published)"
         :key="`${detail.entry.id}:${detail.data.version}`"
         :detail="detail"
         :initial-query="published ? undefined : card.query"

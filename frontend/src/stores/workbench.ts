@@ -306,6 +306,11 @@ export const useWorkbench = defineStore('workbench', {
           detail.title = known.title; detail.metadata_revision = known.metadata_revision
         }
         this.current = detail
+        // Bundle carries the authoritative metadata revision, and the sidebar
+        // may still be showing the older list while its refresh is in flight.
+        this.conversations = this.conversations.map(item => item.id === id && detail.metadata_revision >= item.metadata_revision
+          ? { ...item, title: detail.title, metadata_revision: detail.metadata_revision }
+          : item)
         this.turns = turns
         this.hasMoreBefore = Boolean(bundled.has_more_before)
         this.oldestOrdinal = bundled.oldest_ordinal ?? null

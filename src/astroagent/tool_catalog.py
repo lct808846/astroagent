@@ -226,7 +226,8 @@ def builtin_tool_entries(
         (
             "query_simbad",
             "SIMBAD 天体查询",
-            "按天体名称或标识符查询 SIMBAD，返回真实坐标、类型、光谱及来源。",
+            "按天体名称或标识符查询 SIMBAD，返回真实坐标、类型、光谱及来源；"
+            "自动尝试官方镜像，全部不可用时不要重复，已有可靠坐标或 DR4 编号可独立查 Gaia。",
             astro_source,
             "account_readonly",
             "readonly",
@@ -304,16 +305,16 @@ def builtin_tool_entries(
         ),
         (
             "query_gaia",
-            "Gaia DR3 星表查询",
-            "按 DR3 编号或有界 ICRS 圆锥查询 Gaia，返回测量、统计、条件和来源。",
+            "Gaia DR4 星表查询",
+            "按 DR4 编号或有界 ICRS 圆锥查询 Gaia，返回测量、统计、条件和来源。",
             astro_source,
             "account_readonly",
             "readonly",
             GaiaQuery,
             False,
-            ("提供合法 DR3 source_id 或 ICRS 坐标与半径（<=30 角分）", "根据实际任务需要调用"),
+            ("提供合法 DR4 source_id 或 ICRS 坐标与半径（<=30 角分）", "根据实际任务需要调用"),
             ("validation", "not_found", "timeout", "upstream", "mcp_subprocess", "mcp_protocol"),
-            "正在查询 Gaia DR3 星表数据…",
+            "正在查询 Gaia DR4 星表数据…",
             astro_proto,
         ),
         (
@@ -617,7 +618,8 @@ def builtin_tool_entries(
             "执行论文协作操作",
             (
                 "针对本轮明确指定的论文命令直接执行以下动作之一："
-                "sync_bibtex（将真实 ADS 文献去重写入 references.bib）、"
+                "sync_bibtex（将本人文献库中明确指定的文献同步至协作论文，"
+                "服务端生成 BibTeX 和引用代码）、"
                 "insert_latex_draft（将三线表/方法/结果等 LaTeX 插入论文或发为多人审阅建议）、"
                 "attach_plot_figure（将科研绘图 figure.pdf/png 导入论文并附带 figure 环境代码）、"
                 "post_review_note（将科学核查意见作为批注/建议发往论文）、"

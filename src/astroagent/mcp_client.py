@@ -252,6 +252,18 @@ class _McpConnection:
             WireErrorSink,
             bounded_stdio_client,
         ) = _import_mcp_sdk()
+        from mcp.shared.jsonrpc_dispatcher import JSONRPCDispatcher
+
+        startup_timeout = self._pool_config.startup_timeout_seconds
+
+        class _StartupDispatcher(JSONRPCDispatcher):
+            async def send_raw_request(self, method, params, opts=None, **kwargs):
+                # SDK send_discover has a fixed 10s read timeout; the application's
+                # configured startup budget must govern this local handshake.
+                if method == "server/discover":
+                    opts = {**(opts or {}), "timeout": startup_timeout}
+                return await super().send_raw_request(method, params, opts, **kwargs)
+
         started = time.monotonic()
         self.wire_errors = WireErrorSink()
         stack = AsyncExitStack()
@@ -267,8 +279,7 @@ class _McpConnection:
             )
             session = await stack.enter_async_context(
                 ClientSession(
-                    read_stream,
-                    write_stream,
+                    dispatcher=_StartupDispatcher(read_stream, write_stream),
                     client_info=types.Implementation(
                         name=MCP_CLIENT_NAME,
                         version=__version__,
@@ -999,11 +1010,15 @@ class McpGaiaAdapter:
         # 仅传递显式设置字段，避免 source_id 模式混入圆锥默认值或 cone 模式混入 source_id。
         payload = arguments.model_dump(mode="json", exclude_unset=True)
         result = self._pool.call_tool("query_gaia", payload, settings=self._settings)
-        if not isinstance(result, GaiaQueryResult):
+        if (
+            not isinstance(result, GaiaQueryResult)
+            or result.release != "Gaia DR4"
+            or result.table != "gaiadr4.gaia_source"
+        ):
             raise ServiceError(
                 502,
                 "mcp_contract_invalid",
-                "MCP query_gaia 返回结果类型不匹配。",
+                "MCP 查询未返回 Gaia DR4 主表结果。",
             )
         return result
 
@@ -1025,6 +1040,21 @@ class McpVizierAdapter:
                 "MCP query_vizier 返回结果类型不匹配。",
             )
         return result
+
+
+def mcp_prefetch_workers(*services: object, maximum: int) -> int:
+    """Keep a single read-only tool batch within the configured MCP pool capacity."""
+    capacity = min(
+        (
+            service._pool.config.pool_size
+            for service in services
+            if isinstance(
+                service, (McpSimbadAdapter, McpAdsAdapter, McpGaiaAdapter, McpVizierAdapter)
+            )
+        ),
+        default=maximum,
+    )
+    return min(maximum, capacity)
 
 
 class _McpRuntimeManager:

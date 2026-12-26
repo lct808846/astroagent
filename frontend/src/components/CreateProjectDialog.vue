@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { maxDocumentBytes } from '../documentLimits'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { nextTick, ref, useId } from 'vue'
 import { uploadDocument } from '../api/knowledge'
@@ -23,7 +24,7 @@ const emit = defineEmits<{
   created: [payload: { project: Project; uploadedCount: number; startChat: boolean }]
 }>()
 
-const MAX_FILE_BYTES = 20 * 1024 * 1024
+const MAX_FILE_BYTES = maxDocumentBytes
 const projectsStore = useProjects()
 const { bi } = useI18n()
 const dialogId = useId()
@@ -97,7 +98,7 @@ function addFiles(fileList: FileList | File[]) {
       continue
     }
     if (!file.size || file.size > MAX_FILE_BYTES) {
-      rejected.push(bi(`${file.name}（需非空且不超过 20 MiB）`, `${file.name} (non-empty and ≤ 20 MiB)`))
+      rejected.push(bi(`${file.name}（需非空且不超过 100 MiB）`, `${file.name} (non-empty and ≤ 100 MiB)`))
       continue
     }
     const exists = sources.value.some(
@@ -300,7 +301,7 @@ defineExpose({ open, close })
         <div class="dialog-field">
           <div class="source-field-heading">
             <label :for="`${dialogId}-files`">{{ bi('参考来源', 'Knowledge Sources') }} <span class="field-optional">{{ bi('可选', 'Optional') }}</span></label>
-            <span class="source-field-meta">{{ bi('PDF / Markdown · 单文件 ≤ 20 MiB', 'PDF / Markdown · ≤ 20 MiB per file') }}</span>
+            <span class="source-field-meta">{{ bi('PDF / Markdown · 单文件 ≤ 100 MiB', 'PDF / Markdown · ≤ 100 MiB per file') }}</span>
           </div>
           <p class="source-field-hint">{{ bi('上传的文献与课题笔记将保存在本项目知识库中，项目内对话回答时会自动参考这些来源。', 'Uploaded papers and notes are saved in the project knowledge base for project chats.') }}</p>
 

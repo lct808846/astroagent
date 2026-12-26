@@ -28,7 +28,7 @@ export const activeDomain = reactive({ ...ASTRONOMY })
 
 function readSaved() { try { return sessionStorage.getItem(STORE_KEY) || '' } catch { return '' } }
 const saved = readSaved()
-if (saved && saved !== 'astronomy' && /^[a-z][a-z0-9_]{1,31}$/.test(saved)) {
+if (saved && saved !== 'astronomy' && saved !== 'agriculture' && /^[a-z][a-z0-9_]{1,31}$/.test(saved)) {
   Object.assign(activeDomain, { key: saved, label: '', api: '/api/v1/' + saved, admin: '/api/v1/admin/' + saved, defaultCollection: '' })
 }
 
@@ -50,7 +50,7 @@ export function loadDomains(): Promise<void> {
           domainNav.catalogs = a.nav_label || domainNav.catalogs
           domainNav.literature = a.literature_label || domainNav.literature
         }
-        extraDomains.splice(0, extraDomains.length, ...list.filter(x => x.key !== 'astronomy'))
+        extraDomains.splice(0, extraDomains.length, ...list.filter(x => x.key !== 'astronomy' && x.key !== 'agriculture'))
         if (activeDomain.key !== 'astronomy') switchDomain(activeDomain.key)
         domainNav.loaded = true
       })

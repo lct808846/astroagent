@@ -41,7 +41,7 @@ _EXTERNAL_LITERATURE_REFERENCE = re.compile(
 # Structured regex signals complement keyword matching without ever reading full markdown body.
 _INTENT_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
     "celestial-identification-field-query": (
-        re.compile(r"\b(?:simbad|gaia|dr3|icrs|ruwe|parallax|source_id)\b", re.I),
+        re.compile(r"\b(?:simbad|gaia|dr4|icrs|ruwe|parallax|source_id)\b", re.I),
         re.compile(r"\b(?:M\s?\d{1,3}|NGC\s?\d{1,4}|IC\s?\d{1,4}|HD\s?\d+|HIP\s?\d+)\b"),
         re.compile(r"(?:坐标|赤经|赤纬|视场|圆锥|邻近源|候选源|视差|自行|光谱型|天体类型)"),
     ),

@@ -1,6 +1,6 @@
 % Self-contained RAA-compatible astronomy manuscript class for offline XeLaTeX.
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{raa}[2026/12/06 Siderfolio RAA-compatible astronomy journal class]
+\ProvidesClass{raa}[2026/12/06 AstroAgent RAA-compatible astronomy journal class]
 
 \LoadClass[10pt,twocolumn,a4paper]{article}
 
@@ -62,7 +62,7 @@
   \twocolumn[%
     \begin{@twocolumnfalse}
       \vspace*{-6mm}
-      {\noindent\footnotesize\textsc{Research in Astronomy and Astrophysics} \hfill Siderfolio Manuscript Draft\par}
+      {\noindent\footnotesize\textsc{Research in Astronomy and Astrophysics} \hfill AstroAgent Manuscript Draft\par}
       \vspace{2mm}\hrule\vspace{4mm}
       \begin{center}
         {\Large\bfseries \@title \par}

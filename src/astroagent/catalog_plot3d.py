@@ -43,6 +43,10 @@ def _fetch(db, detail, query, need, limit):
     cols = [c for c in dict.fromkeys(need) if c and c in names][:64]
     if not cols:
         raise _invalid("没有可绘制的列，请检查所选字段。")
+    # A user-selected bounded sample remains bounded when plotted. The
+    # rendering point budget is a ceiling, not permission to expand it.
+    if "row_limit" in query.model_fields_set:
+        limit = min(limit, query.row_limit)
     page = min(_limit_of(fields["page_size"], 1000), limit) if "page_size" in fields else None
     rows, total, names_out, off = [], None, cols, 0
     for _ in range(2000):

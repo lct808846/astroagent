@@ -11,12 +11,13 @@ from fastapi.responses import JSONResponse
 from astroagent.attachment_schemas import MAX_FILE_BYTES as MAX_CHAT_FILE_BYTES
 from astroagent.catalog_media import MAX_CATALOG_UPLOAD_BYTES
 from astroagent.config import LocalSettings
+from astroagent.document_limits import MAX_DOCUMENT_BYTES
 from astroagent.paper_archive import MAX_SINGLE_BINARY_BYTES, MAX_ZIP_UPLOAD_BYTES
 from astroagent.table_schemas import MAX_TABLE_UPLOAD_BYTES
 
 CONVERSATION_BODY_LIMIT = 32 * 1024
 LITERATURE_IMPORT_BODY_LIMIT = 32 * 1024**2
-LITERATURE_PDF_UPLOAD_LIMIT = 64 * 1024**2
+LITERATURE_PDF_UPLOAD_LIMIT = MAX_DOCUMENT_BYTES
 
 
 class LocalAccess:
@@ -185,8 +186,9 @@ class LocalAccess:
             r"/api/v1/papers/[0-9a-fA-F-]{36}/files/upload",
             scope["path"],
         )
-        literature_pdf_uploading = (
-            scope["method"] == "POST" and scope["path"] == "/api/v1/literature/import/extract-file"
+        literature_pdf_uploading = scope["method"] == "POST" and (
+            scope["path"] == "/api/v1/literature/import/extract-file"
+            or re.fullmatch(r"/api/v1/literature/items/[0-9a-fA-F-]{36}/attach-pdf", scope["path"])
         )
         library_uploading = scope["method"] == "POST" and scope["path"] in {
             "/api/v1/library/inspect",
@@ -216,7 +218,7 @@ class LocalAccess:
                     415, "knowledge_upload_media", "仅接受未压缩multipart单文件上传。"
                 )
             limit_bytes = (
-                32 * 1024**2
+                MAX_DOCUMENT_BYTES
                 if library_uploading
                 else MAX_CATALOG_UPLOAD_BYTES
                 if catalog_uploading
@@ -232,7 +234,7 @@ class LocalAccess:
                 if (plot_uploading or avatar_uploading or feedback_uploading)
                 else MAX_CHAT_FILE_BYTES
                 if chat_uploading
-                else 20 * 1024**2
+                else MAX_DOCUMENT_BYTES
             )
             # Bound actual transport bytes, spool to disk above 1 MiB, and replay in chunks.
             with tempfile.SpooledTemporaryFile(max_size=1024**2) as spool:
@@ -266,14 +268,6 @@ class LocalAccess:
                     return {"type": "http.request", "body": b"", "more_body": False}
 
                 return await self.app(scope, replay_upload, with_headers)
-        if scope["method"] == "POST" and scope["path"] == "/api/v1/literature/import/extract-file":
-            if (
-                headers.get(b"content-type", "").split(";", 1)[0].strip().lower()
-                != "multipart/form-data"
-                or headers.get(b"content-encoding", "identity").strip().lower() != "identity"
-            ):
-                return await failure(415, "literature_upload_media", "请选择 PDF 文件上传。")
-            return await self.app(scope, receive, with_headers)
         if scope["path"].startswith(
             (
                 "/api/v1/conversations",

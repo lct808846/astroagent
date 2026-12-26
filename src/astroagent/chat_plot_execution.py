@@ -175,7 +175,7 @@ class ChatPlotExecution:
             snapshot = {
                 "id": identifier,
                 "turn_id": self.turn_id,
-                "name": "Gaia DR3",
+                "name": "Gaia DR4",
                 "response": {
                     "gaia_results": [
                         r.model_dump(mode="json") for r in results if isinstance(r, GaiaQueryResult)

@@ -305,7 +305,7 @@ onMounted(() => { void loadSummary() })
           <b>{{ summary ? totalResearchQueries.toLocaleString(intlLocale) : '—' }}</b>
           <span class="profile-stat-label">{{ bi('天文数据检索', 'Astronomy Queries') }}</span>
           <small v-if="summary">SIMBAD {{ summary.workspace.simbad_queries }} · ADS {{ summary.workspace.ads_queries }} · Gaia {{ summary.workspace.gaia_queries }}</small>
-          <small v-else>SIMBAD / ADS / Gaia DR3</small>
+          <small v-else>SIMBAD / ADS / Gaia DR4</small>
         </div>
         <div class="profile-stat-cell">
           <b>{{ summary ? formatBytes(summary.workspace.used_bytes) : '—' }}</b>

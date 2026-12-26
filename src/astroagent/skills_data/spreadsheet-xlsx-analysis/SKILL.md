@@ -25,7 +25,7 @@ metadata:
     - spreadsheet
     - workbook
   example_prompts:
-    - 把刚才查到的 Gaia DR3 恒星数据与统计汇总做成带动态公式和图表的 Excel 工作簿 (.xlsx)
+    - 把刚才查到的 Gaia DR4 恒星数据与统计汇总做成带动态公式和图表的 Excel 工作簿 (.xlsx)
     - 帮我制作一份望远镜观测时间预算与目标清单 Excel 表格，包含自动求和与平均曝光公式
     - 将多个对比方案整理为多工作表 Excel 文件并附柱状对比图
   delivery_summary: 在隔离沙箱中生成规范的多工作表 Excel（.xlsx），保留真实可计算的 Excel 公式、格式着色、冻结首行、筛选器与原生图表，并支持直接导入工作区 Gaia/VizieR CSV 数据。

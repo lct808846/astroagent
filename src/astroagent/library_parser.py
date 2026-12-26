@@ -142,14 +142,68 @@ def _pdf(raw):
     }
 
 
+def _document(data, fmt):
+    if data.startswith(b"%PDF-"):
+        return _pdf(data)
+    if fmt == "docx":
+        with ZipFile(io.BytesIO(data)) as z:
+            info = z.getinfo("word/document.xml")
+            if len(z.infolist()) > 4096 or info.file_size > 16 * 1024**2:
+                raise ValueError
+            doc = xml.fromstring(z.read(info))
+            text = "\n\n".join(_text(p) for p in doc.iterfind(".//{*}p"))
+    elif fmt in {"md", "txt", "tex", "html"}:
+        if len(data) > 10 * 1024**2:
+            raise ValueError
+        text = data.decode("utf-8-sig").strip()
+        if fmt == "html":
+            from html.parser import HTMLParser
+
+            class PlainText(HTMLParser):
+                hidden = 0
+
+                def handle_starttag(self, tag, attrs):
+                    if tag in ("script", "style", "head"):
+                        self.hidden += 1
+
+                def handle_endtag(self, tag):
+                    if tag in ("script", "style", "head"):
+                        self.hidden = max(0, self.hidden - 1)
+
+                def handle_data(self, data):
+                    if not self.hidden:
+                        parts.append(data)
+
+            parts = []
+            parser = PlainText()
+            parser.feed(text)
+            parser.close()
+            text = "\n".join(parts)
+    else:
+        return _epub(data)
+    if not text.strip() or "\0" in text:
+        raise ValueError
+    return {
+        "format": fmt,
+        "title": "",
+        "authors": "",
+        "identifier": "",
+        "sample": text[:24000],
+        "chapters": [
+            {"title": str(i // 32000 + 1), "text": text[i : i + 32000]}
+            for i in range(0, len(text), 32000)
+        ],
+    }
+
+
 if __name__ == "__main__":
     import resource
 
     resource.setrlimit(resource.RLIMIT_CPU, (8, 9))
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024**2, 512 * 1024**2))
-    data = sys.stdin.buffer.read(32 * 1024**2 + 1)
-    result = _pdf(data) if data.startswith(b"%PDF-") else _epub(data)
+    data = sys.stdin.buffer.read(100 * 1024**2 + 1)
+    result = _document(data, sys.argv[1] if len(sys.argv) > 1 else "")
     output = json.dumps(result, ensure_ascii=False).encode()
     if len(output) > 12 * 1024**2 or b"\\u0000" in output:
         raise ValueError

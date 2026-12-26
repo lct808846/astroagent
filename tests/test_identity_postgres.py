@@ -1493,10 +1493,6 @@ def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_clien
     monkeypatch.setattr("astroagent.agent_runs.get_agent", agent)
     client = identity_client
     account(client, email="owner@example.org")
-    with client.store.connect() as db:
-        install_v27_control_plane(db)
-        install_v27_all_existing_tenants(db)
-
     project = post(client, "projects", {"name": "Synthetic scope"})
     assert project.status_code == 201, project.text
     conversation = post(
@@ -1510,6 +1506,20 @@ def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_clien
         "mode": "agent",
         "expected_revision": 0,
     }
+    # Existing account and conversation precede the control-plane upgrade.
+    with client.store.connect() as db:
+        from astroagent.agent_schema import control_plane_ready
+
+        assert not control_plane_ready(db)
+    rejected = post(client, f"conversations/{key}/runs", body)
+    assert rejected.status_code == 503, rejected.text
+    assert "agent_control_plane_unavailable" in rejected.text
+    assert client.get("/api/v1/runs").json() == []
+    with client.store.connect() as db:
+        install_v27_control_plane(db)
+        install_v27_all_existing_tenants(db)
+        assert control_plane_ready(db)
+    assert client.get(f"/api/v1/conversations/{key}").json()["id"] == key
     submitted = post(client, f"conversations/{key}/runs", body)
     assert submitted.status_code == 201, submitted.text
     run_id = submitted.json()["id"]

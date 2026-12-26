@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { CatalogDetail, CatalogQuery } from '../api/catalogs'
+import type { CatalogDetail, CatalogQuery, CatalogWorkbenchCard } from '../api/catalogs'
 import CatalogInteractivePlots from './CatalogInteractivePlots.vue'
 
-defineProps<{ detail: CatalogDetail; selection?: CatalogQuery | null }>()
+defineProps<{ detail: CatalogDetail; selection?: CatalogQuery | null; initialPlot?: CatalogWorkbenchCard['statistics'] }>()
 const emit = defineEmits<{ error: [unknown] }>()
 </script>
 
@@ -11,6 +11,7 @@ const emit = defineEmits<{ error: [unknown] }>()
     <CatalogInteractivePlots
       :detail="detail"
       :selection="selection"
+      :initial-plot="initialPlot"
       @error="emit('error', $event)"
     />
   </div>

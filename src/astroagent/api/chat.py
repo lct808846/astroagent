@@ -63,7 +63,7 @@ def get_agent_for_model(model_id=None) -> AstroAgent:
     responses={code: {"model": ErrorResponse} for code in (502, 503, 504)},
     summary="自然语言天文查询",
     description=(
-        "单次无状态 SIMBAD、ADS 与 Gaia DR3 查询。天体结果在 results，"
+        "单次无状态 SIMBAD、ADS 与 Gaia DR4 查询。天体结果在 results，"
         "文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；"
         "数据库失败也逐次保留，status 可为 partial 或 error。"
     ),

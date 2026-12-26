@@ -1,5 +1,7 @@
 """Resolve authorized catalog references and prepare interactive workbench cards."""
 
+import re
+
 from astroagent.catalog_advanced import execute_advanced
 from astroagent.catalog_analysis import catalog_plot
 from astroagent.catalog_remote import lookup_category
@@ -228,10 +230,34 @@ class CatalogAgent:
                         403, "catalog_action_denied", "仅系统管理员可维护天文数据库。"
                     )
         self.add_card(cards, card)
+        if card.action == "query" and not (card.statistics and card.statistics.kind != "stats"):
+            message = (
+                "请直接根据授权查询结果或统计回答，不要求用户打开对话中的查询表单。"
+                if summary is not None
+                else "未获得可供模型展示的授权查询结果，请如实说明并提供数据库入口。"
+            )
+            detail_url = (
+                f"/catalogs/{card.reference.catalog_id}?version={card.reference.version}"
+                if card.reference
+                else "/catalogs"
+            )
+            return {
+                "status": "ready",
+                "summary": summary,
+                "message": message,
+                "detail_url": detail_url,
+            }, card.reference
+        if card.action in {"manage", "import"}:
+            return {
+                "status": "ready",
+                "summary": summary,
+                "directory_url": "/catalogs",
+                "message": "此回执未执行导入或维护操作；如需手动操作，请进入天文数据库页面。",
+            }, card.reference
         return {
             "status": "ready",
             "summary": summary,
-            "message": "操作卡片已在天文数据库工作台准备好，可直接在浏览器中预览或查询。",
+            "message": "科研绘图或区域比较入口已准备好，可直接在浏览器中查看。",
         }, card.reference
 
     @staticmethod
@@ -246,10 +272,23 @@ class CatalogAgent:
             cards.append(card)
 
     def resolve_name(self, db, name):
+        locator = re.fullmatch(r"cat\.([\w-]+)(?:\s+v([1-9]\d{0,9}))?", name.strip(), re.I)
+        if locator:
+            name = locator[1]
         directory = self.store.list(db, self.user, name, 1)
         exact = [
-            item for item in directory.items if name.casefold() in {item.name.casefold(), item.key}
+            item
+            for item in directory.items
+            if name.casefold() in {item.name.casefold(), item.key.casefold()}
         ]
+        if locator:
+            exact = [entry for entry in exact if entry.key.casefold() == name.casefold()]
+            if len(exact) != 1:
+                return None
+            version = int(locator[2]) if locator[2] else exact[0].latest_version
+            if version > exact[0].latest_version:
+                return None
+            return CatalogLocator(catalog_id=exact[0].id, version=version)
         candidates = exact or (directory.items if not directory.has_more else [])
         if len(candidates) == 1:
             item = candidates[0]

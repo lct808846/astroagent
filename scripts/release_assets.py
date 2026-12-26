@@ -487,6 +487,42 @@ def prepare_sandbox_broker(images, registry_env, application_compose, repo_root)
     print(f"Verified isolated sandbox {images['sandbox']} and the existing plotting boundary.")
 
 
+def backup_library_database(pg, sha, backup_dir, version):
+    """Create and decode a private backup before any library schema change."""
+    backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if backup_dir.is_symlink() or backup_dir.stat().st_mode & 0o077:
+        raise ValueError("Library backup directory must be private.")
+    # A retry preserves prior backups instead of overwriting them.
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = backup_dir / f"before-library-{version}-{sha[:12]}-{stamp}.dump"
+    descriptor = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        subprocess.run(
+            [*pg, "pg_dump", "-U", "postgres", "-d", "astroagent", "-Fc"],
+            stdout=stream,
+            stderr=subprocess.PIPE,
+            check=True,
+            timeout=900,
+        )
+        stream.flush()
+        os.fsync(stream.fileno())
+    with backup.open("rb") as stream:
+        if stream.read(5) != b"PGDMP":
+            raise ValueError("Library backup format is invalid; migration stopped.")
+        stream.seek(0)
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    with backup.open("rb") as stream:
+        subprocess.run(
+            [*pg, "pg_restore", "--file=/dev/null"],
+            stdin=stream,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            check=True,
+            timeout=900,
+        )
+    print(f"Verified private PostgreSQL backup: {backup.stat().st_size} bytes, SHA256 {digest}")
+
+
 def migrate_library_v280(compose, sha, migration, backup_dir):
     """The explicitly approved, additive v2.8.0 migration; never drop existing data."""
     pg = [*compose, "exec", "-T", "postgres"]
@@ -527,38 +563,7 @@ def migrate_library_v280(compose, sha, migration, backup_dir):
         return
     if query("SELECT to_regnamespace('research_library') IS NULL") != "t":
         raise ValueError("Existing partial library schema requires manual review.")
-    backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if backup_dir.is_symlink() or backup_dir.stat().st_mode & 0o077:
-        raise ValueError("Library backup directory must be private.")
-    # A retry preserves prior backups instead of overwriting them.
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    backup = backup_dir / f"before-library-v2.8.0-{sha[:12]}-{stamp}.dump"
-    descriptor = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "wb") as stream:
-        subprocess.run(
-            [*pg, "pg_dump", "-U", "postgres", "-d", "astroagent", "-Fc"],
-            stdout=stream,
-            stderr=subprocess.PIPE,
-            check=True,
-            timeout=900,
-        )
-        stream.flush()
-        os.fsync(stream.fileno())
-    with backup.open("rb") as stream:
-        if stream.read(5) != b"PGDMP":
-            raise ValueError("Library backup format is invalid; migration stopped.")
-        stream.seek(0)
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    with backup.open("rb") as stream:
-        subprocess.run(
-            [*pg, "pg_restore", "--file=/dev/null"],
-            stdin=stream,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            check=True,
-            timeout=900,
-        )
-    print(f"Verified private PostgreSQL backup: {backup.stat().st_size} bytes, SHA256 {digest}")
+    backup_library_database(pg, sha, backup_dir, "v2.8.0")
     # Run as the application schema owner, not the PostgreSQL superuser.
     subprocess.run(
         psql,
@@ -572,6 +577,65 @@ def migrate_library_v280(compose, sha, migration, backup_dir):
     if query(complete) != "t":
         raise ValueError("Library schema did not pass post-migration validation.")
     print("v2.8.0 additive library migration verified; existing tables preserved.")
+
+
+def library_format_constraint(psql):
+    """Read the validated check constraint on the application-owned library file table."""
+    return capture(
+        [
+            *psql,
+            "-Atq",
+            "-c",
+            "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
+            "WHERE c.conrelid=to_regclass('research_library.files') "
+            "AND c.conname='files_format_check' AND c.contype='c' AND c.convalidated",
+        ]
+    )
+
+
+def library_format_definition(formats):
+    values = ", ".join(f"'{value}'::text" for value in formats)
+    return f"CHECK ((format = ANY (ARRAY[{values}])))"
+
+
+def migrate_library_formats_v284(compose, sha, migration, backup_dir):
+    """Approved, additive format expansion, under the existing deployment drain."""
+    pg = [*compose, "exec", "-T", "postgres"]
+    psql = [*pg, "psql", "-X", "-U", "postgres", "-d", "astroagent", "-v", "ON_ERROR_STOP=1"]
+    ownership = (
+        "SELECT current_database()='astroagent' AND pg_get_userbyid(datdba)='astroagent' "
+        "AND EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+        "WHERE n.nspname='research_library' AND c.relname='files' "
+        "AND pg_get_userbyid(c.relowner)='astroagent' "
+        "AND pg_get_userbyid(n.nspowner)='astroagent') "
+        "AND to_regclass('public.auth_users') IS NOT NULL "
+        "AND to_regclass('public.agent_run_queue') IS NOT NULL "
+        "AND to_regclass('public.agent_schedule_index') IS NOT NULL "
+        "FROM pg_database WHERE datname=current_database()"
+    )
+    if capture([*psql, "-Atq", "-c", ownership]) != "t":
+        raise ValueError("Existing library and V2.7 control-plane schema require operator review.")
+    old = library_format_definition(("pdf", "epub"))
+    new = library_format_definition(("pdf", "epub", "docx", "txt", "md", "tex", "html"))
+    observed = library_format_constraint(psql)
+    if observed == new:
+        print("Library formats already expanded; no migration performed.")
+        return
+    if observed != old:
+        raise ValueError("Unexpected library file format constraint; migration stopped.")
+    backup_library_database(pg, sha, backup_dir, "v2.8.4")
+    subprocess.run(
+        psql,
+        input="SET ROLE astroagent;\n" + migration.read_text(encoding="utf-8"),
+        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        check=True,
+        timeout=180,
+    )
+    if library_format_constraint(psql) != new:
+        raise ValueError("Library file format expansion failed validation.")
+    print("v2.8.4 library format expansion verified; existing records preserved.")
 
 
 @contextmanager
@@ -740,6 +804,13 @@ def deploy_ssh(version, sha, repository, registry_user):
                 compose,
                 sha,
                 directory.parent.parent / "migrations" / "0002_library.sql",
+                Path.home() / ".astroagent-release-backups",
+            )
+        if version == "v2.8.4":
+            migrate_library_formats_v284(
+                compose,
+                sha,
+                directory.parent.parent / "migrations" / "0003_library_formats.sql",
                 Path.home() / ".astroagent-release-backups",
             )
         if "sandbox" in images:

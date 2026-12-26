@@ -1,4 +1,4 @@
-"""个人天文文献库 API：分页检索、批量导入导出、Zotero 只读同步、ADS 引文链、RAG 联动与前沿简报。"""
+"""个人天文文献库 API：分页检索、批量导入导出、Zotero 只读同步、ADS 引文链、RAG 联动。"""
 
 from __future__ import annotations
 
@@ -13,8 +13,7 @@ from astroagent.ads import AdsService
 from astroagent.api.auth import actor, runtime
 from astroagent.api.conversations import Service
 from astroagent.config import LocalSettings, Settings
-from astroagent.digest_scheduler import digest_scheduler_enabled
-from astroagent.digest_service import DigestService
+from astroagent.document_limits import MAX_DOCUMENT_BYTES
 from astroagent.errors import ServiceError
 from astroagent.literature_io import export_bibtex
 from astroagent.literature_schemas import (
@@ -22,10 +21,6 @@ from astroagent.literature_schemas import (
     LiteratureBatchConfirmRequest,
     LiteratureBatchPreviewRequest,
     LiteratureBatchPreviewResponse,
-    LiteratureDigestEntryItem,
-    LiteratureDigestRunDetail,
-    LiteratureDigestRunsResponse,
-    LiteratureDigestSaveEntryRequest,
     LiteratureExportRequest,
     LiteratureFetchArxivPdfRequest,
     LiteratureImportConfirmRequest,
@@ -41,10 +36,6 @@ from astroagent.literature_schemas import (
     LiteratureRelationsResponse,
     LiteratureSaveReceipt,
     LiteratureStatusResponse,
-    LiteratureSubscriptionCreateRequest,
-    LiteratureSubscriptionItem,
-    LiteratureSubscriptionsResponse,
-    LiteratureSubscriptionUpdateRequest,
     LiteratureUpdateRequest,
     ZoteroCollectionsResponse,
     ZoteroConnectionPutRequest,
@@ -176,7 +167,7 @@ def list_items(
     year: int | None = Query(default=None, ge=1, le=9999),
     subject: str = Query(default="", max_length=64),
     kind: str = Query(default="", max_length=64),
-    fmt: Literal["", "pdf", "epub"] = "",
+    fmt: Literal["", "pdf", "epub", "docx", "txt", "md", "tex", "html"] = "",
     tag: str = Query(default="", max_length=40),
     page: int = Query(default=1, ge=1, le=1000),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -414,8 +405,8 @@ async def attach_local_pdf(
 ):
     buf = bytearray()
     while chunk := await file.read(65536):
-        if len(buf) + len(chunk) > 20 * 1024 * 1024:
-            raise ServiceError(413, "knowledge_file_size", "PDF 文件不能超过 20 MiB。")
+        if len(buf) + len(chunk) > MAX_DOCUMENT_BYTES:
+            raise ServiceError(413, "knowledge_file_size", "PDF 文件不能超过 100 MiB。")
         buf.extend(chunk)
     return await run_in_threadpool(
         literature.attach_local_pdf,
@@ -425,6 +416,15 @@ async def attach_local_pdf(
         content=bytes(buf),
         client_request_id=str(client_request_id),
     )
+
+
+@router.post("/items/{item_id}/fetch-fulltext", response_model=LiteratureAttachPdfResponse)
+def fetch_fulltext(
+    request: Request, item_id: UUID, payload: LiteratureFetchArxivPdfRequest, literature: Literature
+):
+    from astroagent.literature_fulltext import attach_available
+
+    return attach_available(literature, runtime(request).settings, str(item_id), payload)
 
 
 @router.post("/items/{item_id}/fetch-arxiv-pdf", response_model=LiteratureAttachPdfResponse)
@@ -444,117 +444,3 @@ async def fetch_arxiv_pdf(
 def delete_item_knowledge_link(item_id: UUID, link_id: UUID, literature: Literature):
     literature.delete_knowledge_link(str(item_id), str(link_id))
     return Response(status_code=204)
-
-
-# ----------------------------------------------------------------------
-# V2.6 M3: Automated arXiv / ADS Subscriptions & Digests
-# ----------------------------------------------------------------------
-
-
-@router.get("/subscriptions", response_model=LiteratureSubscriptionsResponse)
-def list_subscriptions(request: Request, literature: Literature):
-    identity, user = _identity_context(request)
-    email_ok = bool(identity.settings.mail_ready and user.get("active"))
-    return DigestService(literature).list_subscriptions(
-        email_available=email_ok,
-        scheduler_enabled=digest_scheduler_enabled(),
-    )
-
-
-@router.post("/subscriptions", response_model=LiteratureSubscriptionItem, status_code=201)
-def create_subscription(
-    request: Request,
-    payload: LiteratureSubscriptionCreateRequest,
-    literature: Literature,
-):
-    identity, user = _identity_context(request)
-    email_ok = bool(identity.settings.mail_ready and user.get("active"))
-    return DigestService(literature).create_subscription(
-        payload,
-        user=user,
-        auth_store=identity.store,
-        email_available=email_ok,
-    )
-
-
-@router.patch("/subscriptions/{subscription_id}", response_model=LiteratureSubscriptionItem)
-def update_subscription(
-    subscription_id: UUID,
-    request: Request,
-    payload: LiteratureSubscriptionUpdateRequest,
-    literature: Literature,
-):
-    identity, user = _identity_context(request)
-    email_ok = bool(identity.settings.mail_ready and user.get("active"))
-    return DigestService(literature).update_subscription(
-        str(subscription_id),
-        payload,
-        user=user,
-        auth_store=identity.store,
-        email_available=email_ok,
-    )
-
-
-@router.delete("/subscriptions/{subscription_id}", status_code=204)
-def delete_subscription(
-    subscription_id: UUID,
-    request: Request,
-    literature: Literature,
-):
-    identity = runtime(request)
-    DigestService(literature).delete_subscription(str(subscription_id), auth_store=identity.store)
-    return Response(status_code=204)
-
-
-@router.post("/subscriptions/{subscription_id}/run", response_model=LiteratureDigestRunDetail)
-async def run_subscription_now(
-    subscription_id: UUID,
-    request: Request,
-    literature: Literature,
-):
-    identity, user = _identity_context(request)
-    return await run_in_threadpool(
-        DigestService(literature).run_subscription,
-        str(subscription_id),
-        trigger_mode="manual",
-        ads_service=_ads_verifier(),
-        user=user,
-        auth_store=identity.store,
-        send_email_now=True,
-    )
-
-
-@router.get("/digests/runs", response_model=LiteratureDigestRunsResponse)
-def list_digest_runs(
-    literature: Literature,
-    subscription_id: Annotated[UUID | None, Query()] = None,
-    limit: int = Query(default=30, ge=1, le=100),
-):
-    return DigestService(literature).list_runs(
-        subscription_id=str(subscription_id) if subscription_id else None,
-        limit=limit,
-    )
-
-
-@router.get("/digests/runs/{run_id}", response_model=LiteratureDigestRunDetail)
-def get_digest_run_detail(run_id: UUID, literature: Literature):
-    return DigestService(literature).get_run_detail(str(run_id))
-
-
-@router.post("/digests/entries/{entry_id}/save", response_model=LiteratureSaveReceipt)
-def save_digest_entry(
-    entry_id: UUID,
-    payload: LiteratureDigestSaveEntryRequest,
-    literature: Literature,
-):
-    receipt, _entry = DigestService(literature).save_entry_to_library(str(entry_id), payload)
-    return receipt
-
-
-@router.post("/digests/entries/{entry_id}/dismiss", response_model=LiteratureDigestEntryItem)
-def dismiss_digest_entry(
-    entry_id: UUID,
-    literature: Literature,
-    dismissed: bool = Query(default=True),
-):
-    return DigestService(literature).dismiss_entry(str(entry_id), dismissed=dismissed)

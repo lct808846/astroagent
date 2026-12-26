@@ -368,6 +368,10 @@
   flex: 1 1 auto;
 }
 
+.image-meta-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.image-selection { display: grid; place-items: center; flex: none; min-width: 28px; min-height: 28px; cursor: pointer; }
+.image-selection input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
 .image-title-btn {
   min-height: 0;
   padding: 0;
@@ -407,6 +411,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--line);
@@ -414,6 +419,7 @@
 
 .image-card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -863,6 +869,7 @@
   .image-library .image-thumb { height: 100%; min-height: 84px; aspect-ratio: auto; border-bottom: 0; }
   .image-library .image-thumb-badge { bottom: 5px; left: 5px; max-width: calc(100% - 10px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .image-library .image-meta { padding: 7px 10px; min-width: 0; gap: 3px; }
+  .image-library .image-selection { min-width: 44px; min-height: 44px; }
   .image-library .image-title-btn { min-height: 44px; padding: 4px 0; line-height: 1.25; }
   .image-library .image-meta-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
   .image-library .image-meta-nums { display: none; }

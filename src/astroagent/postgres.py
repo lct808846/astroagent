@@ -5,6 +5,7 @@ SQLite is never opened by this runtime. Initial creation is an explicit setup ac
 """
 
 import json
+import logging
 import multiprocessing
 import os
 import queue
@@ -442,6 +443,12 @@ class PostgresRepository(ConversationRepository):
             raise
         except Exception as exc:
             healthy = False
+            # Report the exception class only. DB messages may contain private document content.
+            logging.getLogger(__name__).error(
+                "Repository operation failed (%s, SQLSTATE %s)",
+                type(exc).__name__,
+                getattr(exc, "sqlstate", None),
+            )
             raise storage_error() from exc
         finally:
             self._release_raw(raw, healthy=healthy)

@@ -1633,7 +1633,7 @@ input[type=file]::file-selector-button:hover {
 .provider-section-heading, .provider-card-heading, .provider-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .provider-section-heading { margin: var(--space-5) 0 var(--space-3); }
 .provider-section-heading h3, .provider-dialog-heading h2 { margin: 0; font-size: 17px; font-weight: 600; }
-.provider-card { padding: var(--space-5); margin-bottom: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--surface-evidence); }
+.provider-card { padding: var(--space-5); margin-bottom: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--surface-card); }
 .provider-card-heading > div:first-child, .provider-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .provider-card-heading h4 { margin: 0; font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
 .provider-actions { flex-shrink: 0; }

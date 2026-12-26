@@ -104,7 +104,7 @@ def test_builtin_skills_integrity_and_allowed_tools():
     [
         (
             "celestial-identification-field-query",
-            "请查一下 M45 在 SIMBAD 的坐标和 5 角分内 Gaia DR3 候选源。",
+            "请查一下 M45 在 SIMBAD 的坐标和 5 角分内 Gaia DR4 候选源。",
         ),
         (
             "astronomy-literature-curation",
@@ -150,7 +150,7 @@ def test_resolve_turn_skill_opt_out_disabled_ambiguous_and_unavailable():
 
     # Explicit "none"
     skill, res = resolve_turn_skill(
-        "查询 M45 的 SIMBAD 与 Gaia DR3 信息",
+        "查询 M45 的 SIMBAD 与 Gaia DR4 信息",
         requested_skill_id="none",
         available_tool_ids=all_tools,
     )
@@ -180,7 +180,7 @@ def test_resolve_turn_skill_opt_out_disabled_ambiguous_and_unavailable():
 
     # Multi-domain intent loads all matched skills simultaneously instead of bailing out
     skills, res = resolve_turn_skills(
-        "请查 SIMBAD 中 M45 坐标和 Gaia DR3 视差，同时在 ADS 检索论文 bibcode 摘要并保存到文献库。",
+        "请查 SIMBAD 中 M45 坐标和 Gaia DR4 视差，同时在 ADS 检索论文 bibcode 摘要并保存到文献库。",
         preferences=SkillPreferences(auto_match=True),
         available_tool_ids=all_tools,
     )

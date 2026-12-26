@@ -3,12 +3,12 @@
 \usepackage{amsmath}
 \usepackage{booktabs}
 
-\shorttitle{Systematic Study of Open Clusters Based on Gaia DR3}
+\shorttitle{Systematic Study of Open Clusters Based on Gaia DR4}
 \shortauthors{Zhang et al.}
 
 \begin{document}
 
-\title{Systematic Analysis of Stellar Associations Based on Gaia DR3}
+\title{Systematic Analysis of Stellar Associations Based on Gaia DR4}
 
 \correspondingauthor{Zhang}
 \email{author@dali.edu.cn}
@@ -23,7 +23,7 @@
 \affiliation{Institute of Astronomy and Information, Dali University, Dali 671003, People's Republic of China}
 
 \begin{abstract}
-Establishing homogeneous membership catalogs for Galactic star clusters is essential for constraining their dynamical evolution. Combining five-parameter astrometry and broadband photometry from Gaia releases, we characterize candidate cluster members, validate parallax and proper-motion distributions, and present a reproducible AASTeX baseline ready for collaborative writing and isolated XeLaTeX compilation in Siderfolio.
+Establishing homogeneous membership catalogs for Galactic star clusters is essential for constraining their dynamical evolution. Combining five-parameter astrometry and broadband photometry from Gaia releases, we characterize candidate cluster members, validate parallax and proper-motion distributions, and present a reproducible AASTeX baseline ready for collaborative writing and isolated XeLaTeX compilation in AstroAgent.
 \end{abstract}
 
 \keywords{Open star clusters (1160) --- Astrometry (80) --- Parallaxes (1197) --- Proper motions (1295)}
@@ -53,10 +53,10 @@ Representative candidate membership probabilities derived from multiple estimato
 \begin{deluxetable}{lcccccc}
 \tablecaption{Representative Candidate Cluster Members \label{tab:members}}
 \tablehead{
-\colhead{Name} & \colhead{Type} & \colhead{Gaia DR3 ID} & \colhead{$P_{\mathrm{this}}$} & \colhead{$P_R$} & \colhead{$P_{C2}$} & \colhead{Cluster}
+\colhead{Name} & \colhead{Type} & \colhead{Gaia DR4 ID} & \colhead{$P_{\mathrm{this}}$} & \colhead{$P_R$} & \colhead{$P_{C2}$} & \colhead{Cluster}
 }
 \startdata
-669 & H & 415502379679 & 1.0 & 1.0 & 0.8 & NGC 2219 \\
+669 & H & --- & 1.0 & 1.0 & 0.8 & NGC 2219 \\
 \enddata
 \tablecomments{$P_{C2}$ denotes the secondary cross-check membership probability.}
 \end{deluxetable}
@@ -64,14 +64,14 @@ Representative candidate membership probabilities derived from multiple estimato
 \section{Conclusions}
 \label{sec:conclusions}
 
-We provide a compilable ApJ/AJ (AASTeX 6.3.1) manuscript template preconfigured for Siderfolio collaborative editing, BibTeX synchronization, and SyncTeX bidirectional navigation.
+We provide a compilable ApJ/AJ (AASTeX 6.3.1) manuscript template preconfigured for AstroAgent collaborative editing, BibTeX synchronization, and SyncTeX bidirectional navigation.
 
 \begin{acknowledgments}
 This work is supported by the National Natural Science Foundation of China (NSFC).
 \end{acknowledgments}
 
 \facilities{Gaia}
-\software{Astropy, Siderfolio}
+\software{Astropy, AstroAgent}
 
 \bibliography{references}
 \bibliographystyle{aasjournal}

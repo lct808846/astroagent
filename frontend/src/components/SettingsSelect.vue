@@ -23,54 +23,85 @@ function close(focus = false) {
   document.removeEventListener('pointerdown', outside, true)
   window.removeEventListener('resize', resized)
   document.removeEventListener('scroll', scrolled, true)
-  if (focus) trigger.value?.focus()
+  if (focus) trigger.value?.focus({ preventScroll: true })
 }
 function outside(event: PointerEvent) {
   if (!trigger.value?.contains(event.target as Node) && !popup.value?.contains(event.target as Node)) close()
 }
-function resized() { close() }
-function scrolled(event: Event) { if (!popup.value?.contains(event.target as Node)) close() }
-async function focusOption() {
-  await nextTick()
-  popup.value?.querySelectorAll<HTMLButtonElement>('[role=option]')[active.value]?.focus()
-}
-async function show() {
-  if (props.disabled || !trigger.value) return
-  positioned.value = false; open.value = true; active.value = Math.max(0, props.options.findIndex(item => item.value === props.modelValue))
-  await nextTick()
-  const rect = trigger.value.getBoundingClientRect(), below = window.innerHeight - rect.bottom - 12
-  const room = Math.max(below, rect.top - 12)
+function positionMenu() {
+  if (!open.value || !trigger.value || !popup.value) return
+  const rect = trigger.value.getBoundingClientRect()
+  const below = window.innerHeight - rect.bottom - 12
+  const above = rect.top - 12
+  const room = Math.max(below, above)
   width.value = Math.min(rect.width, window.innerWidth - 24)
   left.value = Math.max(12, Math.min(rect.left, window.innerWidth - width.value - 12))
   height.value = Math.max(80, Math.min(340, room - 6))
-  popup.value?.showPopover()
-  await nextTick()
-  const size = popup.value?.getBoundingClientRect().height || 0
+  const size = Math.min(popup.value.scrollHeight, height.value)
   top.value = below >= Math.min(size, 220) ? rect.bottom + 6 : Math.max(12, rect.top - size - 6)
+}
+function resized() { positionMenu() }
+function scrolled(event: Event) {
+  // Chromium may asynchronously scroll a dialog even after a preventScroll focus.
+  // Keep the popup attached to its trigger instead of losing focus and closing it.
+  if (!popup.value?.contains(event.target as Node)) positionMenu()
+}
+function focusOption() {
+  const menu = popup.value
+  const option = menu?.querySelectorAll<HTMLButtonElement>('[role=option]')[active.value]
+  if (!menu || !option || !open.value) return
+  // Native focus scrolling may scroll the parent dialog and trigger the
+  // outside-scroll close handler, particularly when moving to End.
+  option.focus({ preventScroll: true })
+  const itemRect = option.getBoundingClientRect(), menuRect = menu.getBoundingClientRect()
+  if (itemRect.top < menuRect.top) menu.scrollTop -= menuRect.top - itemRect.top
+  else if (itemRect.bottom > menuRect.bottom) menu.scrollTop += itemRect.bottom - menuRect.bottom
+}
+async function show(edge?: 'Home' | 'End') {
+  if (props.disabled || !trigger.value || open.value) return
+  positioned.value = false; open.value = true
+  active.value = edge === 'Home' ? 0 : edge === 'End' ? Math.max(0, props.options.length - 1) : Math.max(0, props.options.findIndex(item => item.value === props.modelValue))
+  await nextTick()
+  if (!open.value || !trigger.value || !popup.value) return
+  positionMenu()
+  if (!popup.value.matches(':popover-open')) popup.value.showPopover()
+  await nextTick()
+  if (!open.value || !popup.value) return
+  positionMenu()
   positioned.value = true
   document.addEventListener('pointerdown', outside, true)
   window.addEventListener('resize', resized, { passive: true })
   document.addEventListener('scroll', scrolled, { capture: true, passive: true })
-  await focusOption()
+  await nextTick()
+  focusOption()
 }
 function choose(value: T) { emit('update:modelValue', value); close(true) }
 function key(event: KeyboardEvent) {
   if (event.key === 'Tab') { close(); return }
   if (event.key === 'Escape') { if (open.value) { event.preventDefault(); event.stopPropagation(); close(true) }; return }
   if (!open.value) {
-    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); void show() }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault()
+      void show(event.key === 'Home' || event.key === 'End' ? event.key : undefined)
+    }
     return
   }
-  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+  if (event.key === 'Enter' || event.key === ' ') {
+    const option = props.options[active.value]
+    if (option) {
+      event.preventDefault()
+      choose(option.value)
+    }
+  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
     event.preventDefault()
     const last = props.options.length - 1
     active.value = event.key === 'Home' ? 0 : event.key === 'End' ? last : (active.value + (event.key === 'ArrowDown' ? 1 : -1) + props.options.length) % props.options.length
-    void focusOption()
+    focusOption()
   } else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault()
     const now = Date.now(); typing = now - typedAt < 700 ? typing + event.key : event.key; typedAt = now
     const found = props.options.findIndex(item => item.label.toLowerCase().startsWith(typing.toLowerCase()))
-    if (found >= 0) { active.value = found; void focusOption() }
+    if (found >= 0) { active.value = found; focusOption() }
   }
 }
 watch(() => props.disabled, value => { if (value) close() })

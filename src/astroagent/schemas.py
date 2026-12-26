@@ -131,7 +131,7 @@ class GaiaQuery(BaseModel):
 
     mode: Literal["source_id", "cone"] = Field(
         description=(
-            "查询模式：source_id 按 Gaia DR3 64 位有符号正整数编号精确查询"
+            "查询模式：source_id 按 Gaia DR4 64 位有符号正整数编号精确查询"
             "（不可传坐标、半径、limit 或筛选条件）；cone 按 ICRS 坐标与半径圆锥查询"
             "（不可传 source_id）"
         )
@@ -139,7 +139,7 @@ class GaiaQuery(BaseModel):
     source_id: GaiaSourceId | None = Field(
         default=None,
         description=(
-            "Gaia DR3 source_id 十进制字符串（正 64 位有符号整数）；"
+            "Gaia DR4 source_id 十进制字符串（正 64 位有符号整数）；"
             "仅 mode=source_id 必填，与圆锥参数互斥"
         ),
     )
@@ -243,7 +243,7 @@ class GaiaQuery(BaseModel):
     def check_mode(self):
         if self.mode == "source_id":
             if self.source_id is None or int(self.source_id) > 2**63 - 1:
-                raise ValueError("A positive signed 64-bit DR3 source_id is required")
+                raise ValueError("A positive signed 64-bit DR4 source_id is required")
             cone_fields = {
                 "ra_deg",
                 "dec_deg",
@@ -338,6 +338,9 @@ class GaiaSourceData(BaseModel):
     radial_velocity: float | None = Field(default=None, description="km/s")
     radial_velocity_error: float | None = Field(default=None, ge=0, description="km/s")
     ruwe: float | None = Field(default=None, ge=0)
+    astrometric_params: int | None = None
+    unreliable_astrometry: bool | None = None
+    # Only present on historical DR3 responses.
     astrometric_params_solved: int | None = None
     duplicated_source: bool | None = None
     separation_arcsec: float | None = Field(default=None, ge=0, description="arcsec")
@@ -392,12 +395,29 @@ class GaiaAnalysis(BaseModel):
 
 
 class GaiaQueryResult(BaseModel):
+    @model_validator(mode="after")
+    def preserve_release(self):
+        # Do not turn JSON input into a Python dict before strict nested validation:
+        # export snapshots use strict models and UTC datetime strings are valid JSON.
+        if (
+            "gaiadr3." in self.adql.lower()
+            or self.table == "gaiadr3.gaia_source"
+            or self.release == "Gaia DR3"
+        ):
+            if "table" not in self.model_fields_set:
+                self.table = "gaiadr3.gaia_source"
+            if "release" not in self.model_fields_set:
+                self.release = "Gaia DR3"
+        return self
+
     query: dict
-    release: Literal["Gaia DR3"] = "Gaia DR3"
-    table: Literal["gaiadr3.gaia_source"] = "gaiadr3.gaia_source"
-    endpoint: Literal["https://gea.esac.esa.int/tap-server/tap/sync"] = (
-        "https://gea.esac.esa.int/tap-server/tap/sync"
-    )
+    release: Literal["Gaia DR3", "Gaia DR4"] = "Gaia DR4"
+    table: Literal["gaiadr3.gaia_source", "gaiadr4.gaia_source"] = "gaiadr4.gaia_source"
+    endpoint: Literal[
+        "https://gea.esac.esa.int/tap-server/tap/sync",
+        "https://gaia.aip.de/tap/sync",
+        "https://gaia.ari.uni-heidelberg.de/tap/sync",
+    ] = "https://gea.esac.esa.int/tap-server/tap/sync"
     adql: str
     maxrec: int
     status: Literal["success", "not_found", "error"]

@@ -1,12 +1,14 @@
 # AstroAgent 开发与发布手册
 
-## 1. 三套环境
+## 1. 开发、测试及生产环境
 
 | 环境 | 运行位置 | 数据与入口 | 更新方式 |
 | --- | --- | --- | --- |
-| Development | Windows 或 macOS Docker Desktop 的 Linux 引擎，Compose 项目 `astroagent-dev` | 每台机器独立的 `astroagent_dev`，[唯一默认预览入口](http://127.0.0.1:5173) | Vite HMR、Uvicorn 自动重载，按需构建受影响的镜像 |
+| Development | macOS（主要）或 Windows（备选）Docker Desktop 的 Linux 引擎，Compose 项目 `astroagent-dev` | 每台机器独立的 `astroagent_dev`，[唯一默认预览入口](http://127.0.0.1:5173) | Vite HMR、Uvicorn 自动重载，按需构建受影响的镜像 |
 | Testing | GitHub Actions 托管 Linux Runner | 临时 PostgreSQL／pgvector、合成身份和科研数据、独立绘图环境。Runner 结束后销毁 | 分支推送和批准版本的标签发布检查 |
 | Production | GCP Linux 虚拟机，Compose 项目 `astroagent-gcp` | 通过固定 HTTPS 地址正式使用，保留独立的用户和科研数据及 PostgreSQL／pgvector 持久卷 | 经 CI 核对的版本和镜像摘要、现有 SSH 部署入口 |
+
+学院服务器独立于 GCP，使用已测试的 main 更新流程，参见[学院部署手册](../containers/college/README.md)。不能用 GCP 发布成功或 CI 通过代替学院实际部署验收。
 
 本机站点经同源代理访问 FastAPI。认证、CSRF、MFA、按账号数据边界沿用应用实现。SIMBAD、Gaia、ADS、LangChain 模型客户端、RAG、脚本绘图及计算队列继续使用仓库现有组件。涉及数据库试验或正式业务验收时，使用独立环境与专用数据。
 
@@ -17,6 +19,7 @@
 macOS 使用安装在 /Applications 的 Docker Desktop 和 PowerShell 7。打开 Docker Desktop，等待引擎就绪。在仓库根目录执行以下命令。脚本优先使用本机项目目录下的 `.astroagent/tools/powershell/pwsh`，也可使用 PATH 中的 pwsh。Apple Silicon 通过 Docker Desktop 运行项目锁定的 linux/amd64 镜像。
 
 ```sh
+./scripts/dev-mac.sh -Action Start
 ./scripts/dev-mac.sh -Action Update
 ./scripts/dev-mac.sh -Action Status
 ./scripts/dev-mac.sh -Action Logs -Service backend
@@ -25,7 +28,7 @@ macOS 使用安装在 /Applications 的 Docker Desktop 和 PowerShell 7。打开
 
 各机器独立保存开发卷和密钥。首次启动新库前确认已获初始化授权。全新实例可用 `./scripts/dev-mac.sh -Action Account` 创建独立预览账号，妥善保存终端输出的密码。日常更新复用原账号。
 
-Windows 打开 Docker Desktop，使用 Linux 容器和 WSL2 后端。在仓库根目录用 PowerShell 启动 `astroagent-dev`。
+Windows 仅作为备选：打开 Docker Desktop，使用 Linux 容器和 WSL2 后端。在仓库根目录用 PowerShell 启动 `astroagent-dev`。
 
 ```powershell
 .\scripts\dev.ps1 -Action Start
@@ -34,11 +37,11 @@ Windows 打开 Docker Desktop，使用 Linux 容器和 WSL2 后端。在仓库�
 .\scripts\dev.ps1 -Action Logs -Service backend
 ```
 
-Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开发网络访问。原 Windows 开发库已接收旧库数据，使用原有本机账号和 MFA 登录。`.astroagent/dev/runtime.env` 与持久卷配套保存。全新隔离实例才需要初始化身份表或用 `.\scripts\dev.ps1 -Action Account` 创建合成账号。开发默认关闭邮件注册和外部模型凭据。邮箱注册、找回密码及实际送达使用专用测试环境验证。[打开 5173 预览](http://127.0.0.1:5173)
+Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开发网络访问。各机器开发数据彼此独立，日常使用已初始化的本机账号和 MFA。`.astroagent/dev/runtime.env` 与持久卷配套保存。全新隔离实例才需要初始化身份表或用 `.\scripts\dev.ps1 -Action Account` 创建合成账号。开发默认关闭邮件注册和外部模型凭据。邮箱注册、找回密码及实际送达使用专用测试环境验证。[打开 5173 预览](http://127.0.0.1:5173)
 
 开发脚本先检查 5173 的占用。若已核对的 `astroagent-v16` 入口仍占用端口，脚本在开发镜像就绪后只暂停该入口容器。开发启动失败时会尝试恢复旧入口。若遇到其他端口占用，脚本报出冲突并停止。迁移后的本机业务数据由 `astroagent_dev` 持久卷保存，涉及数据库试验时使用专用测试实例。
 
-每轮应用代码或开发配置修改完成后，Agent 执行 `.\scripts\dev.ps1 -Action Update` 检查预览和认证接口。若服务已经停止，该命令也可启动开发环境。已挂载的源码由 Vite 或 Uvicorn 检测。打开的页面通常随 HMR 更新。后端重载结束后可刷新页面或重试请求。
+每轮应用代码或开发配置修改完成后，Agent 在 Mac 执行 `./scripts/dev-mac.sh -Action Update` 检查预览和认证接口。若服务已经停止，该命令也可启动开发环境。已挂载的源码由 Vite 或 Uvicorn 检测。打开的页面通常随 HMR 更新。后端重载结束后可刷新页面或重试请求。
 
 | 改动 | 容器处理 |
 | --- | --- |
@@ -47,10 +50,10 @@ Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开�
 | Python、Node 依赖或 Dockerfile | 按锁文件、构建配置及镜像目标识别受影响服务，复用 Docker 层。可用 `-Rebuild frontend` 或 `-Rebuild backend` 重建指定服务 |
 | 开发 Compose | 根据有效的服务配置更新容器。镜像构建参数发生变化时才按对应目标重建 |
 | REBOUND、PeTar Worker | 启用时检查对应代码和依赖，发现活动任务则等它们结束后再更新。现有调度租约与尝试标识继续由应用管理 |
-| Python、Gnuplot 绘图镜像或隔离执行器 | 增加命令 `.\scripts\dev.ps1 -Action BuildPlot -PlotImage python`，按改动可改为 `gnuplot`、`executor` 或传入多个明确目标 |
+| Python、Gnuplot 绘图镜像或隔离执行器 | 增加命令 `./scripts/dev-mac.sh -Action BuildPlot -PlotImage python`，按改动可改为 `gnuplot`、`executor` 或传入多个明确目标 |
 | PostgreSQL 架构 | 核对版本和目标数据。开发启动只做空库身份初始化，架构更新及恢复单独处理 |
 
-模型和计算按需启用。复制 [.env.dev.example](../.env.dev.example) 为 `.env.dev`，填入已有模型目录及摘要。Embedding 和 Ollama 模型以只读方式共享，选用自己的模型时检查模型名与 V1.5 的本地助手契约。脚本不移动模型文件。启用计算前先启动基础服务，再设置 `ASTRO_DEV_COMPUTE=1`，执行 `.\scripts\dev.ps1 -Action InitCompute` 和 `.\scripts\dev.ps1 -Action Update`。隔离绘图的开发镜像可以单独构建。连接运行中的绘图代理需要独立可信边界，默认开发容器不上挂日常 Docker Socket。OCI 镜像与业务验收分别记录。
+模型和计算按需启用。复制 [.env.dev.example](../.env.dev.example) 为 `.env.dev`，填入已有模型目录及摘要。Embedding 和 Ollama 模型以只读方式共享，选用自己的模型时检查当前模型配置及协议兼容性。脚本不移动模型文件。启用计算前先启动基础服务，再设置 `ASTRO_DEV_COMPUTE=1`，执行 `./scripts/dev-mac.sh -Action InitCompute` 和 `./scripts/dev-mac.sh -Action Update`。隔离绘图的开发镜像可以单独构建。连接运行中的绘图代理需要独立可信边界，默认开发容器不上挂日常 Docker Socket。OCI 镜像与业务验收分别记录。
 
 用 `Status`、`Logs` 或 `Stop` 查看、排查及暂停开发服务。停止保留开发卷、私有配置和模型。单独停一个服务可指定 `-Service`。更新失败时报告当前实际可用地址和影响范围。
 
@@ -73,13 +76,13 @@ Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开�
 
 源码仓库为 `lct808846/astroagent`；GHCR 继续使用 `ghcr.io/lct808846/siderfolio-*`，以兼容现有镜像与发布清单。产品名和公网域名不随仓库名变动。
 
-日常开发可保留未提交修改。发布前由用户明确批准版本和改动范围。核对文件范围，更新 Python、前端、锁文件和 OpenAPI 快照中的版本，按保护规则将提交推送或合并到 main。核对 GitHub 上该提交的完整 SHA 和 CI 结果，再创建并推送正式版本标签。现有 GCP 直连 SSH 路径使用普通附注标签。
+日常开发可保留未提交修改。发布前由用户明确批准版本和改动范围。核对文件范围，更新 Python、前端、锁文件和 OpenAPI 快照中的版本，按保护规则将提交推送或合并到 main。核对 GitHub 上该提交的完整 SHA 和 CI 结果，再创建并推送正式版本标签。每个新版本必须提交实际测试报告（版本、完整 SHA、环境、命令、通过/失败/跳过范围及风险），README 截图须标明实测版本；Release 标题统一为 `AstroAgent vX.Y.Z`。现有 GCP 直连 SSH 路径使用普通附注标签。
 
-```powershell
-$releaseVersion = 'vX.Y.Z'
-$releaseCommit = '填写已批准的完整提交 SHA'
-git tag --annotate --no-sign $releaseVersion $releaseCommit -m "Release AstroAgent $releaseVersion"
-git push origin "refs/tags/$releaseVersion"
+```bash
+release_version='vX.Y.Z'
+release_commit='填写已批准的完整提交 SHA'
+git tag --annotate --no-sign "$release_version" "$release_commit" -m "Release AstroAgent $release_version"
+git push origin "refs/tags/$release_version"
 ```
 
 发布工作流核对标签指向 main 中的提交以及源码版本号。用户批准一次覆盖该版本的 CI、镜像发布和常规生产更新。修改已打标签的发布源码须重新批准一个版本。部署入口为受限 IAP 时，创建 SSH 签名标签并使用该路径的发布凭据。
@@ -154,6 +157,9 @@ sudo /usr/bin/python3 -I /usr/local/lib/astroagent/release_apply.py status
 
 ## 6. 失败、停止、回退与核对
 
+- 版本更新前先核实服务器已安装支持[任务排空](DEPLOYMENT_DRAIN.md)的受信部署脚本和运行基线。停止接受新任务，活动任务、流式会话及计算/编译等结束后才切换；未排空时延期（退出码 75），不杀进程、不删除科研数据。旧镜像不支持门禁时停止常规自动更新，首次受控维护另行批准。
+- v2.8.4 新增 `migrations/0003_library_formats.sql`，用于扩展馆藏文件格式约束。发布前必须核对目标数据库架构、备份并获批增量迁移；本地迁移成功不等于 GCP 或学院已迁移，获批的 v2.8.4 GCP SSH 发布在任务排空后校验库所有权与原格式约束、备份并完整解码，再增量执行迁移。学院受信更新器与数据库迁移仍须独立维护。
+
 - CI 失败时，在 Actions 查看真实失败及跳过报告。标签推送前的修改继续走开发流程。修正已打标签的源码使用新版本。遇到可恢复网络问题、队列忙或 GitHub 服务故障，可对同一受权标签重跑失败的作业。
 - 生产目标、签名、SHA、提出的镜像摘要或生产文件不匹配时，在更新前停止。检测到架构、认证边界、生产 Compose 变化或新增架构语句时安排单独审查。数据库兼容性还需以项目约定及验收证据确认。
 - 服务更新后检查 Docker 健康、HTTPS 登录页、认证预检、匿名业务拦截和探针隔离。失败记录包含目标、原镜像及改动服务。`pending.json` 保留于部署状态目录，未核对状态前不继续其它版本。操作员先查现状、之前的镜像和备份，再决定恢复方案。
@@ -163,15 +169,13 @@ sudo /usr/bin/python3 -I /usr/local/lib/astroagent/release_apply.py status
 
 ## 7. 当前交付状态
 
-本机开发默认使用 `astroagent-dev` 和 5173。原 `astroagent-v16` 业务库已迁入 `astroagent_dev`，核对了 82 张表及 171 行数据，并在开发后端验证了两个账号的 MFA 数据可解密。旧 PostgreSQL 容器及专用数据卷已清理。GCP 公网实例承载正式日常使用，按第 4 节的正式发布流程更新。
+主要开发环境为 Mac 的 `~/Developer/astroagent`，Compose 项目 `astroagent-dev`，预览端口 5173。v2.8.4 发布以实际验收记录为准；学院实际运行版本另行验证。每轮新测试以该版记录为准，不沿用旧版本通过结论。
 
-已核对 5173 的登录入口和认证接口。实际触发了 Vite HMR 和 Uvicorn 重载，并确认重复更新会复用现有的开发容器。正式业务验收与发布验证另行记录。
-
-## 8. 本次文件清单
+## 8. 常用文件清单
 
 | 范围 | 文件 |
 | --- | --- |
-| 本机及隔离开发 | [containers.ps1](../scripts/containers.ps1)、[compose.dev.yaml](../compose.dev.yaml)、[.env.dev.example](../.env.dev.example)、[.gitignore](../.gitignore)、[dev.ps1](../scripts/dev.ps1)、[dev_identity.py](../scripts/dev_identity.py)、[开发数据库 SQL](../containers/dev/10-database.sql) |
+| 本机及隔离开发 | [containers.ps1](../scripts/containers.ps1)、[compose.dev.yaml](../compose.dev.yaml)、[.env.dev.example](../.env.dev.example)、[.gitignore](../.gitignore)、[dev-mac.sh](../scripts/dev-mac.sh)、[dev.ps1](../scripts/dev.ps1)、[dev_identity.py](../scripts/dev_identity.py)、[开发数据库 SQL](../containers/dev/10-database.sql) |
 | 服务与构建 | [Vite 配置](../frontend/vite.config.ts)、[前端 Dockerfile](../containers/frontend/Dockerfile)、[Python 绘图 Dockerfile](../containers/plotting/python.Dockerfile)、[Gnuplot Dockerfile](../containers/plotting/gnuplot.Dockerfile)、[Bake 镜像定义](../containers/release/docker-bake.hcl) |
 | Agent | [AGENTS.md](../AGENTS.md)、[CLAUDE.md](../CLAUDE.md)、[GEMINI.md](../GEMINI.md)、[Copilot 指令](../.github/copilot-instructions.md) |
 | CI 与发布 | [test.yml](../.github/workflows/test.yml)、[release.yml](../.github/workflows/release.yml)、[CI 核对脚本](../scripts/ci_verify.py)、[镜像清单脚本](../scripts/release_assets.py) |

@@ -48,6 +48,7 @@ from astroagent.mcp_client import (
     McpVizierAdapter,
     clear_last_mcp_call_meta,
     last_mcp_call_meta,
+    mcp_prefetch_workers,
 )
 from astroagent.model_client import chat_model, invoke_model
 from astroagent.paper_schemas import PAPER_TOOL_NAMES
@@ -92,7 +93,7 @@ LOGGER = logging.getLogger(__name__)
 SYSTEM_PROMPT = (
     "你是 Firmament，一位通用全能、自然严谨、专精天文与天体"
     "物理的 AI 科研与工作助手，\n配备实时联网搜索、专业天文数据库"
-    "查询（SIMBAD / Gaia DR3 / VizieR / "
+    "查询（SIMBAD / Gaia DR4 / VizieR / "
     "NASA ADS）、精确天文物理计算器、\n多语言隔离计算沙箱、科"
     "研绘图、N 体数值模拟以及真实文档交付工具（PowerPoint"
     " .pptx、Word .docx、PDF .pdf、Excel"
@@ -139,13 +140,15 @@ SYSTEM_PROMPT = (
     "heet 或 sandbox_execute 生成真实的、可下载"
     "的文件产物（并核验生成成功），不要只输出文字大纲敷衍了事。\n- "
     "新生成的 PPT、Word、PDF、Excel 及其他面向阅读的交付文档默认加入"
-    "大理大学天文与信息研究院的标识（生成平台识别，不冒充作者或官方认证）。"
-    "根据当前及历史用户意图自主判断：用户明确不要机构标识、院徽、品牌、或要求另一种不兼容模板时不加，无需询问。"
+    "大理大学天文与信息研究院全称的文字署名（生成平台识别，不冒充作者或官方认证），"
+    "不自动嵌入院徽、校徽或其他机构图形。"
+    "根据当前及历史用户意图自主判断：用户明确不要机构名称、署名、品牌，"
+    "或要求另一种不兼容模板时不加，无需询问。"
     "调用结构化生成工具时默认 include_institute_branding=true（可省略），"
     "不加时必须传 false；英文文档选择 branding_language=en。"
     "使用 sandbox_execute 自定义文件或 HTML 时，相应在封面、页眉页脚或页面末尾"
-    "自然加入机构全称（英文为 Institute of Astronomy and Information, Dali University），"
-    "不要重复添加或覆盖内容；"
+    "自然加入机构全称的文字署名（英文为 Institute of Astronomy and Information, Dali University），"
+    "不自动嵌入机构图形，不要重复添加或覆盖内容；"
     "不篡改原始星表、CSV、科研数据或已有文献与用户文件，也不伪造作者、签章或机构背书。\n- "
     "制作天文 PPT 时优先生成可下载的文件；普通科普默认不需要反复检索，"
     "数据、最新研究和未经核实的精确数值才需要查证。必要时配图，可选内置多种版式；"
@@ -181,7 +184,8 @@ SYSTEM_PROMPT = (
     "考项目来源时须注明文件名与页码或行号，并如实说明仅为已提供的相关"
     "片段。\n当用户要求查询具体天体的精确坐标、标识符、天体类型或光谱"
     "类型时，必须调用 query_simbad，\n包括你已经知道的天"
-    "体；可以将明确的中文常用名转换为 SIMBAD 标识符。\n名称不"
+    "体（已有用户确认的 Gaia DR4 编号或 ICRS 坐标时，测量查询可直用 Gaia）；"
+    "可以将明确的中文常用名转换为 SIMBAD 标识符。\n名称不"
     "明确时请询问用户，不要猜测。\nquery_simbad 仅支持按"
     "名称查询标识符、ICRS 赤经赤纬（度）、类型、光谱类型及坐标文"
     "献编号。\n仅将本次工具成功返回的字段称为数据库查询结果，缺失值表"
@@ -214,18 +218,23 @@ SYSTEM_PROMPT = (
     "truncated 或 authors_truncated 为 "
     "true 时说明截断；不能声称读过全文或完整摘要。\n被引次数是查"
     "询时记录，不等同于论文质量。任何改写查询都要保留独立结果并说明差"
-    "异。\nquery_gaia 固定查询 Gaia DR3 的 ga"
-    "iadr3.gaia_source，必须实际调用才可报告测量值。"
-    "\nmode=source_id 只接受 DR3 source_i"
+    "异。\nquery_gaia 固定查询 Gaia DR4 的 ga"
+    "iadr4.gaia_source，必须实际调用才可报告测量值。"
+    "\nmode=source_id 只接受 DR4 source_i"
     "d 十进制字符串（不可用浮点数），不传 limit、坐标或筛选。"
     "\nmode=cone 必须有 ICRS 中心（度）、radius"
     "_arcmin（0–30 角分内）与 limit（1–500，默"
     "认20）。\n未给可解析名称、中心或半径时先请用户提供完整条件，不"
-    "猜位置或检索半径。\n名称查询必须先单独调用 query_simb"
-    "ad；只用本次成功返回的 ra_deg/dec_deg 查询 G"
-    "aia，\nSIMBAD 失败或缺少坐标则停止该链路。不要用记忆补"
-    "坐标，不在同批预猜后续圆锥参数。\nDR2 编号、其他坐标系或精确"
-    "跨历元匹配不支持，请用户提供 DR3 编号或合适的 ICRS 坐"
+    "猜位置或检索半径。\n查询内置天文数据库时使用星表元数据或已给坐标，禁止转向外部服务。"
+    "外部名称查询必须先单独调用 query_simb"
+    "ad；使用本次成功返回的 ra_deg/dec_deg 或用户明确提供的 ICRS 中心查询 Gaia。"
+    "\nSIMBAD 失败或缺少坐标则停止该链路中依赖名称解析的部分，不把服务故障当成无匹配。"
+    "SIMBAD 工具已自动尝试官方镜像；本轮不要重复失败的名称查询或更换同义名称反复碰运气。"
+    "已有用户确认的 DR4 source_id 则直接精确查询 Gaia；已有用户提供或本轮独立工具成功核实的 ICRS"
+    " 中心与半径则直接圆锥查询 Gaia，标明坐标来源及 SIMBAD 未核实，不得把候选源当作身份确认。"
+    "若条件不足，询问用户，不要用记忆补坐标，不在同批预猜后续圆锥参数。\n"
+    "DR2、DR3 编号、其他坐标系或精确"
+    "跨历元匹配不支持，请用户提供 DR4 编号或合适的 ICRS 坐"
     "标。\n不做自行传播；输入历元未提供时明确说明。位置候选源不等于确"
     "认匹配，最近或唯一行也不等于。\n圆锥视场样本不能认定为星团成员，"
     "不能据此断言星团距离、年龄或质量。\n回答给出发布版、编号或中心/"
@@ -319,7 +328,7 @@ SYSTEM_PROMPT = (
     "eg 用度。使用简短的 Markdown 链接文字，链接地址沿用"
     "工具返回的站内路径。\n用户需要查看完整数据、导出、转存、导入或管"
     "理员维护时，使用 prepare_shared_catalog_"
-    "action\n准备相应操作卡片，或给出工具返回的图像详情入口。按"
+    "action\n获取授权结果及对应页面入口，不把准备动作描述为已完成操作。按"
     "返回结果说明授权、截断和未执行的步骤。\n把当前项目数据表发布到共"
     "享天文数据库时，必须由用户在本轮指明数据表完整名称和共享目标。\n"
     "使用 list_project_tables 获取真实 data"
@@ -328,7 +337,7 @@ SYSTEM_PROMPT = (
     "明确公开目标或无法访问时说明未发布，不生成确认卡片。\n从外部在线"
     "导入共享库时可提供天文数据库页面入口。\n站内读表问题可从授权样本"
     "和统计直接回答。\n用户给出星表名称时可直接按名称查询。将用户给出"
-    "的筛选条件传给查询卡片，不猜测编号或字段。\n站内只读查询直接使用"
+    "的筛选条件传给查询工具并直接回答，不猜测编号或字段。\n站内只读查询直接使用"
     "工具，不要求确认。已有导入或保存入口时，不要额外要求用户在对话中"
     "确认。\n向共享天文数据库发布数据和权限修改按管理员流程处理，不把"
     "它们与私人项目内的导入混同。\n按本轮用户的目标和对象，从实际提供"
@@ -350,6 +359,8 @@ SYSTEM_PROMPT = (
     "真实论文与协作记录为准。\n明确指定目标论文、操作和内容时调用 p"
     "repare_paper_handoff，\n服务端校验并执行，不"
     "弹确认卡片。\n缺字段只问缺失信息，严禁编造原文、记录或引文。\n\n"
+    "用户明确要求将个人文献库中的指定文献加入指定论文参考文献时，调用 prepare_paper_handoff，"
+    "action 为 sync_bibtex。服务端按本轮原文核验并生成引用，不需要用户编写 JSON 或 LaTeX。\n"
     "严禁模型在回复中自行口算或编造拟合系数、相关系数、KS 检验 p"
     " 值或匹配率。\n"
 )
@@ -1340,6 +1351,17 @@ class AstroAgent:
                         return self.web_search.search(tool_args)
                     if tool_name == "fetch_web_page":
                         return self.web_search.fetch_page(tool_args)
+                    # Reuse an already failed lookup in this turn rather than contacting
+                    # every mirror again. A new turn is free to retry recovered services.
+                    for previous in reversed(results):
+                        if (
+                            isinstance(previous, QueryResult)
+                            and previous.object_name.casefold() == tool_args.object_name.casefold()
+                            and previous.status == "error"
+                            and previous.error is not None
+                            and previous.error.code in {"simbad_timeout", "simbad_unavailable"}
+                        ):
+                            return previous
                     return self.simbad.query(tool_args.object_name)
 
                 try:
@@ -2005,7 +2027,15 @@ class AstroAgent:
                     except Exception as prefetch_failure:
                         return c["id"], None, prefetch_failure
 
-                pool = ThreadPoolExecutor(max_workers=min(4, len(readonly_batch)))
+                pool = ThreadPoolExecutor(
+                    max_workers=mcp_prefetch_workers(
+                        self.simbad,
+                        self.ads,
+                        self.gaia,
+                        self.vizier,
+                        maximum=min(4, len(readonly_batch)),
+                    )
+                )
                 futures = [
                     pool.submit(copy_context().run, _run_prefetch, item) for item in readonly_batch
                 ]
@@ -3267,7 +3297,7 @@ class AstroAgent:
                     span_kind, span_name, provider = "tool_ads", "ADS 引文链追踪", "ADS"
                     transport = "mcp" if isinstance(self.ads, McpAdsAdapter) else "direct"
                 elif name == "query_gaia":
-                    span_kind, span_name, provider = "tool_gaia", "Gaia DR3 查询", "Gaia"
+                    span_kind, span_name, provider = "tool_gaia", "Gaia DR4 查询", "Gaia"
                     transport = "mcp" if isinstance(self.gaia, McpGaiaAdapter) else "direct"
                 elif name == "query_vizier":
                     span_kind, span_name, provider = "tool_vizier", "VizieR 星表检索", "VizieR"
@@ -3310,9 +3340,9 @@ class AstroAgent:
                             full_rows = [r.model_dump(mode="json") for r in result.data]
                             csv_text, cols = _rows_to_csv(full_rows)
                             staged = hooks.stage_dataset_fn(
-                                f"data/queries/gaia_dr3_{current_step_id or step_counter}.csv",
+                                f"data/queries/gaia_dr4_{current_step_id or step_counter}.csv",
                                 csv_text,
-                                f"Gaia DR3 查询全量样本（{len(full_rows)} 行）",
+                                f"Gaia DR4 查询全量样本（{len(full_rows)} 行）",
                             )
                             if staged:
                                 view["workspace_dataset"] = {

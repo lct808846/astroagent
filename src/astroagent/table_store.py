@@ -139,7 +139,8 @@ def delete_conversation_tables(db, conversation_id: str, *, owner_project_id: st
         ")",
         (conversation_id, conversation_id),
     ).fetchall()
-    for ds_id, _ds_pid, rec_raw in saved_rows:
+    for row in saved_rows:
+        ds_id, _ds_pid, rec_raw = row[0], row[1], row[2]
         rec = json.loads(rec_raw)
         rec["source_deleted"] = True
         rec["cleanup_conversation_id"] = None
@@ -243,7 +244,8 @@ def move_conversation_tables(
                 f"目标范围数据表数量将超过上限（{MAX_PROJECT_TABLES}），请先清理目标范围表格后再移动会话。",
             )
         now = utc_now()
-        for ds_id, rec_raw in ds_rows:
+        for row in ds_rows:
+            ds_id, rec_raw = row[0], row[1]
             rec = json.loads(rec_raw)
             rec["project_id"] = target_project_id
             rec["updated_at"] = now
@@ -262,7 +264,8 @@ def move_conversation_tables(
         ")",
         (source_project_id, conversation_id),
     ).fetchall()
-    for run_id, rec_raw in run_rows:
+    for row in run_rows:
+        run_id, rec_raw = row[0], row[1]
         rec = json.loads(rec_raw)
         rec["project_id"] = target_project_id
         db.execute(
@@ -553,7 +556,8 @@ class TableStore:
         ).fetchall()
         prefix = base_name.strip().lower()
         existing_n = 0
-        for row_name, rec_raw in rows:
+        for row in rows:
+            row_name, rec_raw = row[0], row[1]
             rec = json.loads(rec_raw)
             vlabel = rec.get("version_label") or ""
             clean_row = str(row_name or "").strip().lower()

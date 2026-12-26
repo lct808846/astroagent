@@ -115,7 +115,7 @@ const runOutputDataset = computed(
 
 const sourceLabels = computed<Record<string, string>>(() => ({
   upload: bi('本地上传', 'Local Upload'),
-  gaia_turn: 'Gaia DR3',
+  gaia_turn: 'Gaia',
   gaia_snapshot: bi('Gaia 快照', 'Gaia Snapshot'),
   vizier: 'VizieR',
   derived: bi('派生表', 'Derived'),
@@ -192,6 +192,7 @@ async function refresh() {
     const scopedCid = props.conversationId && props.conversationId !== 'draft' ? props.conversationId : ''
     const page = await tablesApi.list(pid, {
       conversationId: scopedCid || undefined,
+      savedOnly: !!props.projectPage && !scopedCid,
       limit: datasetLimit.value,
     })
     if (seq !== loadSeq) return

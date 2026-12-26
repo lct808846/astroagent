@@ -26,10 +26,10 @@ npm run serve                     # 提供生产静态资源
 
 ## 默认本地开发与容器更新
 
-- 先阅读相关实现和本文件，采用增量修改，保留工作区已有修改。本机默认开发项目是 Windows Docker Desktop 的 `astroagent-dev`，唯一默认预览入口为 `http://127.0.0.1:5173`。独立数据库 `astroagent_dev` 保存从旧本机实例迁入的账号和科研数据。GCP 公网实例承载正式日常使用。[开发与发布手册](docs/DEVELOPMENT_AND_RELEASE.md#2-本机启动更新和预览)
-- Vue、CSS、TypeScript 等已挂载的源码优先使用 Vite HMR，Python 源码由 Uvicorn 自动重载。完成一轮应用代码或开发配置修改后，在仓库根目录执行 `.\scripts\dev.ps1 -Action Update` 确保预览可用。依赖或构建配置变化时只重建对应开发镜像。普通源码更新复用已构建的镜像。纯文档修改无需更新运行服务。
+- 先阅读相关实现和本文件，采用增量修改，保留工作区已有修改。本机默认开发环境为 macOS（MacBook Air）的 Docker Desktop 项目 `astroagent-dev`，唯一默认预览入口为 `http://127.0.0.1:5173`。独立数据库 `astroagent_dev` 保存从旧本机实例迁入的账号和科研数据。GCP 公网实例承载正式日常使用。[开发与发布手册](docs/DEVELOPMENT_AND_RELEASE.md#2-本机启动更新和预览)
+- Vue、CSS、TypeScript 等已挂载的源码优先使用 Vite HMR，Python 源码由 Uvicorn 自动重载。完成一轮应用代码或开发配置修改后，在仓库根目录执行 `./scripts/dev-mac.sh -Action Update` 确保预览可用（Windows 备用环境使用 `.\scripts\dev.ps1 -Action Update`）。依赖或构建配置变化时只重建对应开发镜像。普通源码更新复用已构建的镜像。纯文档修改无需更新运行服务。
 - 本机脚本先检查 5173 的占用和开发数据库归属。需要交接端口时，只暂停已确认的旧入口容器。旧本机业务库已退役，开发更新沿用 `astroagent_dev` 的持久卷。数据库结构、身份部署配置或真实数据操作需要单独核对及授权。数据库试验使用独立测试环境和合成数据。
-- Python、Gnuplot 执行镜像或绘图代理变更时，在隔离环境用 `.\scripts\dev.ps1 -Action BuildPlot -PlotImage <python|gnuplot|executor>` 构建对应目标。计算 Worker 替换前核对活动任务。
+- Python、Gnuplot 执行镜像或绘图代理变更时，在隔离环境用 `./scripts/dev-mac.sh -Action BuildPlot -PlotImage python`（按需将 python 替换为 gnuplot 或 executor）构建对应目标。计算 Worker 替换前核对活动任务。
 - 完成后报告改动文件、热更新或实际重建的服务、入口和未验证事项。构建或启动失败时保留现有数据卷、模型和科研文件，说明实际结果。
 
 ## 编码风格与命名

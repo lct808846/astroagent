@@ -16,7 +16,18 @@ pytestmark = [
     pytest.mark.live,
     pytest.mark.skipif(os.getenv("ASTROAGENT_RUN_LIVE_GAIA") != "1", reason="Gaia live opt-in"),
 ]
-SOURCE_ID = "5853498713190525696"
+
+
+@pytest.fixture(scope="module")
+def dr4_id():
+    """Use an identifier actually present in this release."""
+    sample = GaiaService(Settings().gaia_timeout_seconds).query(
+        GaiaQuery(
+            mode="cone", ra_deg=56.75, dec_deg=24.12, radius_arcmin=5, parallax_snr_min=10, limit=1
+        )
+    )
+    assert sample.status == "success" and sample.data
+    return sample.data[0].source_id
 
 
 def save(name, body):
@@ -32,13 +43,13 @@ def service():
     return GaiaService(Settings().gaia_timeout_seconds)
 
 
-def test_live_gaia_exact_id(service):
-    result = service.query(GaiaQuery(mode="source_id", source_id=SOURCE_ID, estimate_distance=True))
+def test_live_gaia_exact_id(service, dr4_id):
+    result = service.query(GaiaQuery(mode="source_id", source_id=dr4_id, estimate_distance=True))
     save("exact-id", result.model_dump(mode="json"))
     assert result.status == "success", result.model_dump_json()
-    assert result.returned_count == 1 and result.data[0].source_id == SOURCE_ID
-    assert result.table == GAIA_TABLE and result.release == "Gaia DR3"
-    assert result.data[0].ref_epoch == 2016
+    assert result.returned_count == 1 and result.data[0].source_id == dr4_id
+    assert result.table == GAIA_TABLE and result.release == "Gaia DR4"
+    assert result.data[0].ref_epoch == 2017.5
     assert result.units["parallax"] == "mas" and result.units["pmra"] == "mas/yr"
     assert result.analysis.sample_size == 1
     assert len(result.analysis.distance_estimates) == 1
@@ -84,23 +95,23 @@ def test_live_gaia_confirm_empty_condition(service):
 
 
 @pytest.mark.parametrize("kind", ["source", "name", "three-tools"])
-def test_live_gaia_model(kind):
+def test_live_gaia_model(kind, dr4_id):
     settings = Settings()
     assert settings.deepseek_api_key.get_secret_value().strip(), "DEEPSEEK_API_KEY is required"
     message = (
-        f"查询 Gaia DR3 source_id {SOURCE_ID} 的测量信息并估算距离，"
+        f"查询 Gaia DR4 source_id {dr4_id} 的测量信息并估算距离，"
         "说明单位、历元、距离近似条件与未做的校正，给出来源。"
     )
     if kind == "name":
         message = (
-            "先通过 SIMBAD 查 M45 的坐标，再查中心附近 5 角分内最近的 3 个 Gaia DR3 源，"
+            "先通过 SIMBAD 查 M45 的坐标，再查中心附近 5 角分内最近的 3 个 Gaia DR4 源，"
             "总结视场样本自行。说明位置候选、成员和参考历元的限制，给出来源。"
         )
     if kind == "three-tools":
         assert settings.ads_api_token.get_secret_value().strip(), "ADS_API_TOKEN is required"
         message = (
-            f"分别完成三项查询并区分来源：SIMBAD 的 M45 坐标，Gaia DR3 source_id "
-            f"{SOURCE_ID} 的测量信息，ADS 的 bibcode:2016A&A...595A...2G 文献。"
+            f"分别完成三项查询并区分来源：SIMBAD 的 M45 坐标，Gaia DR4 source_id "
+            f"{dr4_id} 的测量信息，ADS 的 bibcode:2016A&A...595A...2G 文献。"
             "这三项独立，不假定该 Gaia 源是 M45 成员或该文的研究对象。"
         )
     with TestClient(app) as client:
@@ -111,7 +122,7 @@ def test_live_gaia_model(kind):
     assert body["gaia_results"] and all(r["status"] == "success" for r in body["gaia_results"])
     assert any(s["name"] == "Gaia" for s in body["sources"])
     if kind == "source":
-        assert body["gaia_results"][0]["data"][0]["source_id"] == SOURCE_ID
+        assert body["gaia_results"][0]["data"][0]["source_id"] == dr4_id
         assert body["gaia_results"][0]["analysis"]["estimate_distance"] is True
         assert "近似" in body["answer"] and "零点" in body["answer"]
     if kind == "name":

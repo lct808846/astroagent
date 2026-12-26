@@ -300,7 +300,7 @@ defineExpose({ open, close })
             v-model="title"
             type="text"
             maxlength="160"
-            :placeholder="bi('留空自动命名，或输入如：Gaia DR3 疏散星团成员证认与动力学研究', 'Leave blank to auto-name, or enter a manuscript title…')"
+            :placeholder="bi('留空自动命名，或输入如：Gaia DR4 疏散星团成员证认与动力学研究', 'Leave blank to auto-name, or enter a manuscript title…')"
           />
         </label>
 

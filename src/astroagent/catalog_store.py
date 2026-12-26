@@ -210,7 +210,8 @@ def _infer_legacy_facets(row: dict) -> tuple[str, str]:
         facility = "2MASS"
         band = "nir"
     elif "gaia" in blob:
-        facility = "Gaia DR3"
+        match = re.search(r"gaia[\s._-]*(e?dr)[\s._-]*(\d+)", blob)
+        facility = f"Gaia {match[1].upper()}{match[2]}" if match else "Gaia"
         band = "optical"
     elif "allwise" in blob or "wise" in blob:
         facility = "WISE"
@@ -512,7 +513,7 @@ class CatalogStore:
         )
 
     @staticmethod
-    def lightweight_index(db, user, *, group_id=None, model_only=False):
+    def lightweight_index(db, user, *, group_id=None, asset_type=None, model_only=False):
         """Lightweight catalog tree/tool index without multi-page pagination or
         full metadata (F01)."""
         is_admin = bool(user.get("admin"))
@@ -539,6 +540,9 @@ class CatalogStore:
         if group_id is not None:
             clauses.append("d.group_id=%s")
             params.append(group_id)
+        if asset_type is not None:
+            clauses.append("d.asset_type=%s")
+            params.append(asset_type)
         where_sql = " WHERE " + " AND ".join(clauses)
         order = (
             "d.display_order NULLS LAST, d.name, d.id"
@@ -547,7 +551,7 @@ class CatalogStore:
         )
         rows = db.execute(
             "SELECT d.id, d.group_id, g.name AS group_name, d.key, d.name, d.asset_type, "
-            "d.display_order, d.latest_version, d.band, d.facility, d.target_name "
+            "d.display_order, d.latest_version, d.band, d.facility, d.target_name, d.tags "
             "FROM astronomy_catalog.datasets d "
             "JOIN astronomy_catalog.groups g ON g.id=d.group_id" + where_sql + " ORDER BY " + order,
             params,

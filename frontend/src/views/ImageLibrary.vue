@@ -2,6 +2,10 @@
 import '../catalog-workspace.css'
 import '../image-library.css'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import SaveToProjectDialog from '../components/SaveToProjectDialog.vue'
+import SuccessToast from '../components/SuccessToast.vue'
+import { request } from '../api'
 import StatusNotice from '../components/StatusNotice.vue'
 import UiSelect from '../components/UiSelect.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
@@ -18,6 +22,23 @@ const { bi } = useI18n()
 const setHeaderInert = inject<((value: boolean) => void) | undefined>('astroagent.set-header-inert', undefined)
 
 const query = reactive<ImageQuery>(defaultQuery())
+const route = useRoute()
+const router = useRouter()
+const selected = ref<string[]>([])
+const saveDialog = ref<InstanceType<typeof SaveToProjectDialog>>()
+const notice = ref('')
+function saveImages(ids: string[]) {
+  const batch = [...ids]
+  void saveDialog.value?.open({
+    title: bi('保存图像到项目', 'Save images to project'),
+    showNameInput: false,
+    onSave: async projectId => {
+      await request('/api/v1/projects/' + projectId + '/images', 'POST', { ids: batch })
+      selected.value = selected.value.filter(id => !batch.includes(id))
+      notice.value = bi('图像已保存到项目', 'Images saved to project')
+    },
+  })
+}
 const result = ref<ImagePage | null>(null)
 const facets = ref<ImageFacets | null>(null)
 const loading = ref(false)
@@ -348,6 +369,7 @@ const activeFilterCount = computed(() =>
 )
 
 let facetKey = ''
+let facetLoadedKey = ''
 let facetRequest: Promise<ImageFacets> | undefined
 function loadFacets() {
   const params = toParams(query)
@@ -356,7 +378,7 @@ function loadFacets() {
   params.sort()
   const ownerPrefix = `${identityUser.value?.id || ''}:${identityUser.value?.admin ? '1' : '0'}|`
   const key = ownerPrefix + params.toString()
-  if (facetKey === key && (facetRequest || facets.value)) return
+  if (facetKey === key && (facetRequest || facetLoadedKey === key)) return
   facetKey = key
   facetAbort?.abort()
   const controller = new AbortController()
@@ -365,7 +387,10 @@ function loadFacets() {
   const request = imageFacets(query, controller.signal)
   facetRequest = request
   void request.then(value => {
-    if (facetRequest === request && !controller.signal.aborted) facets.value = value
+    if (facetRequest === request && !controller.signal.aborted) {
+      facets.value = value
+      facetLoadedKey = key
+    }
   }).catch(() => {
     if (facetRequest === request && !controller.signal.aborted && !error.value) {
       error.value = bi('暂时无法加载筛选统计。', 'Filter counts are temporarily unavailable.')
@@ -434,7 +459,7 @@ function toggle(param: string, value: string) {
   if (!filtersOpen.value) search()
 }
 
-async function openDetail(item: ImageItem, event?: MouseEvent) {
+async function openDetail(item: Pick<ImageItem, 'id'>, event?: MouseEvent) {
   const version = ++detailVersion
   detailTrigger = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null
   clearCutPreview()
@@ -454,7 +479,7 @@ async function openDetail(item: ImageItem, event?: MouseEvent) {
     if (version === detailVersion) detailLoading.value = false
   }
 }
-function closeDetail() {
+function closeDetail(updateRoute = true) {
   detailVersion++
   detail.value = null
   detailLoading.value = false
@@ -462,6 +487,7 @@ function closeDetail() {
   const trigger = detailTrigger
   detailTrigger = null
   if (phoneLayout.value) void nextTick(() => trigger?.focus({ preventScroll: true }))
+  if (updateRoute && route.params.imageId) void router.replace('/images')
 }
 
 async function download(item: { id: string; filename: string }) {
@@ -529,7 +555,7 @@ function applyFilters() {
   search()
 }
 function onImageEscape(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || event.defaultPrevented || !overlayOpen.value || document.querySelector(':popover-open')) return
+  if (event.key !== 'Escape' || event.defaultPrevented || !overlayOpen.value || document.querySelector('dialog[open], :popover-open')) return
   event.preventDefault()
   if (filtersOpen.value) dismissFilters()
   else closeDetail()
@@ -541,6 +567,12 @@ onMounted(() => {
   phoneQuery.addEventListener('change', updatePhoneLayout)
   window.addEventListener('keydown', onImageEscape)
   void load()
+  if (typeof route.params.imageId === 'string' && route.params.imageId) void openDetail({ id: route.params.imageId })
+})
+watch(() => route.params.imageId, imageId => {
+  // The image library is reused between deep links, so mounting alone is insufficient.
+  if (typeof imageId === 'string' && imageId) void openDetail({ id: imageId })
+  else closeDetail(false)
 })
 onBeforeUnmount(() => {
   seq++
@@ -555,6 +587,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="workbench workspace-panes image-library">
+    <SaveToProjectDialog ref="saveDialog" />
+    <SuccessToast v-model:message="notice" />
     <div class="image-body">
       <aside id="image-filter-controls" class="image-filters" :class="{ 'is-mobile-open': filtersOpen }" :aria-label="bi('图像检索与分面筛选', 'Image search and facet filters')">
         <header class="image-mobile-filter-head">
@@ -690,6 +724,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="image-results-scroll">
+          <div v-if="selected.length" class="ui-pill-list">
+            <button class="button-primary" @click="saveImages(selected)">{{ bi('保存到项目', 'Save to project') }} · {{ selected.length }}</button>
+            <button @click="selected = []">{{ bi('清空选择', 'Clear selection') }}</button>
+          </div>
           <StatusNotice v-if="error && !filtersOpen" :title="bi('图像库操作未完成', 'Image Library Error')" :message="error" @dismiss="error = ''" />
 
           <div v-if="result && !result.items.length && !loading" class="ui-card image-empty-wrap">
@@ -707,6 +745,9 @@ onBeforeUnmount(() => {
               </button>
               <div class="image-meta">
                 <div class="image-meta-head">
+                  <label class="image-selection">
+                    <input v-model="selected" type="checkbox" :value="item.id" :aria-label="item.filename" :disabled="selected.length >= 100 && !selected.includes(item.id)" />
+                  </label>
                   <button type="button" class="image-title-btn" @click="openDetail(item, $event)">
                     {{ item.target_name || item.filename }}
                   </button>
@@ -721,6 +762,7 @@ onBeforeUnmount(() => {
                 <div class="image-row">
                   <span class="ui-pill" :class="rightsPillClass(item.data_rights)">{{ rights(item.data_rights) }}</span>
                   <div class="image-card-actions">
+                    <button type="button" class="button-secondary catalog-mini-btn" @click="saveImages([item.id])">{{ bi('保存到项目', 'Save') }}</button>
                     <button type="button" class="button-secondary catalog-mini-btn" @click="openDetail(item, $event)">{{ bi('详情', 'Details') }}</button>
                     <button
                       type="button"
@@ -749,7 +791,7 @@ onBeforeUnmount(() => {
     <Transition name="image-drawer">
       <aside v-if="detail || detailLoading" class="image-detail" :aria-label="bi('图像详情', 'Image details')">
       <header class="image-detail-head">
-        <button ref="detailClose" type="button" class="image-mobile-back image-mobile-detail-back" :aria-label="bi('返回图像列表', 'Back to images')" @click="closeDetail">
+        <button ref="detailClose" type="button" class="image-mobile-back image-mobile-detail-back" :aria-label="bi('返回图像列表', 'Back to images')" @click="closeDetail()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
         </button>
 
@@ -761,7 +803,8 @@ onBeforeUnmount(() => {
             <span class="ui-pill" :class="rightsPillClass(detail.data_rights)">{{ rights(detail.data_rights) }}</span>
           </div>
         </div>
-        <button type="button" class="catalog-modal-close" :aria-label="bi('关闭详情', 'Close details')" @click="closeDetail">×</button>
+        <button v-if="detail" type="button" class="button-secondary" @click="saveImages([detail.id])">{{ bi('保存到项目', 'Save to project') }}</button>
+        <button type="button" class="catalog-modal-close" :aria-label="bi('关闭详情', 'Close details')" @click="closeDetail()">×</button>
       </header>
 
       <div v-if="detailLoading && !detail" class="image-detail-body">

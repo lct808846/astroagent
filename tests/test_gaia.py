@@ -153,7 +153,7 @@ def test_fixed_adql_and_http_contract(monkeypatch):
     }
     assert session.closed and session.response.closed
     assert "SELECT TOP 3 " in result.adql and "SELECT *" not in result.adql
-    assert "gaiadr3.gaia_source" in result.adql
+    assert "gaiadr4.gaia_source" in result.adql
     assert "0.08333333333333333" in result.adql
     assert "AND ruwe <= 1.4" in result.adql
     assert "parallax > 0 AND parallax_error > 0" in result.adql
@@ -185,15 +185,15 @@ def test_all_fields_precision_missing_nonfinite_and_units():
         bp_rp=2,
         radial_velocity=math.inf,
         radial_velocity_error=math.nan,
-        duplicated_source=True,
+        unreliable_astrometry=True,
     )
     result, _, response = execute(votable([row]))
     assert result.status == "success", result.model_dump_json()
     data = result.data[0]
     assert data.source_id == SOURCE_ID and f'"{SOURCE_ID}"' in result.model_dump_json()
     assert data.parallax == -2 and data.pmra == 2
-    assert data.ref_epoch == 2016 and data.separation_arcsec is None
-    assert data.duplicated_source is True and data.astrometric_params_solved == 31
+    assert data.ref_epoch == 2017.5 and data.separation_arcsec is None
+    assert data.unreliable_astrometry is True and data.astrometric_params == 31
     assert data.radial_velocity is None and data.radial_velocity_error is None
     assert data.phot_g_mean_mag == 12.1 and data.bp_rp == 2
     assert result.units["parallax"] == "mas" and result.units["pmra"] == "mas/yr"
@@ -207,14 +207,14 @@ def test_all_fields_precision_missing_nonfinite_and_units():
 def test_decimal_string_source_id_and_empty_optional_cells():
     result, _, _ = execute(
         votable(
-            [source_row(duplicated_source=None, astrometric_params_solved=None)],
+            [source_row(unreliable_astrometry=None, astrometric_params=None)],
             types={"source_id": "char"},
         )
     )
     assert result.status == "success", result.model_dump_json()
     assert result.data[0].source_id == SOURCE_ID
-    assert result.data[0].duplicated_source is None
-    assert result.data[0].astrometric_params_solved is None
+    assert result.data[0].unreliable_astrometry is None
+    assert result.data[0].astrometric_params is None
 
 
 def test_esa_computed_distance_alias_without_unit_uses_fixed_adql_degrees():
@@ -300,8 +300,8 @@ def test_bad_required_values_and_negative_errors_fail_whole_query(name, value):
         votable(missing=("parallax_error",)),
         votable(types={"source_id": "double"}),
         votable(types={"ra": "char"}),
-        votable(types={"duplicated_source": "int"}),
-        votable(types={"astrometric_params_solved": "double"}),
+        votable(types={"unreliable_astrometry": "int"}),
+        votable(types={"astrometric_params": "double"}),
         votable(units={"parallax": "arcsec"}),
         votable(units={"ra": "rad"}),
         votable([source_row(source_id=str(int(SOURCE_ID) + 1))]),
@@ -425,7 +425,7 @@ def test_votable_allocation_hints_cannot_exceed_query_budget(body):
 
 
 def test_binary2_masks_and_different_field_id_match_esa_layout():
-    xml = votable([source_row(parallax=None, duplicated_source=None)])
+    xml = votable([source_row(parallax=None, unreliable_astrometry=None)])
     xml = xml.replace(b'ID="source_id"', b'ID="SOURCE_ID"')
     parsed = parse(BytesIO(xml), verify="exception")
     stream = BytesIO()
@@ -433,7 +433,7 @@ def test_binary2_masks_and_different_field_id_match_esa_layout():
     result, _, _ = execute(stream.getvalue())
     assert result.status == "success", result.model_dump_json()
     assert result.data[0].source_id == SOURCE_ID
-    assert result.data[0].parallax is result.data[0].duplicated_source is None
+    assert result.data[0].parallax is result.data[0].unreliable_astrometry is None
 
 
 def test_unknown_scalar_column_does_not_enter_api_or_model_data():

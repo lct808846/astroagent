@@ -18,6 +18,7 @@ import defusedxml.ElementTree as ET
 import requests
 
 from astroagent import __version__
+from astroagent.document_limits import MAX_DOCUMENT_BYTES
 from astroagent.errors import ServiceError
 from astroagent.literature_schemas import base_arxiv_id, normalize_arxiv_id, validate_doi
 from astroagent.usage import reserve_request
@@ -103,7 +104,7 @@ ARXIV_ALLOWED_HOSTS = frozenset({ARXIV_API_HOST, ARXIV_PDF_HOST})
 ARXIV_ATOM_ENDPOINT = f"https://{ARXIV_API_HOST}/api/query"
 ARXIV_MIN_INTERVAL_SECONDS = 3.0
 ARXIV_MAX_ATOM_BYTES = 2 * 1024 * 1024
-ARXIV_MAX_PDF_BYTES = 20 * 1024 * 1024
+ARXIV_MAX_PDF_BYTES = MAX_DOCUMENT_BYTES
 ARXIV_MAX_RESULTS = 25
 
 _ATOM_NS = "{http://www.w3.org/2005/Atom}"
@@ -332,7 +333,7 @@ def fetch_arxiv_oa_pdf(
     """Fetch an open-access arXiv preprint PDF after explicit user confirmation.
 
     Only allows https://arxiv.org and https://export.arxiv.org with at most 1 same-allowlist
-    redirect, validates resolved IP against SSRF blocks, streams <= 20 MiB, and requires %PDF-.
+    redirect, validates resolved IP against SSRF blocks, streams <= 100 MiB, and requires %PDF-.
     """
     norm_id = normalize_arxiv_id(arxiv_id)
     if not norm_id:
@@ -403,7 +404,7 @@ def fetch_arxiv_oa_pdf(
                     resp,
                     ARXIV_MAX_PDF_BYTES,
                     "arxiv_pdf_too_large",
-                    "arXiv 预印本 PDF 超过 20 MiB 上限，已中止下载。",
+                    "arXiv 预印本 PDF 超过 100 MiB 上限，已中止下载。",
                 )
                 if not content.startswith(b"%PDF-"):
                     raise ServiceError(

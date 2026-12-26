@@ -1516,3 +1516,52 @@ html:root .home-shell.ds-home .r2-institute-header {
 
 /* END ATLAS33 */
 
+
+/* Quiet, opaque reading surface shared by both libraries. */
+html:root :is(.literature-workspace, .shared-library) .reading-sheet {
+  --ink: #102d43;
+  --muted: #496079;
+  --ink-tertiary: #51697a;
+  --accent: #125878;
+  --accent-hover: #093f60;
+  --accent-soft: #dbe9ed;
+  --line: #d2dde1;
+  --line-strong: #a1b5bf;
+  --surface-subtle: #ebeff0;
+  --surface-card: #f7f6f2;
+  --surface-tint: #e5ecee;
+  --paper: #f7f6f2;
+  --panel: var(--paper);
+  --surface-elevated: var(--surface-card);
+  --surface-glass-card: var(--surface-card);
+  --surface-glass-float: var(--surface-card);
+  --button-bg: var(--surface-subtle);
+  --button-primary-bg: var(--accent);
+  --button-primary-border: var(--accent);
+  --button-primary-hover-bg: var(--accent-hover);
+  --button-primary-ink: #fff;
+  --focus-ring: var(--accent);
+  width: min(100%, 920px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  padding: clamp(16px, 3vw, 40px);
+  background: var(--paper) !important;
+  color: var(--ink);
+  backdrop-filter: none;
+  overflow-wrap: anywhere;
+}
+html:root .reading-sheet :is(h1, h2, h3, .lit-abstract-text, .lit-paper-authors, .lit-meta-tile dd) {
+  color: var(--ink) !important;
+}
+html:root .reading-sheet :is(.lit-meta-tile, .ui-pill, button:not(.button-primary, .button-danger)):not(dialog *) {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface-subtle);
+}
+html:root .reading-sheet .reading-entry:hover { background: var(--accent-soft) !important; }
+html:root .reading-sheet.lit-glass-card::before { display: none; }
+html:root .workspace-panes .reading-sheet .button-primary {
+  background: var(--button-primary-bg) !important;
+  border-color: var(--button-primary-border) !important;
+  color: var(--button-primary-ink) !important;
+}

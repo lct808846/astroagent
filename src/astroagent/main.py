@@ -74,11 +74,9 @@ async def lifespan(app):
     app.state.conversation_service = None
     app.state.repository = None
     app.state.identity = None
-    app.state.digest_scheduler = None
     app.state.agent_worker = None
     app.state.agent_scheduler = None
     dispatcher = None
-    digest_scheduler = None
     agent_worker = None
     agent_scheduler = None
     local = None
@@ -105,18 +103,10 @@ async def lifespan(app):
         from astroagent.agent_scheduler import AgentScheduler, agent_scheduler_enabled
         from astroagent.agent_worker import AgentWorker, agent_worker_enabled
         from astroagent.compute_tasks import Dispatcher, enabled
-        from astroagent.digest_scheduler import (
-            DigestScheduler,
-            digest_scheduler_enabled,
-        )
 
         if app.state.identity is not None and enabled():
             dispatcher = Dispatcher(app.state.identity.store)
             dispatcher.start()
-        if app.state.identity is not None and digest_scheduler_enabled():
-            digest_scheduler = DigestScheduler(app.state.identity)
-            digest_scheduler.start()
-            app.state.digest_scheduler = digest_scheduler
         if app.state.identity is not None and agent_worker_enabled():
             agent_worker = AgentWorker(app.state.identity, app=app)
             agent_worker.start()
@@ -136,9 +126,6 @@ async def lifespan(app):
         if agent_worker is not None:
             agent_worker.close()
         app.state.agent_worker = None
-        if digest_scheduler is not None:
-            digest_scheduler.close()
-        app.state.digest_scheduler = None
         if dispatcher is not None:
             dispatcher.close()
         identity = app.state.identity
@@ -148,7 +135,7 @@ async def lifespan(app):
 
 
 app = FastAPI(
-    title="Siderfolio", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None
+    title="AstroAgent", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None
 )
 app.include_router(health_router)
 app.include_router(auth_router)

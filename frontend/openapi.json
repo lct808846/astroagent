@@ -4813,6 +4813,13 @@
             "title": "Name",
             "type": "string"
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
           "target_name": {
             "default": "",
             "title": "Target Name",
@@ -9973,7 +9980,7 @@
         "additionalProperties": false,
         "properties": {
           "bytes": {
-            "maximum": 20971520.0,
+            "maximum": 104857600.0,
             "minimum": 1.0,
             "title": "Bytes",
             "type": "integer"
@@ -10304,6 +10311,11 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
@@ -12652,7 +12664,11 @@
             "type": "array"
           },
           "endpoint": {
-            "const": "https://gea.esac.esa.int/tap-server/tap/sync",
+            "enum": [
+              "https://gea.esac.esa.int/tap-server/tap/sync",
+              "https://gaia.aip.de/tap/sync",
+              "https://gaia.ari.uni-heidelberg.de/tap/sync"
+            ],
             "title": "Endpoint",
             "type": "string"
           },
@@ -12687,7 +12703,10 @@
             "type": "object"
           },
           "release": {
-            "const": "Gaia DR3",
+            "enum": [
+              "Gaia DR3",
+              "Gaia DR4"
+            ],
             "title": "Release",
             "type": "string"
           },
@@ -12708,7 +12727,10 @@
             "type": "string"
           },
           "table": {
-            "const": "gaiadr3.gaia_source",
+            "enum": [
+              "gaiadr3.gaia_source",
+              "gaiadr4.gaia_source"
+            ],
             "title": "Table",
             "type": "string"
           },
@@ -12768,6 +12790,18 @@
       "ExportGaiaSourceData": {
         "additionalProperties": false,
         "properties": {
+          "astrometric_params": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Astrometric Params"
+          },
           "astrometric_params_solved": {
             "anyOf": [
               {
@@ -12777,6 +12811,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Astrometric Params Solved"
           },
           "bp_rp": {
@@ -12820,6 +12855,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Duplicated Source"
           },
           "parallax": {
@@ -13012,6 +13048,18 @@
             "pattern": "^[1-9][0-9]{0,18}$",
             "title": "Source Id",
             "type": "string"
+          },
+          "unreliable_astrometry": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unreliable Astrometry"
           }
         },
         "required": [
@@ -13034,8 +13082,6 @@
           "radial_velocity",
           "radial_velocity_error",
           "ruwe",
-          "astrometric_params_solved",
-          "duplicated_source",
           "separation_arcsec"
         ],
         "title": "ExportGaiaSourceData",
@@ -15786,8 +15832,12 @@
             "type": "array"
           },
           "endpoint": {
-            "const": "https://gea.esac.esa.int/tap-server/tap/sync",
             "default": "https://gea.esac.esa.int/tap-server/tap/sync",
+            "enum": [
+              "https://gea.esac.esa.int/tap-server/tap/sync",
+              "https://gaia.aip.de/tap/sync",
+              "https://gaia.ari.uni-heidelberg.de/tap/sync"
+            ],
             "title": "Endpoint",
             "type": "string"
           },
@@ -15822,8 +15872,11 @@
             "type": "object"
           },
           "release": {
-            "const": "Gaia DR3",
-            "default": "Gaia DR3",
+            "default": "Gaia DR4",
+            "enum": [
+              "Gaia DR3",
+              "Gaia DR4"
+            ],
             "title": "Release",
             "type": "string"
           },
@@ -15845,8 +15898,11 @@
             "type": "string"
           },
           "table": {
-            "const": "gaiadr3.gaia_source",
-            "default": "gaiadr3.gaia_source",
+            "default": "gaiadr4.gaia_source",
+            "enum": [
+              "gaiadr3.gaia_source",
+              "gaiadr4.gaia_source"
+            ],
             "title": "Table",
             "type": "string"
           },
@@ -15892,6 +15948,17 @@
       },
       "GaiaSourceData": {
         "properties": {
+          "astrometric_params": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Astrometric Params"
+          },
           "astrometric_params_solved": {
             "anyOf": [
               {
@@ -16136,6 +16203,17 @@
             "pattern": "^[1-9][0-9]{0,18}$",
             "title": "Source Id",
             "type": "string"
+          },
+          "unreliable_astrometry": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreliable Astrometry"
           }
         },
         "required": [
@@ -16234,7 +16312,12 @@
           "format": {
             "enum": [
               "pdf",
-              "epub"
+              "epub",
+              "docx",
+              "txt",
+              "md",
+              "tex",
+              "html"
             ],
             "title": "Format",
             "type": "string"
@@ -16791,7 +16874,12 @@
           "format": {
             "enum": [
               "pdf",
-              "epub"
+              "epub",
+              "docx",
+              "txt",
+              "md",
+              "tex",
+              "html"
             ],
             "title": "Format",
             "type": "string"
@@ -17279,335 +17367,6 @@
         "title": "LiteratureBatchPreviewResponse",
         "type": "object"
       },
-      "LiteratureDigestEntryItem": {
-        "properties": {
-          "abstract": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Abstract"
-          },
-          "ai_guide_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ai Guide Note"
-          },
-          "arxiv_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Arxiv Id"
-          },
-          "authors": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Authors",
-            "type": "array"
-          },
-          "bibcode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bibcode"
-          },
-          "categories": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Categories",
-            "type": "array"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
-          "dedupe_key": {
-            "title": "Dedupe Key",
-            "type": "string"
-          },
-          "dismissed": {
-            "default": false,
-            "title": "Dismissed",
-            "type": "boolean"
-          },
-          "doi": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Doi",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "publication": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Publication"
-          },
-          "published_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Published At"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "saved_item_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Saved Item Id"
-          },
-          "source_type": {
-            "enum": [
-              "arxiv",
-              "ads"
-            ],
-            "title": "Source Type",
-            "type": "string"
-          },
-          "subscription_id": {
-            "title": "Subscription Id",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          },
-          "year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year"
-          }
-        },
-        "required": [
-          "id",
-          "subscription_id",
-          "run_id",
-          "dedupe_key",
-          "source_type",
-          "title",
-          "url",
-          "created_at"
-        ],
-        "title": "LiteratureDigestEntryItem",
-        "type": "object"
-      },
-      "LiteratureDigestRunDetail": {
-        "properties": {
-          "entries": {
-            "items": {
-              "$ref": "#/components/schemas/LiteratureDigestEntryItem"
-            },
-            "title": "Entries",
-            "type": "array"
-          },
-          "run": {
-            "$ref": "#/components/schemas/LiteratureDigestRunSummary"
-          }
-        },
-        "required": [
-          "run"
-        ],
-        "title": "LiteratureDigestRunDetail",
-        "type": "object"
-      },
-      "LiteratureDigestRunSummary": {
-        "properties": {
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
-          "email_status": {
-            "default": "not_requested",
-            "title": "Email Status",
-            "type": "string"
-          },
-          "error_message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Message"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "new_count": {
-            "default": 0,
-            "title": "New Count",
-            "type": "integer"
-          },
-          "source_type": {
-            "enum": [
-              "arxiv",
-              "ads"
-            ],
-            "title": "Source Type",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "succeeded",
-              "empty",
-              "failed"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "subscription_id": {
-            "title": "Subscription Id",
-            "type": "string"
-          },
-          "subscription_name": {
-            "title": "Subscription Name",
-            "type": "string"
-          },
-          "summary_markdown": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary Markdown"
-          },
-          "summary_model_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary Model Label"
-          },
-          "total_fetched": {
-            "default": 0,
-            "title": "Total Fetched",
-            "type": "integer"
-          },
-          "trigger_mode": {
-            "enum": [
-              "scheduled",
-              "manual"
-            ],
-            "title": "Trigger Mode",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "subscription_id",
-          "subscription_name",
-          "source_type",
-          "trigger_mode",
-          "status",
-          "created_at"
-        ],
-        "title": "LiteratureDigestRunSummary",
-        "type": "object"
-      },
-      "LiteratureDigestRunsResponse": {
-        "properties": {
-          "runs": {
-            "items": {
-              "$ref": "#/components/schemas/LiteratureDigestRunSummary"
-            },
-            "title": "Runs",
-            "type": "array"
-          },
-          "total": {
-            "default": 0,
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "title": "LiteratureDigestRunsResponse",
-        "type": "object"
-      },
-      "LiteratureDigestSaveEntryRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "client_request_id": {
-            "title": "Client Request Id",
-            "type": "string"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Tags",
-            "type": "array"
-          }
-        },
-        "required": [
-          "client_request_id"
-        ],
-        "title": "LiteratureDigestSaveEntryRequest",
-        "type": "object"
-      },
       "LiteratureDuplicateMatch": {
         "properties": {
           "conflicts": {
@@ -17650,7 +17409,12 @@
             "enum": [
               "",
               "pdf",
-              "epub"
+              "epub",
+              "docx",
+              "txt",
+              "md",
+              "tex",
+              "html"
             ],
             "title": "Fmt",
             "type": "string"
@@ -19498,388 +19262,6 @@
           }
         },
         "title": "LiteratureStatusResponse",
-        "type": "object"
-      },
-      "LiteratureSubscriptionCreateRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "ads_query": {
-            "default": "",
-            "maxLength": 300,
-            "title": "Ads Query",
-            "type": "string"
-          },
-          "ai_summary_enabled": {
-            "default": false,
-            "title": "Ai Summary Enabled",
-            "type": "boolean"
-          },
-          "arxiv_categories": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 6,
-            "title": "Arxiv Categories",
-            "type": "array"
-          },
-          "cadence": {
-            "default": "daily",
-            "enum": [
-              "daily",
-              "weekly"
-            ],
-            "title": "Cadence",
-            "type": "string"
-          },
-          "email_enabled": {
-            "default": false,
-            "title": "Email Enabled",
-            "type": "boolean"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "keywords": {
-            "default": "",
-            "maxLength": 200,
-            "title": "Keywords",
-            "type": "string"
-          },
-          "name": {
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "schedule_hour_utc": {
-            "default": 8,
-            "maximum": 23.0,
-            "minimum": 0.0,
-            "title": "Schedule Hour Utc",
-            "type": "integer"
-          },
-          "schedule_weekday_utc": {
-            "anyOf": [
-              {
-                "maximum": 6.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Schedule Weekday Utc"
-          },
-          "source_type": {
-            "enum": [
-              "arxiv",
-              "ads"
-            ],
-            "title": "Source Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "source_type"
-        ],
-        "title": "LiteratureSubscriptionCreateRequest",
-        "type": "object"
-      },
-      "LiteratureSubscriptionItem": {
-        "properties": {
-          "ads_query": {
-            "default": "",
-            "title": "Ads Query",
-            "type": "string"
-          },
-          "ai_summary_enabled": {
-            "default": false,
-            "title": "Ai Summary Enabled",
-            "type": "boolean"
-          },
-          "arxiv_categories": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Arxiv Categories",
-            "type": "array"
-          },
-          "cadence": {
-            "enum": [
-              "daily",
-              "weekly"
-            ],
-            "title": "Cadence",
-            "type": "string"
-          },
-          "consecutive_failures": {
-            "default": 0,
-            "title": "Consecutive Failures",
-            "type": "integer"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
-          "email_enabled": {
-            "default": false,
-            "title": "Email Enabled",
-            "type": "boolean"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "keywords": {
-            "default": "",
-            "title": "Keywords",
-            "type": "string"
-          },
-          "last_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Error"
-          },
-          "last_run_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Run At"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "next_run_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Run At"
-          },
-          "schedule_hour_utc": {
-            "title": "Schedule Hour Utc",
-            "type": "integer"
-          },
-          "schedule_weekday_utc": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Schedule Weekday Utc"
-          },
-          "source_type": {
-            "enum": [
-              "arxiv",
-              "ads"
-            ],
-            "title": "Source Type",
-            "type": "string"
-          },
-          "updated_at": {
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "source_type",
-          "cadence",
-          "schedule_hour_utc",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "LiteratureSubscriptionItem",
-        "type": "object"
-      },
-      "LiteratureSubscriptionUpdateRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "ads_query": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ads Query"
-          },
-          "ai_summary_enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ai Summary Enabled"
-          },
-          "arxiv_categories": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 6,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Arxiv Categories"
-          },
-          "cadence": {
-            "anyOf": [
-              {
-                "enum": [
-                  "daily",
-                  "weekly"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cadence"
-          },
-          "email_enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email Enabled"
-          },
-          "enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enabled"
-          },
-          "keywords": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Keywords"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "schedule_hour_utc": {
-            "anyOf": [
-              {
-                "maximum": 23.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Schedule Hour Utc"
-          },
-          "schedule_weekday_utc": {
-            "anyOf": [
-              {
-                "maximum": 6.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Schedule Weekday Utc"
-          }
-        },
-        "title": "LiteratureSubscriptionUpdateRequest",
-        "type": "object"
-      },
-      "LiteratureSubscriptionsResponse": {
-        "properties": {
-          "email_available": {
-            "default": false,
-            "title": "Email Available",
-            "type": "boolean"
-          },
-          "max_subscriptions": {
-            "default": 10,
-            "title": "Max Subscriptions",
-            "type": "integer"
-          },
-          "scheduler_enabled": {
-            "default": true,
-            "title": "Scheduler Enabled",
-            "type": "boolean"
-          },
-          "subscriptions": {
-            "items": {
-              "$ref": "#/components/schemas/LiteratureSubscriptionItem"
-            },
-            "title": "Subscriptions",
-            "type": "array"
-          }
-        },
-        "title": "LiteratureSubscriptionsResponse",
         "type": "object"
       },
       "LiteratureUpdateRequest": {
@@ -26270,7 +25652,12 @@
           "format": {
             "enum": [
               "pdf",
-              "epub"
+              "epub",
+              "docx",
+              "txt",
+              "md",
+              "tex",
+              "html"
             ],
             "title": "Format",
             "type": "string"
@@ -27041,6 +26428,42 @@
           "omitted_items"
         ],
         "title": "ProjectExportManifest",
+        "type": "object"
+      },
+      "ProjectImagesChange": {
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "remove": {
+            "default": false,
+            "title": "Remove",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "ProjectImagesChange",
         "type": "object"
       },
       "ProjectSummary": {
@@ -30106,7 +29529,12 @@
           "format": {
             "enum": [
               "pdf",
-              "epub"
+              "epub",
+              "docx",
+              "txt",
+              "md",
+              "tex",
+              "html"
             ],
             "title": "Format",
             "type": "string"
@@ -30157,6 +29585,11 @@
             "title": "Submitted At",
             "type": "string"
           },
+          "submitter": {
+            "default": "",
+            "title": "Submitter",
+            "type": "string"
+          },
           "vocabulary": {
             "title": "Vocabulary",
             "type": "string"
@@ -30192,8 +29625,8 @@
             "type": "boolean"
           },
           "rights": {
+            "default": "",
             "maxLength": 500,
-            "minLength": 1,
             "title": "Rights",
             "type": "string"
           },
@@ -30205,7 +29638,6 @@
         },
         "required": [
           "book",
-          "rights",
           "confirmed",
           "sha256"
         ],
@@ -30224,6 +29656,11 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
@@ -30250,8 +29687,8 @@
             "type": "integer"
           },
           "rights": {
+            "default": "",
             "maxLength": 500,
-            "minLength": 1,
             "title": "Rights",
             "type": "string"
           },
@@ -30263,7 +29700,6 @@
         },
         "required": [
           "book",
-          "rights",
           "confirmed",
           "sha256",
           "revision"
@@ -33687,8 +33123,8 @@
     }
   },
   "info": {
-    "title": "Siderfolio",
-    "version": "2.8.3"
+    "title": "AstroAgent",
+    "version": "2.8.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -41305,6 +40741,27 @@
               ],
               "title": "Group Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "asset_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "catalog",
+                    "spectrum",
+                    "image"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asset Type"
+            }
           }
         ],
         "responses": {
@@ -43420,7 +42877,7 @@
     },
     "/api/v1/chat": {
       "post": {
-        "description": "单次无状态 SIMBAD、ADS 与 Gaia DR3 查询。天体结果在 results，文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；数据库失败也逐次保留，status 可为 partial 或 error。",
+        "description": "单次无状态 SIMBAD、ADS 与 Gaia DR4 查询。天体结果在 results，文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；数据库失败也逐次保留，status 可为 partial 或 error。",
         "operationId": "chat_api_v1_chat_post",
         "requestBody": {
           "content": {
@@ -47566,7 +47023,12 @@
               "enum": [
                 "",
                 "pdf",
-                "epub"
+                "epub",
+                "docx",
+                "txt",
+                "md",
+                "tex",
+                "html"
               ],
               "title": "Fmt",
               "type": "string"
@@ -48049,537 +47511,6 @@
         "summary": "Withdraw",
         "tags": [
           "library"
-        ]
-      }
-    },
-    "/api/v1/literature/digests/entries/{entry_id}/dismiss": {
-      "post": {
-        "operationId": "dismiss_digest_entry_api_v1_literature_digests_entries__entry_id__dismiss_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "entry_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Entry Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "dismissed",
-            "required": false,
-            "schema": {
-              "default": true,
-              "title": "Dismissed",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LiteratureDigestEntryItem"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Dismiss Digest Entry",
-        "tags": [
-          "literature"
-        ]
-      }
-    },
-    "/api/v1/literature/digests/entries/{entry_id}/save": {
-      "post": {
-        "operationId": "save_digest_entry_api_v1_literature_digests_entries__entry_id__save_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "entry_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Entry Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LiteratureDigestSaveEntryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LiteratureSaveReceipt"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Save Digest Entry",
-        "tags": [
-          "literature"
-        ]
-      }
-    },
-    "/api/v1/literature/digests/runs": {
-      "get": {
-        "operationId": "list_digest_runs_api_v1_literature_digests_runs_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "subscription_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Subscription Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 30,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LiteratureDigestRunsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "List Digest Runs",
-        "tags": [
-          "literature"
-        ]
-      }
-    },
-    "/api/v1/literature/digests/runs/{run_id}": {
-      "get": {
-        "operationId": "get_digest_run_detail_api_v1_literature_digests_runs__run_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LiteratureDigestRunDetail"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Get Digest Run Detail",
-        "tags": [
-          "literature"
         ]
       }
     },
@@ -49465,7 +48396,12 @@
               "enum": [
                 "",
                 "pdf",
-                "epub"
+                "epub",
+                "docx",
+                "txt",
+                "md",
+                "tex",
+                "html"
               ],
               "title": "Fmt",
               "type": "string"
@@ -50553,6 +49489,139 @@
         ]
       }
     },
+    "/api/v1/literature/items/{item_id}/fetch-fulltext": {
+      "post": {
+        "operationId": "fetch_fulltext_api_v1_literature_items__item_id__fetch_fulltext_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiteratureFetchArxivPdfRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiteratureAttachPdfResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Fetch Fulltext",
+        "tags": [
+          "literature"
+        ]
+      }
+    },
     "/api/v1/literature/items/{item_id}/files": {
       "get": {
         "operationId": "files_api_v1_literature_items__item_id__files_get",
@@ -51486,606 +50555,6 @@
           }
         },
         "summary": "Push Batch To Paper",
-        "tags": [
-          "literature"
-        ]
-      }
-    },
-    "/api/v1/literature/subscriptions": {
-      "get": {
-        "operationId": "list_subscriptions_api_v1_literature_subscriptions_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LiteratureSubscriptionsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "List Subscriptions",
-        "tags": [
-          "literature"
-        ]
-      },
-      "post": {
-        "operationId": "create_subscription_api_v1_literature_subscriptions_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LiteratureSubscriptionCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LiteratureSubscriptionItem"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Create Subscription",
-        "tags": [
-          "literature"
-        ]
-      }
-    },
-    "/api/v1/literature/subscriptions/{subscription_id}": {
-      "delete": {
-        "operationId": "delete_subscription_api_v1_literature_subscriptions__subscription_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "subscription_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Subscription Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Delete Subscription",
-        "tags": [
-          "literature"
-        ]
-      },
-      "patch": {
-        "operationId": "update_subscription_api_v1_literature_subscriptions__subscription_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "subscription_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Subscription Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LiteratureSubscriptionUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LiteratureSubscriptionItem"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Update Subscription",
-        "tags": [
-          "literature"
-        ]
-      }
-    },
-    "/api/v1/literature/subscriptions/{subscription_id}/run": {
-      "post": {
-        "operationId": "run_subscription_now_api_v1_literature_subscriptions__subscription_id__run_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "subscription_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Subscription Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LiteratureDigestRunDetail"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Request Entity Too Large"
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unsupported Media Type"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Entity"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Run Subscription Now",
         "tags": [
           "literature"
         ]
@@ -62287,6 +60756,196 @@
           }
         },
         "summary": "Export Manifest",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/images": {
+      "get": {
+        "operationId": "list_project_images_api_v1_projects__project_id__images_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Project Images",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "operationId": "change_project_images_api_v1_projects__project_id__images_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectImagesChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Change Project Images",
         "tags": [
           "projects"
         ]

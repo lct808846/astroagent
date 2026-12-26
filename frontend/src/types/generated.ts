@@ -2565,7 +2565,7 @@ export interface paths {
         put?: never;
         /**
          * 自然语言天文查询
-         * @description 单次无状态 SIMBAD、ADS 与 Gaia DR3 查询。天体结果在 results，文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；数据库失败也逐次保留，status 可为 partial 或 error。
+         * @description 单次无状态 SIMBAD、ADS 与 Gaia DR4 查询。天体结果在 results，文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；数据库失败也逐次保留，status 可为 partial 或 error。
          */
         post: operations["chat_api_v1_chat_post"];
         delete?: never;
@@ -3432,74 +3432,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/literature/digests/entries/{entry_id}/dismiss": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Dismiss Digest Entry */
-        post: operations["dismiss_digest_entry_api_v1_literature_digests_entries__entry_id__dismiss_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/literature/digests/entries/{entry_id}/save": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Save Digest Entry */
-        post: operations["save_digest_entry_api_v1_literature_digests_entries__entry_id__save_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/literature/digests/runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Digest Runs */
-        get: operations["list_digest_runs_api_v1_literature_digests_runs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/literature/digests/runs/{run_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Digest Run Detail */
-        get: operations["get_digest_run_detail_api_v1_literature_digests_runs__run_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/literature/export": {
         parameters: {
             query?: never;
@@ -3741,6 +3673,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/literature/items/{item_id}/fetch-fulltext": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch Fulltext */
+        post: operations["fetch_fulltext_api_v1_literature_items__item_id__fetch_fulltext_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/literature/items/{item_id}/files": {
         parameters: {
             query?: never;
@@ -3888,59 +3837,6 @@ export interface paths {
         put?: never;
         /** Push Batch To Paper */
         post: operations["push_batch_to_paper_api_v1_literature_push_to_paper_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/literature/subscriptions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Subscriptions */
-        get: operations["list_subscriptions_api_v1_literature_subscriptions_get"];
-        put?: never;
-        /** Create Subscription */
-        post: operations["create_subscription_api_v1_literature_subscriptions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/literature/subscriptions/{subscription_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Subscription */
-        delete: operations["delete_subscription_api_v1_literature_subscriptions__subscription_id__delete"];
-        options?: never;
-        head?: never;
-        /** Update Subscription */
-        patch: operations["update_subscription_api_v1_literature_subscriptions__subscription_id__patch"];
-        trace?: never;
-    };
-    "/api/v1/literature/subscriptions/{subscription_id}/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Run Subscription Now */
-        post: operations["run_subscription_now_api_v1_literature_subscriptions__subscription_id__run_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5347,6 +5243,24 @@ export interface paths {
         get: operations["export_manifest_api_v1_projects__project_id__export_manifest_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project Images */
+        get: operations["list_project_images_api_v1_projects__project_id__images_get"];
+        put?: never;
+        /** Change Project Images */
+        post: operations["change_project_images_api_v1_projects__project_id__images_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8310,6 +8224,8 @@ export interface components {
             latest_version: number;
             /** Name */
             name: string;
+            /** Tags */
+            tags?: string[];
             /**
              * Target Name
              * @default
@@ -10197,6 +10113,11 @@ export interface components {
             has_more: boolean;
             /** Items */
             items: components["schemas"]["Edition"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
         };
         /** EmailInput */
         EmailInput: {
@@ -10852,9 +10773,9 @@ export interface components {
             data: components["schemas"]["ExportGaiaSourceData"][];
             /**
              * Endpoint
-             * @constant
+             * @enum {string}
              */
-            endpoint: "https://gea.esac.esa.int/tap-server/tap/sync";
+            endpoint: "https://gea.esac.esa.int/tap-server/tap/sync" | "https://gaia.aip.de/tap/sync" | "https://gaia.ari.uni-heidelberg.de/tap/sync";
             error: components["schemas"]["ExportErrorInfo"] | null;
             /** Has More */
             has_more: boolean | null;
@@ -10866,9 +10787,9 @@ export interface components {
             };
             /**
              * Release
-             * @constant
+             * @enum {string}
              */
-            release: "Gaia DR3";
+            release: "Gaia DR3" | "Gaia DR4";
             /** Returned Count */
             returned_count: number;
             source: components["schemas"]["ExportSource"];
@@ -10879,9 +10800,9 @@ export interface components {
             status: "success" | "not_found" | "error";
             /**
              * Table
-             * @constant
+             * @enum {string}
              */
-            table: "gaiadr3.gaia_source";
+            table: "gaiadr3.gaia_source" | "gaiadr4.gaia_source";
             /** Total Found */
             total_found: null;
             /** Truncated */
@@ -10895,7 +10816,15 @@ export interface components {
         };
         /** ExportGaiaSourceData */
         ExportGaiaSourceData: {
-            /** Astrometric Params Solved */
+            /**
+             * Astrometric Params
+             * @default null
+             */
+            astrometric_params: number | null;
+            /**
+             * Astrometric Params Solved
+             * @default null
+             */
             astrometric_params_solved: number | null;
             /**
              * Bp Rp
@@ -10912,7 +10841,10 @@ export interface components {
              * @description mas
              */
             dec_error: number | null;
-            /** Duplicated Source */
+            /**
+             * Duplicated Source
+             * @default null
+             */
             duplicated_source: boolean | null;
             /**
              * Parallax
@@ -10993,6 +10925,11 @@ export interface components {
             separation_arcsec: number | null;
             /** Source Id */
             source_id: string;
+            /**
+             * Unreliable Astrometry
+             * @default null
+             */
+            unreliable_astrometry: boolean | null;
         };
         /** ExportGaiaStatistic */
         ExportGaiaStatistic: {
@@ -12001,9 +11938,9 @@ export interface components {
             /**
              * Endpoint
              * @default https://gea.esac.esa.int/tap-server/tap/sync
-             * @constant
+             * @enum {string}
              */
-            endpoint: "https://gea.esac.esa.int/tap-server/tap/sync";
+            endpoint: "https://gea.esac.esa.int/tap-server/tap/sync" | "https://gaia.aip.de/tap/sync" | "https://gaia.ari.uni-heidelberg.de/tap/sync";
             error?: components["schemas"]["ErrorInfo"] | null;
             /** Has More */
             has_more?: boolean | null;
@@ -12015,10 +11952,10 @@ export interface components {
             };
             /**
              * Release
-             * @default Gaia DR3
-             * @constant
+             * @default Gaia DR4
+             * @enum {string}
              */
-            release: "Gaia DR3";
+            release: "Gaia DR3" | "Gaia DR4";
             /**
              * Returned Count
              * @default 0
@@ -12032,10 +11969,10 @@ export interface components {
             status: "success" | "not_found" | "error";
             /**
              * Table
-             * @default gaiadr3.gaia_source
-             * @constant
+             * @default gaiadr4.gaia_source
+             * @enum {string}
              */
-            table: "gaiadr3.gaia_source";
+            table: "gaiadr3.gaia_source" | "gaiadr4.gaia_source";
             /** Total Found */
             total_found?: null;
             /** Truncated */
@@ -12049,6 +11986,8 @@ export interface components {
         };
         /** GaiaSourceData */
         GaiaSourceData: {
+            /** Astrometric Params */
+            astrometric_params?: number | null;
             /** Astrometric Params Solved */
             astrometric_params_solved?: number | null;
             /**
@@ -12147,6 +12086,8 @@ export interface components {
             separation_arcsec?: number | null;
             /** Source Id */
             source_id: string;
+            /** Unreliable Astrometry */
+            unreliable_astrometry?: boolean | null;
         };
         /** GaiaStatistic */
         GaiaStatistic: {
@@ -12179,7 +12120,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "pdf" | "epub";
+            format: "pdf" | "epub" | "docx" | "txt" | "md" | "tex" | "html";
             /** Missing */
             missing: string[];
             /** Sha256 */
@@ -12378,7 +12319,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "pdf" | "epub";
+            format: "pdf" | "epub" | "docx" | "txt" | "md" | "tex" | "html";
             /**
              * Id
              * Format: uuid
@@ -12557,125 +12498,6 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
-        /** LiteratureDigestEntryItem */
-        LiteratureDigestEntryItem: {
-            /** Abstract */
-            abstract?: string | null;
-            /** Ai Guide Note */
-            ai_guide_note?: string | null;
-            /** Arxiv Id */
-            arxiv_id?: string | null;
-            /** Authors */
-            authors?: string[];
-            /** Bibcode */
-            bibcode?: string | null;
-            /** Categories */
-            categories?: string[];
-            /** Created At */
-            created_at: string;
-            /** Dedupe Key */
-            dedupe_key: string;
-            /**
-             * Dismissed
-             * @default false
-             */
-            dismissed: boolean;
-            /** Doi */
-            doi?: string[];
-            /** Id */
-            id: string;
-            /** Publication */
-            publication?: string | null;
-            /** Published At */
-            published_at?: string | null;
-            /** Run Id */
-            run_id: string;
-            /** Saved Item Id */
-            saved_item_id?: string | null;
-            /**
-             * Source Type
-             * @enum {string}
-             */
-            source_type: "arxiv" | "ads";
-            /** Subscription Id */
-            subscription_id: string;
-            /** Title */
-            title: string;
-            /** Url */
-            url: string;
-            /** Year */
-            year?: number | null;
-        };
-        /** LiteratureDigestRunDetail */
-        LiteratureDigestRunDetail: {
-            /** Entries */
-            entries?: components["schemas"]["LiteratureDigestEntryItem"][];
-            run: components["schemas"]["LiteratureDigestRunSummary"];
-        };
-        /** LiteratureDigestRunSummary */
-        LiteratureDigestRunSummary: {
-            /** Created At */
-            created_at: string;
-            /**
-             * Email Status
-             * @default not_requested
-             */
-            email_status: string;
-            /** Error Message */
-            error_message?: string | null;
-            /** Id */
-            id: string;
-            /**
-             * New Count
-             * @default 0
-             */
-            new_count: number;
-            /**
-             * Source Type
-             * @enum {string}
-             */
-            source_type: "arxiv" | "ads";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "succeeded" | "empty" | "failed";
-            /** Subscription Id */
-            subscription_id: string;
-            /** Subscription Name */
-            subscription_name: string;
-            /** Summary Markdown */
-            summary_markdown?: string | null;
-            /** Summary Model Label */
-            summary_model_label?: string | null;
-            /**
-             * Total Fetched
-             * @default 0
-             */
-            total_fetched: number;
-            /**
-             * Trigger Mode
-             * @enum {string}
-             */
-            trigger_mode: "scheduled" | "manual";
-        };
-        /** LiteratureDigestRunsResponse */
-        LiteratureDigestRunsResponse: {
-            /** Runs */
-            runs?: components["schemas"]["LiteratureDigestRunSummary"][];
-            /**
-             * Total
-             * @default 0
-             */
-            total: number;
-        };
-        /** LiteratureDigestSaveEntryRequest */
-        LiteratureDigestSaveEntryRequest: {
-            /** Client Request Id */
-            client_request_id: string;
-            /** Tags */
-            tags?: string[];
-        };
         /** LiteratureDuplicateMatch */
         LiteratureDuplicateMatch: {
             /** Conflicts */
@@ -12696,7 +12518,7 @@ export interface components {
              * @default
              * @enum {string}
              */
-            fmt: "" | "pdf" | "epub";
+            fmt: "" | "pdf" | "epub" | "docx" | "txt" | "md" | "tex" | "html";
             /**
              * Format
              * @default bibtex
@@ -13327,162 +13149,6 @@ export interface components {
             saved?: {
                 [key: string]: string;
             };
-        };
-        /** LiteratureSubscriptionCreateRequest */
-        LiteratureSubscriptionCreateRequest: {
-            /**
-             * Ads Query
-             * @default
-             */
-            ads_query: string;
-            /**
-             * Ai Summary Enabled
-             * @default false
-             */
-            ai_summary_enabled: boolean;
-            /** Arxiv Categories */
-            arxiv_categories?: string[];
-            /**
-             * Cadence
-             * @default daily
-             * @enum {string}
-             */
-            cadence: "daily" | "weekly";
-            /**
-             * Email Enabled
-             * @default false
-             */
-            email_enabled: boolean;
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /**
-             * Keywords
-             * @default
-             */
-            keywords: string;
-            /** Name */
-            name: string;
-            /**
-             * Schedule Hour Utc
-             * @default 8
-             */
-            schedule_hour_utc: number;
-            /** Schedule Weekday Utc */
-            schedule_weekday_utc?: number | null;
-            /**
-             * Source Type
-             * @enum {string}
-             */
-            source_type: "arxiv" | "ads";
-        };
-        /** LiteratureSubscriptionItem */
-        LiteratureSubscriptionItem: {
-            /**
-             * Ads Query
-             * @default
-             */
-            ads_query: string;
-            /**
-             * Ai Summary Enabled
-             * @default false
-             */
-            ai_summary_enabled: boolean;
-            /** Arxiv Categories */
-            arxiv_categories?: string[];
-            /**
-             * Cadence
-             * @enum {string}
-             */
-            cadence: "daily" | "weekly";
-            /**
-             * Consecutive Failures
-             * @default 0
-             */
-            consecutive_failures: number;
-            /** Created At */
-            created_at: string;
-            /**
-             * Email Enabled
-             * @default false
-             */
-            email_enabled: boolean;
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /** Id */
-            id: string;
-            /**
-             * Keywords
-             * @default
-             */
-            keywords: string;
-            /** Last Error */
-            last_error?: string | null;
-            /** Last Run At */
-            last_run_at?: string | null;
-            /** Name */
-            name: string;
-            /** Next Run At */
-            next_run_at?: string | null;
-            /** Schedule Hour Utc */
-            schedule_hour_utc: number;
-            /** Schedule Weekday Utc */
-            schedule_weekday_utc?: number | null;
-            /**
-             * Source Type
-             * @enum {string}
-             */
-            source_type: "arxiv" | "ads";
-            /** Updated At */
-            updated_at: string;
-        };
-        /** LiteratureSubscriptionUpdateRequest */
-        LiteratureSubscriptionUpdateRequest: {
-            /** Ads Query */
-            ads_query?: string | null;
-            /** Ai Summary Enabled */
-            ai_summary_enabled?: boolean | null;
-            /** Arxiv Categories */
-            arxiv_categories?: string[] | null;
-            /** Cadence */
-            cadence?: ("daily" | "weekly") | null;
-            /** Email Enabled */
-            email_enabled?: boolean | null;
-            /** Enabled */
-            enabled?: boolean | null;
-            /** Keywords */
-            keywords?: string | null;
-            /** Name */
-            name?: string | null;
-            /** Schedule Hour Utc */
-            schedule_hour_utc?: number | null;
-            /** Schedule Weekday Utc */
-            schedule_weekday_utc?: number | null;
-        };
-        /** LiteratureSubscriptionsResponse */
-        LiteratureSubscriptionsResponse: {
-            /**
-             * Email Available
-             * @default false
-             */
-            email_available: boolean;
-            /**
-             * Max Subscriptions
-             * @default 10
-             */
-            max_subscriptions: number;
-            /**
-             * Scheduler Enabled
-             * @default true
-             */
-            scheduler_enabled: boolean;
-            /** Subscriptions */
-            subscriptions?: components["schemas"]["LiteratureSubscriptionItem"][];
         };
         /** LiteratureUpdateRequest */
         LiteratureUpdateRequest: {
@@ -16062,7 +15728,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "pdf" | "epub";
+            format: "pdf" | "epub" | "docx" | "txt" | "md" | "tex" | "html";
             /**
              * Id
              * Format: uuid
@@ -16404,6 +16070,18 @@ export interface components {
              * @default false
              */
             requires_originals_confirmation: boolean;
+        };
+        /** ProjectImagesChange */
+        ProjectImagesChange: {
+            /** Ids */
+            ids: string[];
+            /** Note */
+            note?: string | null;
+            /**
+             * Remove
+             * @default false
+             */
+            remove: boolean;
         };
         /** ProjectSummary */
         ProjectSummary: {
@@ -17529,7 +17207,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "pdf" | "epub";
+            format: "pdf" | "epub" | "docx" | "txt" | "md" | "tex" | "html";
             /**
              * Id
              * Format: uuid
@@ -17560,6 +17238,11 @@ export interface components {
              * Format: date-time
              */
             submitted_at: string;
+            /**
+             * Submitter
+             * @default
+             */
+            submitter: string;
             /** Vocabulary */
             vocabulary: string;
         };
@@ -17571,7 +17254,10 @@ export interface components {
              * @constant
              */
             confirmed: true;
-            /** Rights */
+            /**
+             * Rights
+             * @default
+             */
             rights: string;
             /** Sha256 */
             sha256: string;
@@ -17582,6 +17268,11 @@ export interface components {
             has_more: boolean;
             /** Items */
             items: components["schemas"]["Submission"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
         };
         /** SubmissionRevision */
         SubmissionRevision: {
@@ -17593,7 +17284,10 @@ export interface components {
             confirmed: true;
             /** Revision */
             revision: number;
-            /** Rights */
+            /**
+             * Rights
+             * @default
+             */
             rights: string;
             /** Sha256 */
             sha256: string;
@@ -24471,6 +24165,7 @@ export interface operations {
         parameters: {
             query?: {
                 group_id?: string | null;
+                asset_type?: ("catalog" | "spectrum" | "image") | null;
             };
             header?: never;
             path?: never;
@@ -29027,7 +28722,7 @@ export interface operations {
                 q?: string;
                 subject?: string;
                 kind?: string;
-                fmt?: "" | "pdf" | "epub";
+                fmt?: "" | "pdf" | "epub" | "docx" | "txt" | "md" | "tex" | "html";
                 page?: number;
             };
             header?: never;
@@ -29338,425 +29033,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    dismiss_digest_entry_api_v1_literature_digests_entries__entry_id__dismiss_post: {
-        parameters: {
-            query?: {
-                dismissed?: boolean;
-            };
-            header?: never;
-            path: {
-                entry_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiteratureDigestEntryItem"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    save_digest_entry_api_v1_literature_digests_entries__entry_id__save_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                entry_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LiteratureDigestSaveEntryRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiteratureSaveReceipt"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    list_digest_runs_api_v1_literature_digests_runs_get: {
-        parameters: {
-            query?: {
-                subscription_id?: string | null;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiteratureDigestRunsResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_digest_run_detail_api_v1_literature_digests_runs__run_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiteratureDigestRunDetail"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -30462,7 +29738,7 @@ export interface operations {
                 year?: number | null;
                 subject?: string;
                 kind?: string;
-                fmt?: "" | "pdf" | "epub";
+                fmt?: "" | "pdf" | "epub" | "docx" | "txt" | "md" | "tex" | "html";
                 tag?: string;
                 page?: number;
                 page_size?: number;
@@ -31335,6 +30611,113 @@ export interface operations {
             };
         };
     };
+    fetch_fulltext_api_v1_literature_items__item_id__fetch_fulltext_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiteratureFetchArxivPdfRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteratureAttachPdfResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     files_api_v1_literature_items__item_id__files_get: {
         parameters: {
             query?: never;
@@ -31977,523 +31360,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiteraturePushToPaperResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    list_subscriptions_api_v1_literature_subscriptions_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiteratureSubscriptionsResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    create_subscription_api_v1_literature_subscriptions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LiteratureSubscriptionCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiteratureSubscriptionItem"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    delete_subscription_api_v1_literature_subscriptions__subscription_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                subscription_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    update_subscription_api_v1_literature_subscriptions__subscription_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                subscription_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LiteratureSubscriptionUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiteratureSubscriptionItem"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Request Entity Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    run_subscription_now_api_v1_literature_subscriptions__subscription_id__run_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                subscription_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LiteratureDigestRunDetail"];
                 };
             };
             /** @description Unauthorized */
@@ -40487,6 +39353,162 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectExportManifest"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_project_images_api_v1_projects__project_id__images_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    change_project_images_api_v1_projects__project_id__images_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectImagesChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Not Found */

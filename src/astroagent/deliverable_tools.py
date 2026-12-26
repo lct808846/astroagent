@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import re
 from pathlib import Path
@@ -137,7 +136,7 @@ class BrandedDeliverableInput(BaseModel):
 
     include_institute_branding: bool = Field(
         default=True,
-        description="默认添加大理大学天文与信息研究院的标识。由模型结合当前和历史用户指令判断；用户明确要求不加机构/院徽/标识、无品牌或采用排斥此标识的模板时传 false，否则保留 true。",
+        description="默认仅以文字添加大理大学天文与信息研究院全称，不自动嵌入院徽或图形。用户明确要求不加机构名称/署名、无品牌或采用不兼容模板时传 false，否则保留 true。",
     )
     branding_language: Literal["zh", "en"] = Field(
         default="zh", description="机构署名语言，按文档主体语言选择 zh 或 en。"
@@ -152,8 +151,7 @@ def _institute_branding(spec: BrandedDeliverableInput) -> dict[str, str] | None:
         if spec.branding_language == "en"
         else "大理大学天文与信息研究院"
     )
-    emblem = Path(__file__).parent / "brand_data" / "dali-iai-emblem.png"
-    return {"name": name, "emblem_png": base64.b64encode(emblem.read_bytes()).decode("ascii")}
+    return {"name": name}
 
 
 class CreatePresentationInput(BrandedDeliverableInput):
@@ -267,7 +265,6 @@ class CreateSpreadsheetInput(BrandedDeliverableInput):
 # ---------------------------------------------------------------------------
 
 _PPTX_SCRIPT_TEMPLATE = r'''
-import base64
 import gc
 import io
 import json
@@ -288,7 +285,6 @@ from pptx.util import Inches, Pt
 
 SPEC = json.loads(Path("/input/presentation_spec.json").read_text(encoding="utf-8"))
 BRAND = SPEC.get("institute_branding")
-EMBLEM = base64.b64decode(BRAND["emblem_png"]) if BRAND else b""
 
 THEMES = {
     "observatory_dark": {
@@ -851,8 +847,7 @@ for idx, s in enumerate(slides_spec, start=1):
             missing_images.append(str(s.get("image_path")))
 
         if BRAND:
-            slide.shapes.add_picture(io.BytesIO(EMBLEM), Inches(0.95), Inches(0.43), width=Inches(0.61))
-            add_textbox(slide, 1.70, 0.51, 10.8, 0.41, BRAND["name"], size=14, color=T["cover_title"], auto_fit=True)
+            add_textbox(slide, 0.95, 0.51, 11.55, 0.41, BRAND["name"], size=14, color=T["cover_title"], auto_fit=True)
         text_w = 6.95 if hero_img else 11.2
         kicker = str(s.get("kicker") or "FIRMAMENT BRIEFING").strip().upper()
         kw = min(4.6, max(1.6, _visual_units(kicker) * 0.115 + 0.5))
@@ -1491,9 +1486,7 @@ if SPEC.get("render_preview_sheet", True):
 
             if BRAND:
                 if ly == "title":
-                    with Image.open(io.BytesIO(EMBLEM)) as emblem:
-                        sheet.paste(emblem.convert("RGB").resize((26, 26), Image.Resampling.LANCZOS), (ox + 40, oy + 16))
-                    _draw_wrapped(draw, ox + 72, oy + 24, BRAND["name"], _font(9, True), T["cover_title"], tw - 94, 1)
+                    _draw_wrapped(draw, ox + 40, oy + 24, BRAND["name"], _font(9, True), T["cover_title"], tw - 62, 1)
                 else:
                     _draw_wrapped(draw, ox + 27, oy + th - 19, BRAND["name"], _font(8.5, False), fg_m, tw - 80, 1)
             # Slide number pill in bottom-right corner
@@ -1523,8 +1516,6 @@ print(json.dumps({
 '''
 
 _DOCX_PDF_SCRIPT_TEMPLATE = r"""
-import base64
-import io
 import json
 from pathlib import Path
 
@@ -1532,7 +1523,6 @@ SPEC = json.loads(Path("/input/document_spec.json").read_text(encoding="utf-8"))
 FMT = SPEC.get("format", "docx")
 STEM = Path(SPEC["filename"]).stem
 BRAND = SPEC.get("institute_branding")
-EMBLEM = base64.b64decode(BRAND["emblem_png"]) if BRAND else b""
 
 
 def resolve_img(p):
@@ -1561,8 +1551,7 @@ if FMT in ("docx", "both"):
             sec.header_distance = Inches(0.30)
             header = sec.header.paragraphs[0]
             header.paragraph_format.space_after = Pt(0)
-            header.add_run().add_picture(io.BytesIO(EMBLEM), width=Inches(0.35))
-            run = header.add_run("  " + BRAND["name"])
+            run = header.add_run(BRAND["name"])
             run.font.name = "Microsoft YaHei"
             run._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "Microsoft YaHei")
             run.font.size = Pt(9)
@@ -1756,14 +1745,12 @@ if FMT in ("pdf", "both"):
             story.append(Paragraph(escape(f"[{idx_r}] {ref}"), st_cap))
 
     def draw_brand(canvas, document):
-        from reportlab.lib.utils import ImageReader
         _, page_h = document.pagesize
         x, y = document.leftMargin, page_h - 42
         canvas.saveState()
-        canvas.drawImage(ImageReader(io.BytesIO(EMBLEM)), x, y, width=24, height=24, mask="auto")
         canvas.setFont("WQY", 9)
         canvas.setFillColor(colors.HexColor("#475569"))
-        canvas.drawString(x + 31, y + 8, BRAND["name"])
+        canvas.drawString(x, y + 8, BRAND["name"])
         canvas.restoreState()
 
     if BRAND:
@@ -1776,9 +1763,7 @@ print(json.dumps({"verified": True, "files": created}, ensure_ascii=False))
 """
 
 _XLSX_SCRIPT_TEMPLATE = r"""
-import base64
 import csv
-import io
 import json
 from pathlib import Path
 
@@ -1918,20 +1903,16 @@ if not wb.sheetnames:
     populate_sheet(ws, ["Item", "Value"], [["Title", SPEC.get("title", "Workbook")]])
 
 if BRAND:
-    from openpyxl.drawing.image import Image as XLImage
     for data_sheet in wb.worksheets:
         data_sheet.oddFooter.center.text = BRAND["name"]
         data_sheet.oddFooter.center.size = 9
     # Keep existing data coordinates, formulas, filters and imported CSVs intact.
     info = wb.create_sheet(title=safe_sheet_name("文档信息" if SPEC.get("branding_language") != "en" else "Document info"))
     info.sheet_view.showGridLines = False
-    info.column_dimensions["A"].width = 13
+    info.column_dimensions["A"].width = 3
     info.column_dimensions["B"].width = 76
-    info.row_dimensions[1].height = 38
+    info.row_dimensions[1].height = 30
     info.row_dimensions[2].height = 24
-    icon = XLImage(io.BytesIO(base64.b64decode(BRAND["emblem_png"])))
-    icon.width = icon.height = 64
-    info.add_image(icon, "A1")
     info["B1"] = BRAND["name"]
     info["B1"].font = Font(name="Microsoft YaHei", size=14, bold=True, color="1E3A8A")
     info["B1"].alignment = Alignment(vertical="center", wrap_text=True)

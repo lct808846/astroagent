@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { surveyFor, surveyGroups } from '../catalogSurvey'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { CatalogEntry } from '../api/catalogs'
@@ -39,7 +40,7 @@ const props = withDefaults(
 )
 
 const resolvedAriaLabel = computed(() => props.ariaLabel || bi('选择星表', 'Select catalog'))
-const resolvedPlaceholder = computed(() => props.placeholder || bi('按项目选择星表…', 'Select catalog by group…'))
+const resolvedPlaceholder = computed(() => props.placeholder || bi('按来源选择星表…', 'Select catalog by group…'))
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -68,20 +69,7 @@ const selectedEntry = computed(() =>
 )
 
 const allGroups = computed<CatalogProjectGroup[]>(() => {
-  const byProject = new Map<string, CatalogProjectGroup>()
-  for (const entry of props.entries) {
-    const existing = byProject.get(entry.group_id)
-    if (existing) {
-      existing.items.push(entry)
-    } else {
-      byProject.set(entry.group_id, {
-        id: entry.group_id,
-        name: entry.group_name === '公共天文数据库' ? bi('未分类', 'Uncategorized') : entry.group_name,
-        items: [entry],
-      })
-    }
-  }
-  const groups = [...byProject.values()]
+  const groups = surveyGroups(props.entries)
   if (props.preferProjectId) {
     groups.sort((a, b) => {
       if (a.id === props.preferProjectId) return -1
@@ -151,7 +139,7 @@ function position() {
 async function openMenu() {
   if (props.disabled || open.value) return
   query.value = ''
-  const defaultProject = selectedEntry.value?.group_id || props.preferProjectId || ''
+  const defaultProject = selectedEntry.value ? surveyFor(selectedEntry.value).id : props.preferProjectId || ''
   activeProjectId.value = allGroups.value.some(group => group.id === defaultProject) ? defaultProject : ''
   open.value = true
   await nextTick()
@@ -288,16 +276,16 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       :aria-controls="popupId"
       aria-haspopup="listbox"
-      :title="selectedEntry ? `${selectedEntry.group_name} / ${selectedEntry.name} (cat.${selectedEntry.key})` : resolvedPlaceholder"
+      :title="selectedEntry ? `${surveyFor(selectedEntry).name} / ${selectedEntry.name} (cat.${selectedEntry.key})` : resolvedPlaceholder"
       @click.stop="toggleMenu"
       @keydown="onTriggerKeydown"
     >
       <template v-if="selectedEntry">
-        <span class="catalog-picker-project-tag" :title="selectedEntry.group_name">
+        <span class="catalog-picker-project-tag" :title="surveyFor(selectedEntry).name">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 7V5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
           </svg>
-          <span>{{ selectedEntry.group_name }}</span>
+          <span>{{ surveyFor(selectedEntry).name }}</span>
         </span>
         <span class="catalog-picker-sep" aria-hidden="true">/</span>
         <span class="catalog-picker-name">{{ selectedEntry.name }}</span>
@@ -353,14 +341,14 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="catalog-picker-columns">
-          <nav v-if="showProjectRail" class="catalog-picker-rail" :aria-label="bi('按所属项目筛选', 'Filter by group')">
+          <nav v-if="showProjectRail" class="catalog-picker-rail" :aria-label="bi('按巡天来源筛选', 'Filter by group')">
             <button
               type="button"
               class="catalog-picker-rail-item"
               :aria-pressed="!activeProjectId"
               @click="activeProjectId = ''"
             >
-              <span class="catalog-picker-rail-name">{{ bi('全部项目', 'All Groups') }}</span>
+              <span class="catalog-picker-rail-name">{{ bi('全部来源', 'All Groups') }}</span>
               <small>{{ totalMatchedEntries }}</small>
             </button>
             <button
@@ -369,7 +357,7 @@ onBeforeUnmount(() => {
               type="button"
               class="catalog-picker-rail-item"
               :aria-pressed="activeProjectId === group.id"
-              :title="group.name"
+              :title="surveyFor(group.items[0]).description"
               @click="activeProjectId = group.id"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -387,7 +375,7 @@ onBeforeUnmount(() => {
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M3 7V5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
                   </svg>
-                  <span>{{ group.name }}</span>
+                  <span>{{ surveyFor(group.items[0]).description }}</span>
                   <small>{{ bi(`${group.items.length} 张`, `${group.items.length}`) }}</small>
                 </header>
                 <button
@@ -414,7 +402,7 @@ onBeforeUnmount(() => {
                 </button>
               </section>
             </template>
-            <p v-else class="catalog-picker-empty">{{ bi('没有匹配的项目或星表', 'No matching group or catalog') }}</p>
+            <p v-else class="catalog-picker-empty">{{ bi('没有匹配的来源或星表', 'No matching group or catalog') }}</p>
           </div>
         </div>
       </div>

@@ -1,4 +1,4 @@
-"""有界的固定 Gaia DR3 TAP 查询；外部 XML 先验证，再以 Astropy 解析。"""
+"""有界的固定 Gaia DR4 TAP 查询；外部 XML 先验证，再以 Astropy 解析。"""
 
 import math
 import struct
@@ -19,9 +19,9 @@ from astroagent.usage import reserve_request
 
 GAIA_ENDPOINT = "https://gea.esac.esa.int/tap-server/tap/sync"
 GAIA_ARCHIVE = "https://gea.esac.esa.int/archive/"
-GAIA_ARI_MIRROR_ENDPOINT = "https://gaia.ari.uni-heidelberg.de/tap/sync"
-GAIA_ARI_MIRROR_ARCHIVE = "https://gaia.ari.uni-heidelberg.de/tap"
-GAIA_TABLE = "gaiadr3.gaia_source"
+GAIA_AIP_MIRROR_ENDPOINT = "https://gaia.aip.de/tap/sync"
+GAIA_AIP_MIRROR_ARCHIVE = "https://gaia.aip.de/metadata/gaiadr4/gaia_source/"
+GAIA_TABLE = "gaiadr4.gaia_source"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 GAIA_UNITS = {
     "source_id": "1",
@@ -43,8 +43,8 @@ GAIA_UNITS = {
     "radial_velocity": "km/s",
     "radial_velocity_error": "km/s",
     "ruwe": "1",
-    "astrometric_params_solved": "1",
-    "duplicated_source": "1",
+    "astrometric_params": "1",
+    "unreliable_astrometry": "1",
     "separation_arcsec": "arcsec",
 }
 GAIA_COLUMNS = tuple(name for name in GAIA_UNITS if name != "separation_arcsec")
@@ -160,9 +160,9 @@ def _validate_fields(table_xml, query: GaiaQuery, *, allow_integer_boolean: bool
         datatype = field.get("datatype")
         if name == "source_id":
             allowed = INTEGER_TYPES | {"char", "unicodeChar"}
-        elif name == "astrometric_params_solved":
+        elif name == "astrometric_params":
             allowed = INTEGER_TYPES
-        elif name == "duplicated_source":
+        elif name == "unreliable_astrometry":
             allowed = {"boolean", "short"} if allow_integer_boolean else {"boolean"}
         else:
             allowed = NUMBER_TYPES
@@ -218,10 +218,10 @@ def _source(row, query: GaiaQuery, *, allow_integer_boolean: bool = False) -> Ga
                 value = str(value)
             elif not isinstance(value, str):
                 raise ValueError("Source ID must never pass through float")
-        elif name == "astrometric_params_solved":
+        elif name == "astrometric_params":
             if value is not None and type(value) is not int:
                 raise ValueError("Expected integer")
-        elif name == "duplicated_source":
+        elif name == "unreliable_astrometry":
             if value is not None:
                 if type(value) is bool:
                     pass
@@ -328,7 +328,7 @@ class GaiaService:
         session = self._session if self._session is not None else requests.Session()
         endpoints: list[tuple[str, str, bool]] = [(GAIA_ENDPOINT, GAIA_ARCHIVE, False)]
         if owned:
-            endpoints.append((GAIA_ARI_MIRROR_ENDPOINT, GAIA_ARI_MIRROR_ARCHIVE, True))
+            endpoints.append((GAIA_AIP_MIRROR_ENDPOINT, GAIA_AIP_MIRROR_ARCHIVE, True))
 
         def _is_html_maintenance(raw: bytes, headers) -> bool:
             ctype = str((headers or {}).get("Content-Type", "")).lower()
@@ -419,15 +419,16 @@ class GaiaService:
                     if idx > 0:
                         used_warnings.append(
                             "ESA Gaia 主站当前处于维护或暂不可用，"
-                            "本次结果已自动切换至官方合作伙伴镜像（ARI Heidelberg Gaia DR3 TAP）。"
+                            "本次结果已自动切换至官方合作伙伴镜像（Gaia@AIP DR4 TAP）。"
                         )
+                        base["endpoint"] = endpoint
                         base["source"] = Source(
                             name="Gaia", url=archive_url, retrieved_at=datetime.now(UTC)
                         )
                     if not sources:
                         return failure(
                             "gaia_not_found",
-                            "本次查询条件下无匹配的 Gaia DR3 源。",
+                            "本次查询条件下无匹配的 Gaia DR4 源。",
                             status="not_found",
                         )
                     if has_more:

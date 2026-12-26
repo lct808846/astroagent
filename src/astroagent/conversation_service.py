@@ -1100,7 +1100,10 @@ class ConversationService:
                         return self.paper_agent.run(name, arguments, paper_cards)
                     if paper_receipt is None:
                         paper_receipt = execute_paper_command(
-                            self.paper_agent, request.message, project_id
+                            self.paper_agent,
+                            request.message,
+                            project_id,
+                            literature=self.literature,
                         )
                     return paper_receipt, None
 
