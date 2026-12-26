@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFi
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Json
 
-from astroagent.api.auth import actor
+from astroagent.api.auth import actor, runtime
 from astroagent.api.conversations import Service
 from astroagent.auth_access import administrator
 from astroagent.errors import ServiceError
@@ -28,7 +28,10 @@ from astroagent.library import (
     LibraryStatus,
     LinkInput,
     Maintenance,
+    PrivateFileReceipt,
     PrivateFiles,
+    PrivatePdfFetch,
+    PrivatePdfLink,
     SubmissionInput,
     SubmissionPage,
     SubmissionRevision,
@@ -37,11 +40,15 @@ from astroagent.library import (
     ensure_private,
     installed,
     parse_document,
+    parse_document_bytes,
     private_item,
     private_ready,
     set_classification,
     subject_keys,
 )
+from astroagent.literature_fulltext import download_available
+from astroagent.literature_schemas import LiteratureAttachPdfResponse
+from astroagent.projects import ProjectRepository
 from astroagent.usage import require_storage
 
 HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
@@ -455,25 +462,99 @@ def maintain(key: UUID, payload: Maintenance, request: Request, service: Service
         return {"revision": payload.revision + 1}
 
 
-@router.post("/literature/files")
+def store_private_file(service, item_id, parsed, book: Book | None = None):
+    info, raw, analysis = parsed
+    encoded = json.dumps(analysis, ensure_ascii=False)
+    with access(service, private=True, write=True) as db:
+        key = private_item(db, book or info.book, item_id)
+        existing = db.execute(
+            "SELECT id FROM literature_files WHERE item_id=? AND sha256=?", (key, info.sha256)
+        ).fetchone()
+        if existing:
+            return {"item_id": key, "file_id": existing["id"], "duplicate": True}
+        require_storage(len(raw) + len(encoded.encode()))
+        file_id = uuid4()
+        db.execute(
+            "INSERT INTO literature_files(id,item_id,format,sha256,analysis,content)"
+            " VALUES (?,?,?,?,?::jsonb,?)",
+            (file_id, key, info.format, info.sha256, encoded, raw),
+        )
+        set_classification(db, key, book or info.book, manual=not item_id and book != info.book)
+        return {"item_id": key, "file_id": file_id, "duplicate": False}
+
+
+@router.post("/literature/files", response_model=PrivateFileReceipt)
 def save_file(
     service: Service,
     file: UploadFile,
     data: Annotated[Json[Book], Form()],
     item_id: UUID | None = None,
 ):
-    info, raw, analysis = parse_document(file)
-    encoded = json.dumps(analysis, ensure_ascii=False)
-    with access(service, private=True, write=True) as db:
-        require_storage(len(raw) + len(encoded.encode()))
-        key = private_item(db, data, item_id)
-        db.execute(
-            "INSERT INTO literature_files(id,item_id,format,sha256,analysis,content)"
-            " VALUES (?,?,?,?,?::jsonb,?) ON CONFLICT(item_id,sha256) DO NOTHING",
-            (uuid4(), key, info.format, info.sha256, encoded, raw),
-        )
-        set_classification(db, key, data, manual=not item_id and data != info.book)
-        return {"item_id": key}
+    return store_private_file(service, item_id, parse_document(file), data)
+
+
+@router.post("/literature/items/{item_id}/files/pdf", response_model=PrivateFileReceipt)
+def save_private_pdf(item_id: UUID, service: Service, file: UploadFile):
+    service.literature.store.get_item(str(item_id))
+    parsed = parse_document(file)
+    if parsed[0].format != "pdf":
+        raise ServiceError(422, "invalid_pdf", "请选择有效的 PDF 文件。")
+    return store_private_file(service, item_id, parsed)
+
+
+@router.post("/literature/items/{item_id}/files/fetch", response_model=PrivateFileReceipt)
+def fetch_private_pdf(item_id: UUID, payload: PrivatePdfFetch, request: Request, service: Service):
+    item = service.literature.store.get_item(str(item_id))
+    with access(service, private=True):
+        pass
+    # Avoid holding a database connection during the download and isolated parsing.
+    raw, filename, source = download_available(
+        service.literature, runtime(request).settings, item, arxiv_only=payload.source == "arxiv"
+    )
+    info, raw, analysis = parse_document_bytes(raw, filename)
+    if info.format != "pdf":
+        raise ServiceError(422, "invalid_pdf", "未获取到有效的 PDF 文件。")
+    analysis["source_kind"] = source
+    analysis["filename"] = filename
+    fallback = classify_item(item)
+    book = info.book.model_copy(
+        update={
+            "title": (item.title or info.book.title)[:500],
+            "kind": fallback.kind or info.book.kind,
+            "subjects": (
+                info.book.subjects if fallback.subjects == ["other"] else fallback.subjects
+            ),
+        }
+    )
+    analysis["book"] = book.model_dump()
+    return store_private_file(service, item_id, (info, raw, analysis), book)
+
+
+@router.post(
+    "/literature/items/{item_id}/files/{file_id}/link-project",
+    response_model=LiteratureAttachPdfResponse,
+)
+def link_private_pdf(item_id: UUID, file_id: UUID, payload: PrivatePdfLink, service: Service):
+    item = service.literature.store.get_item(str(item_id))
+    with access(service, private=True) as db:
+        if not private_ready(db):
+            raise missing()
+        row = db.execute(
+            "SELECT content,analysis->>'filename' AS filename,"
+            "analysis->>'source_kind' AS source_kind FROM literature_files "
+            "WHERE id=? AND item_id=? AND format='pdf'",
+            (file_id, str(item_id)),
+        ).fetchone()
+        if not row:
+            raise missing()
+    return service.literature._submit_pdf_and_link(
+        item,
+        project_id=str(payload.project_id),
+        filename=row["filename"] or f"paper-{file_id}.pdf",
+        content=bytes(row["content"]),
+        client_request_id=str(payload.client_request_id),
+        source_kind=row["source_kind"] or "local_upload",
+    )
 
 
 @router.get("/literature/items/{item_id}/files", response_model=PrivateFiles)
@@ -566,6 +647,8 @@ class MoveToProjectInput(BaseModel):
 def move_to_project(payload: MoveToProjectInput, service: Service):
     """把公共馆藏书目挂载到科研项目：先归入个人文献库，再把馆藏文件导入项目知识库。"""
     with access(service, write=True) as db:
+        # Validate the target in the current account's project namespace.
+        ProjectRepository(service.repository)._project(db, str(payload.project_id))
         ensure_private(db, service)
         row = db.execute(
             "SELECT book FROM research_library.published WHERE id=?", (payload.edition_id,)
@@ -584,33 +667,37 @@ def move_to_project(payload: MoveToProjectInput, service: Service):
                 raise ServiceError(
                     409, "library_candidates_required", "发现同名书目，请先选择关联的个人书目。"
                 )
-            db.execute("INSERT INTO literature_library_links VALUES (?,?)", (payload.edition_id, item_id))
+            db.execute(
+                "INSERT INTO literature_library_links VALUES (?,?)", (payload.edition_id, item_id)
+            )
             set_classification(db, item_id, book)
         # 读取馆藏 PDF 文件（项目知识库仅支持 PDF/Markdown），导入并建立文献关联。
-        files = db.execute(
-            "SELECT format, octet_length(content) AS size, content FROM research_library.files "
-            "WHERE edition_id=? AND published AND format='pdf' ORDER BY id",
+        file = db.execute(
+            "SELECT content FROM research_library.files "
+            "WHERE edition_id=? AND published AND format='pdf' ORDER BY id LIMIT 1",
             (payload.edition_id,),
-        ).fetchall()
-        if not files:
-            raise ServiceError(422, "library_edition_no_pdf", "该馆藏暂无 PDF 文件，暂无法移入项目。")
-        target = files[0]
-        document_id = str(uuid4())
-        literature = service.literature
-        result = literature.attach_local_pdf(
-            item_id,
-            project_id=str(payload.project_id),
-            filename=f"{book.title[:60] or 'document'}.pdf",
-            content=bytes(target["content"]),
-            client_request_id=document_id,
-        )
-        return {
-            "item_id": item_id,
-            "document_id": result.document_id,
-            "project_id": result.project_id,
-            "duplicate": result.duplicate,
-            "message": result.message,
-        }
+        ).fetchone()
+        if not file:
+            raise ServiceError(
+                422, "library_edition_no_pdf", "该馆藏暂无 PDF 文件，暂无法移入项目。"
+            )
+        content = bytes(file["content"])
+    # The literature repository uses a separate transaction. Commit the personal
+    # link first so a newly collected record is visible to the attachment service.
+    result = service.literature.attach_local_pdf(
+        str(item_id),
+        project_id=str(payload.project_id),
+        filename=f"library-{payload.edition_id}.pdf",
+        content=content,
+        client_request_id=str(uuid4()),
+    )
+    return {
+        "item_id": item_id,
+        "document_id": result.document_id,
+        "project_id": result.project_id,
+        "duplicate": result.duplicate,
+        "message": result.message,
+    }
 
 
 _TRANSFERS = threading.BoundedSemaphore(8)

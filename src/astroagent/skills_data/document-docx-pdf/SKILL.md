@@ -3,7 +3,7 @@ name: document-docx-pdf
 description: 当用户需要生成可下载的 Word 文档（.docx）、正式 PDF 报告（.pdf）、技术白皮书、实验总结或科研调研报告时使用。
 metadata:
   title: Word / PDF 正式报告生成
-  version: "1.0.0"
+  version: "1.1.0"
   category: deliverables
   allowed_tools:
     - create_document
@@ -54,9 +54,9 @@ metadata:
 
 ## 2. 执行生成与中文排版保障
 
-1. 标准结构化报告优先调用 `create_document`：
+1. 标准报告使用 `create_document` 的轻量接口，只传标题、格式和短元数据，**不得把摘要、正文、章节、表格或参考文献放进工具参数**。工具会使用同一个模型根据当前要求和真实已获证据独立撰写完整正文，再由服务端渲染。实际已生成的科研图件仅传 `figure_paths`。没有证据缺口时不重复检索。
    - `format="docx"` 生成 `.docx`（`python-docx`，`Microsoft YaHei` 中文字体、深蓝标题层级、着色表头与斑马纹表格、居中插图与图注）。
    - `format="pdf"` 生成 `.pdf`（`ReportLab`，自动注册沙箱内置 `/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc` 中文字体，彻底杜绝中文乱码）。
    - `format="both"` 一次同时交付 `.docx` 与 `.pdf` 两份文件。
-2. 如需对已有 PDF 执行合并、拆分、提取页文本或定制复杂封面/页眉页脚，使用 `sandbox_execute` 调用 `pypdf`、`reportlab` 或 `python-docx`。
+2. 默认作者署名为“苍穹数智系统”，用户指定的实际作者保持不变。正文和表格由文本阶段生成，而非对工具 JSON 进行长篇填充。如需对已有 PDF 执行合并、拆分、提取页文本或定制复杂封面/页眉页脚，使用 `sandbox_execute` 调用 `pypdf`、`reportlab` 或 `python-docx`。
 3. 核验 `exit_code == 0` 与产物字节数非零后，在答复中概括核心结论并指引用户在右侧「科研画布」直接下载。

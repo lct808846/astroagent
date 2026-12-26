@@ -50,9 +50,10 @@ it('uses the actual readable historical built-in catalog for object, table, anal
   expect(object).toContain('query_database_catalogs')
   expect(await choose('数据分析')).toContain('前 50 行')
   const plot = await choose('科研绘图')
-  expect(plot).toContain('prepare_shared_catalog_action')
-  expect(plot).toContain('"row_limit":500')
-  expect(plot).toContain('"x":"ra","y":"dec"')
+  expect(plot).toContain('直接使用前 500 行数据绘制散点图')
+  expect(plot).toContain('横轴为 ra，纵轴为 dec')
+  expect(plot).toContain('展示实际图像和有效数据点数')
+  expect(plot).not.toContain('绘图卡片')
 })
 it('only emits a cross-match example after verifying matches, and labels the same-source fallback', async () => {
   const a = entry('gaia_dr4_m45')

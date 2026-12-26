@@ -844,7 +844,8 @@ onBeforeUnmount(() => {
             @click="toggleCrop">
             {{ cropOpen ? bi('退出裁切', 'Exit Crop') : bi('裁切', 'Crop') }}
           </button>
-          <button type="button" class="button-primary" :disabled="!detail.can_download"
+          <button
+type="button" class="button-primary" :disabled="!detail.can_download"
             :data-tooltip="bi('FITS 是天文通用的数据存储格式，下载后可在 SAOImageDS9 等软件中打开。', 'FITS is the standard astronomy data format; open it in tools like SAOImageDS9.')"
             @click="download(detail)">
             {{ bi(`下载原始 FITS（${size(detail.file_size)}）`, `Download FITS (${size(detail.file_size)})`) }}
@@ -856,12 +857,14 @@ onBeforeUnmount(() => {
           <div class="cutout-head">
             <h3>{{ bi('在线 FITS 裁切', 'FITS Cutout') }}</h3>
             <div class="ui-segmented" role="group" :aria-label="bi('裁切坐标模式', 'Cutout coordinate mode')">
-              <button type="button" :aria-pressed="cut.mode === 'sky'" :disabled="detail.s_ra == null"
+              <button
+type="button" :aria-pressed="cut.mode === 'sky'" :disabled="detail.s_ra == null"
                 :data-tooltip="bi('WCS 世界坐标系：用赤经（RA）与赤纬（Dec）定位天球上的目标。', 'WCS world coordinate system: locate targets by right ascension and declination.')"
                 @click="cut.mode = 'sky'">
                 {{ bi('天球坐标', 'Sky WCS') }}
               </button>
-              <button type="button" :aria-pressed="cut.mode === 'pixel'"
+              <button
+type="button" :aria-pressed="cut.mode === 'pixel'"
                 :data-tooltip="bi('按图像像素行列范围直接裁切。', 'Cut out by image pixel row/column range.')"
                 @click="cut.mode = 'pixel'">
                 {{ bi('像素范围', 'Pixels') }}

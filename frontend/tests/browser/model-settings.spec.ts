@@ -13,7 +13,7 @@ test('provider editor, directory, default, key omission, conflict and removal', 
     const url = new URL(route.request().url()).pathname
     const method = route.request().method()
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
-    if (url.endsWith('/auth/session')) return json({ user: { id: 'synthetic-admin', email: 'admin@example.org', username: 'Synthetic admin', admin: true, totp_enabled: true, mfa_verified: true }, csrf_token: 'synthetic-csrf', idle_seconds: 1000, absolute_seconds: 2000 })
+    if (url.endsWith('/auth/session')) return json({ user: { id: 'synthetic-admin', email: 'admin@example.org', username: 'Synthetic admin', admin: true }, csrf_token: 'synthetic-csrf', idle_seconds: 1000, absolute_seconds: 2000 })
     if (url.endsWith('/auth/csrf')) return json({ csrf_token: 'synthetic-csrf' })
     if (url.endsWith('/setup/status')) return json({ ready: true, configured: true, deployment_mode: 'container', database_version: 'synthetic', vector_version: 'synthetic', database_schema: 16, answering_configured: true })
     if (url === '/api/v1/models') return json({ configured: providers.length > 0, default_model: defaultModel, models: providers.flatMap(p => p.models) })
@@ -163,7 +163,7 @@ test('ordinary users can configure personal models without shared or admin acces
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url()).pathname
     const json = (body: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) })
-    if (url.endsWith('/auth/session')) return json({ user: { id: 'synthetic-user', email: 'observer@example.org', admin: false, totp_enabled: false, mfa_verified: false }, csrf_token: 'synthetic-csrf' })
+    if (url.endsWith('/auth/session')) return json({ user: { id: 'synthetic-user', email: 'observer@example.org', admin: false }, csrf_token: 'synthetic-csrf' })
     if (url.endsWith('/auth/sessions')) return json([])
     if (url.endsWith('/setup/status') || url.includes('/admin/')) privilegedReads++
     if (url === '/api/v1/models') return json({ configured: false, default_model: '', models: [] })
@@ -198,7 +198,7 @@ test('administrator layout keeps masked metadata, tabs and current-account prote
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url()).pathname
     const json = (body: unknown) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) })
-    if (url.endsWith('/auth/session')) return json({ user: { id: 'synthetic-admin', email: 'admin@example.org', admin: true, totp_enabled: true, mfa_verified: true }, csrf_token: 'synthetic-csrf' })
+    if (url.endsWith('/auth/session')) return json({ user: { id: 'synthetic-admin', email: 'admin@example.org', admin: true }, csrf_token: 'synthetic-csrf' })
     if (url.endsWith('/admin/overview')) return json({ users: { total: 2, pending: 0, disabled: 0, administrators: 1 }, mail_configured: false, registration_available: false, mail_hour_limit: 30, registration_limit: 30 })
     if (url.endsWith('/admin/users')) return json([{ id: 'synthetic-admin', email: 'a***@example.org', active: true, admin: true }, { id: 'synthetic-user', email: 'o***@example.org', active: true, admin: false }])
     if (url.endsWith('/admin/mail') || url.endsWith('/admin/audit')) return json([])

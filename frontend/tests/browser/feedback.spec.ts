@@ -24,7 +24,7 @@ async function feedbackFixture(page: Page, admin: boolean) {
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data })
     if (url.pathname.endsWith('/auth/session')) return json({
       user: { id: admin ? 'admin-fixture' : 'observer-fixture', email: 'fixture@example.org', username: '验收用户',
-        admin, totp_enabled: admin, mfa_verified: admin, avatar_url: '' },
+        admin, avatar_url: '' },
       csrf_token: 'synthetic-csrf', idle_seconds: 3600, absolute_seconds: 3600,
     })
     if (url.pathname.endsWith('/auth/csrf')) return json({ csrf_token: 'synthetic-csrf' })

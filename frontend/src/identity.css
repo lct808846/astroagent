@@ -627,10 +627,6 @@
   transition: background-color 9999s ease-out 0s;
 }
 
-.auth-input-shell .auth-code-input {
-  font-family: var(--font-mono);
-  letter-spacing: 0.12em;
-}
 
 .auth-eye-btn {
   display: inline-grid;
@@ -1464,17 +1460,7 @@
   background: currentColor;
 }
 
-.account-badge.totp-on {
-  background: var(--success-soft);
-  border-color: color-mix(in srgb, var(--success) 34%, var(--line));
-  color: var(--success);
-}
 
-.account-badge.totp-off {
-  background: var(--warning-soft);
-  border-color: color-mix(in srgb, var(--warning) 34%, var(--line));
-  color: var(--warning);
-}
 
 .account-badge.policy {
   background: var(--surface-subtle);
@@ -1914,66 +1900,14 @@
 }
 
 /* Recovery Codes Workbench */
-.account-recovery-workbench {
-  display: grid;
-  gap: 18px;
-  padding-top: 20px;
-}
 
-.account-recovery-banner {
-  padding: 14px 18px;
-  border-radius: 12px;
-  background: var(--warning-soft);
-  border: 1px solid color-mix(in srgb, var(--warning) 36%, var(--line));
-  color: var(--warning);
-}
 
-.account-recovery-banner strong {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 14px;
-}
 
-.account-recovery-banner p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-}
 
-.account-recovery-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
-  gap: 10px;
-}
 
-.account-recovery-chip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--paper);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
 
-.account-recovery-index {
-  color: var(--muted);
-  font-size: 11.5px;
-  user-select: none;
-}
 
-.account-recovery-chip code {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink);
-  letter-spacing: 0.04em;
-  user-select: all;
-}
 
-.account-recovery-actions {
-  padding-top: 4px;
-}
 
 /* 2-Column Grid for Profile & Password */
 .account-grid {
@@ -2370,12 +2304,6 @@
 .account-settings .account-callout {
   margin-block: 16px;
 }
-.account-settings .account-recovery-chip {
-  min-width: 0;
-}
-.account-settings .account-recovery-chip code {
-  overflow-wrap: anywhere;
-}
 
 /* Compact account preferences use the settings row contract. */
 .account-preferences { min-width: 0; }
@@ -2429,7 +2357,7 @@
 .account-preferences .account-edit-button:hover:not(:disabled) { background: var(--soft); border-color: transparent; color: var(--ink); box-shadow: none; }
 .account-preferences .account-value-action:hover { background: var(--soft); border-color: var(--line); }
 .account-preferences .settings-footnote { margin-top: var(--space-3); color: var(--muted); font-size: 12px; line-height: 1.75; }
-.account-recovery-reminder { margin-top: var(--space-3); }
+.account-session-reminder { margin-top: var(--space-3); }
 .account-preferences .settings-switch:checked:disabled { opacity: 1; cursor: not-allowed; }
 .account-preferences-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; padding: var(--space-5); }
 .account-preferences-dialog.account-dialog-wide { width: min(720px, calc(100vw - 32px)); }
@@ -2454,16 +2382,6 @@
 .account-preferences-dialog .identity-form label { display: grid; gap: var(--space-2); color: var(--ink); font-size: 13px; }
 .account-preferences-dialog :is(input, select) { width: 100%; min-width: 0; min-height: 40px; padding: var(--space-2) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-control); background: var(--paper); color: var(--ink); font: 400 14px/1.65 var(--font-ui); }
 .account-preferences-dialog .project-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
-.account-preferences-dialog .account-recovery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: var(--space-4); }
-.account-preferences-dialog .account-recovery-chip { min-width: 0; border-color: var(--line); background: var(--soft); }
-.account-preferences-dialog .account-recovery-chip code { overflow-wrap: anywhere; }
-.account-mfa-setup { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
-.account-mfa-qr { text-align: center; }
-.account-mfa-qr > svg { display: block; width: 200px; max-width: 100%; height: auto; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--paper); }
-.account-mfa-verify { display: grid; gap: var(--space-3); min-width: 0; }
-.account-manual-key { font-size: 13px; line-height: 1.75; }
-.account-manual-key summary { cursor: pointer; color: var(--muted); }
-.account-manual-key code { display: block; margin-block: var(--space-2); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--soft); overflow-wrap: anywhere; user-select: all; }
 .account-session-detail { margin-top: var(--space-3); display: grid; gap: var(--space-3); }
 .account-sessions-entry { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
 .account-session-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
@@ -2494,9 +2412,6 @@
 .account-revoke-preview p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
 .account-revoke-preview code { font-family: var(--font-mono); font-size: 12px; color: var(--ink); }
 @media (max-width: 680px) {
-  .account-mfa-setup { grid-template-columns: minmax(0, 1fr); }
-  .account-mfa-qr > svg { margin-inline: auto; }
-  .account-preferences-dialog .account-recovery-grid { grid-template-columns: minmax(0, 1fr); }
   .account-preferences .account-value-action { max-width: 100%; }
   .account-preferences .account-name-value { max-width: 100%; }
   .account-device-head { flex-wrap: wrap; }

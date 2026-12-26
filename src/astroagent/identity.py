@@ -385,7 +385,6 @@ def purge_user_account(
     # Clean up control-plane and cross-module references before deleting auth_users.
     db.execute("DELETE FROM public.auth_tokens WHERE user_id=%s", (user_id,))
     db.execute("DELETE FROM public.auth_sessions WHERE user_id=%s", (user_id,))
-    db.execute("DELETE FROM public.auth_recovery WHERE user_id=%s", (user_id,))
     db.execute("DELETE FROM public.auth_outbox WHERE user_id=%s", (user_id,))
     db.execute("DELETE FROM public.auth_avatars WHERE user_id=%s", (user_id,))
 

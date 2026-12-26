@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   AnnotationMode,
+  TextLayer,
   GlobalWorkerOptions,
   getDocument,
   type PDFDocumentLoadingTask,
@@ -9,6 +10,7 @@ import {
   type RenderTask,
 } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import StatusNotice from './StatusNotice.vue'
 import type { PaperSynctexBox } from '../api/papers'
 import { usePaperSettings } from '../stores/paperSettings'
 import { useI18n } from '../stores/locale'
@@ -18,9 +20,12 @@ GlobalWorkerOptions.workerSrc = workerUrl
 const props = defineProps<{
   file: Blob
   hasSynctex?: boolean
+  reading?: boolean
+  initialPage?: number
 }>()
 
 const emit = defineEmits<{
+  'page-change': [page: number]
   'page-width': [width: number]
   'inverse-jump': [payload: { page: number; x: number; y: number }]
 }>()
@@ -37,12 +42,22 @@ const pdfDoc = shallowRef<PDFDocumentProxy>()
 const pages = ref<PageMetrics[]>([])
 const loading = ref(true)
 const loadError = ref(false)
-const currentPage = ref(1)
+const renderError = ref('')
+const currentPage = ref(props.initialPage || 1)
+watch(currentPage, page => emit('page-change', page))
 const pageInput = ref('1')
 const { settings } = usePaperSettings()
 const customScale = ref(settings.pdfZoom / 100)
-watch(() => settings.pdfZoom, zoom => { customScale.value = zoom / 100 })
+watch(() => settings.pdfZoom, zoom => { if (!props.reading) customScale.value = zoom / 100 })
 const scrollerRef = ref<HTMLElement | null>(null)
+const fitWidth = ref(!!props.reading)
+function fitPage() {
+  const width = scrollerRef.value?.clientWidth
+  const page = pages.value[currentPage.value - 1]
+  if (!width || !page) return
+  fitWidth.value = true
+  customScale.value = Math.min(2.6, Math.max(.1, (width - 28) / page.widthPt))
+}
 
 // Active forward-jump highlight boxes (auto-clear after pulse)
 const highlightState = ref<{ page: number; boxes: PaperSynctexBox[]; token: number } | null>(null)
@@ -56,6 +71,7 @@ const renderRequests = new Map<number, { scale: number; done: Promise<void> }>()
 const activeRenders = new Map<number, RenderTask>()
 const visiblePages = new Set<number>()
 let resizeObserver: ResizeObserver | undefined
+let fitResizeTimer: ReturnType<typeof setTimeout> | undefined
 let intersectionObserver: IntersectionObserver | undefined
 let loadTask: PDFDocumentLoadingTask | undefined
 let pageUpdateFrame = 0
@@ -85,7 +101,16 @@ function setCanvasRef(pageNum: number, el: unknown) {
   }
 }
 
+// Keep text selectable only in the library, with the same lifetime as its canvas.
+const textLayers = new Map<number, TextLayer>()
+function clearText(page: number) {
+  textLayers.get(page)?.cancel()
+  textLayers.delete(page)
+  pageSlotRefs.get(page)?.querySelector('.pdf-text')?.replaceChildren()
+}
+
 function cancelAllRenders() {
+  for (const page of textLayers.keys()) clearText(page)
   renderRequests.clear()
   for (const task of activeRenders.values()) {
     try { task.cancel() } catch { /* ignore */ }
@@ -139,6 +164,8 @@ async function paintPage(pageNum: number, valid: () => boolean) {
         }
       }
     }
+    if (!valid()) return
+    if (props.reading) clearText(pageNum)
     const viewport = page.getViewport({ scale })
     const dpr = Math.min(
       window.devicePixelRatio || 1,
@@ -161,9 +188,19 @@ async function paintPage(pageNum: number, valid: () => boolean) {
     if (activeRenders.get(pageNum) === task) {
       activeRenders.delete(pageNum)
       renderedScaleByPage.set(pageNum, scale)
+      const container = pageSlotRefs.get(pageNum)?.querySelector<HTMLElement>('.pdf-text')
+      if (props.reading && valid() && container) {
+        container.style.setProperty('--total-scale-factor', String(scale * page.userUnit))
+        const layer = new TextLayer({ textContentSource: page.streamTextContent(), container, viewport })
+        textLayers.set(pageNum, layer)
+        void layer.render().catch(() => { /* Canvas remains readable without text. */ })
+      }
     }
   } catch {
-    /* Cancelled or disposed during scale change */
+    if (props.reading && valid() && pdfDoc.value === doc) {
+      activeRenders.delete(pageNum)
+      renderError.value = bi('无法显示第 ' + pageNum + ' 页', 'Could not display page ' + pageNum)
+    }
   }
 }
 
@@ -188,6 +225,7 @@ function renderVisibleWindow() {
     activeRenders.get(p)?.cancel()
     activeRenders.delete(p)
     renderedScaleByPage.delete(p)
+    if (props.reading) clearText(p)
     const canvas = canvasRefs.get(p)
     if (canvas) { canvas.width = 0; canvas.height = 0 }
   }
@@ -197,11 +235,13 @@ function renderVisibleWindow() {
 }
 
 function zoomIn() {
+  fitWidth.value = false
   customScale.value = Math.min(2.6, Math.round((customScale.value + 0.15) * 100) / 100)
 }
 
 function zoomOut() {
-  customScale.value = Math.max(0.45, Math.round((customScale.value - 0.15) * 100) / 100)
+  fitWidth.value = false
+  customScale.value = Math.max(props.reading ? .1 : .45, Math.round((customScale.value - 0.15) * 100) / 100)
 }
 
 function scrollPreviewTo(scroller: HTMLElement, top: number, behavior: 'auto' | 'smooth') {
@@ -409,6 +449,7 @@ watch(
       emit('page-width', widest)
       currentPage.value = target
       pageInput.value = String(target)
+      if (fitWidth.value) fitPage()
       loading.value = false
       await nextTick()
       if (!alive) return
@@ -422,6 +463,9 @@ watch(
         pendingHighlight = null
         void highlightBoxes(queued.page, queued.boxes)
       }
+
+      // The library may contain long books. Measure their pages on demand.
+      if (props.reading) return
 
       // Fill in mixed page sizes after first paint, keeping the visible page anchored.
       for (let start = 1; start <= doc.numPages && alive; start += 8) {
@@ -487,7 +531,16 @@ watch(customScale, (nextScale, prevScale) => {
 
 onMounted(() => {
   if (scrollerRef.value) {
-    resizeObserver = new ResizeObserver(schedulePageUpdate)
+    resizeObserver = new ResizeObserver(() => {
+      // While reading panes animate between widths, preserve the rendered PDF;
+      // fit it only after resizing settles to avoid cancelling renders every frame.
+      if (fitResizeTimer) clearTimeout(fitResizeTimer)
+      if (fitWidth.value) {
+        if (props.reading) fitResizeTimer = setTimeout(() => { if (fitWidth.value) fitPage() }, 90)
+        else fitPage()
+      }
+      schedulePageUpdate()
+    })
     resizeObserver.observe(scrollerRef.value)
   }
 })
@@ -495,17 +548,38 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (highlightTimer) clearTimeout(highlightTimer)
   if (pageUpdateFrame) cancelAnimationFrame(pageUpdateFrame)
+  if (fitResizeTimer) clearTimeout(fitResizeTimer)
   resizeObserver?.disconnect()
   intersectionObserver?.disconnect()
   cancelAllRenders()
   if (loadTask) void loadTask.destroy().catch(() => undefined)
 })
 
-defineExpose({ highlightBoxes, scrollToPage })
+// Notes can refer to different attachments. Verify the excerpt against the
+// current file before navigating instead of relying on the page number alone.
+async function findExcerpt(pageNumber: number, text: string) {
+  const doc = pdfDoc.value
+  if (!doc || pageNumber < 1 || pageNumber > doc.numPages) return false
+  const normalize = (value: string) => value.normalize('NFKC').replace(/\s/g, '')
+  try {
+    const page = await doc.getPage(pageNumber)
+    const content = await page.getTextContent()
+    const pageText = normalize(content.items.map(item => 'str' in item ? item.str : '').join(''))
+    const needle = normalize(text)
+    if (!needle || !pageText.includes(needle) || pdfDoc.value !== doc) return false
+    scrollToPage(pageNumber, false)
+    return true
+  } catch {
+    return false
+  }
+}
+
+defineExpose({ highlightBoxes, scrollToPage, findExcerpt })
 </script>
 
 <template>
   <div class="paper-ipdf-root">
+    <StatusNotice v-if="renderError" v-model:message="renderError" />
     <div v-if="pageCount > 0" class="paper-ipdf-toolbar" role="toolbar" :aria-label="bi('PDF 缩放与分页控制', 'PDF zoom and page controls')">
       <div class="paper-ipdf-group" role="group" :aria-label="bi('翻页', 'Page navigation')">
         <button
@@ -550,21 +624,24 @@ defineExpose({ highlightBoxes, scrollToPage })
         <button type="button" class="paper-ipdf-btn" :title="bi('放大', 'Zoom in')" :aria-label="bi('放大', 'Zoom in')" @click="zoomIn">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7v14" /></svg>
         </button>
+        <button v-if="reading" type="button" class="fit-page" :aria-pressed="fitWidth" @click="fitPage">{{ bi('适宽', 'Fit width') }}</button>
       </div>
     </div>
 
     <div
       ref="scrollerRef"
+      :tabindex="reading ? 0 : undefined"
       class="paper-ipdf-scroller"
       :aria-busy="loading"
       @scroll.passive="schedulePageUpdate"
       @scrollend="finishPageScroll"
     >
-      <div v-if="loadError" class="ui-empty-inline">
+      <StatusNotice v-if="loadError && reading" :message="bi('无法打开 PDF，请检查文件', 'Unable to open this PDF')" />
+      <div v-else-if="loadError" class="ui-empty-inline">
         <p>{{ bi('内置 PDF 渲染未完成，可点击右上角在新窗口打开或下载原 PDF。', 'Built-in PDF rendering failed. Open in a new tab or download the PDF above.') }}</p>
       </div>
       <div v-else-if="loading" class="ui-empty-inline">
-        <p class="thinking-shimmer-text">{{ bi('正在渲染多页 PDF…', 'Rendering PDF pages…') }}</p>
+        <p class="thinking-shimmer-text">{{ bi('正在加载 PDF', 'Rendering PDF pages…') }}</p>
       </div>
       <div v-else class="paper-ipdf-pages">
         <div
@@ -587,6 +664,7 @@ defineExpose({ highlightBoxes, scrollToPage })
             role="img"
             :aria-label="bi(`PDF 第 ${m.pageNumber} 页`, `PDF page ${m.pageNumber}`)"
           />
+          <div v-if="reading" class="pdf-text" />
           <template v-if="highlightState && highlightState.page === m.pageNumber">
             <div
               v-for="(box, bIdx) in highlightState.boxes"
@@ -776,6 +854,39 @@ input.paper-ipdf-page-input:focus {
   user-select: none;
 }
 
+.fit-page { margin-inline-start: var(--space-2); font-size: var(--r2-small) }
+.fit-page[aria-pressed=true] { color: var(--accent); background: var(--accent-soft) }
+.pdf-text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+.pdf-text[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%) }
+.pdf-text[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%) }
+.pdf-text[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%) }
+.pdf-text :deep(:is(span, br)) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  transform-origin: 0 0;
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
+}
+.pdf-text :deep(span::selection) { background: rgb(48 140 220 / 30%); color: transparent }
+
 .paper-ipdf-page-badge {
   position: absolute;
   right: 8px;
@@ -787,6 +898,7 @@ input.paper-ipdf-page-input:focus {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  user-select: none;
   opacity: 0.72;
 }
 

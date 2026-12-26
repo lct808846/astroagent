@@ -1,12 +1,9 @@
-"""Bounded password hashing, one-use credentials, encrypted mail and TOTP."""
+"""Bounded password hashing, one-use credentials, encrypted mail."""
 
-import base64
 import hashlib
 import hmac
 import ipaddress
 import secrets
-import struct
-import time
 import unicodedata
 from functools import lru_cache
 
@@ -103,17 +100,3 @@ def verify_password(encoded, password):
         return PASSWORDS.verify(encoded, unicodedata.normalize("NFC", password))
     except (VerificationError, InvalidHashError, ValueError):
         return False
-
-
-def totp_step(secret, code, last_step=-1):
-    if not isinstance(code, str) or len(code) != 6 or not code.isascii() or not code.isdigit():
-        return None
-    counter = int(time.time()) // 30
-    key = base64.b32decode(secret, casefold=True)
-    for step in (counter, counter - 1, counter + 1):
-        mac = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
-        position = mac[-1] & 15
-        value = (struct.unpack(">I", mac[position : position + 4])[0] & 0x7FFFFFFF) % 1000000
-        if step > last_step and hmac.compare_digest(f"{value:06d}", code):
-            return step
-    return None

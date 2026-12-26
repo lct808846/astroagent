@@ -34,7 +34,7 @@ watch(
   { immediate: true },
 )
 
-// Account panels (MFA/authenticator module removed per V3.0 requirements)
+// Account panels
 const dialog = ref<HTMLDialogElement | null>(null)
 const panel = ref<'profile' | 'password' | 'sessions' | 'revoke' | 'revoke-others' | 'delete-account'>('profile')
 const dialogOpen = ref(false)
@@ -247,7 +247,8 @@ async function openPanel(value: typeof panel.value) {
   if (value === 'sessions') void loadSessions()
 }
 function resetSensitiveInputs() {
-  password.value = ''; nextPassword.value = ''; confirmPassword.value = ''
+  password.value = ''; nextPassword.value = ''
+  confirmPassword.value = ''
   deleteEmail.value = ''
 }
 
@@ -289,7 +290,7 @@ onMounted(() => { void loadSessions() })
     <StatusNotice v-if="error && !dialogOpen" :title="bi('账号操作未完成', 'Account Action Failed')" :message="error" @dismiss="error = ''" />
 
     <template v-if="showSecurity">
-      <section class="account-preferences-group" aria-labelledby="account-advice-title">
+      <section v-if="anomalousSessionsCount > 0" class="account-preferences-group" aria-labelledby="account-advice-title">
         <h3 id="account-advice-title">{{ bi('安全建议', 'Security Recommendations') }}</h3>
         <div
           class="account-security-advice"
@@ -299,7 +300,7 @@ onMounted(() => { void loadSessions() })
             <template v-if="anomalousSessionsCount > 0">
               <strong>{{ bi(`有 ${anomalousSessionsCount} 台设备存在异常登录标记`, `${anomalousSessionsCount} device(s) flagged with unusual sign-in`) }}</strong>
               <p>{{ bi('异常登录已发送提醒邮件且未强制退出。请核对设备详情，如非本人操作请及时强制退出并修改密码。', 'Review flagged sessions below and sign out any unrecognized device.') }}</p>
-              <button type="button" class="account-recovery-reminder" @click="openPanel('sessions')">{{ bi('查看并核对登录设备 →', 'Review Signed-in Devices →') }}</button>
+              <button type="button" class="account-session-reminder" @click="openPanel('sessions')">{{ bi('查看并核对登录设备 →', 'Review Signed-in Devices →') }}</button>
             </template>
             <template v-else>
               <strong>{{ bi('当前没有需要处理的安全建议', 'All Security Checks Passed') }}</strong>
@@ -390,7 +391,6 @@ onMounted(() => { void loadSessions() })
         <label>{{ bi('当前密码', 'Current Password') }}<input v-model="password" type="password" autocomplete="current-password" maxlength="128" required :disabled="busy" /></label>
         <label>{{ bi('新密码（至少 8 位）', 'New Password (min 8 chars)') }}<input v-model="nextPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required :disabled="busy" /></label>
         <label>{{ bi('再次输入新密码', 'Confirm New Password') }}<input v-model="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required :disabled="busy" /></label>
-        <p v-if="nextPassword && confirmPassword && nextPassword !== confirmPassword" class="notice danger">{{ bi('两次输入的新密码不一致，请重新核对。', 'The two passwords do not match.') }}</p>
         <div class="project-actions"><button type="button" :disabled="busy" @click="closeDialog">{{ bi('取消', 'Cancel') }}</button><button class="button-primary" :disabled="busy || !password || nextPassword.length < 8 || nextPassword !== confirmPassword">{{ busy ? bi('正在修改…', 'Updating…') : bi('修改密码并退出', 'Update Password & Sign Out') }}</button></div>
       </form>
 

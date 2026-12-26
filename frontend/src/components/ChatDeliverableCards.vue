@@ -215,7 +215,8 @@ const standaloneFigures = computed<CompanionFigureItem[]>(() => {
       path: art.path || name,
       sizeLabel: formatBytes(art.size_bytes),
       previewUrl: art.preview_url,
-      downloadUrl: `${art.preview_url}?download=1`,
+      downloadUrl: art.source_ref?.type === 'catalog_plot' && art.source_ref.allow_download !== 'true'
+        ? '' : `${art.preview_url}?download=1`,
       canvasKey: `sandbox-fig:${art.id}`,
     })
   }
@@ -359,50 +360,33 @@ function openCanvasFromLightbox() {
         class="chat-deliverable-card"
       >
         <div class="chat-deliverable-bar">
-          <div class="chat-deliverable-meta">
+          <button
+            type="button"
+            class="chat-deliverable-meta"
+            :aria-label="card.previewArtId ? bi(`预览 ${card.name}`, `Preview ${card.name}`) : bi(`在科研画布中查看 ${card.name}`, `Open ${card.name} in Research Canvas`)"
+            @click="openDeliverableLightbox(card)"
+          >
             <span class="chat-deliverable-badge" :class="card.cls">{{ card.tag }}</span>
-            <div class="chat-deliverable-copy">
+            <span class="chat-deliverable-copy">
               <strong class="chat-deliverable-name" :title="card.path">{{ card.name }}</strong>
               <span class="chat-deliverable-sub">
                 {{ card.typeLabel }}<template v-if="card.sizeLabel"> · {{ card.sizeLabel }}</template>
               </span>
-            </div>
-          </div>
+            </span>
+          </button>
 
           <div class="chat-deliverable-actions">
             <button
-              v-if="card.previewArtId"
               type="button"
-              class="chat-deliv-btn is-secondary"
-              @click="openDeliverableLightbox(card)"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
-              <span>{{ bi('预览', 'Preview') }}</span>
-            </button>
-            <button
-              type="button"
-              class="chat-deliv-btn is-secondary"
-              @click="emit('open-canvas', { runId: runId || '', artifactId: card.id, spotlightKey: card.canvasKey })"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M15 4v16" /></svg>
-              <span>{{ card.isHtml ? bi('互动预览', 'Interactive') : bi('科研画布', 'Canvas') }}</span>
-            </button>
-            <button
-              type="button"
-              class="chat-deliv-btn is-primary"
+              class="chat-deliv-btn is-primary chat-deliverable-download"
               :class="{ 'is-done': downloadedId === card.id }"
-              :disabled="downloadingId === card.id"
+              :disabled="Boolean(downloadingId)"
+              :aria-label="downloadingId === card.id ? bi('下载中…', 'Saving…') : downloadedId === card.id ? bi('已下载', 'Saved') : bi(`下载 ${card.name}`, `Download ${card.name}`)"
+              :title="downloadedId === card.id ? bi('已下载', 'Saved') : bi('下载文件', 'Download file')"
               @click="downloadFile(card.id, card.downloadUrl, card.name)"
             >
               <svg v-if="downloadedId === card.id" class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
               <svg v-else class="icon-dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-3.8-3.8M12 15l3.8-3.8M5 19h14" /></svg>
-              <span>{{
-                downloadingId === card.id
-                  ? bi('下载中…', 'Saving…')
-                  : downloadedId === card.id
-                    ? bi('已下载', 'Saved')
-                    : bi(`下载 ${card.tag}`, `Download ${card.tag}`)
-              }}</span>
             </button>
           </div>
         </div>
@@ -429,20 +413,23 @@ function openCanvasFromLightbox() {
           <div class="chat-figure-btns">
             <button
               type="button"
-              class="chat-figure-icon-btn"
+              class="chat-deliv-btn is-secondary chat-figure-icon-btn"
               :title="bi('在科研画布中查看', 'Open in Research Canvas')"
               @click="emit('open-canvas', { runId: runId || '', artifactId: fig.id, spotlightKey: fig.canvasKey })"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M15 4v16" /></svg>
+              <span>{{ bi('科研画布', 'Canvas') }}</span>
             </button>
             <button
+              v-if="fig.downloadUrl"
               type="button"
-              class="chat-figure-icon-btn"
+              class="chat-deliv-btn is-primary chat-figure-icon-btn"
               :title="bi('下载原图', 'Download')"
-              :disabled="downloadingId === fig.id"
+              :disabled="Boolean(downloadingId)"
               @click="downloadFile(fig.id, fig.downloadUrl, fig.name)"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg>
+              <span>{{ downloadingId === fig.id ? bi('下载中…', 'Downloading…') : bi('下载原图', 'Download') }}</span>
             </button>
           </div>
         </div>
@@ -470,6 +457,7 @@ function openCanvasFromLightbox() {
               {{ bi('在科研画布中打开', 'Open in Canvas') }}
             </button>
             <button
+              v-if="lightbox.downloadUrl"
               type="button"
               class="chat-deliv-btn is-primary"
               @click="downloadFile('lightbox', lightbox.downloadUrl, lightbox.downloadName)"
@@ -482,8 +470,8 @@ function openCanvasFromLightbox() {
               :aria-label="bi('关闭预览', 'Close preview')"
               @click="closeLightbox"
             >
-×
-</button>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+            </button>
           </div>
         </header>
         <div class="deliverable-lightbox-body">
@@ -514,7 +502,7 @@ function openCanvasFromLightbox() {
   background: var(--surface-glass-card, var(--surface-card));
   box-shadow: var(--shadow-card);
   overflow: hidden;
-  transition: border-color 180ms var(--ease-out), box-shadow 200ms var(--ease-out), transform 200ms var(--ease-out);
+  transition: border-color 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
 }
 
 .chat-deliverable-card:hover {
@@ -525,18 +513,35 @@ function openCanvasFromLightbox() {
 .chat-deliverable-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   padding: 12px 14px;
-  flex-wrap: wrap;
 }
 
-.chat-deliverable-meta {
+button.chat-deliverable-meta {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  text-align: start;
   gap: 11px;
   min-width: 0;
-  flex: 1 1 200px;
+  min-height: 44px;
+  flex: 1 1 auto;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 8px;
+}
+
+button.chat-deliverable-meta:hover:not(:disabled) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+button.chat-deliverable-meta:hover .chat-deliverable-name {
+  color: var(--accent);
+  text-decoration: none;
 }
 
 .chat-deliverable-badge {
@@ -633,7 +638,7 @@ function openCanvasFromLightbox() {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
 }
 
 .chat-deliv-btn {
@@ -708,7 +713,7 @@ function openCanvasFromLightbox() {
 .chat-deliv-btn.is-primary:hover:not(:disabled) {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--button-primary-ink);
   box-shadow:
     0 8px 18px -6px color-mix(in srgb, var(--accent) 48%, transparent),
     inset 0 1px 0 rgb(255 255 255 / 28%);
@@ -734,27 +739,70 @@ function openCanvasFromLightbox() {
 [data-theme-mode="dark"] .chat-deliv-btn.is-primary:hover:not(:disabled) {
   background: var(--accent);
   border-color: var(--accent);
-  color: #07140f;
+  color: var(--button-primary-ink);
   box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--accent) 46%, transparent);
+}
+
+.chat-deliverable-actions .chat-deliverable-download {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.chat-deliverable-actions .chat-deliverable-download svg {
+  width: 18px;
+  height: 18px;
+}
+
+.chat-deliverable-actions .chat-deliverable-download:hover:not(:disabled),
+.chat-deliverable-actions .chat-deliverable-download.is-done {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+@media (pointer: coarse) {
+  .chat-deliverable-actions .chat-deliverable-download {
+    width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
 }
 
 .chat-figure-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 10px;
 }
 
 .chat-figure-card {
+  min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   background: var(--surface-card);
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
-.chat-figure-thumb {
+.chat-figure-thumb,
+.chat-figure-thumb:hover:not(:disabled),
+.chat-figure-thumb:active:not(:disabled) {
+  width: 100%;
+  min-width: 0;
   border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
   padding: 0;
   background: var(--surface-subtle);
   aspect-ratio: 16 / 10;
@@ -765,9 +813,15 @@ function openCanvasFromLightbox() {
   cursor: zoom-in;
 }
 
+.chat-figure-thumb:focus-visible {
+  outline-offset: -3px;
+}
+
 .chat-figure-thumb img {
+  display: block;
   width: 100%;
   height: 100%;
+  border-radius: 0;
   object-fit: contain;
 }
 
@@ -778,6 +832,7 @@ function openCanvasFromLightbox() {
 
 .chat-figure-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -786,6 +841,8 @@ function openCanvasFromLightbox() {
 }
 
 .chat-figure-name {
+  flex: 1 1 12ch;
+  min-width: 0;
   font-size: 12px;
   font-weight: 500;
   color: var(--ink);
@@ -796,36 +853,25 @@ function openCanvasFromLightbox() {
 
 .chat-figure-btns {
   display: flex;
+  flex-wrap: wrap;
+  margin-inline-start: auto;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
-.chat-figure-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.chat-figure-icon-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.chat-figure-btns .chat-figure-icon-btn {
+  padding-inline: var(--space-3);
+  height: auto;
+  font-size: calc(13px * var(--font-scale, 1));
 }
 
 .chat-figure-icon-btn svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.85;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  width: 16px;
+  height: 16px;
+}
+
+@media (pointer: coarse) {
+  .chat-figure-btns .chat-figure-icon-btn { min-height: 44px; }
 }
 
 .deliverable-lightbox-dialog {
@@ -886,20 +932,38 @@ function openCanvasFromLightbox() {
 }
 
 .deliverable-lightbox-close {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid transparent;
   background: transparent;
+  box-shadow: none;
   color: var(--muted);
-  font-size: 18px;
-  line-height: 1;
   cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.deliverable-lightbox-close:hover {
+.deliverable-lightbox-close svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.deliverable-lightbox-close:hover:not(:disabled) {
   background: var(--surface-subtle);
+  border-color: transparent;
   color: var(--ink);
+  box-shadow: none;
 }
 
 .deliverable-lightbox-body {

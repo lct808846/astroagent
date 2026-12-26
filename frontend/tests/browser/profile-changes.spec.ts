@@ -5,7 +5,7 @@ import path from 'node:path'
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1iEAAAAASUVORK5CYII=', 'base64')
 
 async function profileFixture(page: Page) {
-  const user = { id: 'synthetic-profile-user', email: 'observer@example.org', username: 'Synthetic Observer', avatar_url: '', admin: false, totp_enabled: false, mfa_verified: false }
+  const user = { id: 'synthetic-profile-user', email: 'observer@example.org', username: 'Synthetic Observer', avatar_url: '', admin: false }
   const state = { failRead: false, failUpload: false, uploads: 0, writes: 0 }
   const summary = () => ({ account: { ...user, created_at: '2026-11-16T00:00:00Z', last_login: '2026-11-16T01:00:00Z', active_sessions: 1 }, total_model_calls: 4, distinct_models_count: 2, known_total_tokens: 5,
     models: [{ model: 'synthetic-chat', label: 'Synthetic chat', calls: 3, succeeded: 2, failed: 1, chat_calls: 3, plot_calls: 0, rag_calls: 0, local_calls: 0, input_tokens: null, output_tokens: null, total_tokens: null }, { model: 'synthetic-plot', label: 'Synthetic plot', calls: 1, succeeded: 1, failed: 0, chat_calls: 0, plot_calls: 1, rag_calls: 0, local_calls: 0, input_tokens: null, output_tokens: 5, total_tokens: 5 }],

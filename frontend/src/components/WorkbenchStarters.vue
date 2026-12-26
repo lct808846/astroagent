@@ -169,8 +169,10 @@ async function examplePrompt(kind: string) {
     const [x, y] = axes
     if (kind === 'analysis') return prefix + bi('，取前 50 行，用星表统计工具计算两列的有效值数量、中位数和范围，注明单位。列名：', '. Compute counts, medians and ranges with units using catalog statistics on the first 50 rows for ') + axes.join(', ')
     if (kind === 'plot') {
-      const plot = { kind: isCmd ? 'cmd' : 'scatter', x, y, selection: { row_limit: 500 } }
-      return prefix + bi('，用 prepare_shared_catalog_action 准备科研绘图卡片，读取前 500 行公开星表数据（无需附件），在卡片中绘制下述图表。不得将仅允许摘要的原始行传给模型。令 action=query，statistics 为下列参数：', '. Use prepare_shared_catalog_action for a science plot card of the first 500 built-in rows (no attachment required). Keep summary-only rows out of model output. Set action=query and statistics to: ') + JSON.stringify(plot)
+      return prefix + bi(
+        `，直接使用前 500 行数据绘制${isCmd ? '色星等图' : '散点图'}，横轴为 ${x}，纵轴为 ${y}，展示实际图像和有效数据点数。`,
+        `. Plot the first 500 rows as a ${isCmd ? 'color–magnitude diagram' : 'scatter plot'} with ${x} on the x-axis and ${y} on the y-axis. Show the finished figure and plotted count.`,
+      )
     }
   }
   return ''

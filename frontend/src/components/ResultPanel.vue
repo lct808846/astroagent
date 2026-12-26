@@ -759,7 +759,8 @@ const canvasFigures = computed<CanvasFigureItem[]>(() => {
         : (art.path || bi('Python 隔离沙箱输出', 'Sandbox output')),
       path: art.path,
       previewUrl: art.preview_url,
-      downloadUrl: `${art.preview_url}?download=1`,
+      downloadUrl: art.source_ref?.type === 'catalog_plot' && art.source_ref.allow_download !== 'true'
+        ? undefined : `${art.preview_url}?download=1`,
       pdfUrl: pdfByStem.get(stem) ? `${pdfByStem.get(stem)}?download=1` : undefined,
       pptxUrl: matchedPptx ? `${matchedPptx.url}?download=1` : undefined,
       pptxName: matchedPptx?.name,
@@ -1111,7 +1112,7 @@ function openFigureLightbox(fig: CanvasFigureItem) {
     title: fig.title,
     subtitle: fig.subtitle,
     imageUrl: resolved,
-    downloadUrl: fig.downloadUrl || fig.previewUrl || resolved,
+    downloadUrl: fig.downloadUrl || '',
     pdfUrl: fig.pdfUrl,
   }
   lightboxDialog.value?.showModal()
@@ -1495,7 +1496,7 @@ function adsSortLabel(sort?: string): string {
 }
 
 const showTurnTimestamp = computed(() =>
-  Boolean(props.turn?.received_at && ['gaia', 'vizier', 'ads', 'simbad', 'export'].includes(view.value)),
+  Boolean(props.turn?.received_at && ['gaia', 'vizier', 'simbad', 'export'].includes(view.value)),
 )
 
 const gaiaMirrorLabel = computed(() => {
@@ -2876,20 +2877,29 @@ PDF
         </section>
 
         <!-- ADS Literature -->
-        <section v-else-if="view === 'ads' && response?.literature_results?.length" class="source-section">
+        <section v-else-if="view === 'ads' && response?.literature_results?.length" class="source-section ads-results">
           <article v-for="(result, i) in response.literature_results" :key="i" class="paper-query">
-            <div class="ui-pill-list">
-              <span class="ui-pill ui-pill-ads">{{ bi(`ADS 检索 ${i + 1}`, `ADS Query #${i + 1}`) }}</span>
+            <header class="ads-query-heading">
+              <h3>
+{{ response.literature_results.length > 1
+                ? bi(`ADS 检索 ${i + 1}`, `ADS Query #${i + 1}`)
+                : bi('ADS 检索', 'ADS Query') }}
+</h3>
               <span class="ui-pill" :class="result.status === 'success' ? 'ui-pill-success' : result.status === 'not_found' ? 'ui-pill-warning' : 'ui-pill-danger'" :title="result.status">{{ queryStatusLabel(result.status) }}</span>
-              <span class="ui-pill ui-pill-neutral">{{ bi('本页', 'Page') }} {{ result.returned_count }} / {{ bi('总命中', 'Total') }} {{ text(result.total_found) }}</span>
-              <span class="ui-pill ui-pill-neutral" :title="result.sort">{{ adsSortLabel(result.sort) }}</span>
+              <time v-if="i === 0 && turn?.received_at" class="results-source-time" :datetime="turn.received_at">
+                {{ artifactPath ? bi('快照', 'Snapshot') : bi('接收', 'Received') }} {{ formatUtc(turn.received_at) }}
+              </time>
+            </header>
+            <div class="ads-query-stats">
+              <span>{{ bi('本页', 'Shown') }} <strong>{{ result.returned_count }}</strong> / {{ bi('总命中', 'Total') }} <strong>{{ text(result.total_found) }}</strong></span>
+              <span :title="result.sort">{{ adsSortLabel(result.sort) }}</span>
             </div>
             <pre>{{ result.query }}</pre>
             <p v-if="result.error" class="notice danger">{{ result.error.message }} <code>{{ result.error.code }}</code></p>
-            <div class="ui-card-head">
+            <div class="ads-query-source">
               <a v-if="safeLink(result.source.url)" :href="safeLink(result.source.url)!" class="ui-pill ui-pill-ads" target="_blank" rel="noopener noreferrer">{{ result.status === 'error' ? bi('ADS 查询目标 ↗', 'ADS Target ↗') : bi('ADS 检索来源 ↗', 'ADS Source ↗') }}</a>
               <span v-else class="small muted">{{ result.source.url }}</span>
-              <span class="small muted results-source-time" :title="result.source.retrieved_at">{{ formatUtc(result.source.retrieved_at) }}</span>
+              <time class="results-source-time" :datetime="result.source.retrieved_at">{{ bi('检索', 'Retrieved') }} {{ formatUtc(result.source.retrieved_at) }}</time>
             </div>
             <article v-for="(paper, paperIdx) in result.papers" :key="paper.bibcode" class="paper">
               <div class="ui-pill-list">
@@ -3053,6 +3063,7 @@ PDF
           </div>
           <div class="canvas-lightbox-actions">
             <button
+              v-if="lightboxItem.downloadUrl"
               type="button"
               class="spotlight-btn"
               @click="triggerAuthenticatedDownload(lightboxItem.downloadUrl, lightboxItem.title)"
@@ -3546,6 +3557,63 @@ PDF
   line-height: 1.7;
   color: var(--text-muted);
   max-width: 280px;
+}
+
+.ads-results,
+.ads-results .paper-query {
+  padding: 0;
+  min-width: 0;
+}
+
+.ads-results .paper-query + .paper-query {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+.ads-query-heading,
+.ads-query-stats,
+.ads-query-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.ads-query-heading h3 {
+  margin: 0;
+  font-size: var(--r2-label);
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.ads-query-heading time,
+.ads-query-source time {
+  margin-inline-start: auto;
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.ads-query-stats {
+  margin-top: var(--space-1);
+  font-size: calc(13px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+  justify-content: space-between;
+}
+
+.ads-query-stats strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ads-results .paper-query > pre {
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  line-height: 1.55;
 }
 
 .paper-ellipsis-pill {

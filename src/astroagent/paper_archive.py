@@ -280,7 +280,11 @@ def _strip_single_root_folder(paths: list[str]) -> tuple[list[str], str]:
 def _detect_archive_format(raw: bytes, filename: str) -> str:
     """Detect archive container from magic bytes, falling back to filename extension."""
     lower = (filename or "").lower()
-    if raw.startswith(b"PK\x03\x04") or raw.startswith(b"PK\x05\x06") or raw.startswith(b"PK\x07\x08"):
+    if (
+        raw.startswith(b"PK\x03\x04")
+        or raw.startswith(b"PK\x05\x06")
+        or raw.startswith(b"PK\x07\x08")
+    ):
         return "zip"
     if raw.startswith(b"7z\xbc\xaf\x27\x1c"):
         return "7z"
@@ -316,9 +320,15 @@ def _iter_archive_entries(raw: bytes, fmt: str) -> list[tuple[str, bytes]]:
         nonlocal total_uncompressed
         total_uncompressed += len(chunk)
         if total_uncompressed > MAX_UNCOMPRESSED_TOTAL_BYTES:
-            raise ServiceError(413, "archive_uncompressed_too_large", "压缩包解压总大小超过 80 MiB 上限，已中止导入。")
+            raise ServiceError(
+                413,
+                "archive_uncompressed_too_large",
+                "压缩包解压总大小超过 80 MiB 上限，已中止导入。",
+            )
         if len(buf) + len(chunk) > MAX_SINGLE_BINARY_BYTES:
-            raise ServiceError(413, "paper_file_too_large", f"压缩包内文件「{raw_name}」超过单文件 15 MiB 上限。")
+            raise ServiceError(
+                413, "paper_file_too_large", f"压缩包内文件「{raw_name}」超过单文件 15 MiB 上限。"
+            )
 
     if fmt == "zip":
         with zipfile.ZipFile(io.BytesIO(raw)) as zf:
@@ -327,16 +337,30 @@ def _iter_archive_entries(raw: bytes, fmt: str) -> list[tuple[str, bytes]]:
                     continue
                 unix_mode = (info.external_attr >> 16) & 0o170000
                 if unix_mode == 0o120000:
-                    raise ServiceError(422, "zip_symlink_forbidden", f"压缩包包含符号链接「{info.filename}」，已拒绝导入。")
+                    raise ServiceError(
+                        422,
+                        "zip_symlink_forbidden",
+                        f"压缩包包含符号链接「{info.filename}」，已拒绝导入。",
+                    )
                 if info.flag_bits & 0x1:
-                    raise ServiceError(422, "zip_encrypted_unsupported", "不支持导入加密 ZIP 压缩包。")
+                    raise ServiceError(
+                        422, "zip_encrypted_unsupported", "不支持导入加密 ZIP 压缩包。"
+                    )
                 raw_name = info.filename
                 if "\\" in raw_name:
-                    raise ServiceError(422, "invalid_paper_path", f"压缩包路径「{raw_name}」包含反斜杠，已拒绝导入。")
+                    raise ServiceError(
+                        422,
+                        "invalid_paper_path",
+                        f"压缩包路径「{raw_name}」包含反斜杠，已拒绝导入。",
+                    )
                 if _should_skip_archive_entry(raw_name):
                     continue
                 if len(entries) >= MAX_PAPER_FILE_COUNT:
-                    raise ServiceError(422, "archive_too_many_files", f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。")
+                    raise ServiceError(
+                        422,
+                        "archive_too_many_files",
+                        f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。",
+                    )
                 buf = bytearray()
                 with zf.open(info, "r") as stream:
                     while True:
@@ -350,42 +374,81 @@ def _iter_archive_entries(raw: bytes, fmt: str) -> list[tuple[str, bytes]]:
         try:
             import py7zr
         except ImportError as exc:
-            raise ServiceError(503, "7z_unsupported", "当前服务未安装 7z 解压组件，请改用 ZIP 或 TAR 压缩包。") from exc
+            raise ServiceError(
+                503, "7z_unsupported", "当前服务未安装 7z 解压组件，请改用 ZIP 或 TAR 压缩包。"
+            ) from exc
         try:
             with py7zr.SevenZipFile(io.BytesIO(raw), mode="r") as zf:
-                names = zf.getnames()
-                for raw_name in names:
-                    if raw_name.endswith("/") or raw_name.endswith("\\"):
+                selected: list[str] = []
+                declared_total = 0
+                # Inspect every entry (including ignored files) before decompression:
+                # solid archives may unpack earlier members to reach selected files.
+                for member in zf.files:
+                    raw_name = member.filename
+                    if member.is_symlink or member.is_junction:
+                        raise ServiceError(422, "archive_link_forbidden", "压缩包包含链接。")
+                    if member.is_directory:
                         continue
-                    if "\\" in raw_name:
-                        raise ServiceError(422, "invalid_paper_path", f"压缩包路径「{raw_name}」包含反斜杠，已拒绝导入。")
-                    if _should_skip_archive_entry(raw_name):
-                        continue
-                    if len(entries) >= MAX_PAPER_FILE_COUNT:
-                        raise ServiceError(422, "archive_too_many_files", f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。")
-                    data = zf.read([raw_name])
-                    content = data[raw_name].read()
-                    buf = bytearray(content)
-                    guard(raw_name, content, bytearray())
-                    entries.append((raw_name, content))
+                    if "\\" in raw_name or raw_name.startswith("/") or ".." in raw_name.split("/"):
+                        raise ServiceError(422, "invalid_paper_path", "压缩包包含无效路径。")
+                    size = member.uncompressed
+                    if size is None or size < 0 or size > MAX_SINGLE_BINARY_BYTES:
+                        raise ServiceError(413, "paper_file_too_large", "压缩包包含超大文件。")
+                    declared_total += size
+                    if declared_total > MAX_UNCOMPRESSED_TOTAL_BYTES:
+                        raise ServiceError(
+                            413, "archive_uncompressed_too_large", "压缩包解压总大小超过上限。"
+                        )
+                    if not _should_skip_archive_entry(raw_name):
+                        if raw_name in selected:
+                            raise ServiceError(422, "duplicate_paper_path", "压缩包包含重复路径。")
+                        selected.append(raw_name)
+                        if len(selected) > MAX_PAPER_FILE_COUNT:
+                            raise ServiceError(
+                                422, "archive_too_many_files", "压缩包内文件数量超过上限。"
+                            )
+                if selected:
+                    data = zf.read(targets=selected)
+                    for raw_name in selected:
+                        content = data[raw_name].read()
+                        guard(raw_name, content, bytearray())
+                        entries.append((raw_name, content))
         except ServiceError:
             raise
         except Exception as exc:
             raise ServiceError(422, "invalid_archive", "7z 压缩包已损坏或格式不受支持。") from exc
     else:
-        mode = "r:gz" if fmt == "tar.gz" else "r:bz2" if fmt == "tar.bz2" else "r:xz" if fmt == "tar.xz" else "r:"
+        mode = (
+            "r:gz"
+            if fmt == "tar.gz"
+            else "r:bz2"
+            if fmt == "tar.bz2"
+            else "r:xz"
+            if fmt == "tar.xz"
+            else "r:"
+        )
         try:
             with tarfile.open(fileobj=io.BytesIO(raw), mode=mode) as tf:
-                for member in tf.getmembers():
+                for member in tf:
+                    if member.issym() or member.islnk():
+                        raise ServiceError(
+                            422,
+                            "tar_link_forbidden",
+                            f"压缩包包含链接「{member.name}」，已拒绝导入。",
+                        )
                     if not member.isfile():
                         continue
-                    if member.issym() or member.islnk():
-                        raise ServiceError(422, "tar_link_forbidden", f"压缩包包含链接「{member.name}」，已拒绝导入。")
-                    raw_name = member.name.replace("\\", "/")
+                    raw_name = member.name
+                    if "\\" in raw_name:
+                        raise ServiceError(422, "invalid_paper_path", "压缩包包含无效路径。")
                     if _should_skip_archive_entry(raw_name):
                         continue
                     if len(entries) >= MAX_PAPER_FILE_COUNT:
-                        raise ServiceError(422, "archive_too_many_files", f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。")
+                        raise ServiceError(
+                            422,
+                            "archive_too_many_files",
+                            f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。",
+                        )
                     buf = bytearray()
                     fobj = tf.extractfile(member)
                     if fobj is None:
@@ -415,7 +478,9 @@ def _prepare_from_entries(
     pre_paths: list[str] = []
     for raw_name, _ in raw_entries:
         if raw_name.startswith("/") or ".." in raw_name.split("/"):
-            raise ServiceError(422, "invalid_paper_path", f"压缩包包含越界路径「{raw_name}」，已拒绝导入。")
+            raise ServiceError(
+                422, "invalid_paper_path", f"压缩包包含越界路径「{raw_name}」，已拒绝导入。"
+            )
         pre_paths.append(raw_name)
 
     stripped_paths, wrapper_folder = _strip_single_root_folder(pre_paths)
@@ -428,14 +493,20 @@ def _prepare_from_entries(
         item = classify_and_validate_file(path, content)
         low = item.path.lower()
         if low in seen_lower:
-            raise ServiceError(422, "duplicate_paper_path", f"压缩包存在重名或仅大小写不同的文件冲突：「{item.path}」。")
+            raise ServiceError(
+                422,
+                "duplicate_paper_path",
+                f"压缩包存在重名或仅大小写不同的文件冲突：「{item.path}」。",
+            )
         seen_lower.add(low)
         prepared.append(item)
 
     prepared.sort(key=lambda f: f.path.lower())
     tex_candidates = [f for f in prepared if f.candidate_score > 0]
     if not tex_candidates:
-        raise ServiceError(422, "no_tex_file_found", "压缩包中未检测到 .tex 文件，请上传包含 LaTeX 源码的模板包。")
+        raise ServiceError(
+            422, "no_tex_file_found", "压缩包中未检测到 .tex 文件，请上传包含 LaTeX 源码的模板包。"
+        )
 
     suggested_stem = wrapper_folder or Path(filename).stem
     suggested_title = re.sub(r"[_-]+", " ", suggested_stem).strip()[:120] or "未命名论文"
@@ -451,7 +522,10 @@ def extract_latex_archive(
     if len(raw) > MAX_ZIP_UPLOAD_BYTES:
         raise ServiceError(413, "archive_too_large", "压缩包超过 30 MiB 上限。")
     fmt = _detect_archive_format(raw, filename)
-    entries = _iter_archive_entries(raw, fmt)
+    try:
+        entries = _iter_archive_entries(raw, fmt)
+    except (zipfile.BadZipFile, RuntimeError, OSError, EOFError) as exc:
+        raise ServiceError(422, "invalid_archive", "压缩包已损坏或格式不受支持。") from exc
     return _prepare_from_entries(entries, filename)
 
 

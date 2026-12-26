@@ -72,6 +72,143 @@ def test_catalog_publish_query_and_access_policy(identity_client):
         assert reader.get(f"/api/v1/catalogs/{catalog_id}/original?version=1").status_code == 403
         assert post(reader, "catalogs/groups", {"name": "Reader group"}).status_code == 403
 
+        # A direct chat plot is computed and delivered immediately, without exporting source rows
+        # or creating an interactive preparation card. Test using the real tenant run artifact API.
+        from uuid import uuid4
+
+        from astroagent.agent_runtime_hooks import AgentRunHooks, active_run_hooks
+        from astroagent.catalog_schemas import CatalogWorkbenchTool
+        from astroagent.conversation_schemas import TurnRequest
+        from astroagent.schemas import ChatResponse
+
+        chat = post(reader, "conversations", {"title": "Synthetic catalog plot"})
+        assert chat.status_code == 201, chat.text
+        cid = chat.json()["id"]
+        with client.store.connect() as db:
+            user = dict(
+                db.execute(
+                    "SELECT * FROM public.auth_users WHERE email_key=%s",
+                    ("catalog-reader@example.org",),
+                ).fetchone()
+            )
+        tenant = client.identity.tenants.for_user(user)
+        request = TurnRequest(
+            message="请直接绘制星表前两行的 ra 与 dec 散点图",
+            expected_revision=0,
+            client_request_id=str(uuid4()),
+        )
+        run, _ = tenant.runs.store.create_or_get_run(
+            conversation_id=cid,
+            project_id=None,
+            client_request_id=request.client_request_id,
+            mode="agent",
+            goal=request.message,
+        )
+        receipts = []
+
+        class CatalogPlotAgent:
+            def converse(self, message, context, catalog_tool=None):
+                args = CatalogWorkbenchTool.model_validate(
+                    {
+                        "action": "query",
+                        "reference": {"catalog_id": catalog_id, "version": 1},
+                        "statistics": {
+                            "kind": "scatter",
+                            "x": "ra",
+                            "y": "dec",
+                            "selection": {"row_limit": 2},
+                        },
+                    }
+                )
+                receipt, _ = catalog_tool("prepare_shared_catalog_action", args)
+                receipts.append(receipt)
+                # An identical tool retry must not duplicate the result artifact.
+                assert catalog_tool("prepare_shared_catalog_action", args)[0] == receipt
+                return ChatResponse(status="success", answer="已绘制散点图。")
+
+        token = active_run_hooks.set(
+            AgentRunHooks(
+                run_id=run.id,
+                conversation_id=cid,
+                project_id=None,
+                mode="agent",
+                goal=request.message,
+            )
+        )
+        try:
+            turn, status = tenant.submit(cid, request, CatalogPlotAgent)
+        finally:
+            active_run_hooks.reset(token)
+        assert status == 200 and turn.response.status == "success", turn.error
+        assert turn.response.catalog_actions == []
+        assert len(receipts) == 1 and receipts[0]["status"] == "completed"
+        assert receipts[0]["samples"] == 2 and receipts[0]["total_matching_rows"] == 3
+        assert not {"x", "y", "sample_rows", "rows"} & receipts[0].keys()
+        artifacts = tenant.runs.store.list_artifacts(run.id)
+        assert len(artifacts) == 1 and artifacts[0].mime_type == "image/png"
+        assert "download_url" not in receipts[0]
+        restricted_preview = receipts[0]["preview_url"]
+        image = reader.get(restricted_preview)
+        assert image.status_code == 200, image.text
+        assert image.content.startswith(b"\x89PNG\r\n\x1a\n")
+        assert reader.get(restricted_preview + "?download=1").status_code == 403
+        assert client.get(restricted_preview).status_code == 404
+
+        # After actual download authorization, a new plot is downloadable. Revoking the
+        # source policy immediately blocks the attachment endpoint for that historical plot.
+        assert (
+            post(
+                client,
+                f"catalogs/{catalog_id}/policy",
+                {
+                    "allow_model_summary": True,
+                    "allow_download": True,
+                },
+                "PUT",
+            ).status_code
+            == 200
+        )
+        request = request.model_copy(
+            update={"client_request_id": str(uuid4()), "expected_revision": 1}
+        )
+        run, _ = tenant.runs.store.create_or_get_run(
+            conversation_id=cid,
+            project_id=None,
+            client_request_id=request.client_request_id,
+            mode="agent",
+            goal=request.message,
+        )
+        token = active_run_hooks.set(
+            AgentRunHooks(
+                run_id=run.id,
+                conversation_id=cid,
+                project_id=None,
+                mode="agent",
+                goal=request.message,
+            )
+        )
+        try:
+            turn, status = tenant.submit(cid, request, CatalogPlotAgent)
+        finally:
+            active_run_hooks.reset(token)
+        assert status == 200 and turn.response.catalog_actions == []
+        allowed_url = receipts[-1]["download_url"]
+        image = reader.get(allowed_url)
+        assert image.status_code == 200 and image.content.startswith(b"\x89PNG\r\n\x1a\n")
+        assert (
+            post(
+                client,
+                f"catalogs/{catalog_id}/policy",
+                {
+                    "allow_model_summary": True,
+                    "allow_download": False,
+                },
+                "PUT",
+            ).status_code
+            == 200
+        )
+        assert reader.get(allowed_url).status_code == 403
+
         policy = post(client, f"catalogs/{catalog_id}/policy", {"allow_download": True}, "PUT")
         assert policy.status_code == 200, policy.text
         download = reader.get(f"/api/v1/catalogs/{catalog_id}/original?version=1")

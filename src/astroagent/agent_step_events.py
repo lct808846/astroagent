@@ -76,7 +76,7 @@ def _infer_target_and_query(name: str, args: dict[str, Any]) -> tuple[str, str |
             target = (
                 f"({ra}, {dec}) r={rad}′"
                 if ra is not None and dec is not None
-                else "Gaia DR4 视场查询"
+                else f"Gaia {args.get('release', 'DR4')} 视场查询"
             )
         query_text = json.dumps(args, ensure_ascii=False, indent=2)
     elif name == "query_vizier":
@@ -159,6 +159,8 @@ def build_step_started_event(
     default_kind, default_title = TOOL_TITLE_MAP.get(
         name, ("tool", getattr(entry, "title", None) or name)
     )
+    if name == "query_gaia":
+        default_title = f"查询 Gaia {args.get('release', 'DR4')}"
     if getattr(entry, "source", None) == "external_mcp":
         default_title = f"外部 MCP · {getattr(entry, 'title', name)}"
     target, query_text, code_text = _infer_target_and_query(name, args)
@@ -334,12 +336,12 @@ def build_step_finished_events(
         elif isinstance(res, GaiaQueryResult):
             result_count = res.returned_count
             truncated = bool(res.truncated)
-            result_summary = f"返回 {res.returned_count} 行 Gaia DR4 记录" + (
+            result_summary = f"返回 {res.returned_count} 行 {res.release} 记录" + (
                 "（已截断）" if res.truncated else ""
             )
             if res.adql:
                 query_text = res.adql
-            sources = [{"label": "Gaia DR4 Archive", "url": res.source.url}]
+            sources = [{"label": f"{res.release} Archive", "url": res.source.url}]
         elif isinstance(res, VizierQueryResult):
             result_count = res.returned_count
             truncated = bool(res.truncated)
@@ -415,6 +417,13 @@ def build_step_finished_events(
     if new_lit_receipts:
         rec = new_lit_receipts[-1]
         result_summary = result_summary or f"已处理文献：{(getattr(rec, 'title', None) or '')[:60]}"
+
+    if name in {"search_web", "fetch_web_page"} and msg_payload.get("reused_from_turn"):
+        result_summary = (
+            "已复用本轮检索结果，未再次请求"
+            if not failed
+            else "已复用本轮失败记录，未重复请求该来源"
+        )
 
     if not result_summary and msg_payload:
         if isinstance(msg_payload.get("summary"), str) and msg_payload["summary"].strip():

@@ -87,3 +87,20 @@ def test_ppt_research_can_exceed_two_searches_and_still_deliver():
     assert response.status == "success"
     assert web.search.call_count == 4
     assert executor.call_count == 1
+
+
+def test_exact_slide_count_is_corrected_before_rendering():
+    wrong = make_slides()
+    right = make_slides()
+    right.tool_calls[0]["id"] = "correct-count"
+    right.tool_calls[0]["args"]["slides"] = right.tool_calls[0]["args"]["slides"][:4]
+    response, _, executor = run_ppt(
+        "制作一份4页PPT介绍月亮",
+        [wrong, right, AIMessage(content="已生成4页。")],
+        outputs=(
+            {"path": "results/moon.pptx", "download_url": "/artifact/moon", "size_bytes": 500},
+        ),
+    )
+    assert response.status == "success"
+    assert executor.call_count == 1
+    assert len(executor.call_args.args[1]["slides"]) == 4

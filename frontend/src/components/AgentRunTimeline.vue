@@ -4,6 +4,7 @@ import { useI18n } from '../stores/locale'
 import { buildTimelineBlocks, isActiveRunState, useAgentRuns } from '../stores/agentRuns'
 import { workspaceApi } from '../api/workspace'
 import StatusNotice from './StatusNotice.vue'
+import UserMessage from './UserMessage.vue'
 import AgentApprovalCard from './AgentApprovalCard.vue'
 import type { AgentRunArtifact, AgentRunSnapshot, AgentStep, LegacyTurnTimeline } from '../types'
 
@@ -135,6 +136,22 @@ const blocks = computed(() => {
   return []
 })
 
+const planConstraints = computed(() => {
+  const messages = new Set(blocks.value.flatMap(block => block.kind === 'user' ? [block.text] : []))
+  return (props.run?.constraints || []).filter(text => !messages.has(text))
+})
+
+// Normalize progress from runs started before the shorter labels were introduced.
+const progressLabel = computed(() => {
+  const label = props.statusLabel?.split(/模型说明：|本轮已等待/, 1)[0]?.trim() || ''
+  if (label === '已取得的结果仍然保留，正在等待模型整理下一步内容。') return '正在整理结果'
+  if (label === '正在等待模型输出下一步内容。') return '正在思考'
+  return label
+    .replace(/^模型正在/, '正在')
+    .replace(/[。…]+$/, '')
+    .replace(/，(?:尚未开始(?:生成文件|沙箱执行|执行)|等待完整响应|请稍候)$/, '')
+})
+
 const fileEvents = computed(() => (props.run?.artifacts || []).filter(a =>
   a.path && (a.source_ref?.type === 'workspace' || a.binary),
 ))
@@ -199,6 +216,11 @@ const isOpen = computed(() => {
   if (props.defaultOpen !== undefined) return props.defaultOpen
   return false
 })
+
+// Keep the same keyed conversation nodes when folding the surrounding work details.
+const dialogue = computed(() => blocks.value.filter(b => b.kind === 'user' || b.kind === 'reply'))
+const dialogueOnly = computed(() => !isOpen.value && dialogue.value.length > 0)
+const visibleBlocks = computed(() => dialogueOnly.value ? dialogue.value : blocks.value)
 
 const elapsedMs = computed<number | null>(() => {
   if (props.run) {
@@ -501,7 +523,7 @@ function latestAttempt(step: AgentStep) {
     <!-- Minimal thinking state before first token or tool call -->
     <div v-if="showWaitingOnly" class="work-thinking-row">
       <span class="work-spin" aria-hidden="true" />
-      <span>{{ statusLabel || bi('正在思考…', 'Thinking…') }}</span>
+      <span>{{ progressLabel || bi('正在思考', 'Thinking…') }}</span>
     </div>
 
     <!-- Full Work-Mode Process Stream (ChatGPT / Codex style) -->
@@ -529,12 +551,13 @@ function latestAttempt(step: AgentStep) {
         </div>
       </div>
 
-      <div class="work-stream-collapse" :class="{ 'is-open': isOpen }" :aria-hidden="!isOpen">
+      <div class="work-stream-collapse" :class="{ 'is-open': isOpen || dialogueOnly }" :aria-hidden="!isOpen && !dialogueOnly">
         <div class="work-stream-inner">
           <div class="work-stream">
-        <template v-for="block in blocks" :key="block.key">
-          <!-- Model Work Commentary -->
-          <p v-if="block.kind === 'note'" class="work-note">{{ block.text }}</p>
+        <template v-for="block in visibleBlocks" :key="block.key">
+          <UserMessage v-if="block.kind === 'user'" :text="block.text" :timestamp="block.timestamp" copy-only />
+          <p v-else-if="block.kind === 'reply'" class="work-reply">{{ block.text }}</p>
+          <p v-else-if="block.kind === 'note'" class="work-note">{{ block.text }}</p>
 
           <!-- On-Demand Mid-Stream Plan Execution Box -->
           <div v-else-if="block.kind === 'plan' && planSteps.length" class="work-plan-box">
@@ -572,8 +595,8 @@ function latestAttempt(step: AgentStep) {
 </button>
               </div>
 
-              <div v-if="run?.constraints?.length" class="work-constraints">
-                <span v-for="c in run.constraints" :key="c" class="work-constraint">{{ c }}</span>
+              <div v-if="planConstraints.length" class="work-constraints">
+                <span v-for="c in planConstraints" :key="c" class="work-constraint">{{ c }}</span>
               </div>
 
               <ol class="work-plan-list" aria-live="polite" aria-relevant="additions text">
@@ -700,14 +723,7 @@ function latestAttempt(step: AgentStep) {
                   <span class="work-output-check" aria-hidden="true">✓</span>
                   <span>{{ bi('已生成', 'Generated') }}</span>
                   <code class="work-path-chip">{{ file.path }}</code>
-                  <a
-                    v-if="file.preview_url"
-                    class="work-output-tag work-output-dl"
-                    :href="`${file.preview_url}?download=1`"
-                    :download="file.title || file.path.split('/').pop() || 'artifact'"
-                    @click.stop
-                  >{{ bi('下载', 'Download') }}</a>
-                  <small v-else-if="file.binary" class="work-output-tag">{{ bi('仅记录', 'Metadata only') }}</small>
+                  <small v-if="file.binary && !file.preview_url" class="work-output-tag">{{ bi('仅记录', 'Metadata only') }}</small>
                 </div>
 
                 <!-- Inline Diff -->
@@ -770,10 +786,11 @@ function latestAttempt(step: AgentStep) {
           </ol>
         </template>
 
+        <template v-if="!dialogueOnly">
         <!-- Live Model Thinking / Synthesis Activity Row between or after tool steps -->
         <div v-if="isLive && !runningStep && !pendingApprovalCount && !isAwaitingPlanApproval" class="work-live-status-row">
           <span class="work-spin is-sm" aria-hidden="true" />
-          <span>{{ statusLabel || bi('正在整理结果并准备下一步…', 'Analyzing results…') }}</span>
+          <span>{{ progressLabel || bi('正在等待模型响应', 'Waiting for model…') }}</span>
         </div>
 
         <!-- Proposed Schedule Notice -->
@@ -810,6 +827,7 @@ function latestAttempt(step: AgentStep) {
           </template>
           <span v-for="a in changedFiles.filter(f => restored[f.id])" :key="a.id" class="work-restored-note">{{ bi('已恢复', 'Restored') }} {{ a.path }} · v{{ a.version - 1 }}</span>
         </div>
+        </template>
       </div>
         </div>
       </div>
@@ -998,6 +1016,15 @@ function latestAttempt(step: AgentStep) {
   flex-direction: column;
   gap: 10px;
   padding-top: 4px;
+}
+
+.work-reply {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--r2-body);
+  line-height: 1.85;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .work-note {
@@ -1325,17 +1352,6 @@ function latestAttempt(step: AgentStep) {
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--surface-subtle);
-}
-
-.work-output-dl {
-  color: var(--accent-strong, var(--accent));
-  text-decoration: none;
-  font-weight: 500;
-  background: var(--accent-soft);
-}
-
-.work-output-dl:hover {
-  text-decoration: underline;
 }
 
 .work-step-detail {

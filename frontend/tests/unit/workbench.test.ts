@@ -45,6 +45,33 @@ it('shows empty results and never interprets unsafe answer content as HTML', () 
   expect(wrapper.find('a[href^="javascript:"]').exists()).toBe(false)
 })
 
+it('keeps ADS receipt and retrieval times with the query instead of an empty navigation row', () => {
+  const received = '2026-12-26T09:04:57Z'
+  const retrieved = '2026-12-26T09:05:01Z'
+  const turn: Turn = {
+    conversation_id: 'c', turn_id: 'ads', revision: 1, client_request_id: 'key',
+    message: 'ADS', received_at: received, execution_status: 'completed', trace_status: 'not_recorded',
+    response: {
+      status: 'success', answer: '', results: [],
+      literature_results: [{
+        status: 'not_found', query: 'abs:"synthetic"', sort: 'date_desc', rows: 10,
+        start: 0, returned_count: 0, total_found: 0, papers: [],
+        source: { name: 'ADS', url: 'https://ui.adsabs.harvard.edu/', retrieved_at: retrieved },
+      }],
+    },
+  }
+  const wrapper = mount(ResultPanel, {
+    props: { turn, historical: true, disableExport: true },
+    global: { stubs: ['RouterLink'] },
+  })
+  try {
+    expect(wrapper.find('.results-nav-strip').exists()).toBe(false)
+    expect(wrapper.get('.ads-query-heading time').attributes('datetime')).toBe(received)
+    expect(wrapper.get('.ads-query-source time').attributes('datetime')).toBe(retrieved)
+    expect(wrapper.get('.paper-query pre').text()).toBe('abs:"synthetic"')
+  } finally { wrapper.unmount() }
+})
+
 it('does not show a previous conversation after a failed navigation', async () => {
   const store = useWorkbench()
   store.current = { id: 'old', title: '旧会话', created_at: '', updated_at: '', revision: 0, metadata_revision: 0, turns: [] }

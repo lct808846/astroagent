@@ -15,9 +15,11 @@ import PaperMembersDialog from '../components/PaperMembersDialog.vue'
 import PaperPdfPanel from '../components/PaperPdfPanel.vue'
 import PaperReviewPanel from '../components/PaperReviewPanel.vue'
 import PaperSettingsDialog, { type PaperSettingsTab } from '../components/PaperSettingsDialog.vue'
+import PaperTemplateCard from '../components/PaperTemplateCard.vue'
 import PaperVersionsPanel from '../components/PaperVersionsPanel.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
+import UiSelect, { type UiSelectOption } from '../components/UiSelect.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
 import {
   PaperApiError,
@@ -49,7 +51,7 @@ import { useProjects } from '../stores/projects'
 
 const route = useRoute()
 const router = useRouter()
-const { bi, intlLocale, locale } = useI18n()
+const { bi, intlLocale } = useI18n()
 const { settings: paperSettings } = usePaperSettings()
 const projectsStore = useProjects()
 
@@ -67,6 +69,16 @@ const templates = ref<PaperTemplateInfo[]>([])
 const compilerReady = ref(false)
 type LobbySection = 'all' | 'owned' | 'shared' | 'invites'
 const navSection = ref<LobbySection>('all')
+const scopeOptions = computed<UiSelectOption<LobbySection>[]>(() => [
+  { value: 'all', label: bi('所有论文', 'All papers') },
+  { value: 'owned', label: bi('我的论文', 'Your papers') },
+  { value: 'shared', label: bi('与我共享', 'Shared with you') },
+  { value: 'invites', label: bi(`私密邀请（${pendingInvitations.value.length}）`, `Invitations (${pendingInvitations.value.length})`) },
+])
+const projectOptions = computed(() => [
+  { value: '', label: bi('所有项目', 'All projects') },
+  ...projectsStore.customProjects.map(project => ({ value: project.id, label: project.name })),
+])
 const projectFilter = ref(typeof route.query.project === 'string' ? route.query.project : '')
 const searchQuery = ref('')
 const inviteBusyId = ref('')
@@ -224,10 +236,7 @@ const filteredLobbyPapers = computed(() => {
 })
 
 const lobbyHeading = computed(() => {
-  if (projectFilter.value) {
-    const found = projectsStore.customProjects.find(p => p.id === projectFilter.value)
-    if (found) return bi(`项目论文 · ${found.name}`, `Project Papers · ${found.name}`)
-  }
+  if (projectFilter.value) return bi('项目论文', 'Project papers')
   if (navSection.value === 'owned') return bi('我的论文', 'Your Papers')
   if (navSection.value === 'shared') return bi('与我共享', 'Shared with You')
   if (navSection.value === 'invites') return bi('待处理的私密邀请', 'Pending Invitations')
@@ -1355,6 +1364,7 @@ onBeforeUnmount(() => {
               type="button"
               class="ov-dash-nav-item"
               :class="{ active: navSection === 'all' && !projectFilter }"
+              :aria-current="navSection === 'all' && !projectFilter ? 'page' : undefined"
               @click="selectNavSection('all')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1Z" /></svg>
@@ -1364,6 +1374,7 @@ onBeforeUnmount(() => {
               type="button"
               class="ov-dash-nav-item"
               :class="{ active: navSection === 'owned' && !projectFilter }"
+              :aria-current="navSection === 'owned' && !projectFilter ? 'page' : undefined"
               @click="selectNavSection('owned')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></svg>
@@ -1373,6 +1384,7 @@ onBeforeUnmount(() => {
               type="button"
               class="ov-dash-nav-item"
               :class="{ active: navSection === 'shared' && !projectFilter }"
+              :aria-current="navSection === 'shared' && !projectFilter ? 'page' : undefined"
               @click="selectNavSection('shared')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2 20a7 7 0 0 1 14 0" /><circle cx="17.5" cy="9.5" r="2.5" /><path d="M18 14.5a5 5 0 0 1 4 5.5" /></svg>
@@ -1382,6 +1394,7 @@ onBeforeUnmount(() => {
               type="button"
               class="ov-dash-nav-item"
               :class="{ active: navSection === 'invites' && !projectFilter }"
+              :aria-current="navSection === 'invites' && !projectFilter ? 'page' : undefined"
               @click="selectNavSection('invites')"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
@@ -1390,23 +1403,21 @@ onBeforeUnmount(() => {
             </button>
           </nav>
 
-          <div class="ov-dash-group">
+          <div v-if="projectsStore.customProjects.length" class="ov-dash-group">
             <div class="ov-dash-group-head">
-              <span>{{ bi('科研项目', 'PROJECTS') }}</span>
+              <span>{{ bi('科研项目', 'Research projects') }}</span>
             </div>
-            <div v-if="!projectsStore.customProjects.length" class="ov-dash-empty-note">
-              {{ bi('在工作台创建科研项目后，可在此按课题一键归类筛选论文。', 'Research projects created in Workbench appear here for quick filtering.') }}
-            </div>
-            <div v-else class="ov-dash-tags">
+            <div class="ov-dash-tags">
               <button
                 v-for="proj in projectsStore.customProjects"
                 :key="proj.id"
                 type="button"
                 class="ov-dash-tag-item"
                 :class="{ active: projectFilter === proj.id }"
+                :aria-pressed="projectFilter === proj.id"
                 @click="selectProjectFilter(proj.id)"
               >
-                <span class="ov-tag-dot" aria-hidden="true" />
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>
                 <span class="ov-tag-name">{{ proj.name }}</span>
               </button>
             </div>
@@ -1425,13 +1436,13 @@ onBeforeUnmount(() => {
               {{ bi('XeLaTeX 编译容器未就绪', 'XeLaTeX Sandbox Offline') }}
             </span>
             <span v-if="projectFilter" class="ui-pill ui-pill-accent">
-              {{ projectsStore.customProjects.find(p => p.id === projectFilter)?.name }}
+              <span class="ov-project-label">{{ projectsStore.customProjects.find(p => p.id === projectFilter)?.name }}</span>
               <button type="button" class="ov-pill-x" :aria-label="bi('清除项目筛选', 'Clear project filter')" @click="clearProjectFilter">×</button>
             </span>
           </div>
 
-          <div class="ov-main-bar-right">
-<div v-if="navSection !== 'invites' && papers.length" class="ov-search-box">
+          <div v-if="navSection !== 'invites' && papers.length" class="ov-main-bar-right">
+            <div class="ov-search-box">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <input
                 v-model="searchQuery"
@@ -1443,22 +1454,19 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="ov-mobile-lobby-filters">
-          <label>
-            <span>{{ bi('论文范围', 'Paper scope') }}</span>
-            <select :value="navSection" @change="selectNavSection(($event.target as HTMLSelectElement).value as LobbySection)">
-              <option value="all">{{ bi('全部论文', 'All papers') }}</option>
-              <option value="owned">{{ bi('我的论文', 'Your papers') }}</option>
-              <option value="shared">{{ bi('与我共享', 'Shared with you') }}</option>
-              <option value="invites">{{ bi(`私密邀请（${pendingInvitations.length}）`, `Invitations (${pendingInvitations.length})`) }}</option>
-            </select>
-          </label>
-          <label v-if="navSection !== 'invites' && projectsStore.customProjects.length">
-            <span>{{ bi('科研项目', 'Research project') }}</span>
-            <select :value="projectFilter" @change="selectProjectFilter(($event.target as HTMLSelectElement).value)">
-              <option value="">{{ bi('所有项目', 'All projects') }}</option>
-              <option v-for="project in projectsStore.customProjects" :key="project.id" :value="project.id">{{ project.name }}</option>
-            </select>
-          </label>
+          <UiSelect
+            :model-value="navSection"
+            :options="scopeOptions"
+            :aria-label="bi('论文范围', 'Paper scope')"
+            @update:model-value="selectNavSection"
+          />
+          <UiSelect
+            v-if="navSection !== 'invites' && projectsStore.customProjects.length"
+            :model-value="projectFilter"
+            :options="projectOptions"
+            :aria-label="bi('科研项目', 'Research project')"
+            @update:model-value="selectProjectFilter"
+          />
         </div>
 
         <div class="ov-dash-scroll">
@@ -1516,69 +1524,23 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <div v-else-if="!filteredLobbyPapers.length && !searchQuery" class="ov-welcome">
+            <section v-else-if="!filteredLobbyPapers.length && !searchQuery" class="ov-welcome" aria-labelledby="ov-templates-title">
               <div class="ov-welcome-copy">
-                <h2>{{ bi('开始一篇新论文', 'Start a new paper') }}</h2>
-                <p>{{ bi('从内置期刊模板一键新建，或手动导入你已有的 LaTeX 模板项目。', 'Start from a built-in journal template, or import your existing LaTeX project.') }}</p>
+                <h2 id="ov-templates-title">{{ templates.length ? bi('从模板新建', 'Start from a template') : bi('新建论文', 'New paper') }}</h2>
+                <button type="button" class="button-primary ov-import-panel-btn" @click="createDialog?.open('zip', projectFilter)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
+                  {{ bi('导入 LaTeX 项目', 'Import LaTeX project') }}
+                </button>
               </div>
-              <div class="ov-welcome-panels">
-                <!-- 左侧：使用内置模板 -->
-                <section class="ov-welcome-panel ov-templates-panel" aria-labelledby="ov-templates-title">
-                  <div class="ov-panel-head">
-                    <span class="ov-panel-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><path d="M3 5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /><path d="M8 14h8M8 17h5" /></svg>
-                    </span>
-                    <div>
-                      <h3 id="ov-templates-title">{{ bi('使用内置模板', 'Built-in templates') }}</h3>
-                      <p class="small muted">{{ bi('选择期刊模板，开箱即可编译。', 'Pick a journal template and compile right away.') }}</p>
-                    </div>
-                  </div>
-                  <div class="ov-templates-grid">
-                    <button
-                      v-for="tpl in templates"
-                      :key="tpl.key"
-                      type="button"
-                      class="ov-template-card"
-                      @click="createDialog?.open('template', projectFilter, tpl.key)"
-                    >
-                      <span class="ov-template-card-badge ui-pill ui-pill-accent">{{ tpl.badge }}</span>
-                      <strong>{{ locale === 'zh-CN' ? tpl.name : tpl.name_en }}</strong>
-                      <span class="ov-template-card-desc small muted">{{ locale === 'zh-CN' ? tpl.description : tpl.description_en }}</span>
-                      <span class="ov-template-card-foot">
-                        <span class="ov-meta-mono">{{ tpl.main_file }}</span>
-                        <span class="small muted">{{ bi(`${tpl.files.length} 个文件`, `${tpl.files.length} files`) }}</span>
-                      </span>
-                    </button>
-                  </div>
-                </section>
-
-                <!-- 右侧：手动导入模板 -->
-                <section class="ov-welcome-panel ov-import-panel" aria-labelledby="ov-import-title">
-                  <div class="ov-panel-head">
-                    <span class="ov-panel-icon" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
-                    </span>
-                    <div>
-                      <h3 id="ov-import-title">{{ bi('手动上传 LaTeX 项目', 'Import a LaTeX project') }}</h3>
-                      <p class="small muted">{{ bi('导入你自己的论文模板压缩包。', 'Bring your own template archive.') }}</p>
-                    </div>
-                  </div>
-                  <button type="button" class="ov-import-panel-btn" @click="createDialog?.open('zip', projectFilter)">
-                    <span class="ov-import-glyph" aria-hidden="true">
-                      <svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" /><path d="M13 2v7h7" /></svg>
-                    </span>
-                    <span class="ov-import-btn-copy">
-                      <strong>{{ bi('手动导入模板', 'Import template') }}</strong>
-                      <small>{{ bi('支持 .zip / .tar / .7z 等压缩包', 'Supports .zip / .tar / .7z archives') }}</small>
-                    </span>
-                    <span class="ov-launch-arrow" aria-hidden="true">→</span>
-                  </button>
-                  <p class="small muted ov-import-hint">
-                    {{ bi('上传包含 .tex 主文件的论文模板压缩包，系统会自动识别主编译入口并安全校验。', 'Upload a template archive containing a .tex main file; the main entry is detected and validated automatically.') }}
-                  </p>
-                </section>
+              <div v-if="templates.length" class="ov-templates-grid">
+                <PaperTemplateCard
+                  v-for="tpl in templates"
+                  :key="tpl.key"
+                  :template-info="tpl"
+                  @click="createDialog?.open('template', projectFilter, tpl.key)"
+                />
               </div>
-            </div>
+            </section>
 
             <div v-else-if="!filteredLobbyPapers.length" class="ov-quiet-empty">
               <div class="paper-empty-glyph" aria-hidden="true">

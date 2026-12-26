@@ -37,7 +37,13 @@ function resolveTarget(selector?: string) {
 
 function measure() {
   const guide = current.value
-  if (!guide || !target) { spotlight.value.ready = false; return }
+  if (!guide) { spotlight.value.ready = false; arrow.value.ready = false; return }
+  if (!target?.isConnected) {
+    spotlight.value.ready = false
+    centerCard()
+    measureArrow()
+    return
+  }
   const rect = target.getBoundingClientRect()
   const pad = 8
   spotlight.value = {
@@ -132,11 +138,14 @@ async function goTo(index: number) {
   if (!guide) return
   step.value = index
   const stepDef = guide.steps[index]
+  target = null
+  arrowTarget = null
+  arrow.value.ready = false
   // Side-effect steps (cross-route tours): run the action, then auto-advance.
   if (stepDef?.action && !actionBusy.value) {
     actionBusy.value = true
     transitioning.value = true
-    let ok = true
+    let ok: boolean
     try {
       ok = await runStepAction(stepDef.action)
     } catch {
@@ -174,7 +183,7 @@ async function goTo(index: number) {
 }
 
 watch(active, async name => {
-  if (!name) { spotlight.value.ready = false; return }
+  if (!name) { spotlight.value.ready = false; arrow.value.ready = false; target = null; return }
   await nextTick()
   if (name !== active.value) return
   await goTo(0)
@@ -230,14 +239,18 @@ watch(replayKey, async name => {
 async function dismiss(done = false) {
   if (closing) return
   closing = true
-  const name = active.value
   spotlight.value.ready = false
+  arrow.value.ready = false
   target = null
-  active.value = ''
+  // finish captures the active guide before clearing it and saving progress.
+  void finish(done ? 'completed' : 'skipped')
   closing = false
-  if (name) void finish(done ? 'completed' : 'skipped')
 }
-onBeforeUnmount(() => { spotlight.value.ready = false })
+onBeforeUnmount(() => {
+  spotlight.value.ready = false
+  window.removeEventListener('resize', measure)
+  window.removeEventListener('scroll', measure, true)
+})
 
 window.addEventListener('resize', measure)
 window.addEventListener('scroll', measure, true)
@@ -328,6 +341,8 @@ window.addEventListener('scroll', measure, true)
   left: 0;
   top: 0;
   width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   padding: var(--space-4);
   border-radius: var(--radius-dialog);
   background: var(--surface-card);
@@ -343,4 +358,11 @@ window.addEventListener('scroll', measure, true)
 .guide-tour-busy { display: flex; align-items: center; gap: var(--space-2); font-size: var(--r2-small); color: var(--accent); margin: 0 0 var(--space-3); }
 .guide-tour-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .guide-tour-nav { display: flex; gap: var(--space-2); }
+@media (max-width: 360px) {
+  .guide-tour-actions, .guide-tour-nav { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-tour-card, .guide-tour-hole { transition: none; }
+}
+:global([data-motion="reduced"]) .guide-tour-card, :global([data-motion="reduced"]) .guide-tour-hole { transition: none; }
 </style>

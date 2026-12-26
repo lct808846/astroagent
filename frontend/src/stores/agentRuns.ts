@@ -32,13 +32,15 @@ const ACTIVE_STATES = new Set<AgentRunState>([
 
 export type ConversationActivityKind = '' | 'running' | 'waiting_approval' | 'waiting_input' | 'failed' | 'unread'
 
-export interface TimelineBlock {
+export type TimelineBlock = {
   key: string
-  kind: 'note' | 'steps' | 'plan'
   seq: number
-  text?: string
-  stepIds?: string[]
-}
+} & (
+  | { kind: 'user'; text: string; timestamp: string }
+  | { kind: 'note' | 'reply'; text: string }
+  | { kind: 'steps'; stepIds: string[] }
+  | { kind: 'plan' }
+)
 
 export interface LiveRunState {
   snapshot: AgentRunSnapshot
@@ -125,9 +127,27 @@ export function buildTimelineBlocks(snapshot: AgentRunSnapshot): TimelineBlock[]
 
   for (const ev of snapshot.events) {
     if (ev.type === 'message.note') {
+      if (ev.payload?.action === 'supplement' || ev.payload?.action === 'revise') {
+        const message = typeof ev.payload.message === 'string' ? ev.payload.message.trim() : ''
+        const original = message || ev.summary.replace(/^已收到补充指令[：:]\s*/, '').trim()
+        // Earlier event payloads kept only the first 400 characters. Each revision
+        // appends one full constraint, after any inherited from a previous run.
+        const version = ev.payload.constraint_version
+        const full = typeof version === 'number' && version <= snapshot.constraint_version
+          ? snapshot.constraints?.at(version - snapshot.constraint_version - 1)
+          : undefined
+        if (original) {
+          blocks.push({
+            key: `user-${ev.seq}`, kind: 'user', seq: ev.seq, timestamp: ev.created_at,
+            text: full?.startsWith(original) ? full : original,
+          })
+        }
+        continue
+      }
       const text = typeof ev.payload?.text === 'string' ? ev.payload.text.trim() : ev.summary.trim()
       if (text) {
-        blocks.push({ key: `note-${ev.seq}`, kind: 'note', seq: ev.seq, text })
+        const kind = ev.payload?.kind === 'supplement_reply' ? 'reply' : 'note'
+        blocks.push({ key: `note-${ev.seq}`, kind, seq: ev.seq, text })
       }
     } else if (ev.type === 'plan.updated') {
       if (!planInserted && hasPlanSteps) {
@@ -265,6 +285,10 @@ export const useAgentRuns = defineStore('agentRuns', {
     upsertSnapshot(snapshot: AgentRunSnapshot): LiveRunState {
       this.ensureOwner()
       const existing = this.runsById[snapshot.id]
+      const incomingSeq = Math.max(snapshot.last_seq || 0, snapshot.events.at(-1)?.seq || 0)
+      // Timeline hydration or the previous completion fetch may have started
+      // before a resume. Never replace the newer run with an older snapshot.
+      if (existing && incomingSeq < existing.lastSeq) return existing
       const seen = seenSeqByRun.get(snapshot.id) || new Set<number>()
       for (const ev of snapshot.events) seen.add(ev.seq)
       seenSeqByRun.set(snapshot.id, seen)
@@ -274,7 +298,7 @@ export const useAgentRuns = defineStore('agentRuns', {
       if (!draftAnswer && isActiveRunState(snapshot.state)) {
         let buf = ''
         for (const ev of snapshot.events) {
-          if (ev.type === 'message.reset') buf = ''
+          if (ev.type === 'message.reset' || (ev.type === 'run.state' && ev.payload?.resumed)) buf = ''
           else if (ev.type === 'message.delta' && typeof ev.payload?.text === 'string') buf += ev.payload.text
         }
         draftAnswer = buf
@@ -287,11 +311,26 @@ export const useAgentRuns = defineStore('agentRuns', {
       )
       saveCursor(snapshot.id, lastSeq)
 
+      // Restore the most recent actual progress when reopening/reconnecting to
+      // a running task; the live status is not merely a client-side spinner.
+      const lastProgress = [...snapshot.events].reverse().find(ev =>
+        ev.type === 'step.progress' || ev.type === 'step.started' || ev.type === 'run.state',
+      )
+      const snapshotStatus = lastProgress?.type === 'step.started'
+        ? [lastProgress.payload?.title || lastProgress.summary, lastProgress.payload?.target].filter(Boolean).join(' · ')
+        : String(lastProgress?.payload?.label || lastProgress?.summary || '')
+
+      const draftReset = snapshot.events.some(ev =>
+        ev.seq > (existing?.lastSeq || 0)
+        && (ev.type === 'message.reset' || (ev.type === 'run.state' && ev.payload?.resumed)),
+      ) || (existing && !isActiveRunState(existing.snapshot.state) && isActiveRunState(snapshot.state))
       const next: LiveRunState = {
         snapshot,
         lastSeq,
-        draftAnswer: draftAnswer || existing?.draftAnswer || '',
-        statusLabel: existing?.statusLabel || '',
+        draftAnswer: draftAnswer || (draftReset ? '' : existing?.draftAnswer || ''),
+        statusLabel: isActiveRunState(snapshot.state)
+          ? (lastSeq > (existing?.lastSeq || 0) ? snapshotStatus : existing?.statusLabel || snapshotStatus)
+          : '',
         connected: existing?.connected ?? false,
         reconnecting: existing?.reconnecting ?? false,
         stopping: snapshot.state === 'cancelling' || Boolean(existing?.stopping),
@@ -366,7 +405,7 @@ export const useAgentRuns = defineStore('agentRuns', {
         this.legacyByConversation[conversationId] = legacyMap
 
         for (const run of data.runs) {
-          if (isActiveRunState(run.state)) {
+          if (isActiveRunState(this.runsById[run.id]?.snapshot.state)) {
             this.subscribeRun(run.id, onRunFinished)
           }
         }
@@ -421,17 +460,25 @@ export const useAgentRuns = defineStore('agentRuns', {
     },
 
     async resumeRun(runId: string, onRunFinished?: (snapshot: AgentRunSnapshot) => void): Promise<boolean> {
+      this.error = ''
       try {
         await runsApi.control(runId, {
           control_request_id: crypto.randomUUID(),
           action: 'resume',
         })
+        stopRunStream(runId)
         const snap = await runsApi.get(runId)
         const live = this.upsertSnapshot(snap)
         live.stopping = false
-        live.settling = false
-        live.draftAnswer = ''
-        if (!isTerminalRunState(snap.state)) this.subscribeRun(runId, onRunFinished)
+        if (isTerminalRunState(live.snapshot.state)) {
+          // A short resume can already be finished when GET returns. Refresh
+          // the conversation just as on the SSE completion path.
+          live.settling = true
+          onRunFinished?.(live.snapshot)
+        } else {
+          live.settling = false
+          this.subscribeRun(runId, onRunFinished)
+        }
         return true
       } catch (err) {
         this.error = err instanceof Error ? err.message : '无法继续任务执行。'
@@ -561,6 +608,10 @@ export const useAgentRuns = defineStore('agentRuns', {
       }
 
       if (ev.type === 'message.note') {
+        // Public commentary and steering notes have their own timeline entries.
+        // Only legacy unmarked preambles replace the answer draft.
+        if (ev.payload?.action === 'supplement' || ev.payload?.action === 'revise'
+          || ev.payload?.kind === 'supplement_reply' || ev.payload?.kind === 'commentary') return
         const raf = pendingDeltaTimers.get(runId)
         if (raf !== undefined) {
           cancelAnimationFrame(raf)
@@ -647,6 +698,20 @@ export const useAgentRuns = defineStore('agentRuns', {
       if (ev.type === 'run.state') {
         const nextState = ev.payload?.state as AgentRunState | undefined
         if (nextState) live.snapshot.state = nextState
+        if (ev.payload?.resumed) {
+          const raf = pendingDeltaTimers.get(runId)
+          if (raf !== undefined) cancelAnimationFrame(raf)
+          pendingDeltaTimers.delete(runId)
+          pendingDeltaBuffers.delete(runId)
+          live.draftAnswer = ''
+          live.snapshot.answer_text = ''
+          live.snapshot.turn_id = null
+          live.snapshot.finished_at = null
+          live.snapshot.error_code = null
+          live.snapshot.error_message = null
+          live.settling = false
+          live.stopping = false
+        }
         if (ev.payload?.plan_approved) live.snapshot.mode = 'agent'
         if (ev.summary) live.statusLabel = ev.summary
         this.syncSummaryFromSnapshot(live.snapshot)
@@ -813,10 +878,11 @@ export const useAgentRuns = defineStore('agentRuns', {
         if (finalState === 'succeeded' || finalState === 'partial') notifyReply()
         // Fetch authoritative snapshot (includes full attempts, diffs, usage & trace_id).
         void runsApi.get(runId).then(full => {
-          this.upsertSnapshot(full)
-          onRunFinished?.(full)
+          const accepted = this.upsertSnapshot(full)
+          if (isTerminalRunState(accepted.snapshot.state)) onRunFinished?.(accepted.snapshot)
         }).catch(() => {
-          onRunFinished?.(live.snapshot)
+          const current = this.runsById[runId]
+          if (current && isTerminalRunState(current.snapshot.state)) onRunFinished?.(current.snapshot)
         })
       }
     },
@@ -836,27 +902,30 @@ export const useAgentRuns = defineStore('agentRuns', {
         runId,
         live.lastSeq,
         {
-          onEvent: (ev) => this.applyEvent(runId, ev, onRunFinished),
+          onEvent: (ev) => {
+            if (controllers.get(runId) === ctrl) this.applyEvent(runId, ev, onRunFinished)
+          },
           onSync: (info) => {
             const target = this.runsById[runId]
-            if (!target) return
+            if (controllers.get(runId) !== ctrl || !target || info.last_seq < target.lastSeq) return
             target.lastSeq = Math.max(target.lastSeq, info.last_seq)
             if (info.terminal) {
               stopRunStream(runId)
               void runsApi.get(runId).then(full => {
-                this.upsertSnapshot(full)
-                onRunFinished?.(full)
+                const accepted = this.upsertSnapshot(full)
+                if (isTerminalRunState(accepted.snapshot.state)) onRunFinished?.(accepted.snapshot)
               }).catch(() => {})
             }
           },
           onResyncRequired: () => {
+            if (controllers.get(runId) !== ctrl) return
             stopRunStream(runId)
             void runsApi.get(runId).then(full => {
-              this.upsertSnapshot(full)
-              if (!isTerminalRunState(full.state)) {
+              const accepted = this.upsertSnapshot(full)
+              if (!isTerminalRunState(accepted.snapshot.state)) {
                 this.subscribeRun(runId, onRunFinished, 0)
               } else {
-                onRunFinished?.(full)
+                onRunFinished?.(accepted.snapshot)
               }
             }).catch(() => {})
           },
@@ -874,11 +943,11 @@ export const useAgentRuns = defineStore('agentRuns', {
           reconnectTimers.delete(runId)
           // Snapshot-first reconciliation on reconnect so no events or steps are ever missed/duplicated.
           void runsApi.get(runId).then(full => {
-            this.upsertSnapshot(full)
-            if (!isTerminalRunState(full.state)) {
+            const accepted = this.upsertSnapshot(full)
+            if (!isTerminalRunState(accepted.snapshot.state)) {
               this.subscribeRun(runId, onRunFinished, attempt + 1)
             } else {
-              onRunFinished?.(full)
+              onRunFinished?.(accepted.snapshot)
             }
           }).catch(() => {
             if (attempt < 6) this.subscribeRun(runId, onRunFinished, attempt + 1)

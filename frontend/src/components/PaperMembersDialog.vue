@@ -39,11 +39,15 @@ const toast = ref('')
 
 const directoryUsers = ref<{ user_id: string; username: string; email: string }[]>([])
 const directoryLoading = ref(false)
+const directoryQuery = ref('')
 
 async function loadDirectory() {
+  const query = directoryQuery.value.trim()
+  if (!query || directoryLoading.value) return
   directoryLoading.value = true
+  directoryUsers.value = []
   try {
-    const res = await papersApi.directoryUsers('')
+    const res = await papersApi.directoryUsers(query)
     directoryUsers.value = res.items
   } catch {
     directoryUsers.value = []
@@ -78,7 +82,8 @@ async function open() {
   inviteMessage.value = ''
   await nextTick()
   dialogRef.value?.showModal()
-  void loadDirectory()
+  directoryQuery.value = ''
+  directoryUsers.value = []
 }
 
 function close() {
@@ -200,11 +205,14 @@ defineExpose({ open, close })
 
     <div class="paper-modal-body">
       <form v-if="isOwner" class="paper-invite-form" @submit.prevent="sendInvite">
-        <div v-if="directoryUsers.length" class="paper-field paper-directory-field">
+        <div class="paper-field paper-directory-field">
+          <label class="paper-field-label">{{ bi('查找已知账号', 'Find a known account') }}<input v-model="directoryQuery" :placeholder="bi('完整邮箱或用户名', 'Exact email or username')" @keydown.enter.prevent="loadDirectory" /></label>
+          <button type="button" :disabled="directoryLoading || !directoryQuery.trim()" @click="loadDirectory">{{ bi('查找', 'Find') }}</button>
           <span class="paper-field-label">{{ bi('从账号中选择', 'Pick from accounts') }}</span>
           <UiSelect
+            v-if="directoryUsers.length"
             :model-value="''"
-            :options="directoryUsers.map(u => ({ value: u.user_id, label: `${u.username}（${u.email}）` }))"
+            :options="directoryUsers.map(u => ({ value: u.user_id, label: u.email ? `${u.username}（${u.email}）` : u.username }))"
             :placeholder="bi('选择在线账号…', 'Select an account…')"
             :aria-label="bi('选择要邀请的账号', 'Select account to invite')"
             @update:model-value="pickDirectoryUser($event as string)"

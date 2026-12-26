@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import LibraryPdfReader from '../components/LibraryPdfReader.vue'
+import MarkdownAnswer from '../components/MarkdownAnswer'
+import { useLibraryPdf } from '../utils/useLibraryPdf'
+import { useLiteratureExcerpt } from '../utils/useLiteratureExcerpt'
 import LibraryUpload from '../components/LibraryUpload.vue'
 import LibraryOverview from '../components/LibraryOverview.vue'
 import LiteratureSpaceNav from '../components/LiteratureSpaceNav.vue'
@@ -62,7 +66,7 @@ const mobileFiltersOpen = ref(false)
 const listScroll = ref<HTMLElement | null>(null)
 const detailScroll = ref<HTMLElement | null>(null)
 let mobileListTop = 0
-function jumpToDetailSection(section: 'abstract' | 'origin' | 'personal') {
+function jumpToDetailSection(section: 'abstract' | 'origin') {
   const heading = detailScroll.value?.querySelector<HTMLElement>(`#lit-sec-${section}`)
   heading?.focus({ preventScroll: true })
   heading?.scrollIntoView({ block: 'start' })
@@ -97,7 +101,7 @@ const draftTags = ref<string[]>([])
 const newTagInput = ref('')
 const draftNote = ref('')
 const saving = ref(false)
-const saveNotice = ref('')
+let pendingSave: Promise<void> | undefined
 const saveError = ref('')
 const conflictDetected = ref(false)
 const bibcodeCopied = ref(false)
@@ -105,14 +109,18 @@ const bibcodeCopied = ref(false)
 const translating = ref(false)
 const translateError = ref('')
 const translated = ref<LiteratureTranslateResponse | null>(null)
+let translationGeneration = 0
+let translationItemId = ''
 
 const deleteDialog = ref<HTMLDialogElement | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
 const fileUpload = ref<InstanceType<typeof LibraryUpload>>()
 const attachmentRevision = ref(0)
+const knowledgePanel = ref<InstanceType<typeof LiteratureKnowledgePanel>>()
 const importWarning = ref('')
 async function privateFileSaved(id: string) {
+  importDialog.value?.close()
   attachmentRevision.value++
   filters.value = emptyFilters()
   searchText.value = selectedTag.value = selectedYear.value = ''
@@ -120,7 +128,6 @@ async function privateFileSaved(id: string) {
   if (route.path.startsWith('/literature')) await openItem(id)
 }
 function attachmentsChanged() {
-  attachmentRevision.value++
   void fetchList()
 }
 
@@ -159,34 +166,107 @@ const isDirty = computed(() => {
   const sameTags =
     origTags.length === draftTags.value.length &&
     origTags.every((tag, idx) => tag === draftTags.value[idx])
-  return !(sameNote && sameTags)
+  return !!newTagInput.value.trim() || !(sameNote && sameTags)
 })
+
+const { pdf, openPdf, rememberPage, closePdf } = useLibraryPdf(routeItemId)
+const { excerpt, locate } = useLiteratureExcerpt(detailScroll)
+const pdfReader = ref<InstanceType<typeof LibraryPdfReader>>()
+const pdfNotes = ref(false)
+const pdfNotesMotion = ref(false)
+const editing = ref(false)
+const noteInput = ref<HTMLTextAreaElement>()
+const noteLines = computed(() => draftNote.value.split('\n').map(line => {
+  const page = /^> \[PDF p\. (\d+)\] /.exec(line)
+  return { text: line.replace(/^> /, ''), quote: line.startsWith('> '), page: page ? Number(page[1]) : 0 }
+}))
+const abstractText = computed(() => (activeItem.value?.abstract || '')
+  .replace(/(?:<|‹|&lt;)\/?(?:inline-formula|disp-formula|tex-math)(?:\s[^<>]*?)?(?:>|›|&gt;)/gi, ''))
+let detailTop = 0
+watch(pdf, value => {
+  pdfNotesMotion.value = false
+  excerpt.value = undefined
+  if (value) {
+    detailTop = detailScroll.value?.scrollTop || 0
+    pdfNotes.value = editing.value
+  }
+})
+
+function togglePdfNotes() {
+  pdfNotesMotion.value = true
+  pdfNotes.value = !pdfNotes.value
+}
+
+async function returnToDetails() {
+  closePdf()
+  await nextTick()
+  if (detailScroll.value) detailScroll.value.scrollTop = detailTop
+}
+
+async function editNote() {
+  editing.value = true
+  if (pdf.value) { pdfNotesMotion.value = true; pdfNotes.value = true }
+  await nextTick()
+  noteInput.value?.focus({ preventScroll: true })
+  noteInput.value?.scrollIntoView({ block: 'nearest' })
+}
+
+async function addExcerpt() {
+  if (!excerpt.value || saving.value) return
+  const { text, page } = excerpt.value
+  const prefix = page ? '> [PDF p. ' + page + '] ' : '> '
+  const updated = draftNote.value + (draftNote.value ? '\n\n' : '') + prefix + text + '\n'
+  if (updated.length > 4000) {
+    saveError.value = bi('笔记最多 4000 字，请缩短摘录', 'Shorten the excerpt to fit the 4,000-character limit')
+    return
+  }
+  draftNote.value = updated
+  window.getSelection()?.removeAllRanges()
+  await editNote()
+  noteInput.value?.setSelectionRange(updated.length, updated.length)
+}
+
+async function revisit(text: string, page: number) {
+  if (page) {
+    const current = pdf.value
+    const found = await pdfReader.value?.findExcerpt(page, text.replace(/^\[PDF p\. \d+\] /, ''))
+    if (current === pdf.value && !found) saveError.value = bi('当前 PDF 的对应页未找到这段摘录', 'Excerpt not found on that page of this PDF')
+    return
+  }
+  if (pdf.value) await returnToDetails()
+  if (!locate(text)) saveError.value = bi('摘要中未找到这段摘录', 'Excerpt not found in the abstract')
+}
 
 function syncDraft(item: LiteratureItem | null) {
   draftTags.value = item ? [...(item.tags || [])] : []
   draftNote.value = item?.note || ''
   newTagInput.value = ''
-  saveNotice.value = ''
   saveError.value = ''
   conflictDetected.value = false
   deleteError.value = ''
   bibcodeCopied.value = false
-  translated.value = null
-  translateError.value = ''
+  if (translationItemId !== (item?.id ?? '')) {
+    translationItemId = item?.id ?? ''
+    translationGeneration++
+    translating.value = false
+    translated.value = null
+    translateError.value = ''
+  }
 }
 
 async function translateAbstract() {
   const item = activeItem.value
   if (!item || translating.value) return
+  const generation = ++translationGeneration
   translating.value = true
   translateError.value = ''
   try {
     const result = await literatureApi.translate(item.id, { item_id: item.id, target_lang: 'zh', fields: 'title_abstract' })
-    if (activeItem.value?.id === item.id) translated.value = result
+    if (generation === translationGeneration && activeItem.value?.id === item.id) translated.value = result
   } catch (reason) {
-    translateError.value = reason instanceof Error ? reason.message : '翻译失败。'
+    if (generation === translationGeneration && activeItem.value?.id === item.id) translateError.value = reason instanceof Error ? reason.message : bi('翻译失败。', 'Translation failed.')
   } finally {
-    translating.value = false
+    if (generation === translationGeneration) translating.value = false
   }
 }
 
@@ -209,7 +289,7 @@ async function copyBibcode(code: string) {
     bibcodeCopied.value = true
     clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { bibcodeCopied.value = false }, 1800)
-  } catch { /* Ignore clipboard denial. */ }
+  } catch { saveError.value = bi('未能复制编号', 'Unable to copy the identifier') }
 }
 
 function originConversationTarget(item: LiteratureItem) {
@@ -278,19 +358,21 @@ async function openItem(itemId: string, switchMobile = true) {
   }
   if (routeItemId.value !== itemId) {
     await router.push(`/literature/${encodeURIComponent(itemId)}`)
-  } else {
+  } else if (!isDirty.value && !detailLoading.value) {
+    if (pdf.value) { await returnToDetails(); return }
     await loadDetail(itemId)
   }
 }
 
-async function showOverview() {
-  if (routeItemId.value) await router.push('/literature')
+function showMobileOverview() {
+  mobileListTop = listScroll.value?.scrollTop ?? 0
   mobilePane.value = 'detail'
+  if (detailScroll.value) detailScroll.value.scrollTop = 0
 }
 
 function backToList() {
-  mobilePane.value = 'list'
-  if (routeItemId.value) {
+  if (!routeItemId.value) mobilePane.value = 'list'
+  else {
     if (window.history.state?.back === '/literature') router.back()
     else void router.replace('/literature')
   }
@@ -457,11 +539,18 @@ function clearFilters() {
   void fetchList(true)
 }
 
-async function saveMetadata() {
-  if (!activeItem.value || saving.value) return
+function saveMetadata() {
+  if (!pendingSave) pendingSave = commitNote().finally(() => { pendingSave = undefined })
+  return pendingSave
+}
+
+async function commitNote() {
+  if (!activeItem.value) return
   if (newTagInput.value.trim()) addTag()
+  if (newTagInput.value.trim()) return
+  if (!isDirty.value) { editing.value = false; return }
+  const target = activeItem.value
   saving.value = true
-  saveNotice.value = ''
   saveError.value = ''
   conflictDetected.value = false
   try {
@@ -470,11 +559,13 @@ async function saveMetadata() {
       tags: draftTags.value,
       note: draftNote.value,
     })
+    if (activeItem.value !== target || routeItemId.value !== target.id) return
     activeItem.value = updated
     syncDraft(updated)
-    saveNotice.value = '个人标签与备注已保存。'
+    editing.value = false
     void fetchList(false)
   } catch (reason) {
+    if (activeItem.value !== target) return
     if (reason instanceof ApiError && reason.status === 409) {
       conflictDetected.value = true
       saveError.value = reason.message || '该文献已在其他标签页更新，请重新载入最新版本后再保存。'
@@ -531,7 +622,19 @@ watch(selectedYear, () => {
   void fetchList(true)
 })
 
+// Commit the current draft before switching records. A conflict keeps the editor open.
+const removeGuard = router.beforeEach(async (to, from) => {
+  if (from.path === to.path || !isDirty.value || deleting.value || !routeItemId.value) return
+  await saveMetadata()
+  if (isDirty.value) {
+    await editNote()
+    return false
+  }
+})
+
 watch(routeItemId, id => {
+  editing.value = false
+  excerpt.value = undefined
   if (id) {
     if (isCompactViewport()) mobilePane.value = 'detail'
     void loadDetail(id)
@@ -557,6 +660,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  removeGuard()
   listToken++
   detailToken++
   clearTimeout(searchTimer)
@@ -570,6 +674,7 @@ onBeforeUnmount(() => {
       <!-- Left Frosted Rail -->
       <aside ref="sidebar" class="lit-list-pane" aria-label="文献列表与筛选">
         <header class="lit-pane-header">
+          <LiteratureSpaceNav class="lit-space-mobile" current="personal" @personal="showMobileOverview" />
           <div class="lit-pane-title-group">
             <h1>{{ bi('个人文献库', 'Personal library') }}</h1>
             <span class="lit-count-pill">{{ listing.total }} {{ bi('篇', '') }}</span>
@@ -583,12 +688,6 @@ onBeforeUnmount(() => {
             + {{ bi('导入', 'Import') }}
           </button>
         </header>
-
-        <div class="lit-space-mobile"><LiteratureSpaceNav current="personal" /></div>
-        <div class="ui-pill-list">
-          <button class="lit-quiet-action" @click="showOverview">{{ bi('文献总览', 'Overview') }}</button>
-          <button v-if="services.private" class="lit-quiet-action" @click="fileUpload?.open()">{{ bi('上传文档', 'Upload document') }}</button>
-        </div>
 
         <div class="lit-filters">
           <label class="lit-search-field">
@@ -627,8 +726,8 @@ onBeforeUnmount(() => {
           </button>
 
           <div id="lit-filter-controls" class="lit-refinement" :class="{ 'is-open': mobileFiltersOpen }">
-            <LibraryFilters v-model="filters" :disabled="services.private === false" />
-            <div class="lit-filter-bar">
+            <div class="lit-filter-grid">
+              <LibraryFilters v-model="filters" :disabled="services.private === false" />
               <UiSelect
                 v-model="selectedYear"
                 variant="pill"
@@ -643,7 +742,8 @@ onBeforeUnmount(() => {
                   </svg>
                 </template>
               </UiSelect>
-
+            </div>
+            <div v-if="hasActiveFilter || listing.items?.length" class="lit-filter-bar">
               <button
                 v-if="hasActiveFilter"
                 type="button"
@@ -804,15 +904,14 @@ onBeforeUnmount(() => {
       <!-- Right Studio Reading Pane -->
       <main class="lit-detail-pane" aria-label="文献详情与个人笔记">
         <!-- Unified 56px Top Bar aligned 1:1 with left rail -->
-        <header class="lit-detail-bar" :class="{ 'lit-detail-bar-empty': !activeItem }">
+        <header v-if="!pdf" class="lit-detail-bar">
+          <LiteratureSpaceNav class="lit-detail-space" current="personal" />
           <button type="button" class="lit-mobile-back" aria-label="返回文献列表" @click="backToList">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
             <span>列表</span>
           </button>
-          <LiteratureSpaceNav class="lit-detail-space" current="personal" />
-          <template v-if="activeItem">
+          <div v-if="activeItem && !pdf" class="lit-detail-tools">
             <div class="lit-detail-bar-meta">
-              <span class="ui-pill ui-pill-ads">{{ activeItem.year || '年份未知' }}</span>
               <button
                 type="button"
                 class="lit-bib-copy"
@@ -840,61 +939,39 @@ onBeforeUnmount(() => {
               >
                 {{ preferences.citationExport === 'ris' ? bi('导出 .ris', 'Export .ris') : bi('导出 .bib', 'Export .bib') }}
               </button>
-              <a
-                v-if="activeItem.arxiv_id"
-                :href="`https://arxiv.org/abs/${encodeURIComponent(activeItem.arxiv_id)}`"
-                class="lit-bar-link"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                arXiv ↗
-              </a>
-              <a
-                v-if="activeItem.source?.url && safeLink(activeItem.source.url)"
-                :href="safeLink(activeItem.source.url)!"
-                class="lit-bar-link is-ads"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span class="lit-ads-full">ADS 原始记录</span><span class="lit-ads-short">ADS</span> ↗
-              </a>
-              <a
-                v-for="(doiUrl, idx) in (activeItem.doi_urls || []).slice(0, 1)"
-                :key="doiUrl"
-                :href="doiUrl"
-                class="lit-bar-link"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                DOI<span v-if="activeItem.doi?.[idx]" class="lit-doi-full"> {{ activeItem.doi[idx] }}</span> ↗
-              </a>
               <button type="button" class="lit-bar-danger" @click="requestDelete">移除</button>
             </div>
-          </template>
+          </div>
         </header>
 
         <div class="lit-library-body">
-        <nav v-if="activeItem" class="lit-mobile-reading-nav" aria-label="文献详情章节目次">
+        <nav v-if="activeItem && !pdf" class="lit-mobile-reading-nav" aria-label="文献详情章节目次">
           <button type="button" @click="jumpToDetailSection('abstract')">摘要</button>
           <button type="button" @click="jumpToDetailSection('origin')">来源</button>
-          <button type="button" @click="jumpToDetailSection('personal')">标签与笔记</button>
+          <button type="button" @click="editNote()">标签与笔记</button>
         </nav>
 
-        <div ref="detailScroll" class="lit-detail-scroll">
+        <button
+          v-if="excerpt" type="button" class="button-primary lit-add-excerpt"
+          :disabled="saving" @mousedown.prevent @click="addExcerpt"
+        >
+{{ bi('摘录到笔记', 'Add to notes') }}
+</button>
+        <div ref="detailScroll" class="lit-detail-scroll" :class="{ 'is-reading': pdf, 'has-record': activeItem }">
           <div v-if="detailLoading" class="lit-detail-state" role="status">
-            <p class="small muted">正在读取文献详情…</p>
+            <p class="small muted">正在读取文献详情</p>
           </div>
 
           <div v-else-if="detailError" class="lit-detail-state">
             <StatusNotice title="文献详情读取失败" :message="detailError" @dismiss="detailError = ''" />
-            <p class="small muted">当前文献详情暂时无法读取。</p>
             <button type="button" class="lit-quiet-action" @click="router.replace('/literature')">返回文献列表</button>
           </div>
 
           <LibraryOverview
             v-else-if="!activeItem"
+            :class="{ 'lit-start-overview': isLibraryCompletelyEmpty }"
             :title="hasActiveFilter ? bi('检索结果', 'Results') : bi('个人文献总览', 'Personal collection')"
-            :loading="listLoading" :total="listing.total ?? 0"
+            :loading="listLoading" :total="listing.total ?? 0" personal
             :rows="(listing.items ?? []).map(item => ({
               id: item.id, title: item.title || item.bibcode, badge: String(item.year ?? '—'),
               description: [item.authors?.slice(0, 3).join(', '), item.publication].filter(Boolean).join(' · '),
@@ -907,244 +984,181 @@ onBeforeUnmount(() => {
             </div>
           </LibraryOverview>
 
-          <!-- Populated Editorial Monograph Detail View -->
-          <article v-else class="lit-detail-content">
-            <!-- Section 1: ADS Original Snapshot -->
-            <section class="lit-glass-card lit-monograph reading-sheet" aria-labelledby="lit-sec-ads">
+          <article v-else class="lit-detail-content" :class="{ 'with-notes': pdf && pdfNotes, 'notes-motion': pdf && pdfNotesMotion }">
+            <LibraryPdfReader
+              v-if="pdf" ref="pdfReader" :key="pdf.id" :pdf="pdf" :title="activeItem.title || activeItem.bibcode"
+              @close="returnToDetails" @page="rememberPage"
+            >
+              <button type="button" :aria-expanded="pdfNotes" aria-controls="lit-inspector" @click="togglePdfNotes">
+                {{ pdfNotes ? bi('收起笔记', 'Hide notes') : bi('笔记', 'Notes') }}
+              </button>
+            </LibraryPdfReader>
+
+            <section v-show="!pdf" class="lit-glass-card lit-monograph reading-sheet" aria-labelledby="lit-sec-ads">
               <div class="lit-monograph-kicker">
                 <span class="ui-pill" :class="activeItem.provider === 'manual' ? 'ui-pill-neutral' : 'ui-pill-ads'">
-                  {{ activeItem.provider === 'manual' ? bi('个人书目', 'Personal record') : bi('ADS 原始书目', 'ADS record') }}
+                  {{ activeItem.provider === 'manual' ? bi('个人书目', 'Personal record') : 'ADS' }}
                 </span>
-                <span class="ui-pill ui-pill-neutral lit-mobile-only-pill">{{ activeItem.year || '年份未知' }}</span>
-                <span v-if="activeItem.citation_count != null" class="ui-pill ui-pill-neutral lit-mobile-only-pill">被引 {{ activeItem.citation_count }}</span>
-                <span v-if="activeItem.publication" class="lit-pub-name">{{ activeItem.publication }}</span>
-                <span v-if="activeItem.source?.retrieved_at" class="lit-snapshot-time">快照 {{ formatUtc(activeItem.source.retrieved_at) }}</span>
+                <span class="lit-pub-name">{{ [activeItem.publication, activeItem.year].filter(Boolean).join(' · ') }}</span>
+                <span v-if="activeItem.citation_count != null" class="lit-mobile-only-pill">被引 {{ activeItem.citation_count }}</span>
               </div>
-
-              <h1 id="lit-sec-ads" class="lit-paper-heading">{{ activeItem.title || '未提供标题' }}</h1>
-
-              <p class="lit-paper-authors">
-                {{ activeItem.authors?.length ? activeItem.authors.join('、') : '作者未提供' }}
-              </p>
-
-              <a v-if="activeItem.doi_urls?.[0] && safeLink(activeItem.doi_urls[0])" :href="safeLink(activeItem.doi_urls[0])!" target="_blank" rel="noopener noreferrer">{{ bi('前往原文阅读', 'Read at publisher') }} ↗</a>
-              <a v-else-if="activeItem.arxiv_id" :href="'https://arxiv.org/pdf/' + encodeURIComponent(activeItem.arxiv_id)" target="_blank" rel="noopener noreferrer">{{ bi('在线阅读', 'Read online') }} ↗</a>
-              <a v-else-if="activeItem.source?.url && safeLink(activeItem.source.url)" :href="safeLink(activeItem.source.url)!" target="_blank" rel="noopener noreferrer">{{ bi('前往来源网站', 'Open source record') }} ↗</a>
-              <PrivateLibraryFiles v-if="services.private" :key="activeItem.id + ':' + attachmentRevision" :item-id="activeItem.id" :shared="services.public" @changed="attachmentsChanged" />
-              <dl class="lit-meta-strip">
-                <div class="lit-meta-tile">
-                  <dt class="lit-meta-tile-head">
-                    <span>{{ isSyntheticBibcode(activeItem.bibcode) ? '条目编号' : 'Bibcode' }}</span>
-                    <button
-                      type="button"
-                      class="lit-inline-copy"
-                      :title="bibcodeCopied ? '已复制编号' : '点击复制编号'"
-                      @click="copyBibcode(activeItem.bibcode)"
-                    >
-                      {{ bibcodeCopied ? '已复制 ✓' : '复制' }}
-                    </button>
-                  </dt>
-                  <dd><code>{{ activeItem.bibcode }}</code></dd>
-                </div>
-                <div class="lit-meta-tile">
-                  <dt>期刊 / 出处</dt>
-                  <dd>{{ activeItem.publication || '未提供' }}</dd>
-                </div>
-                <div class="lit-meta-tile">
-                  <dt>DOI</dt>
-                  <dd>
-                    <template v-if="activeItem.doi?.length">
-                      <code v-for="code in activeItem.doi" :key="code" class="lit-doi-code">{{ code }}</code>
-                    </template>
-                    <span v-else class="muted">未提供</span>
-                  </dd>
-                </div>
-                <div v-if="activeItem.arxiv_id" class="lit-meta-tile">
-                  <dt>arXiv</dt>
-                  <dd>
-                    <a
-                      :href="`https://arxiv.org/abs/${encodeURIComponent(activeItem.arxiv_id)}`"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="lit-arxiv-link"
-                    >
-                      <code>{{ activeItem.arxiv_id }}</code> ↗
-                    </a>
-                  </dd>
-                </div>
-              </dl>
-
+              <h1 id="lit-sec-ads" class="lit-paper-heading">{{ activeItem.title || activeItem.bibcode }}</h1>
+              <p v-if="activeItem.authors?.length" class="lit-paper-authors">{{ activeItem.authors.join('、') }}</p>
+              <div class="lit-source-links">
+                <a v-if="activeItem.doi_urls?.[0] && safeLink(activeItem.doi_urls[0])" :href="safeLink(activeItem.doi_urls[0])!" target="_blank" rel="noopener noreferrer">{{ bi('期刊原文', 'Publisher') }} ↗</a>
+                <a v-if="activeItem.arxiv_id" :href="'https://arxiv.org/pdf/' + encodeURIComponent(activeItem.arxiv_id)" target="_blank" rel="noopener noreferrer">arXiv PDF ↗</a>
+                <a v-if="activeItem.source?.url && safeLink(activeItem.source.url)" :href="safeLink(activeItem.source.url)!" target="_blank" rel="noopener noreferrer">{{ activeItem.provider === 'manual' ? bi('来源网站', 'Source') : bi('ADS 记录', 'ADS record') }} ↗</a>
+              </div>
               <div class="lit-abstract-block">
                 <div class="lit-subhead">
-                  <h2 id="lit-sec-abstract" tabindex="-1">{{ activeItem.provider === 'manual' ? '文献摘要' : 'ADS 摘要快照' }}</h2>
-                  <button
-                    v-if="activeItem.abstract"
-                    type="button"
-                    class="lit-translate-btn"
-                    :disabled="translating"
-                    @click="translateAbstract"
-                  >
-                    {{ translating ? '翻译中…' : translated?.translated_abstract ? '重新翻译' : '翻译为中文' }}
-                  </button>
+                  <h2 id="lit-sec-abstract" tabindex="-1">{{ bi('摘要', 'Abstract') }}</h2>
+                  <div class="lit-abstract-actions">
+                    <button v-if="activeItem.abstract" type="button" class="lit-translate-btn" :disabled="translating" @click="translateAbstract">
+                      {{ translating ? bi('翻译中…', 'Translating…') : translated?.translated_abstract ? bi('重新翻译', 'Translate again') : bi('翻译为中文', 'Translate to Chinese') }}
+                    </button>
+                    <button type="button" @click="editNote">{{ bi('写笔记', 'Write a note') }}</button>
+                  </div>
                 </div>
-                <p v-if="activeItem.abstract" class="lit-abstract-text">{{ activeItem.abstract }}</p>
-                <p v-else class="small muted">
-                  {{ activeItem.provider === 'manual' ? '未录入摘要。' : 'ADS 原始记录未提供摘要，不推测结论。' }}
-                </p>
+                <div v-if="abstractText" class="lit-abstract-text"><MarkdownAnswer :text="abstractText" /></div>
+                <p v-else class="small muted">{{ bi('暂无摘要', 'No abstract available') }}</p>
                 <div v-if="translated?.translated_title" class="lit-translate-block">
-                  <div class="lit-translate-label">标题译文</div>
+                  <div class="lit-translate-label">{{ bi('标题译文', 'Translated title') }}</div>
                   <p class="lit-translate-text">{{ translated.translated_title }}</p>
                 </div>
                 <div v-if="translated?.translated_abstract" class="lit-translate-block">
-                  <div class="lit-translate-label">摘要译文</div>
+                  <div class="lit-translate-label">{{ bi('摘要译文', 'Translated abstract') }}</div>
                   <p class="lit-translate-text">{{ translated.translated_abstract }}</p>
                 </div>
                 <p v-if="translateError" class="notice danger" role="status">{{ translateError }}</p>
               </div>
-            </section>
-
-            <!-- Section 2: Provenance & Model Explanation -->
-            <section class="lit-glass-card reading-sheet" aria-labelledby="lit-sec-origin">
-              <div class="lit-section-head">
-                <div class="lit-section-title-row">
-                  <h2 id="lit-sec-origin" tabindex="-1">入库来源与模型说明</h2>
-                  <span class="ui-pill ui-pill-neutral">
-                    {{ importOriginLabel(activeItem) }}
-                  </span>
-                </div>
-                <RouterLink
-                  v-if="originConversationTarget(activeItem)"
-                  class="lit-origin-pill-link"
-                  :to="originConversationTarget(activeItem)!"
-                >
-                  返回原会话 ↗
-                </RouterLink>
-              </div>
-
-              <div class="lit-origin-meta">
-                <span><em>入库时间</em>{{ formatUtc(activeItem.created_at) }}</span>
-                <span v-if="activeItem.origin?.import_identifier"><em>导入标识</em><code>{{ activeItem.origin.import_identifier }}</code></span>
-                <span v-if="activeItem.origin?.query"><em>检索语句</em><code>{{ activeItem.origin.query }}</code></span>
-                <span v-if="activeItem.origin?.paper_index"><em>原批次</em>#{{ activeItem.origin.paper_index }}</span>
-              </div>
-
-              <p v-if="activeItem.origin && !activeItem.origin.source_available" class="lit-origin-notice" role="status">
-                来源会话已删除或不再存在，但该文献的 ADS 书目、摘要与个人标签备注仍完整保留。
-              </p>
-
               <div v-if="activeItem.model_explanation" class="lit-model-note">
-                <div class="lit-model-note-head">
-                  <span class="ui-pill ui-pill-compute">模型生成说明</span>
-                  <span class="small muted">非 ADS 原始字段 · 仅作相关性参考</span>
-                </div>
+                <span class="ui-pill ui-pill-compute">{{ bi('模型解读', 'Model commentary') }}</span>
                 <p>{{ activeItem.model_explanation }}</p>
               </div>
             </section>
 
-            <!-- Section 3: Personal Tags & Reading Notes -->
-            <section class="lit-glass-card reading-sheet" aria-labelledby="lit-sec-personal">
-              <div class="lit-section-head">
-                <h2 id="lit-sec-personal" tabindex="-1">个人标签与阅读备注</h2>
-                <span class="lit-rev-meta">r{{ activeItem.revision }} · 更新于 {{ formatUtc(activeItem.updated_at) }}</span>
-              </div>
-
-              <div class="lit-tags-editor">
-                <div class="lit-tag-chips">
-                  <span v-for="tag in draftTags" :key="tag" class="lit-tag-chip">
-                    # {{ tag }}
-                    <button type="button" :aria-label="`移除标签 ${tag}`" @click="removeTag(tag)">×</button>
-                  </span>
-                  <span v-if="!draftTags.length" class="lit-empty-inline">尚未添加标签</span>
-                </div>
-
-                <div class="lit-tag-input-row">
-                  <input
-                    v-model="newTagInput"
-                    type="text"
-                    maxlength="40"
-                    placeholder="输入标签后回车添加（如：系外行星、M45、重点精读）"
-                    @keydown.enter.prevent="addTag()"
-                  />
-                  <button type="button" class="lit-add-tag-btn" :disabled="!newTagInput.trim()" @click="addTag()">添加</button>
-                </div>
-
-                <div v-if="suggestedTags.length" class="lit-suggested-tags">
-                  <span class="lit-suggest-label">已有标签：</span>
-                  <button
-                    v-for="tag in suggestedTags.slice(0, 8)"
-                    :key="tag"
-                    type="button"
-                    class="lit-suggest-chip"
-                    @click="addTag(tag)"
-                  >
-                    + {{ tag }}
+            <aside id="lit-inspector" class="lit-inspector" :aria-hidden="Boolean(pdf && !pdfNotes)" :inert="Boolean(pdf && !pdfNotes)" :aria-label="bi('文献工具', 'Reading tools')">
+              <section class="lit-notebook" @keydown.ctrl.s.prevent="saveMetadata" @keydown.meta.s.prevent="saveMetadata">
+                <div class="lit-subhead">
+                  <h2 id="lit-sec-personal" tabindex="-1">{{ bi('标签与笔记', 'Tags & notes') }}</h2>
+                  <button v-if="!editing" type="button" @click="editNote">
+                    {{ draftNote || draftTags.length ? bi('编辑', 'Edit') : bi('＋ 添加', '+ Add') }}
                   </button>
+                  <button v-else type="button" :disabled="saving" @click="syncDraft(activeItem); editing = false">{{ bi('取消', 'Cancel') }}</button>
                 </div>
-              </div>
-
-              <label class="lit-note-editor">
-                <span class="lit-note-head">
-                  <span>个人阅读笔记</span>
-                  <span class="lit-char-count">{{ draftNote.length }} / 4000</span>
-                </span>
-                <textarea
-                  v-model="draftNote"
-                  rows="5"
-                  maxlength="4000"
-                  placeholder="记录研究结论、观测方法、关键物理参数或待核对问题…"
-                />
-              </label>
-
-              <p v-if="saveNotice" class="lit-save-feedback is-success" role="status">{{ saveNotice }}</p>
-              <StatusNotice
-                v-if="saveError"
-                title="文献保存未完成"
-                :message="saveError"
-                :persistent="conflictDetected"
-                @dismiss="saveError = ''"
-              >
-                <template v-if="conflictDetected && activeItem" #actions>
-                  <button type="button" class="status-notice-action" @click="loadDetail(activeItem.id)">
-                    重新载入最新版本
-                  </button>
+                <template v-if="!editing">
+                  <div v-if="draftTags.length" class="lit-tag-chips">
+                    <button v-for="tag in draftTags" :key="tag" type="button" class="lit-tag-chip" :aria-pressed="tag === selectedTag" @click="toggleFilterTag(tag)">#{{ tag }}</button>
+                  </div>
+                  <div v-if="draftNote" class="lit-note-preview">
+                    <template v-for="(line, index) in noteLines" :key="index">
+                      <button
+                        v-if="line.quote && line.text && (!line.page || pdf)" type="button"
+                        class="lit-quote" :title="line.page ? bi('在当前 PDF 中查看', 'View in current PDF') : bi('定位摘要', 'Find in abstract')"
+                        @click="revisit(line.text, line.page)"
+                      >
+{{ line.text }} ↗
+</button>
+                      <p v-else :class="{ 'lit-quote': line.quote }">{{ line.text }}</p>
+                    </template>
+                  </div>
                 </template>
-              </StatusNotice>
+                <fieldset v-else :disabled="saving" class="lit-tags-editor">
+                  <label class="lit-note-editor">
+                    <span class="lit-note-head">
+                      <span>{{ bi('阅读笔记', 'Reading note') }}</span>
+                      <span class="lit-char-count">{{ draftNote.length }} / 4000</span>
+                    </span>
+                    <textarea ref="noteInput" v-model="draftNote" rows="7" maxlength="4000" :placeholder="bi('写下想法…', 'Add a thought…')" />
+                  </label>
+                  <div v-if="draftTags.length" class="lit-tag-chips">
+                    <span v-for="tag in draftTags" :key="tag" class="lit-tag-chip">
+                      #{{ tag }}
+                      <button type="button" :aria-label="bi('移除标签 ', 'Remove tag ') + tag" @click="removeTag(tag)">×</button>
+                    </span>
+                  </div>
+                  <div class="lit-tag-input-row">
+                    <input
+                      v-model="newTagInput" type="text" maxlength="40" :aria-label="bi('标签', 'Tag')"
+                      :placeholder="bi('输入标签后回车', 'Enter a tag')" @keydown.enter.prevent="!$event.isComposing && addTag()"
+                    />
+                    <button type="button" class="lit-add-tag-btn" :disabled="!newTagInput.trim()" @click="addTag()">{{ bi('添加', 'Add') }}</button>
+                  </div>
+                  <div v-if="suggestedTags.length" class="lit-suggested-tags">
+                    <button v-for="tag in suggestedTags.slice(0, 6)" :key="tag" type="button" class="lit-suggest-chip" @click="addTag(tag)">+ {{ tag }}</button>
+                  </div>
+                  <button type="button" class="button-primary lit-save-btn" :disabled="!isDirty" @click="saveMetadata">
+                    {{ saving ? bi('正在保存', 'Saving') : bi('保存', 'Save') }}
+                  </button>
+                </fieldset>
+              </section>
 
-              <div class="lit-save-bar">
-                <span class="lit-sync-status" :class="{ 'is-dirty': isDirty }">
-                  <i aria-hidden="true" />
-                  {{ isDirty ? '有未保存的更改' : '已与服务端同步' }}
-                </span>
-                <button
-                  type="button"
-                  class="button-primary lit-save-btn"
-                  :disabled="saving || !isDirty"
-                  @click="saveMetadata"
-                >
-                  {{ saving ? '正在保存…' : '保存整理信息' }}
-                </button>
+              <div v-show="!pdf" class="lit-inspector-info">
+                <PrivateLibraryFiles
+                  v-if="services.private" :key="activeItem.id + ':' + attachmentRevision"
+                  :item="activeItem" :shared="services.public" @changed="attachmentsChanged"
+                  @open-pdf="openPdf" @associate="knowledgePanel?.chooseProject($event)"
+                />
+                <LiteratureKnowledgePanel
+                  :key="activeItem.id" ref="knowledgePanel" :item="activeItem"
+                  @open-pdf="openPdf" @changed="attachmentsChanged"
+                  @toast="msg => { importToast = msg }" @error="msg => { saveError = msg }"
+                />
+                <section class="lit-source">
+                  <h2 id="lit-sec-origin" tabindex="-1">{{ bi('书目来源', 'Record details') }}</h2>
+                  <button type="button" class="lit-inline-copy" @click="copyBibcode(activeItem.bibcode)">
+                    {{ activeItem.bibcode }} · {{ bibcodeCopied ? bi('已复制', 'Copied') : bi('复制', 'Copy') }}
+                  </button>
+                  <dl>
+                    <template v-if="activeItem.doi?.length">
+                      <dt>DOI</dt>
+                      <dd>
+                        <template v-for="(doi, index) in activeItem.doi" :key="doi">
+                          <a v-if="safeLink(activeItem.doi_urls?.[index] || '')" :href="safeLink(activeItem.doi_urls?.[index] || '')!" target="_blank" rel="noopener noreferrer">{{ doi }} ↗</a>
+                          <span v-else>{{ doi }}</span>
+                        </template>
+                      </dd>
+                    </template>
+                    <template v-if="activeItem.arxiv_id">
+                      <dt>arXiv</dt>
+                      <dd><a :href="'https://arxiv.org/abs/' + encodeURIComponent(activeItem.arxiv_id)" target="_blank" rel="noopener noreferrer">{{ activeItem.arxiv_id }} ↗</a></dd>
+                    </template>
+                    <dt>{{ bi('入库', 'Added') }}</dt>
+                    <dd>{{ importOriginLabel(activeItem) }}<time>{{ formatUtc(activeItem.created_at) }}</time></dd>
+                    <template v-if="activeItem.source?.retrieved_at">
+                      <dt>{{ bi('快照', 'Snapshot') }}</dt><dd>{{ formatUtc(activeItem.source.retrieved_at) }}</dd>
+                    </template>
+                  </dl>
+                  <RouterLink v-if="originConversationTarget(activeItem)" :to="originConversationTarget(activeItem)!">{{ bi('返回原会话', 'Go to conversation') }} ↗</RouterLink>
+                  <details v-if="activeItem.origin?.import_identifier || activeItem.origin?.query || activeItem.origin?.paper_index">
+                    <summary>{{ bi('导入详情', 'Import details') }}</summary>
+                    <p v-if="activeItem.origin?.import_identifier">{{ activeItem.origin?.import_identifier }}</p>
+                    <p v-if="activeItem.origin?.query">{{ activeItem.origin?.query }}</p>
+                    <p v-if="activeItem.origin?.paper_index">#{{ activeItem.origin?.paper_index }}</p>
+                  </details>
+                </section>
               </div>
-            </section>
+            </aside>
 
-            <!-- Section 4: Full-Text & Project Knowledge Base Links (V2.6) -->
-            <LiteratureKnowledgePanel
-              :key="activeItem.id + ':' + attachmentRevision"
-              class="reading-sheet"
-              :item="activeItem"
-              @toast="msg => { importToast = msg }"
-              @error="msg => { saveError = msg }"
-            />
-
-            <!-- Section 5: ADS Citation / Reference / Similar Traversal (V2.6) -->
-            <LiteratureRelationsPanel
-              v-if="!isSyntheticBibcode(activeItem.bibcode)"
-              class="reading-sheet"
-              :item-id="activeItem.id"
-              :bibcode="activeItem.bibcode"
-              @saved="onRelationSaved"
-              @error="msg => { saveError = msg }"
-              @open-item="openItem"
-            />
+            <div v-if="!isSyntheticBibcode(activeItem.bibcode)" v-show="!pdf" class="lit-supplements">
+              <LiteratureRelationsPanel
+                class="reading-sheet"
+                :item-id="activeItem.id"
+                :bibcode="activeItem.bibcode"
+                @saved="onRelationSaved"
+                @error="msg => { saveError = msg }"
+                @open-item="openItem"
+              />
+            </div>
+            <StatusNotice
+              v-if="saveError" :message="saveError" :persistent="conflictDetected" @dismiss="saveError = ''"
+            >
+              <template v-if="conflictDetected" #actions>
+                <button type="button" class="status-notice-action" @click="loadDetail(activeItem.id)">
+                  {{ bi('重新载入最新版本', 'Reload latest version') }}
+                </button>
+              </template>
+            </StatusNotice>
           </article>
         </div>
         </div>
@@ -1154,7 +1168,12 @@ onBeforeUnmount(() => {
     <SuccessToast v-model:message="importToast" />
     <StatusNotice v-model:message="importWarning" :title="bi('文献导入提示', 'Import notice')" />
     <LibraryUpload v-if="services.private" ref="fileUpload" @saved="privateFileSaved" />
-    <LiteratureImportDialog ref="importDialog" @saved="onImported" />
+    <LiteratureImportDialog
+      ref="importDialog"
+      :allow-document-upload="services.private === true"
+      @upload="fileUpload?.open()"
+      @saved="onImported"
+    />
     <LiteraturePushPaperDialog ref="pushPaperDialog" @pushed="onPushedToPaper" />
 
     <dialog ref="deleteDialog" class="lit-dialog" aria-labelledby="lit-delete-title">
@@ -1488,18 +1507,6 @@ onBeforeUnmount(() => {
     0 6px 18px -10px color-mix(in srgb, var(--accent) 38%, rgb(15 23 42 / 18%));
 }
 
-.lit-row.active::before {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 3px;
-  height: 22px;
-  border-radius: 99px;
-  background: var(--accent);
-}
-
 .lit-row-top {
   display: flex;
   align-items: center;
@@ -1633,17 +1640,9 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.lit-ads-short,
 .lit-mobile-only-pill,
 .lit-inline-copy {
   display: none;
-}
-
-.lit-meta-tile-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }
 
 .lit-bib-copy code {
@@ -1735,6 +1734,10 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
+.lit-detail-scroll > .lit-start-overview {
+  margin-block: auto;
+}
+
 .lit-detail-state {
   margin: auto;
   max-width: 360px;
@@ -1801,16 +1804,9 @@ onBeforeUnmount(() => {
 }
 
 .lit-pub-name {
-  font-size: 12.5px;
+  font-size: var(--r2-small);
   font-weight: 550;
   color: var(--muted);
-}
-
-.lit-snapshot-time {
-  margin-left: auto;
-  font-size: 11.5px;
-  color: var(--ink-tertiary);
-  font-variant-numeric: tabular-nums;
 }
 
 .lit-paper-heading {
@@ -1826,53 +1822,9 @@ onBeforeUnmount(() => {
 
 .lit-paper-authors {
   margin: 0;
-  font-size: 13.5px;
+  font-size: var(--r2-small);
   line-height: 1.65;
   color: var(--muted);
-}
-
-.lit-meta-strip {
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-subtle) 65%, transparent);
-  overflow: hidden;
-}
-
-.lit-meta-tile {
-  padding: 10px 13px;
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  border-bottom: 0;
-}
-
-.lit-meta-tile + .lit-meta-tile {
-  border-left: 1px solid var(--line);
-}
-
-.lit-meta-tile dt {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.lit-meta-tile dd {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: 12.5px;
-  font-weight: 560;
-  color: var(--ink);
-  word-break: break-all;
-}
-
-.lit-doi-code {
-  margin-right: 6px;
 }
 
 .lit-abstract-block {
@@ -1893,7 +1845,7 @@ onBeforeUnmount(() => {
 .lit-abstract-text {
   margin: 0;
   font-family: var(--reading-font, var(--font-ui));
-  font-size: 14px;
+  font-size: var(--r2-body);
   line-height: 1.85;
   color: var(--ink);
   white-space: pre-wrap;
@@ -1901,13 +1853,7 @@ onBeforeUnmount(() => {
   word-break: break-word;
 }
 
-.lit-subhead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
+.lit-abstract-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .lit-translate-btn {
   min-height: 26px;
   padding: 0 11px;
@@ -1949,83 +1895,12 @@ onBeforeUnmount(() => {
 
 .lit-translate-text {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--r2-body);
   line-height: 1.85;
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: break-word;
-}
-
-/* Section 2: Provenance & Model Explanation */
-.lit-section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.lit-section-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.lit-section-head h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 640;
-  color: var(--ink);
-}
-
-.lit-rev-meta {
-  font-size: 11.5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.lit-origin-pill-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 0 11px;
-  border-radius: var(--radius-pill);
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.lit-origin-pill-link:hover {
-  border-color: var(--accent);
-  text-decoration: none;
-}
-
-.lit-origin-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  font-size: 12.5px;
-  color: var(--ink);
-}
-
-.lit-origin-meta em {
-  font-style: normal;
-  color: var(--muted);
-  margin-right: 6px;
-}
-
-.lit-origin-notice {
-  margin: 0;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--surface-subtle) 75%, transparent);
-  border: 1px solid var(--line);
-  font-size: 12.5px;
-  color: var(--muted);
 }
 
 .lit-model-note {
@@ -2035,13 +1910,6 @@ onBeforeUnmount(() => {
   border: 1px solid var(--badge-compute-border);
   display: grid;
   gap: 7px;
-}
-
-.lit-model-note-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 .lit-model-note p {
@@ -2201,75 +2069,11 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
-.lit-save-feedback {
-  margin: 0;
-  padding: 9px 12px;
-  border-radius: 10px;
-  font-size: 12.5px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.lit-save-feedback.is-success {
-  border: 1px solid color-mix(in srgb, var(--success) 26%, transparent);
-  background: color-mix(in srgb, var(--success-soft) 78%, transparent);
-  color: var(--success);
-}
-
-.lit-save-feedback.is-danger {
-  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
-  background: color-mix(in srgb, var(--danger-soft) 78%, transparent);
-  color: var(--danger);
-}
-
-.lit-save-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-}
-
-.lit-sync-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.lit-sync-status i {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--success);
-}
-
-.lit-sync-status.is-dirty {
-  color: var(--warning);
-  font-weight: 560;
-}
-
-.lit-sync-status.is-dirty i {
-  background: var(--warning);
-}
-
 .lit-save-btn {
   min-height: 36px;
   padding: 0 18px;
   border-radius: var(--radius-pill);
   font-size: 13px;
-}
-
-.lit-conflict-reload {
-  min-height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  font-size: 12px;
 }
 
 /* Delete Dialog */
@@ -2331,27 +2135,12 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-@media (max-width: 1120px) {
-  .lit-meta-strip {
-    grid-template-columns: 1fr;
-  }
-
-  .lit-meta-tile + .lit-meta-tile {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-}
-
 @media (max-width: 980px) {
   .lit-layout {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .lit-sidebar-resizer {
-    display: none;
-  }
-
-  .lit-doi-full {
     display: none;
   }
 
@@ -2448,15 +2237,6 @@ onBeforeUnmount(() => {
     display: none;
   }
 
-  .lit-ads-full,
-  .lit-doi-full {
-    display: none;
-  }
-
-  .lit-ads-short {
-    display: inline;
-  }
-
   .lit-detail-bar-actions {
     margin-left: auto;
     flex: 0 1 auto;
@@ -2486,20 +2266,9 @@ onBeforeUnmount(() => {
     gap: 6px 8px;
   }
 
-  .lit-snapshot-time {
-    margin-left: 0;
-  }
-
   .lit-paper-heading {
     font-size: 17px;
     line-height: 1.42;
-  }
-
-  .lit-save-bar {
-    position: sticky;
-    bottom: 0;
-    padding: 10px 0 max(4px, env(safe-area-inset-bottom));
-    background: var(--surface-card);
   }
 
   .lit-save-btn {
@@ -2680,15 +2449,6 @@ onBeforeUnmount(() => {
     display: none;
   }
 
-  .lit-ads-full,
-  .lit-doi-full {
-    display: none;
-  }
-
-  .lit-ads-short {
-    display: inline;
-  }
-
   .lit-detail-bar {
     flex-wrap: nowrap;
   }
@@ -2740,6 +2500,7 @@ onBeforeUnmount(() => {
 
 
 .lit-library-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
@@ -2826,30 +2587,240 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
-.lit-arxiv-link {
-  color: var(--accent);
-  text-decoration: none;
-  font-size: 12.5px;
-}
-
-.lit-arxiv-link:hover {
-  text-decoration: underline;
-}
-
-/* Keep the library switch in the existing detail toolbar, not in a separate row. */
+/* Keep the navigation first and immovable; only secondary material may
+   scroll horizontally when the reading pane is narrowed by sidebar resizing. */
 .lit-space-mobile { display: none; }
-@media (min-width: 981px) {
-  .lit-detail-bar { flex-wrap: wrap; }
-  .lit-detail-bar-empty {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: center;
-    padding-inline: 14px;
-  }
-  .lit-detail-bar-empty .lit-detail-space { grid-column: 2; }
+.lit-detail-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.lit-detail-tools::-webkit-scrollbar { display: none; }
+.lit-detail-tools .lit-detail-bar-meta,
+.lit-detail-tools .lit-detail-bar-actions { flex: none; }
+.lit-detail-tools .lit-detail-bar-actions { margin-inline-start: auto; }
 @media (max-width: 980px) {
-  .lit-detail-space { display: none; }
-  .lit-space-mobile { display: block; padding: 8px 12px 2px; flex: none; }
+  .lit-space-mobile { display: flex; }
+  .lit-pane-header { justify-content: flex-start; gap: 8px; }
+  .lit-pane-header .lit-pane-title-group { margin-inline-start: auto; gap: 0; }
+  .lit-pane-header .lit-pane-title-group h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lit-detail-tools { gap: 6px; }
+}
+@media (max-width: 360px) {
+  .lit-pane-header .lit-count-pill { display: none; }
+  .lit-mobile-back { padding-inline: 6px; }
+}
+
+.lit-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.lit-filter-grid :deep(.lit-library-filter-group) { display: contents }
+.lit-filter-grid :deep(.ui-select),
+.lit-filter-grid :deep(.ui-select-trigger) { min-width: 0; width: 100% }
+.lit-filter-grid :deep(.ui-select-trigger) { padding-inline: var(--space-2); justify-content: space-between }
+.lit-filter-grid :deep(.ui-select-prefix-icon) { display: none }
+
+.lit-detail-pane { container: literature / inline-size }
+.lit-detail-scroll.has-record {
+  container: record / size;
+  padding: clamp(12px, 2cqi, 26px);
+}
+.lit-detail-content {
+  --tools-width: clamp(280px, 26cqi, 334px);
+  align-items: start;
+  max-width: min(var(--reading-max-width, 880px), 920px);
+}
+.lit-supplements {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+.lit-inspector {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--paper);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: var(--r2-small);
+  line-height: 1.6;
+}
+.lit-notebook,
+.lit-inspector-info > .lit-source,
+.lit-inspector-info :deep(.private-files) {
+  padding: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.lit-inspector-info > .lit-source,
+.lit-inspector-info :deep(.private-files) { border-top: 1px solid var(--line) }
+.lit-inspector :deep(button:not(dialog *)) { font-size: var(--r2-small) }
+.lit-inspector :deep(button:not(dialog *)), .lit-inspector :deep(.ui-select) { max-width: 100% }
+.lit-inspector h2, .lit-subhead h2, .lit-inspector :deep(.private-files strong) {
+  font-size: var(--r2-label);
+  font-weight: 620;
+  margin: 0;
+  color: var(--ink);
+}
+.lit-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.lit-subhead button { font-size: var(--r2-small); color: var(--accent) }
+.lit-source-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--r2-small);
+}
+.lit-source-links:empty { display: none }
+.lit-source a, .lit-source-links a { text-decoration: none; color: var(--accent) }
+.lit-source a:hover, .lit-source-links a:hover { text-decoration: underline }
+.lit-source dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+.lit-source dt, .lit-source time { color: var(--muted) }
+.lit-source dd, .lit-source details p { margin: 0; white-space: pre-wrap }
+.lit-source dd > * { display: block }
+.lit-source summary { color: var(--accent); cursor: pointer }
+.lit-abstract-block { min-width: 0; grid-template-columns: minmax(0, 1fr) }
+.lit-abstract-text { white-space: normal; user-select: text }
+.lit-abstract-text :deep(.markdown-answer),
+.lit-abstract-text :deep(.markdown-answer p) {
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-wrap: pretty;
+}
+.lit-abstract-text :deep(p:first-child) { margin-top: 0 }
+.lit-abstract-text :deep(p:last-child) { margin-bottom: 0 }
+.lit-tags-editor {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.lit-note-editor textarea { resize: vertical; min-height: 7em; max-height: 45dvh }
+.lit-tag-input-row input { min-width: 0; width: 0 }
+.lit-tag-chip, .lit-suggest-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere }
+.lit-note-preview { white-space: pre-wrap; font-size: var(--r2-label); line-height: 1.7 }
+.lit-note-preview p { min-height: .85em; margin: 0 }
+.lit-note-preview .lit-quote {
+  display: block;
+  width: 100%;
+  height: auto;
+  text-align: start;
+  padding: var(--space-2) var(--space-3);
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: none;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  box-shadow: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.lit-add-excerpt {
+  position: absolute;
+  bottom: var(--space-4);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  box-shadow: var(--shadow-float);
+}
+@container literature (min-width: 960px) {
+  .lit-detail-content {
+    max-width: calc(min(var(--reading-max-width, 880px), 920px) + var(--tools-width) + 16px);
+    grid-template-columns: minmax(0, 1fr) var(--tools-width);
+  }
+  .lit-inspector {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    position: sticky;
+    top: 0;
+    max-height: 100cqh;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+.lit-detail-scroll.is-reading {
+  padding: 0;
+  overflow: hidden;
+}
+.is-reading .lit-detail-content {
+  height: 100%;
+  max-width: none;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0px);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
+.is-reading .lit-detail-content.notes-motion {
+  transition: grid-template-columns 280ms var(--ease-out), grid-template-rows 280ms var(--ease-out);
+}
+.is-reading .lit-inspector {
+  position: static;
+  border: none;
+  border-radius: 0;
+  min-height: 0;
+  overflow: hidden auto;
+  grid-row: auto;
+  grid-column: auto;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(12px);
+}
+.is-reading .notes-motion .lit-inspector {
+  transition: opacity 220ms var(--ease-out), transform 280ms var(--ease-out), visibility 0s linear 280ms;
+}
+.is-reading .with-notes .lit-inspector {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate(0);
+  transition-delay: 50ms, 0s, 0s;
+}
+@container literature (min-width: 820px) {
+  .is-reading .lit-detail-content.with-notes { grid-template-columns: minmax(0, 1fr) minmax(0, var(--tools-width)) }
+  .is-reading .with-notes .lit-inspector { border-inline-start: 1px solid var(--line) }
+}
+@container literature (max-width: 819px) {
+  .is-reading .lit-detail-content { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 0px) }
+  .is-reading .lit-detail-content.with-notes { grid-template-rows: minmax(0, 1fr) minmax(0, 40cqh) }
+  .is-reading .lit-inspector { transform: translateY(12px); max-height: 40cqh }
+  .is-reading .with-notes .lit-inspector { transform: translate(0); border-top: 1px solid var(--line) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-reading .lit-detail-content.notes-motion,
+  .is-reading .notes-motion .lit-inspector { transition: none }
+}
+:global(:root[data-motion='reduced']) .is-reading .lit-detail-content.notes-motion,
+:global(:root[data-motion='reduced']) .is-reading .notes-motion .lit-inspector { transition: none }
+@media (max-width: 980px) {
+  .lit-inspector :deep(button:not(dialog *)), .lit-subhead button, .lit-add-excerpt, .lit-tag-input-row input { min-height: 44px }
+  .lit-inspector :deep(.lit-tag-chip button) { min-width: 44px }
+  .lit-source-links a, .lit-source a { display: inline-flex; min-height: 44px; align-items: center }
 }
 </style>

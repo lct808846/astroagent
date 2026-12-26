@@ -16,21 +16,19 @@ const route = useRoute(), router = useRouter()
 const appearance = useAppearance()
 const { locale, t, bi, setLocale } = useI18n()
 
-const email = ref(''), inviteCode = ref(''), applicantNote = ref(''), username = ref(''), password = ref(''), confirmPassword = ref(''), code = ref('')
+const email = ref(''), inviteCode = ref(''), applicantNote = ref(''), username = ref(''), password = ref(''), confirmPassword = ref('')
 const showPassword = ref(false), showConfirmPassword = ref(false)
 const busy = ref(false), error = ref(''), message = ref(''), resentNotice = ref('')
 const pendingReviewEmail = ref('')
 const appStatus = ref<ApplicationStatusResponse | null>(null)
-const errorField = ref<'email' | 'invite' | 'username' | 'password' | 'confirm' | 'code' | ''>('')
+const errorField = ref<'email' | 'invite' | 'username' | 'password' | 'confirm' | ''>('')
 const setupToken = ref(''), linkToken = ref('')
-const loginStep = ref<'email' | 'invite' | 'password' | 'code'>('email')
-const totpRequired = ref(false)
+const loginStep = ref<'email' | 'invite' | 'password'>('email')
 const resendCooldown = ref(0)
 let cooldownTimer: ReturnType<typeof setInterval> | null = null
 let authChannel: BroadcastChannel | null = null
 const inviteInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
-const codeInput = ref<HTMLInputElement | null>(null)
 
 const mode = computed(() => ['activate', 'resend', 'forgot-password', 'reset-password', 'application-status'].includes(route.path.slice(1)) ? route.path.slice(1) : 'login')
 const inviteMode = computed(() => mode.value === 'login' && loginStep.value === 'invite')
@@ -58,14 +56,12 @@ const statusText = computed(() => {
 })
 const emailMode = computed(() => (mode.value === 'login' && loginStep.value === 'email') || ['resend', 'forgot-password'].includes(mode.value) || (statusLookupMode.value && !appStatus.value && !identityUser.value))
 const passwordMode = computed(() => (mode.value === 'login' && loginStep.value === 'password') || mode.value === 'reset-password' || !!setupToken.value || (statusLookupMode.value && !appStatus.value && !identityUser.value))
-const codeMode = computed(() => mode.value === 'login' && loginStep.value === 'code')
 
 // With the out-in transition, the next pane mounts only after the old one leaves.
-watch([inviteInput, passwordInput, codeInput], ([invite, password, code]) => {
+watch([inviteInput, passwordInput], ([invite, password]) => {
   if (mode.value !== 'login') return
   const field = loginStep.value === 'invite' ? invite
-    : loginStep.value === 'password' ? password
-      : loginStep.value === 'code' ? code : null
+    : loginStep.value === 'password' ? password : null
   field?.focus()
 }, { flush: 'post' })
 
@@ -81,15 +77,14 @@ function startCooldown(seconds = 60) {
     else resendCooldown.value -= 1
   }, 1000)
 }
-async function enterPasswordStep(targetEmail: string, totp = false) {
+async function enterPasswordStep(targetEmail: string) {
   clearCooldown()
   if (route.path !== '/login') await router.replace('/login')
   error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''
-  inviteCode.value = ''; password.value = ''; confirmPassword.value = ''; code.value = ''
+  inviteCode.value = ''; password.value = ''; confirmPassword.value = ''
   showPassword.value = false; showConfirmPassword.value = false
   setupToken.value = ''; linkToken.value = ''
   if (targetEmail) email.value = targetEmail
-  totpRequired.value = totp
   loginStep.value = 'password'
 }
 function onStorageSignal(event: StorageEvent) {
@@ -99,21 +94,21 @@ function onStorageSignal(event: StorageEvent) {
   }
   if (event.key !== 'astroagent.identity.password_ready' || !event.newValue) return
   try {
-    const data = JSON.parse(event.newValue) as { email?: string; totp_enabled?: boolean }
-    void enterPasswordStep(data.email || email.value, Boolean(data.totp_enabled))
+    const data = JSON.parse(event.newValue) as { email?: string }
+    void enterPasswordStep(data.email || email.value)
   } catch { /* ignore malformed storage event */ }
 }
 onMounted(() => {
   window.addEventListener('storage', onStorageSignal)
   if (typeof BroadcastChannel !== 'undefined') {
     authChannel = new BroadcastChannel('astroagent.identity.channel')
-    authChannel.onmessage = (event: MessageEvent<{ type?: string; email?: string; totp_enabled?: boolean }>) => {
+    authChannel.onmessage = (event: MessageEvent<{ type?: string; email?: string }>) => {
       if (event.data?.type === 'logged_in') {
         window.location.replace(safeReturn(route.query.next ?? startPage()))
       } else if (event.data?.type === 'password_ready') {
         window.focus()
         setTimeout(() => window.focus(), 120)
-        void enterPasswordStep(event.data.email || email.value, Boolean(event.data.totp_enabled))
+        void enterPasswordStep(event.data.email || email.value)
       }
     }
   }
@@ -125,9 +120,9 @@ onBeforeUnmount(() => {
   authChannel = null
 })
 function resetToEmail() {
-  error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; pendingReviewEmail.value = ''; appStatus.value = null; inviteCode.value = ''; applicantNote.value = ''; password.value = ''; confirmPassword.value = ''; code.value = ''
+  error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; pendingReviewEmail.value = ''; appStatus.value = null; inviteCode.value = ''; applicantNote.value = ''; password.value = ''; confirmPassword.value = ''
   showPassword.value = false; showConfirmPassword.value = false
-  loginStep.value = 'email'; totpRequired.value = false; clearCooldown()
+  loginStep.value = 'email'; clearCooldown()
   if (route.path !== '/login') void router.push('/login')
 }
 async function loadApplicationStatus() {
@@ -174,9 +169,9 @@ async function resendInline() {
   }
 }
 watch(() => route.fullPath, () => {
-  error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; pendingReviewEmail.value = ''; inviteCode.value = ''; applicantNote.value = ''; password.value = ''; confirmPassword.value = ''; code.value = ''; setupToken.value = ''
+  error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; pendingReviewEmail.value = ''; inviteCode.value = ''; applicantNote.value = ''; password.value = ''; confirmPassword.value = ''; setupToken.value = ''
   showPassword.value = false; showConfirmPassword.value = false
-  if (route.path !== '/login') { loginStep.value = 'email'; totpRequired.value = false }
+  if (route.path !== '/login') { loginStep.value = 'email' }
   if (route.path !== '/application-status') { appStatus.value = null }
   clearCooldown()
   linkToken.value = new URLSearchParams(window.location.hash.slice(1)).get('token') || ''
@@ -246,18 +241,12 @@ async function submit() {
       }
     }
   }
-  if (codeMode.value && !code.value.trim()) {
-    error.value = bi('请输入验证码', 'Please enter your verification code')
-    errorField.value = 'code'
-    return
-  }
   busy.value = true; message.value = ''
   try {
     if (mode.value === 'login' && loginStep.value === 'email') {
-      const value = await identityRequest<{ action: string; totp_enabled?: boolean; message?: string; cooldown?: number }>('auth/continue', 'POST', { email: email.value, request_id: crypto.randomUUID() })
+      const value = await identityRequest<{ action: string; message?: string; cooldown?: number }>('auth/continue', 'POST', { email: email.value, request_id: crypto.randomUUID() })
       if (value.action === 'login') {
         loginStep.value = 'password'
-        totpRequired.value = Boolean(value.totp_enabled)
       } else if (value.action === 'invite_required') {
         error.value = ''; errorField.value = ''; inviteCode.value = ''
         loginStep.value = 'invite'
@@ -284,14 +273,7 @@ async function submit() {
       const value = await identityRequest<{ action?: string; message?: string; approval_status?: string }>('auth/login', 'POST', {
         email: email.value,
         password: password.value,
-        code: loginStep.value === 'code' ? code.value : '',
       })
-      if (value.action === 'totp_required') {
-        error.value = ''; errorField.value = ''; code.value = ''
-        totpRequired.value = true
-        loginStep.value = 'code'
-        return
-      }
       if (value.action === 'application_status') {
         await refreshIdentity()
         await router.replace('/application-status')
@@ -308,7 +290,7 @@ async function submit() {
       const value = await identityRequest<{ setup_token: string }>('auth/activate/confirm', 'POST', { token: linkToken.value })
       linkToken.value = ''; setupToken.value = value.setup_token
     } else if (mode.value === 'activate' || mode.value === 'reset-password') {
-      const value = await identityRequest<{ message: string; email?: string; totp_enabled?: boolean; approval_status?: string }>('auth/' + (mode.value === 'activate' ? 'activate/complete' : 'reset-password'), 'POST', {
+      const value = await identityRequest<{ message: string; email?: string; approval_status?: string }>('auth/' + (mode.value === 'activate' ? 'activate/complete' : 'reset-password'), 'POST', {
         token: setupToken.value || linkToken.value,
         password: password.value,
         ...(mode.value === 'activate' ? { username: username.value.trim() } : {}),
@@ -319,14 +301,14 @@ async function submit() {
         setupToken.value = ''
         return
       }
-      const payload = { type: 'password_ready', email: value.email || email.value, totp_enabled: Boolean(value.totp_enabled), ts: Date.now() }
+      const payload = { type: 'password_ready', email: value.email || email.value, ts: Date.now() }
       authChannel?.postMessage(payload)
       try {
         localStorage.setItem('astroagent.identity.password_ready', JSON.stringify(payload))
         localStorage.removeItem('astroagent.identity.password_ready')
       } catch { /* ignore storage quota errors */ }
       window.close()
-      await enterPasswordStep(payload.email, payload.totp_enabled)
+      await enterPasswordStep(payload.email)
     } else {
       const value = await identityRequest('auth/' + mode.value, 'POST', { email: email.value, request_id: crypto.randomUUID() })
       message.value = value.message
@@ -336,7 +318,6 @@ async function submit() {
     error.value = e instanceof Error ? e.message : bi('操作未完成。', 'Operation did not complete.')
     if (inviteMode.value) errorField.value = 'invite'
     else if (emailMode.value) errorField.value = 'email'
-    else if (codeMode.value) errorField.value = 'code'
     else if (passwordMode.value) errorField.value = 'password'
   }
   finally { busy.value = false }
@@ -558,7 +539,7 @@ async function submit() {
         />
 
         <form class="auth-form" novalidate @submit.prevent="submit">
-          <div v-if="mode === 'login' && (loginStep === 'invite' || loginStep === 'password' || loginStep === 'code')" class="auth-account-chip">
+          <div v-if="mode === 'login' && (loginStep === 'invite' || loginStep === 'password')" class="auth-account-chip">
             <span class="auth-account-email">{{ email }}</span>
             <button type="button" class="auth-edit-btn" :disabled="busy" @click="resetToEmail">{{ bi('编辑', 'Edit') }}</button>
           </div>
@@ -696,26 +677,6 @@ async function submit() {
               </button>
             </div>
             <p v-if="error && errorField === 'confirm'" class="auth-field-error" role="alert">{{ error }}</p>
-          </div>
-
-          <div v-if="codeMode" class="auth-field" :class="{ 'has-error': errorField === 'code' }">
-            <label for="identity-code" class="auth-sr-only">{{ bi('验证码或恢复码（已启用时填写）', 'Verification or recovery code') }}</label>
-            <div class="auth-input-shell">
-              <input
-                id="identity-code"
-                ref="codeInput"
-                v-model="code"
-                class="auth-code-input"
-                :placeholder="bi('验证码或恢复码', 'Verification or recovery code')"
-                autocomplete="one-time-code"
-                maxlength="80"
-                required
-                :aria-invalid="errorField === 'code' ? 'true' : undefined"
-                :disabled="busy"
-                @input="if (errorField === 'code') { error = ''; errorField = '' }"
-              />
-            </div>
-            <p v-if="error && errorField === 'code'" class="auth-field-error" role="alert">{{ error }}</p>
           </div>
 
           <button

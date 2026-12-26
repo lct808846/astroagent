@@ -382,3 +382,68 @@ def test_done_orphans_close_without_replay_and_fence_only_matching_tenant(
             assert store.get_run(raced).model_dump(mode="json") == prior
         finally:
             worker.close()
+
+
+def test_supplement_control_is_idempotent_durable_and_rejects_terminal_task(
+    manual_worker_client, monkeypatch
+):
+    from astroagent.errors import ServiceError
+
+    client = manual_worker_client
+    account(client, email="synthetic-supplement@example.org")
+    conversation = post(client, "conversations", {"title": "Synthetic steering"})
+    assert conversation.status_code == 201, conversation.text
+    with client.store.connect() as db:
+        user = dict(
+            db.execute(
+                "SELECT * FROM public.auth_users WHERE email_key=%s",
+                ("synthetic-supplement@example.org",),
+            ).fetchone()
+        )
+    store = client.identity.tenants.for_user(user).runs.store
+    run, _ = store.create_or_get_run(
+        conversation_id=conversation.json()["id"],
+        project_id=None,
+        client_request_id=str(uuid4()),
+        mode="agent",
+        goal="Synthetic report",
+    )
+    request_id = str(uuid4())
+    text = "补充说明：" + "原始数据应保留。" * 60 + "最后改成简洁版。"
+    control = store.record_control(
+        run.id,
+        control_request_id=request_id,
+        action="supplement",
+        message=text,
+        expected_version=run.constraint_version,
+    )
+    assert store.claim_supplement_reply(run.id, control.id)
+    duplicate = store.record_control(
+        run.id,
+        control_request_id=request_id,
+        action="supplement",
+        message=text,
+        expected_version=run.constraint_version,
+    )
+    assert control.id == duplicate.id
+    assert not store.claim_supplement_reply(run.id, duplicate.id)
+    assert store.latest_run_constraints(run.id).count(text) == 1
+    after = store.get_run(run.id)
+    assert after.constraint_version == run.constraint_version + 1
+    (receipt,) = [event for event in after.events if event.type == "message.note"]
+    assert receipt.payload["message"] == text
+    assert receipt.summary == text[:120]
+    store.append_event(
+        run.id,
+        event_type="message.note",
+        payload={"kind": "supplement_reply", "text": "好的。"},
+    )
+    monkeypatch.setattr("astroagent.agent_run_store.MAX_SNAPSHOT_EVENTS", 1)
+    notes = [event for event in store.get_run(run.id).events if event.type == "message.note"]
+    assert [event.seq for event in notes] == [receipt.seq, receipt.seq + 1]
+    store.append_event(run.id, event_type="run.finished", state="succeeded", answer_text="Done")
+    with pytest.raises(ServiceError) as exc:
+        store.record_control(
+            run.id, control_request_id=str(uuid4()), action="supplement", message="Too late"
+        )
+    assert exc.value.error.code == "run_not_active"

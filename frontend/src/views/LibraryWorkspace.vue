@@ -10,6 +10,8 @@ import { emptyFilters, management, personal, root, useBookLabels, type Edition, 
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
 import LibraryFilters from '../components/LibraryFilters.vue'
+import LibraryPdfReader from '../components/LibraryPdfReader.vue'
+import { useLibraryPdf } from '../utils/useLibraryPdf'
 import LibraryReader from '../components/LibraryReader.vue'
 import LibraryReview from '../components/LibraryReview.vue'
 import LibraryUpload from '../components/LibraryUpload.vue'
@@ -63,6 +65,8 @@ function selectEntry(id: string) {
 }
 const items = ref<Entry[]>([])
 const detail = ref<Entry>()
+const { pdf, openPdf, rememberPage, closePdf } = useLibraryPdf(() => detail.value?.id)
+watch(mode, closePdf)
 const upload = ref<InstanceType<typeof LibraryUpload>>()
 const candidates = ref<Candidate[]>([])
 const selection = ref('')
@@ -168,7 +172,7 @@ async function collect(entry: Edition) {
 const moveTarget = ref('')
 const moving = ref(false)
 const moveProjects = computed(() => projectsStore.customProjects.map(p => ({ value: p.id, label: p.name })))
-async function openMoveToProject(entry: Edition) {
+async function openMoveToProject() {
   moveTarget.value = ''
   await projectsStore.load().catch(() => undefined)
   if (!projectsStore.customProjects.length) {
@@ -205,19 +209,19 @@ void load()
 
 <template>
   <div
-class="workspace-panes shared-library" :data-detail="!!detail || overview" :data-resizing="resizingSidebar || undefined"
+class="workspace-panes shared-library" :data-detail="!!route.params.editionId || !!detail || overview" :data-resizing="resizingSidebar || undefined"
     :style="sidebarWidth === null ? undefined : { '--literature-sidebar-width': `${sidebarWidth}px` }">
     <StatusNotice v-model:message="error" />
     <SuccessToast v-model:message="notice" />
     <LibraryUpload ref="upload" shared @saved="onUploaded" />
     <aside ref="sidebar" class="library-rail lit-list-pane" :aria-label="bi('公共图书馆目录', 'Public library directory')">
       <header class="lit-pane-header">
+        <LiteratureSpaceNav class="library-space-mobile" current="public" />
         <div class="lit-pane-title-group"><h1>{{ bi('公共图书馆', 'Public library') }}</h1></div>
         <button type="button" class="button-primary lit-header-import-btn" @click="upload?.open()">
           {{ admin ? bi('上传发布', 'Publish') : bi('投稿', 'Contribute') }}
         </button>
       </header>
-      <div class="library-space-mobile"><LiteratureSpaceNav current="public" /></div>
       <div class="lit-rail-mode">
         <div class="ui-segmented lit-rail-segmented" :class="{ 'is-admin': admin }" :aria-label="bi('公共图书馆视图', 'Public library mode')">
           <button :aria-pressed="mode === 'catalog'" @click="switchTo('catalog')">{{ bi('馆藏', 'Catalog') }}</button>
@@ -272,8 +276,21 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
       @pointerdown="startSidebarResize" @dblclick="resetSidebarResize"
       @keydown.left.prevent="stepSidebarResize(-20)" @keydown.right.prevent="stepSidebarResize(20)" @keydown.home.prevent="resetSidebarResize" />
     <main class="library-detail lit-detail-pane">
-      <header class="library-detail-header lit-detail-bar"><LiteratureSpaceNav current="public" /></header>
-      <div class="library-detail-body">
+      <header v-if="!pdf" class="library-detail-header lit-detail-bar">
+        <LiteratureSpaceNav current="public" />
+        <button
+          v-if="detail || overview || route.params.editionId"
+          class="library-mobile-back" type="button"
+          @click="overview = false; detail = undefined; route.params.editionId && router.push('/library')"
+        >
+          {{ bi('返回列表', 'Back') }}
+        </button>
+      </header>
+      <LibraryPdfReader
+        v-if="pdf && detail" :key="pdf.id" :title="detail.book.title" :pdf="pdf"
+        @close="closePdf" @page="rememberPage"
+      />
+      <div v-show="!pdf" class="library-detail-body">
       <article v-if="detail" :key="detail.id" class="reading-sheet">
         <button class="back" @click="mode === 'catalog' ? router.push('/library') : detail = undefined">{{ bi('返回列表', 'Back') }}</button>
         <div class="ui-pill-list">
@@ -284,7 +301,7 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
         <p class="lit-paper-authors">{{ detail.book.authors || bi('作者未提供', 'Author unavailable') }}</p>
         <p class="muted">{{ [detail.book.edition, detail.book.identifier].filter(Boolean).join(' · ') }}</p>
         <template v-if="'files' in detail">
-          <LibraryReader :files="detail.files" />
+          <LibraryReader :files="detail.files" @open-pdf="openPdf" />
           <small v-for="file in detail.files.filter(f => f.identifier && f.identifier !== detail?.book.identifier)" :key="file.id">{{ file.format.toUpperCase() }} · {{ file.identifier }}</small>
           <RouterLink v-if="detail.item_id" :to="'/literature/' + detail.item_id">{{ bi('已加入 · 打开个人文献', 'Saved · Open personal record') }} →</RouterLink>
           <template v-else>
@@ -293,7 +310,7 @@ v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书�
               :options="[{ value: 'new', label: bi('另存为新书目', 'Create new record') }, ...candidates.map(c => ({ value: c.id, label: c.title + ' · ' + c.bibcode }))]" />
             <div class="library-collect-actions">
               <button class="button-primary" :disabled="busy || (!!candidates.length && !selection)" @click="collect(detail)">{{ bi('加入个人文献库', 'Add to personal library') }}</button>
-              <button class="button-secondary" :disabled="busy || moving" @click="openMoveToProject(detail)">{{ bi('移入科研项目', 'Move to project') }}</button>
+              <button class="button-secondary" :disabled="busy || moving" @click="openMoveToProject()">{{ bi('移入科研项目', 'Move to project') }}</button>
             </div>
             <div v-if="moveTarget" class="library-move-row">
               <UiSelect v-model="moveTarget" :options="moveProjects" :aria-label="bi('选择目标项目', 'Choose target project')" :placeholder="bi('选择目标项目', 'Choose target project')" />
@@ -310,7 +327,7 @@ v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书�
           <small>{{ bi('分类依据', 'Classification') }} · {{ detail.vocabulary }} · {{ Object.values(detail.evidence ?? {}).join(' · ') }}</small>
           <RouterLink v-if="detail.status === 'published'" :to="'/library/' + detail.edition_id">{{ bi('打开馆藏', 'Open edition') }} →</RouterLink>
           <template v-else-if="detail.status !== 'removed'">
-            <LibraryReader :files="[detail]" scope="submission" />
+            <LibraryReader :files="[detail]" scope="submission" @open-pdf="openPdf" />
             <LibraryReview v-if="mode === 'review' && admin && detail.status === 'pending'" :entry="detail" @changed="changed" />
             <div v-if="mode === 'mine'" class="ui-pill-list">
               <button v-if="detail.status !== 'withdrawn'" :disabled="busy" @click="withdraw(detail)">{{ bi('撤回投稿', 'Withdraw') }}</button>
@@ -320,7 +337,7 @@ v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书�
         </template>
       </article>
       <template v-else>
-        <button v-if="overview" @click="overview = false">{{ bi('返回列表', 'Back to list') }}</button>
+        <button v-if="overview" class="back" @click="overview = false">{{ bi('返回列表', 'Back to list') }}</button>
         <LibraryOverview
           :title="heading" :loading="loading" :total="total"
           :rows="items.map(entry => ({
@@ -382,8 +399,8 @@ v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书�
 .library-row[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft) }
 .library-row small { color: var(--muted); font-size: 12px; }
 .library-pagination { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
-.library-detail-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; padding-inline: 14px; }
-.library-detail-header > * { grid-column: 2; }
+.library-detail-header { justify-content: flex-start; }
+.library-mobile-back { display: none; }
 .library-detail-body { padding: var(--space-4); overflow: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; }
 .library-detail-empty { display: grid; justify-items: center; text-align: center; gap: 12px; margin: auto; color: var(--muted); }
 .library-detail-empty h3 { font-size: var(--r2-title, 21px); font-weight: 600; }
@@ -398,10 +415,27 @@ article .lit-paper-authors { margin: 0; line-height: 1.7; }
   .shared-library { grid-template-columns: minmax(0, 1fr); }
   .library-sidebar-resizer { display: none; }
   .shared-library[data-detail=true] .library-rail, .shared-library[data-detail=false] .library-detail { display: none; }
-  .back, .library-space-mobile { display: block; }
-  .library-space-mobile { padding: 8px 12px 2px; flex: none; }
-  .library-detail-header { display: none; }
-  .lit-pane-header { min-height: 56px; padding: 6px 12px; }
+  .back { display: none; }
+  .library-space-mobile { display: flex; }
+  .lit-pane-header, .library-detail-header { min-height: 56px; padding: 6px 12px; gap: 8px; }
+  .lit-pane-header { justify-content: flex-start; }
+  .lit-pane-header .lit-pane-title-group {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lit-header-import-btn { margin-inline-start: auto; }
+  .library-mobile-back { display: inline-flex; flex: none; margin-inline-start: auto; }
   article { padding: 0; }
+}
+@media (max-width: 680px) {
+  .library-rail, .library-detail {
+    border-radius: 0;
+    border-inline: 0;
+    border-bottom: 0;
+    box-shadow: none;
+  }
 }
 </style>

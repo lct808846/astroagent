@@ -5,7 +5,7 @@ import { prepareCsrf, resetCsrf, sessionFetch, setCsrf } from './session-http'
 import { APPEARANCE_STORAGE_KEY } from './stores/appearance'
 import { LOCALE_STORAGE_KEY, translate } from './stores/locale'
 
-export interface IdentityUser { id: string; email: string; username?: string; avatar_url?: string; admin: boolean; approval_status?: 'pending_email' | 'pending_review' | 'approved' | 'rejected'; totp_enabled: boolean; mfa_verified: boolean }
+export interface IdentityUser { id: string; email: string; username?: string; avatar_url?: string; admin: boolean; approval_status?: 'pending_email' | 'pending_review' | 'approved' | 'rejected' }
 export const identityUser = ref<IdentityUser | null>(null)
 export const identityReady = ref(false)
 export const identityError = ref('')

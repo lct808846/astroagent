@@ -128,10 +128,14 @@ def _doi_pdf(doi):
     return None
 
 
-def attach_available(service, settings, item_id, payload):
-    if not payload.confirmed:
-        raise ServiceError(422, "fulltext_confirmation", "请确认获取全文。")
-    item = service.store.get_item(item_id)
+def download_available(service, settings, item, *, arxiv_only=False):
+    """Resolve a stored reference without choosing a storage destination."""
+    if arxiv_only:
+        if not item.arxiv_id:
+            raise ServiceError(422, "arxiv_id_missing", "该文献未记录 arXiv 编号。")
+        data, filename = fetch_arxiv_oa_pdf(item.arxiv_id)
+        return data, filename, "arxiv_oa"
+
     key = item.external_refs.get("zotero_item_key")
     attempts = []
     if key:
@@ -146,23 +150,27 @@ def attach_available(service, settings, item_id, payload):
         )
 
     failure = None
-    data = None
     for candidate_source, fetch in attempts:
         try:
             data, filename = fetch()
             if data:
-                source = candidate_source
-                break
+                return data, filename, candidate_source
         except ServiceError as exc:
             if exc.status_code in (403, 413, 429):
                 raise
             failure = exc
         except (requests.RequestException, ValueError):
             failure = ServiceError(502, "fulltext_network", "全文服务暂不可用，请稍后重试。")
-    if not data and failure:
+    if failure:
         raise failure
-    if not data:
-        raise ServiceError(404, "fulltext_unavailable", "暂无可获取的全文，已保留书目。")
+    raise ServiceError(404, "fulltext_unavailable", "暂无可获取的全文，已保留书目。")
+
+
+def attach_available(service, settings, item_id, payload):
+    if not payload.confirmed:
+        raise ServiceError(422, "fulltext_confirmation", "请确认获取全文。")
+    item = service.store.get_item(item_id)
+    data, filename, source = download_available(service, settings, item)
     return service._submit_pdf_and_link(
         item,
         project_id=payload.project_id,

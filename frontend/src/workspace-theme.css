@@ -4218,74 +4218,53 @@ a.ui-pill:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
-.conversation-layout .view-results {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  margin: 0;
-  padding: 5px 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
-  border-radius: var(--radius-pill);
-  background: var(--specular-spot), var(--surface-glass-card);
-  -webkit-backdrop-filter: blur(14px) saturate(165%);
-  backdrop-filter: blur(14px) saturate(165%);
-  color: var(--accent);
-  font-size: 12.5px;
-  font-weight: 560;
-  box-shadow: var(--shadow-card);
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
-}
-.conversation-layout .view-results::after {
-  content: '';
-  position: absolute;
-  inset: -40% -20%;
-  background: linear-gradient(110deg, transparent 28%, rgb(255 255 255 / 48%) 50%, transparent 72%);
-  transform: translateX(-140%) skewX(-18deg);
-  pointer-events: none;
-  transition: transform 520ms var(--ease-out);
-}
-.conversation-layout .view-results:hover:not(:disabled) {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent-hover);
-  box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--accent) 34%, transparent), var(--specular-strong);
-  transform: translateY(-1px);
-}
-.conversation-layout .view-results:hover:not(:disabled)::after {
-  transform: translateX(140%) skewX(-18deg);
-}
+
+.conversation-layout .view-results,
 .conversation-layout .turn-source-pill,
 .conversation-layout .turn-source-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 5px 12px;
-  border: 1px solid color-mix(in srgb, var(--line) 92%, transparent);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--surface-card) 70%, transparent);
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
   color: var(--muted);
   font-size: 12px;
-  font-weight: 540;
+  font-weight: 500;
   text-decoration: none;
   box-shadow: none;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
+
+.conversation-layout .view-results svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.conversation-layout .view-results:hover:not(:disabled),
 .conversation-layout .turn-source-pill:hover,
 .conversation-layout .turn-source-toggle:hover,
 .conversation-layout .turn-source-toggle[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--surface-card) 92%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--line));
+  background: var(--accent-soft);
+  border-color: transparent;
   color: var(--accent);
   text-decoration: none;
+  box-shadow: none;
+  transform: none;
 }
+
 .conversation-layout .turn-source-chevron {
   width: 14px;
   height: 14px;
@@ -5884,8 +5863,7 @@ textarea {
 :root[data-theme-mode="dark"] .welcome-project-banner,
 :root[data-theme-mode="dark"] .chat-project-pill,
 :root[data-theme-mode="dark"] .conversation-layout .source-links a,
-:root[data-theme-mode="dark"] .conversation-layout .source-links span,
-:root[data-theme-mode="dark"] .conversation-layout .view-results {
+:root[data-theme-mode="dark"] .conversation-layout .source-links span {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 36%, transparent);
   color: var(--accent-hover);

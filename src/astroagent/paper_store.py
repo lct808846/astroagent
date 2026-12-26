@@ -664,30 +664,27 @@ class PaperStore:
     def list_directory_users(self, viewer: dict[str, Any], *, q: str = "") -> list[dict[str, Any]]:
         """List active, approved accounts for the share-member picker (excludes viewer)."""
         term = q.strip().lower()
-        sql = (
-            "SELECT id, email_display, username FROM public.auth_users "
-            "WHERE active AND NOT disabled AND approval_status = 'approved' AND id <> %s "
-            "ORDER BY lower(coalesce(nullif(username, ''), email_display)) ASC LIMIT 200"
-        )
-        params: list[Any] = [viewer["id"]]
-        if term:
-            sql = (
+        if not term:
+            return []
+        with self.auth.connect() as db:
+            rows = db.execute(
                 "SELECT id, email_display, username FROM public.auth_users "
                 "WHERE active AND NOT disabled AND approval_status = 'approved' AND id <> %s "
-                "AND (lower(email_display) LIKE %s OR lower(username) LIKE %s) "
-                "ORDER BY lower(coalesce(nullif(username, ''), email_display)) ASC LIMIT 200"
-            )
-            like = f"%{term}%"
-            params.extend([like, like])
-        with self.auth.connect() as db:
-            rows = db.execute(sql, tuple(params)).fetchall()
+                "AND (lower(email_display) = %s OR lower(email_key) = %s "
+                "OR (username <> '' AND lower(username) = %s)) LIMIT 2",
+                (viewer["id"], term, term, term),
+            ).fetchall()
+        if len(rows) != 1:
+            return []
+        row = rows[0]
+        # Searching a username never discloses the account email address.
+        email_match = "@" in term and row["email_display"].lower() == term
         return [
             {
-                "user_id": r["id"],
-                "username": _display_name(r["username"], r["email_display"]),
-                "email": r["email_display"],
+                "user_id": row["id"],
+                "username": row["username"] or term,
+                "email": row["email_display"] if email_match else "",
             }
-            for r in rows
         ]
 
     def _build_invitation(self, r: dict[str, Any]) -> PaperInvitationSummary:

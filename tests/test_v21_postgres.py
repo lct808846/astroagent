@@ -129,7 +129,6 @@ def test_skill_preferences_are_isolated_between_accounts(v21_client):
 def test_admin_external_mcp_lifecycle_definition_change_and_confirmation_isolation(v21_client):
     admin = v21_client
     synthetic_admin(admin)
-    # Re-authenticate recent MFA window via totp reauth not needed immediately after confirm,
     # ensure session has recent auth.
     tool_version = {"desc": "查询只读恒星参数 v1"}
     upstream_calls = {"count": 0}

@@ -539,9 +539,14 @@ const displayLiveRun = computed(() => {
   if (!cid || !conversationReady.value) return null
   const runs = agentRuns.runsForConversation(cid)
   const latest = runs.length ? runs[runs.length - 1] : null
-  if (!latest || !latest.settling) return null
+  if (!latest) return null
   const tid = latest.snapshot.turn_id
-  if (tid && store.turns.some(turn => turn.turn_id === tid)) return null
+  const requestId = latest.snapshot.client_request_id
+  // A resumed run can finish before its conversation bundle is refreshed. Keep
+  // the actual run visible until the corresponding saved turn is available.
+  if (store.turns.some(turn =>
+    (tid && turn.turn_id === tid) || (!tid && requestId && turn.client_request_id === requestId),
+  )) return null
   return latest
 })
 const queuedRunCount = computed(() => {
@@ -814,17 +819,17 @@ async function continueStoppedRun() {
   stableEntryKey(stoppedTurn || null, target)
   resumingRun.value = true
   resumingTurnId.value = stoppedTurnId
-  // Discard any in-flight conversation reload from the just-stopped turn.
-  store.loadToken++
   try {
     const ok = await agentRuns.resumeRun(target.snapshot.id, snapshot => {
       void handleAgentRunFinished(snapshot)
     })
-    if (ok && stoppedTurnId) {
-      const beforeLen = store.turns.length
-      store.turns = store.turns.filter(turn => turn.turn_id !== stoppedTurnId)
-      if (store.turns.length < beforeLen && store.current && store.current.revision > 0) {
-        store.current = { ...store.current, revision: store.current.revision - 1 }
+    if (ok && isActiveRunState(agentRuns.runsById[target.snapshot.id]?.snapshot.state)) {
+      // The server rolls back the stopped turn and maintains the real revision.
+      // Do not delete the local turn or decrement the revision speculatively:
+      // a quickly finished resume, or a late bundle, may contain the new turn.
+      store.invalidateConversation(cid)
+      if (conversationId.value === cid && store.current?.id === cid) {
+        await store.load(cid, true)
       }
     }
   } finally {
@@ -1200,10 +1205,10 @@ function turnSourceItems(turn: Turn): TurnSourceItem[] {
 function turnSourceSummary(items: TurnSourceItem[]): string {
   if (!items.length) return ''
   const providers = Array.from(new Set(items.map(item => item.provider)))
-  if (providers.length === 1 && providers[0] === 'ADS') return bi(`原始来源 · ${items.length} 篇 ADS`, `Sources · ${items.length} ADS`)
+  if (providers.length === 1 && providers[0] === 'ADS') return bi(`来源 · ${items.length} 篇 ADS`, `Sources · ${items.length} ADS`)
   if (providers.length === 1 && providers[0] === 'Web') return bi(`联网来源 · ${items.length} 条网页`, `Web Sources · ${items.length}`)
-  if (providers.length === 1) return bi(`原始来源 · ${items.length} 条 ${providers[0]}`, `Sources · ${items.length} ${providers[0]}`)
-  return bi(`原始来源 · ${items.length} 条`, `Sources · ${items.length}`)
+  if (providers.length === 1) return bi(`来源 · ${items.length} 条 ${providers[0]}`, `Sources · ${items.length} ${providers[0]}`)
+  return bi(`来源 · ${items.length} 条`, `Sources · ${items.length}`)
 }
 function handleTraceJump(turnId: string, target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string; paperId?: string; stepId?: string }) {
   if (target.type === 'run') {
@@ -1392,9 +1397,7 @@ function send() {
   if (activeLiveRun.value && draft.value.trim()) {
     const text = draft.value.trim()
     draft.value = ''
-    void agentRuns.supplementRun(activeLiveRun.value.snapshot.id, text).then(ok => {
-      if (ok) workbenchToast.value = bi('已将补充指令应用到当前任务。', 'Constraint applied to active run.')
-    })
+    void agentRuns.supplementRun(activeLiveRun.value.snapshot.id, text)
     return
   }
   if (!canSend.value || preparingConversation) return
@@ -2272,17 +2275,6 @@ onBeforeUnmount(() => {
                 >
                   <div class="turn-footer-actions">
                     <button
-                      v-if="entry.turn.response?.results?.length
-                        || entry.turn.response?.literature_results?.length
-                        || entry.turn.response?.gaia_results?.length
-                        || entry.turn.response?.vizier_results?.length"
-                      type="button"
-                      class="view-results"
-                      @click="openResults(entry.turn.turn_id)"
-                    >
-                      {{ bi('在科研画布查看结果', 'Inspect results in Research Canvas') }}
-                    </button>
-                    <button
                       v-if="entry.turn.response?.answer"
                       type="button"
                       class="answer-copy-btn"
@@ -2295,6 +2287,20 @@ onBeforeUnmount(() => {
                       <svg v-else viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="3" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
                     </button>
                     <span v-if="copiedAnswerTurnId === entry.turn.turn_id" class="message-action-feedback" role="status">{{ bi('已复制', 'Copied') }}</span>
+                    <button
+                      v-if="entry.turn.response?.results?.length
+                        || entry.turn.response?.literature_results?.length
+                        || entry.turn.response?.gaia_results?.length
+                        || entry.turn.response?.vizier_results?.length"
+                      type="button"
+                      class="view-results"
+                      :aria-label="bi('在科研画布查看结果', 'Inspect results in Research Canvas')"
+                      :title="bi('在科研画布查看结果', 'Inspect results in Research Canvas')"
+                      @click="openResults(entry.turn.turn_id)"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M15 4v16" /></svg>
+                      <span>{{ bi('科研画布', 'Canvas') }}</span>
+                    </button>
                     <template v-if="turnSourceItems(entry.turn).length === 1">
                       <a
                         v-if="turnSourceItems(entry.turn)[0]!.safeUrl"
@@ -2740,8 +2746,15 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  /* Override the shared button min-height (36px) to preserve a true circle. */
+  box-sizing: border-box;
   width: 34px;
   height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  max-width: 34px;
+  max-height: 34px;
+  aspect-ratio: 1;
   padding: 0;
   border-radius: 50%;
   border: 1px solid var(--line-strong);

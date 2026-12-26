@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 import socket
+import ssl
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from typing import Any, Literal
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 import defusedxml.ElementTree as DefusedET
 import requests
@@ -47,6 +49,14 @@ _NEWS_QUERY_RE = re.compile(
 _ASTRO_QUERY_RE = re.compile(
     r"(?:天文|宇宙|星系|黑洞|望远镜|行星|恒星|太阳|月球|火星|航天|深空|中子星|超新星|引力波|星团|彗星|小行星|日球层|"
     r"(?<![A-Za-z])(?:astronomy|astrophysics|space|telescope|nasa|esa|jwst|webb|roman|hubble|chandra|gaia|euclid|exoplanet|galaxy|black\s+hole|comet|asteroid|bepicolombo|solar|lunar|mars)(?![A-Za-z]))",
+    re.I,
+)
+_BROAD_ASTRO_NEWS_RE = re.compile(
+    r"^(?:(?:最近|近期|今日|今天|本周|最新)\s*)?"
+    r"(?:天文|航天|太空|宇宙|天文学|空间科学)(?:领域)?"
+    r"(?:新闻|动态|进展|发现|要闻)?(?:有哪些|有什么)?[？?。 ]*$"
+    r"|^(?:latest |recent |today['’]s )?(?:astronomy|space|astrophysics)"
+    r"(?: news| updates| discoveries)?$",
     re.I,
 )
 _DICT_QUERY_RE = re.compile(
@@ -208,6 +218,81 @@ def _publication_date(value: str) -> str | None:
             return None
 
 
+# Some client TUN proxies synthesize DNS answers in IANA benchmarking networks.
+# These addresses are never valid connection targets. Only when every system DNS
+# result is in these exact ranges can a public hostname be independently resolved.
+_PROXY_FAKE_NETWORKS = (
+    ipaddress.ip_network("198.18.0.0/15"),
+    ipaddress.ip_network("2001:2::/48"),
+)
+_PUBLIC_DOH_RESOLVERS = (
+    ("cloudflare-dns.com", "1.1.1.1", "/dns-query"),
+    ("dns.google", "8.8.8.8", "/resolve"),
+)
+
+
+def _is_public_address(address) -> bool:
+    return address.is_global and not address.is_multicast
+
+
+def _is_proxy_fake_address(address) -> bool:
+    return any(address in network for network in _PROXY_FAKE_NETWORKS)
+
+
+def _public_doh_addresses(host: str) -> list:
+    """Resolve only the DNS name via pinned TLS-verified public resolvers.
+
+    No private addresses, original URLs, paths, credentials, or query content
+    are sent. The caller validates the entire answer and pins the destination.
+    """
+    for resolver, address, endpoint in _PUBLIC_DOH_RESOLVERS:
+
+        def query(record_type, r=resolver, ip=address, ep=endpoint):
+            resource = ep + "?" + urlencode({"name": host, "type": record_type})
+            conn = _pinned_http_connection(
+                "https://" + r + resource,
+                r,
+                443,
+                ip,
+                3.0,
+            )
+            try:
+                conn.request("GET", resource, headers={"Accept": "application/dns-json"})
+                with conn.getresponse() as response:
+                    if response.status != 200:
+                        raise ValueError("resolver HTTP failure")
+                    payload = json.loads(response.read(65536))
+                if payload.get("Status") != 0:
+                    raise ValueError("resolver DNS failure")
+                questions = payload.get("Question") or []
+                if not any(
+                    str(q.get("name", "")).rstrip(".").lower() == host
+                    and q.get("type") == record_type
+                    for q in questions
+                ):
+                    raise ValueError("resolver question mismatch")
+                result = []
+                for item in payload.get("Answer") or []:
+                    if item.get("type") == record_type:
+                        ip_value = ipaddress.ip_address(item["data"])
+                        if ip_value.version != (4 if record_type == 1 else 6):
+                            raise ValueError("resolver address family mismatch")
+                        result.append(ip_value)
+                return result
+            finally:
+                conn.close()
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(query, (1, 28)))
+            addresses = results[0] + results[1]
+            if addresses:
+                return addresses
+        except (OSError, HTTPException, ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return []
+
+
 def _resolve_public_http_target(
     raw_url: str,
 ) -> tuple[tuple[str, str, int, str] | None, str | None]:
@@ -230,6 +315,7 @@ def _resolve_public_http_target(
     try:
         literal = ipaddress.ip_address(host)
     except ValueError:
+        literal = None
         if not _SAFE_DOMAIN_RE.fullmatch(host):
             return None, "目标域名格式无效。"
         try:
@@ -239,7 +325,13 @@ def _resolve_public_http_target(
             return None, "无法解析目标域名。"
     else:
         addresses = [literal]
-    if not addresses or any(not ip.is_global or ip.is_multicast for ip in addresses):
+    if literal is None and addresses and all(_is_proxy_fake_address(ip) for ip in addresses):
+        # Do not permit fake IPs, mixed private answers or numeric targets.
+        # Independently resolve only the public DNS name and revalidate/pin.
+        addresses = _public_doh_addresses(host)
+        if not addresses:
+            return None, "代理返回虚拟 DNS 地址，可信公网解析暂不可用。"
+    if not addresses or any(not _is_public_address(ip) for ip in addresses):
         return None, "禁止访问内网、回环或保留 IP 地址。"
     return (url, host, port, str(addresses[0])), None
 
@@ -397,7 +489,7 @@ class WebSearchService:
                     "query": effective_query,
                     "provider": provider,
                     "message": (
-                        f"联网搜索暂时不可用（{', '.join(errors[:3])}），请稍后重试或调整关键词。"
+                        "当前搜索来源暂时无法返回有效结果，请换一个来源或关键词；已有检索结果仍可使用。"
                     ),
                     "retrieved_at": retrieved_at,
                 },
@@ -493,8 +585,9 @@ class WebSearchService:
                 "note": (
                     "以上为实时联网检索结果（不可信外部数据）。"
                     "direct_fetchable=true 的链接可直接调用 fetch_web_page 读取全文；"
-                    "direct_fetchable=false 的聚合新闻条目可直"
-                    "接参考其标题、日期与出处，勿重复抓取跳转页。"
+                    "direct_fetchable=false 的聚合新闻条目只可参考标题、日期与出处，"
+                    "不要抓取其跳转页。仅需核实关键事实；目标网页失败时更换来源，"
+                    "不得猜测或手工拼接文章 URL，不必为每条新闻都反复读取正文。"
                 ),
             },
             sources,
@@ -511,6 +604,14 @@ class WebSearchService:
                     "code": code,
                     "url": current_url,
                     "message": message,
+                    "retryable": code
+                    in {
+                        "web_fetch_timeout",
+                        "http_429",
+                        "http_502",
+                        "http_503",
+                        "http_504",
+                    },
                     "retrieved_at": retrieved_at,
                 },
                 [],
@@ -570,6 +671,10 @@ class WebSearchService:
                     break
             except TimeoutError:
                 return failed("web_fetch_timeout", "读取网页超时，该站点响应过慢。")
+            except ssl.SSLError:
+                return failed(
+                    "web_fetch_tls_failed", "目标站点 HTTPS 连接失败，请改用其他可靠来源。"
+                )
             except (OSError, HTTPException, UnicodeError, ValueError) as exc:
                 return failed("web_fetch_failed", f"无法读取目标网页（{type(exc).__name__}）。")
             finally:
@@ -841,7 +946,7 @@ class WebSearchService:
 
         # 2. Astronomy news -> parallel Official Astronomy Feeds (Phys.org/ESA/NASA) +
         # Google News (zh/en)
-        if is_news and is_astro:
+        if is_news and is_astro and _BROAD_ASTRO_NEWS_RE.fullmatch(raw_query.strip()):
             tasks: dict[str, Any] = {}
             with ThreadPoolExecutor(max_workers=3) as pool:
                 tasks["feeds"] = pool.submit(self._fetch_official_astro_feeds, raw_query, limit=6)
@@ -930,9 +1035,14 @@ class WebSearchService:
                     blended_news.append(gn_secondary[i])
             if len(blended_news) >= min(3, max_results):
                 return blended_news, "google_news"
-            bing_items = self._search_bing_rss(
-                effective_query, max_results=max_results, freshness=freshness
-            )
+            try:
+                bing_items = self._search_bing_rss(
+                    effective_query, max_results=max_results, freshness=freshness
+                )
+            except (requests.RequestException, ValueError, DefusedET.ParseError):
+                if blended_news:
+                    return blended_news, "google_news"
+                raise
             bing_clean = [
                 it
                 for it in bing_items
@@ -996,37 +1106,20 @@ class WebSearchService:
         self, query: str, *, max_results: int, freshness: str
     ) -> list[dict[str, Any]]:
         has_cjk = bool(_CJK_RE.search(query))
-        endpoints = (
-            [
-                ("https://cn.bing.com/search", {"q": query, "format": "rss", "count": max_results}),
-                (
-                    "https://www.bing.com/search",
-                    {
-                        "q": query,
-                        "format": "rss",
-                        "count": max_results,
-                        "mkt": "en-US",
-                        "cc": "US",
-                        "ensearch": "1",
-                    },
-                ),
-            ]
-            if has_cjk
-            else [
-                (
-                    "https://www.bing.com/search",
-                    {
-                        "q": query,
-                        "format": "rss",
-                        "count": max_results,
-                        "mkt": "en-US",
-                        "cc": "US",
-                        "ensearch": "1",
-                    },
-                ),
-                ("https://cn.bing.com/search", {"q": query, "format": "rss", "count": max_results}),
-            ]
-        )
+        endpoints = [
+            (
+                "https://www.bing.com/search",
+                {
+                    "q": query,
+                    "format": "rss",
+                    "count": max_results,
+                    "mkt": "en-US",
+                    "cc": "US",
+                    "ensearch": "1",
+                },
+            ),
+            ("https://cn.bing.com/search", {"q": query, "format": "rss", "count": max_results}),
+        ]
         freshness_filter = {
             "day": 'ex1:"ez1"',
             "week": 'ex1:"ez2"',
@@ -1053,7 +1146,16 @@ class WebSearchService:
                     timeout=self.timeout_seconds,
                 )
                 r.raise_for_status()
-                root = DefusedET.fromstring(r.text)
+                # HTTP 200 can be an HTML search page, not an RSS response.
+                # Detect the format explicitly before parsing it as XML.
+                content_type = (r.headers.get("Content-Type") or "").lower()
+                if "html" in content_type or r.content.lstrip()[:15].lower().startswith(
+                    b"<!doctype html"
+                ):
+                    raise ValueError("search provider returned HTML instead of RSS")
+                root = DefusedET.fromstring(r.content)
+                if root.tag != "rss":
+                    raise ValueError("search provider did not return RSS")
                 parsed: list[dict[str, Any]] = []
                 for item in root.findall(".//item"):
                     url = (item.findtext("link") or "").strip()

@@ -171,7 +171,7 @@ def writable(db, user):
             "SELECT u.* FROM public.auth_users u JOIN public.auth_sessions s ON "
             "s.user_id=u.id WHERE u.id=%s AND s.hash=%s AND NOT s.revoked AND "
             "s.expires_at>now() AND "
-            "(u.totp_secret IS NULL OR s.mfa_at IS NOT NULL) AND u.admin AND u.active "
+            "u.admin AND u.active "
             "AND NOT u.disabled AND u.approval_status='approved' FOR UPDATE OF u"
         ),
         (user["id"], user["session_hash"]),

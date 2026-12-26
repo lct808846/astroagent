@@ -5,7 +5,7 @@ const otherGroup = { id: '22222222-2222-4222-8222-222222222222', name: '其他�
 
 const entries = [
   ...Array.from({ length: 4 }, (_, i) => ({ name: 'Gaia DR3 fixture ' + i, tags: [] })),
-  ...Array.from({ length: 3 }, (_, i) => ({ name: 'Gaia DR4 fixture ' + i, tags: [] })),
+  ...Array.from({ length: 3 }, (_, i) => ({ name: 'Gaia DR4 · fixture ' + i, tags: [] })),
   ...Array.from({ length: 2 }, (_, i) => ({ name: 'Infrared fixture ' + i, tags: ['2MASS'] })),
   { name: 'Unknown fixture', tags: [] },
   { name: 'LAMOST fixture 0', tags: [] },
@@ -42,14 +42,51 @@ test('catalog filtered count and complete survey classifications', async ({ page
   await page.goto('/catalogs')
   await expect(page.locator('.catalog-dir-title-row')).toContainText('12 张星表')
   const survey = page.locator('.survey-browser')
-  await expect(survey.getByText('Gaia DR3 · 4', { exact: true })).toBeVisible()
-  await expect(survey.getByText('Gaia DR4 · 3', { exact: true })).toBeVisible()
-  await expect(survey.getByText('2MASS · 2', { exact: true })).toBeVisible()
-  await expect(survey.getByText('未分类 · 1', { exact: true })).toBeVisible()
-  await survey.getByText('2MASS · 2', { exact: true }).click()
-  await expect(survey.getByText('2MASS · 全天近红外测光', { exact: true })).toBeVisible()
+  const heading = (name: string) => survey.locator('.survey-heading').filter({
+    has: page.getByText(name, { exact: true }),
+  })
+  for (const [name, count] of [['Gaia DR3', '4'], ['Gaia DR4', '3'], ['2MASS', '2'], ['未分类', '1']]) {
+    await expect(heading(name)).toBeVisible()
+    await expect(heading(name)).toHaveText(name)
+    await expect(survey.locator('.survey-group').filter({ has: page.getByText(name, { exact: true }) })
+      .locator('.survey-item')).toHaveCount(Number(count))
+  }
+  await heading('2MASS').click()
+  await expect(survey.getByText('全天近红外测光', { exact: true })).toBeVisible()
+  await heading('Gaia DR4').click()
+  await expect(survey.getByRole('button', { name: 'Gaia DR4 · fixture 0' })).toHaveText('fixture 0')
+  await page.locator('.collection-toggle').click()
   await page.locator('.catalog-tree-project-btn').filter({ hasText: publicSurvey.name }).click()
   await expect(page.locator('.catalog-dir-title-row')).toContainText('10 张星表')
+})
+
+test('survey section and single release remember disclosure independently', async ({ page }) => {
+  await page.goto('/workbench')
+  const items = entries.filter(entry => entry.name.startsWith('Gaia DR4')).slice(0, 2)
+  const json = {
+    items, groups: [publicSurvey], has_more: false, total_items: items.length,
+    counts_by_type: { catalog: items.length },
+  }
+  await page.route('**/api/v1/catalogs?**', route => route.fulfill({ json }))
+  await page.route('**/api/v1/catalogs/index?**', route => route.fulfill({ json }))
+  await page.route('**/api/v1/catalogs/facets', route => route.fulfill({ json: { tags: [], facilities: [] } }))
+  await page.goto('/catalogs')
+  const section = page.locator('.survey-browser')
+  const heading = section.locator('.catalog-directory-heading')
+  const release = section.locator('.survey-group')
+  await expect(section).toHaveJSProperty('open', true)
+  await expect(release).toHaveJSProperty('open', false)
+  await release.locator('summary').press('Enter')
+  await expect(release.locator('.survey-item').first()).toBeVisible()
+  await heading.click()
+  await page.reload()
+  await expect(section).toHaveJSProperty('open', false)
+  await heading.click()
+  await expect(release.locator('.survey-item').first()).toBeVisible()
+  await release.locator('summary').click()
+  await page.reload()
+  await expect(section).toHaveJSProperty('open', true)
+  await expect(release).toHaveJSProperty('open', false)
 })
 
 test('extension database exposes three placeholders and no data ingestion', async ({ page }) => {

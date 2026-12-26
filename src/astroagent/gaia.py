@@ -1,4 +1,4 @@
-"""有界的固定 Gaia DR4 TAP 查询；外部 XML 先验证，再以 Astropy 解析。"""
+"""有界的固定 Gaia DR3/DR4 TAP 查询；外部 XML 先验证，再以 Astropy 解析。"""
 
 import math
 import struct
@@ -48,6 +48,27 @@ GAIA_UNITS = {
     "separation_arcsec": "arcsec",
 }
 GAIA_COLUMNS = tuple(name for name in GAIA_UNITS if name != "separation_arcsec")
+GAIA_DR3_TABLE = "gaiadr3.gaia_source"
+GAIA_DR3_UNITS = {
+    **{
+        k: v
+        for k, v in GAIA_UNITS.items()
+        if k not in ("astrometric_params", "unreliable_astrometry")
+    },
+    "astrometric_params_solved": "1",
+    "duplicated_source": "1",
+}
+GAIA_DR3_COLUMNS = tuple(name for name in GAIA_DR3_UNITS if name != "separation_arcsec")
+
+
+def _release_columns(query: GaiaQuery) -> tuple[str, ...]:
+    return GAIA_DR3_COLUMNS if query.release == "DR3" else GAIA_COLUMNS
+
+
+def _release_units(query: GaiaQuery) -> dict[str, str]:
+    return GAIA_DR3_UNITS if query.release == "DR3" else GAIA_UNITS
+
+
 INTEGER_TYPES = {"unsignedByte", "short", "int", "long"}
 NUMBER_TYPES = INTEGER_TYPES | {"float", "double"}
 POSITION_WARNING = (
@@ -73,15 +94,16 @@ class ResponseTooLarge(ValueError):
 
 
 def build_adql(query: GaiaQuery) -> tuple[str, int]:
-    columns = ", ".join(GAIA_COLUMNS)
+    columns = ", ".join(_release_columns(query))
+    table = GAIA_DR3_TABLE if query.release == "DR3" else GAIA_TABLE
     if query.mode == "source_id":
-        return f"SELECT TOP 2 {columns} FROM {GAIA_TABLE} WHERE source_id = {query.source_id}", 2
+        return f"SELECT TOP 2 {columns} FROM {table} WHERE source_id = {query.source_id}", 2
     ra, dec, radius = repr(query.ra_deg), repr(query.dec_deg), repr(query.radius_arcmin / 60)
     point = f"POINT('ICRS', {ra}, {dec})"
     adql = (
         f"SELECT TOP {query.limit + 1} {columns}, "
         f"DISTANCE(POINT('ICRS', ra, dec), {point}) AS separation_deg "
-        f"FROM {GAIA_TABLE} WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), "
+        f"FROM {table} WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), "
         f"CIRCLE('ICRS', {ra}, {dec}, {radius}))"
     )
     if query.ruwe_max is not None:
@@ -152,7 +174,9 @@ def _validate_fields(table_xml, query: GaiaQuery, *, allow_integer_boolean: bool
         if name in fields:
             raise ValueError("Duplicate field name")
         fields[name] = field
-    required = set(GAIA_COLUMNS) | ({"separation_deg"} if query.mode == "cone" else set())
+    required = set(_release_columns(query))
+    if query.mode == "cone":
+        required.add("separation_deg")
     if not required <= fields.keys():
         raise ValueError("Missing result columns")
     for name in required:
@@ -160,9 +184,9 @@ def _validate_fields(table_xml, query: GaiaQuery, *, allow_integer_boolean: bool
         datatype = field.get("datatype")
         if name == "source_id":
             allowed = INTEGER_TYPES | {"char", "unicodeChar"}
-        elif name == "astrometric_params":
+        elif name in ("astrometric_params", "astrometric_params_solved"):
             allowed = INTEGER_TYPES
-        elif name == "unreliable_astrometry":
+        elif name in ("unreliable_astrometry", "duplicated_source"):
             allowed = {"boolean", "short"} if allow_integer_boolean else {"boolean"}
         else:
             allowed = NUMBER_TYPES
@@ -171,7 +195,7 @@ def _validate_fields(table_xml, query: GaiaQuery, *, allow_integer_boolean: bool
         unit = field.get("unit", "")
         if unit == "---":  # CDS dimensionless spelling used by Astropy's VOTable writer.
             unit = ""
-        expected = "deg" if name == "separation_deg" else GAIA_UNITS[name]
+        expected = "deg" if name == "separation_deg" else _release_units(query)[name]
         # ESA leaves computed ADQL DISTANCE aliases without a FIELD unit.
         # Its fixed POINT geometry returns degrees; catalogue columns still require units.
         if name == "separation_deg" and not unit:
@@ -211,17 +235,17 @@ def _value(row, name):
 
 def _source(row, query: GaiaQuery, *, allow_integer_boolean: bool = False) -> GaiaSourceData:
     values = {}
-    for name in GAIA_COLUMNS:
+    for name in _release_columns(query):
         value = _value(row, name)
         if name == "source_id":
             if type(value) is int:
                 value = str(value)
             elif not isinstance(value, str):
                 raise ValueError("Source ID must never pass through float")
-        elif name == "astrometric_params":
+        elif name in ("astrometric_params", "astrometric_params_solved"):
             if value is not None and type(value) is not int:
                 raise ValueError("Expected integer")
-        elif name == "unreliable_astrometry":
+        elif name in ("unreliable_astrometry", "duplicated_source"):
             if value is not None:
                 if type(value) is bool:
                     pass
@@ -305,10 +329,12 @@ class GaiaService:
             warnings.append(DISTANCE_WARNING)
         base = dict(
             query=arguments.effective_parameters(),
+            release=f"Gaia {arguments.release}",
+            table=GAIA_DR3_TABLE if arguments.release == "DR3" else GAIA_TABLE,
             adql=adql,
             maxrec=maxrec,
             source=Source(name="Gaia", url=GAIA_ARCHIVE, retrieved_at=datetime.now(UTC)),
-            units=GAIA_UNITS,
+            units=_release_units(arguments),
             warnings=warnings,
         )
 
@@ -328,7 +354,15 @@ class GaiaService:
         session = self._session if self._session is not None else requests.Session()
         endpoints: list[tuple[str, str, bool]] = [(GAIA_ENDPOINT, GAIA_ARCHIVE, False)]
         if owned:
-            endpoints.append((GAIA_AIP_MIRROR_ENDPOINT, GAIA_AIP_MIRROR_ARCHIVE, True))
+            endpoints.append(
+                (
+                    GAIA_AIP_MIRROR_ENDPOINT,
+                    GAIA_AIP_MIRROR_ARCHIVE.replace("gaiadr4", "gaiadr3")
+                    if arguments.release == "DR3"
+                    else GAIA_AIP_MIRROR_ARCHIVE,
+                    True,
+                )
+            )
 
         def _is_html_maintenance(raw: bytes, headers) -> bool:
             ctype = str((headers or {}).get("Content-Type", "")).lower()
@@ -419,7 +453,8 @@ class GaiaService:
                     if idx > 0:
                         used_warnings.append(
                             "ESA Gaia 主站当前处于维护或暂不可用，"
-                            "本次结果已自动切换至官方合作伙伴镜像（Gaia@AIP DR4 TAP）。"
+                            "本次结果已自动切换至官方合作伙伴镜像"
+                            f"（Gaia@AIP {arguments.release} TAP）。"
                         )
                         base["endpoint"] = endpoint
                         base["source"] = Source(
@@ -428,7 +463,7 @@ class GaiaService:
                     if not sources:
                         return failure(
                             "gaia_not_found",
-                            "本次查询条件下无匹配的 Gaia DR4 源。",
+                            f"本次查询条件下无匹配的 Gaia {arguments.release} 源。",
                             status="not_found",
                         )
                     if has_more:

@@ -382,12 +382,15 @@ class ProjectRepository:
                             (identifier,),
                         ).fetchone()[0]
                     )
-                if db.execute("SELECT to_regclass('paper_collab.papers')").fetchone()[0]:
+                if (
+                    getattr(self.repo, "identity", None)
+                    and db.execute("SELECT to_regclass('paper_collab.papers')").fetchone()[0]
+                ):
                     counts["papers"] = int(
                         db.execute(
                             "SELECT count(*) FROM paper_collab.papers "
-                            "WHERE owner_project_id=? AND NOT archived",
-                            (identifier,),
+                            "WHERE owner_project_id=? AND owner_id=? AND NOT archived",
+                            (identifier, self.repo.identity[0]),
                         ).fetchone()[0]
                     )
                 if db.execute("SELECT to_regclass('agent_schedules')").fetchone()[0]:
@@ -1019,12 +1022,15 @@ class ProjectRepository:
                                     },
                                 }
                             )
-                if db.execute("SELECT to_regclass('paper_collab.papers')").fetchone()[0]:
+                if (
+                    getattr(self.repo, "identity", None)
+                    and db.execute("SELECT to_regclass('paper_collab.papers')").fetchone()[0]
+                ):
                     for row in db.execute(
                         "SELECT id, title, created_at, main_file, template_key "
-                        "FROM paper_collab.papers WHERE owner_project_id=? AND NOT archived "
-                        "ORDER BY created_at DESC LIMIT 40",
-                        (identifier,),
+                        "FROM paper_collab.papers WHERE owner_project_id=? AND owner_id=? "
+                        "AND NOT archived ORDER BY created_at DESC LIMIT 40",
+                        (identifier, self.repo.identity[0]),
                     ).fetchall():
                         items.append(
                             {

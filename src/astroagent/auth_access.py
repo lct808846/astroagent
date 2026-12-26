@@ -40,11 +40,7 @@ STATUS_ONLY_ALLOWED = {
 
 def administrator(user, recent=False):
     del recent
-    if (
-        not is_approved_user(user)
-        or not user["admin"]
-        or (user["totp_secret"] and not user.get("mfa_at"))
-    ):
+    if not is_approved_user(user) or not user["admin"]:
         raise ServiceError(403, "access_denied", "无权访问此功能。")
 
 

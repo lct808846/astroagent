@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+from astroagent.agent_delta_buffer import AgentDeltaBuffer
 from astroagent.agent_planner import (
     LivePlan,
     freeze_effective_settings,
@@ -33,6 +34,7 @@ from astroagent.agent_schemas import (
     ConversationTimelineResponse,
     DiffStats,
 )
+from astroagent.agent_supplement import FALLBACK_REPLY, supplement_reply
 from astroagent.api.chat import get_agent, get_agent_for_model
 from astroagent.chat_paper_execution import apply_paper_command, paper_request_runner
 from astroagent.conversation_schemas import TurnRequest
@@ -40,8 +42,6 @@ from astroagent.deployment_gate import tracked_activity
 from astroagent.errors import ServiceError
 from astroagent.tool_catalog import build_turn_tool_catalog
 
-DELTA_FLUSH_CHARS = 128
-DELTA_FLUSH_SECONDS = 0.08
 APPROVAL_WAIT_TIMEOUT_SECONDS = 900.0
 
 
@@ -177,6 +177,7 @@ class AgentRunService:
         self.store = AgentRunStore(conversation_service.repository)
         self._lock = threading.Lock()
         self._active_hooks: dict[str, AgentRunHooks] = {}
+        self._deferred_supplements: dict[str, list[tuple[str, threading.Event]]] = {}
         self._saved_requests: dict[str, TurnRequest] = {}
         self._approval_waiters: dict[str, tuple[threading.Event, dict[str, Any]]] = {}
 
@@ -522,6 +523,18 @@ class AgentRunService:
         with self._lock:
             self._active_hooks[run_id] = hooks
             self._saved_requests[run_id] = turn_request
+            # A steering request can arrive after the queue worker claims a
+            # snapshot but before its live hooks exist. Keep both its full
+            # message and the acknowledgment gate across that handoff.
+            deferred = self._deferred_supplements.pop(run_id, [])
+            for text, reply_ready in deferred:
+                hooks.add_instruction(text, reply_ready)
+            queued_texts = {text for text, _ in deferred}
+            # Fresh durable constraints also cover a reply that finished before
+            # the queue worker registered hooks (or after process restart).
+            for text in self.store.latest_run_constraints(run_id):
+                if text not in snapshot.constraints and text not in queued_texts:
+                    hooks.add_instruction(text)
 
         detached_request = (
             SimpleNamespace(app=app, state=SimpleNamespace(principal=dict(principal)))
@@ -530,9 +543,11 @@ class AgentRunService:
         )
 
         def _worker() -> None:
-            delta_buf: list[str] = []
-            delta_chars = 0
-            last_flush = time.monotonic()
+            deltas = AgentDeltaBuffer(
+                lambda text: self.store.append_event(
+                    run_id, event_type="message.delta", payload={"text": text}
+                )
+            )
             active_step_ids: dict[str, int] = {}
             step_actions: dict[str, str] = {}
 
@@ -644,46 +659,37 @@ class AgentRunService:
 
             hooks.plan_executor = plan_executor
 
-            def flush_delta(*, discard: bool = False) -> None:
-                nonlocal delta_chars, last_flush
-                if not delta_buf:
-                    return
-                text = "".join(delta_buf)
-                delta_buf.clear()
-                delta_chars = 0
-                last_flush = time.monotonic()
-                if discard or not text:
-                    return
-                self.store.append_event(
-                    run_id,
-                    event_type="message.delta",
-                    payload={"text": text},
-                )
+            def flush_delta(*, discard: bool = False, after_error: bool = False) -> None:
+                try:
+                    deltas.flush(discard=discard)
+                except Exception:
+                    if not after_error:
+                        raise
 
             def on_event(ev: dict[str, Any]) -> None:
-                nonlocal delta_chars, last_flush
                 if stop_event.is_set():
                     raise ServiceError(409, "generation_stopped", "已停止当前任务。")
                 kind = ev.get("type")
                 if kind == "delta":
                     text = ev.get("text")
                     if isinstance(text, str) and text:
-                        delta_buf.append(text)
-                        delta_chars += len(text)
-                        if (
-                            delta_chars >= DELTA_FLUSH_CHARS
-                            or (time.monotonic() - last_flush) >= DELTA_FLUSH_SECONDS
-                        ):
-                            flush_delta()
+                        deltas.append(text)
                 elif kind == "message_note":
-                    flush_delta(discard=True)
+                    # Explicit commentary is independent of the final answer stream.
+                    # Only legacy preambles replace a previously streamed answer draft.
+                    flush_delta(discard=ev.get("kind") != "commentary")
                     note = str(ev.get("text") or "").strip()
                     if note:
                         self.store.append_event(
                             run_id,
                             event_type="message.note",
                             summary=note[:160],
-                            payload={"text": note},
+                            payload={
+                                "text": note,
+                                **(
+                                    {"kind": "commentary"} if ev.get("kind") == "commentary" else {}
+                                ),
+                            },
                         )
                 elif kind == "reset":
                     flush_delta(discard=True)
@@ -775,6 +781,7 @@ class AgentRunService:
                     label = str(ev.get("label") or "")
                     phase = str(ev.get("phase") or "")
                     if label and phase in ("thinking", "tool", "skill"):
+                        flush_delta()
                         self.store.append_event(
                             run_id,
                             event_type="step.progress",
@@ -808,6 +815,10 @@ class AgentRunService:
                         include_paper_collab=True,
                         include_literature_save=True,
                     )
+                    # A revision can be received while a queued plan is
+                    # starting. Acknowledge it before the first fresh plan.
+                    notes = hooks.drain_instructions()
+                    planner.constraints.extend(n for n in notes if n not in planner.constraints)
                     for _ in range(3):
                         planner.stream(
                             agent.settings,
@@ -930,7 +941,7 @@ class AgentRunService:
                     release_lease=True,
                 )
             except ServiceError as exc:
-                flush_delta()
+                flush_delta(after_error=True)
                 if not self.store.is_lease_current(run_id, lease_generation):
                     return
                 is_cancelled = exc.error.code == "generation_stopped" or stop_event.is_set()
@@ -973,7 +984,7 @@ class AgentRunService:
                     release_lease=True,
                 )
             except Exception:
-                flush_delta()
+                flush_delta(after_error=True)
                 if not self.store.is_lease_current(run_id, lease_generation):
                     return
                 self.store.append_event(
@@ -998,6 +1009,7 @@ class AgentRunService:
                     release_lease=True,
                 )
             finally:
+                deltas.close()
                 active_run_hooks.reset(hooks_token)
                 if paper_token is not None:
                     paper_request_runner.reset(paper_token)
@@ -1120,6 +1132,81 @@ class AgentRunService:
         )
         return snapshot, 201
 
+    def _start_supplement_reply(
+        self, run_id, snapshot, text, control_id, hooks, auth_store, principal
+    ) -> None:
+        """Respond independently while the original request or tool is in flight."""
+        reply_ready = threading.Event()
+        with self._lock:
+            hooks = self._active_hooks.get(run_id) or hooks
+            if hooks is not None:
+                hooks.add_instruction(text, reply_ready)
+            else:
+                self._deferred_supplements.setdefault(run_id, []).append((text, reply_ready))
+
+        def mark_ready():
+            reply_ready.set()
+            with self._lock:
+                waiting = self._deferred_supplements.get(run_id)
+                if waiting:
+                    remaining = [
+                        (message, gate) for message, gate in waiting if gate is not reply_ready
+                    ]
+                    if remaining:
+                        self._deferred_supplements[run_id] = remaining
+                    else:
+                        self._deferred_supplements.pop(run_id, None)
+
+        def respond():
+            try:
+                try:
+                    answer = supplement_reply(snapshot, text, auth_store, principal)
+                except Exception:
+                    answer = FALLBACK_REPLY
+                if not reply_ready.is_set() and (hooks is None or not hooks.stop_event.is_set()):
+                    if hooks is None and self.store.get_run(run_id).state in (
+                        "succeeded",
+                        "failed",
+                        "partial",
+                        "cancelled",
+                    ):
+                        return
+                    self.store.append_event(
+                        run_id,
+                        event_type="message.note",
+                        summary=answer[:160],
+                        payload={
+                            "kind": "supplement_reply",
+                            "text": answer,
+                            "control_id": control_id,
+                        },
+                    )
+            finally:
+                mark_ready()
+
+        ctx = copy_context()
+        try:
+            threading.Thread(
+                target=lambda: ctx.run(respond),
+                name=f"agent-supplement-{run_id[:8]}",
+                daemon=True,
+            ).start()
+        except Exception:
+            # No failed auxiliary request may leave the substantive task blocked.
+            try:
+                self.store.append_event(
+                    run_id,
+                    event_type="message.note",
+                    summary=FALLBACK_REPLY[:160],
+                    payload={
+                        "kind": "supplement_reply",
+                        "text": FALLBACK_REPLY,
+                        "control_id": control_id,
+                    },
+                )
+            finally:
+                mark_ready()
+
     def control_run(
         self,
         run_id: str,
@@ -1198,7 +1285,14 @@ class AgentRunService:
             else:
                 _update_public_pointer(auth_store, run_id, "cancelling")
         elif request.action in ("supplement", "revise") and request.message:
+            if not self.store.claim_supplement_reply(run_id, resp.id):
+                return resp
             snap = self.store.get_run(run_id)
+            with self._lock:
+                hooks = self._active_hooks.get(run_id)
+            self._start_supplement_reply(
+                run_id, snap, request.message, resp.id, hooks, auth_store, principal
+            )
             if snap.mode == "plan" and snap.state == "waiting_approval":
                 self.store.append_event(
                     run_id,
@@ -1232,10 +1326,6 @@ class AgentRunService:
                         event_loop=event_loop,
                     )
                 return resp
-            with self._lock:
-                hooks = self._active_hooks.get(run_id)
-                if hooks is not None:
-                    hooks.add_instruction(request.message)
         elif request.action in ("approve_plan", "resume"):
             snap = self.store.get_run(run_id)
             cp = self.store.get_latest_checkpoint(run_id)

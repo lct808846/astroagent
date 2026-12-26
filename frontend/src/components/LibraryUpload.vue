@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, shallowRef } from 'vue'
-import { useProjects } from '../stores/projects'
-import { literatureApi } from '../api/literature'
 import { request } from '../api'
 import { management, personal, root, sendFile, type Book, type Edition, type Inspection, type LibraryFile, type Listing, type Submission } from '../api/library'
 import { identityUser } from '../identity-state'
@@ -14,10 +12,6 @@ import StatusNotice from './StatusNotice.vue'
 const props = defineProps<{ shared?: boolean; itemId?: string }>()
 const emit = defineEmits<{ saved: [id: string] }>()
 const { bi } = useI18n()
-const projects = useProjects()
-const linkPdf = ref(true)
-const destination = ref('')
-const destinations = computed(() => projects.customProjects.map(p => ({ label: p.name, value: p.id })))
 const dialog = ref<HTMLDialogElement>()
 const picked = shallowRef<File>()
 const record = ref<LibraryFile>()
@@ -71,14 +65,6 @@ function reset() {
 
 async function open(source?: LibraryFile & { book: Book }) {
   reset()
-  linkPdf.value = true
-  destination.value = ''
-  if (!props.shared) {
-    void projects.load().then(() => {
-      destination.value ||= projects.customProjects.find(p => p.name === '个人空间')?.id
-        || projects.activeCustomProjectId || projects.customProjects[0]?.id || ''
-    }).catch(e => { error.value = (e as Error).message })
-  }
   if (source) {
     record.value = source
     book.value = structuredCloneSafe(source.book)
@@ -135,16 +121,6 @@ async function save() {
       const suffix = props.itemId ? '?item_id=' + props.itemId : ''
       const saved = await sendFile<{ item_id: string }>(personal + '/files' + suffix, picked.value, book.value)
       id = saved.item_id
-      if (linkPdf.value && file.format === 'pdf') {
-        try {
-          await projects.load()
-          const project = destination.value || projects.customProjects[0]?.id || (await projects.create('个人空间')).id
-          await literatureApi.attachLocalPdf(id, project, picked.value, crypto.randomUUID())
-          projects.invalidateProject(project)
-        } catch (e) {
-          error.value = bi('个人库已保存，项目关联失败。', 'Saved privately. Project link failed. ') + (e as Error).message
-        }
-      }
     } else if (props.shared && confirmed.value) {
       const data = { book: book.value, rights: rights.value, confirmed: true, sha256: file.sha256 }
       const path = root + '/submissions'
@@ -191,13 +167,6 @@ async function save() {
       </label>
       <p v-if="busy" role="status">{{ bi('正在处理…', 'Processing…') }}</p>
       <template v-if="record && book">
-        <template v-if="!shared && record.format === 'pdf'">
-          <label><input v-model="linkPdf" type="checkbox" :disabled="busy" /> {{ bi('同步 PDF 到项目', 'Link PDF to project') }}</label>
-          <UiSelect
-            v-if="linkPdf && destinations.length" v-model="destination" :options="destinations" :disabled="busy"
-            :aria-label="bi('目标项目', 'Destination project')" />
-          <small v-else-if="linkPdf">{{ bi('创建个人空间', 'Create personal space') }}</small>
-        </template>
         <strong>{{ picked?.name || book.title }} · {{ record.format.toUpperCase() }} · {{ (record.size / 1048576).toFixed(2) }} MiB</strong>
         <small v-if="record.evidence" class="muted">{{ bi('分类依据', 'Classification') }} · {{ record.vocabulary }} · {{ Object.values(record.evidence).join(' · ') || bi('待补充', 'Unclassified') }}</small>
         <BookFields v-if="!itemId || shared" v-model="book" />

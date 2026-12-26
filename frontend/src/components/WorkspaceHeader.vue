@@ -209,12 +209,6 @@ void loadDomains()
   line-height: 1.2;
 }
 
-/* CJK glyphs sit above the geometric center of the brand line box. */
-.workspace-header .brand .workspace-brand-name:lang(zh) {
-  position: relative;
-  inset-block-start: 2px;
-}
-
 .workspace-mobile-actions,
 .workspace-mobile-menu {
   display: none;

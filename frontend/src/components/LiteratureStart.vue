@@ -50,13 +50,13 @@ v-model="identifier" maxlength="300" autocomplete="off" spellcheck="false"
   justify-items: center;
   width: min(100%, 640px);
   margin: auto;
-  gap: 16px;
+  gap: var(--space-4);
   text-align: center;
   container-type: inline-size;
 }
 svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--accent); width: 17px; }
-.library-mark { width: 88px; stroke-width: 2; }
-h2 { font: 600 clamp(24px, 2vw, 32px)/1.3 var(--font-editorial); margin: 0 0 8px; }
+.library-mark { width: 64px; stroke-width: 2; }
+h2 { font: 600 calc(24px * var(--font-scale, 1))/1.35 var(--font-ui); margin: 0 0 var(--space-2); }
 form {
   display: flex;
   width: 100%;
@@ -65,8 +65,7 @@ form {
   padding: 8px;
   border-radius: var(--radius-surface);
   border: 1px solid var(--line-strong);
-  background: var(--surface-card);
-  box-shadow: var(--shadow-card);
+  background: var(--surface-subtle);
 }
 form:focus-within { border-color: var(--accent); }
 form input, form input:focus {
@@ -76,7 +75,7 @@ form input, form input:focus {
   border: 0;
   box-shadow: none;
   padding: 10px;
-  font-size: 15px;
+  font-size: var(--r2-label);
 }
 form button { flex: none; min-height: 42px; padding-inline: 18px; }
 .library-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; }
@@ -89,13 +88,13 @@ form button { flex: none; min-height: 42px; padding-inline: 18px; }
   background: transparent;
   box-shadow: none;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--r2-small);
 }
-.library-actions button:hover { background: var(--accent-soft); }
-a { color: var(--accent); font-size: 13px; padding: 8px; }
+.library-actions button:hover:not(:disabled) { background: var(--accent-soft); box-shadow: none; transform: none; }
+a { color: var(--accent); font-size: var(--r2-small); padding: var(--space-1); }
 @container (max-width: 420px) {
   form { flex-direction: column; align-items: stretch; }
-  form input { flex: auto; width: 100%; font-size: 16px; }
+  form input { flex: auto; width: 100%; }
   .library-actions { display: grid; justify-items: start; }
   .library-actions button { min-height: 44px; }
 }

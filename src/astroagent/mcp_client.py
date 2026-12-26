@@ -1012,13 +1012,13 @@ class McpGaiaAdapter:
         result = self._pool.call_tool("query_gaia", payload, settings=self._settings)
         if (
             not isinstance(result, GaiaQueryResult)
-            or result.release != "Gaia DR4"
-            or result.table != "gaiadr4.gaia_source"
+            or result.release != f"Gaia {arguments.release}"
+            or result.table != f"gaia{arguments.release.lower()}.gaia_source"
         ):
             raise ServiceError(
                 502,
                 "mcp_contract_invalid",
-                "MCP 查询未返回 Gaia DR4 主表结果。",
+                f"MCP 查询未返回所要求的 Gaia {arguments.release} 主表结果。",
             )
         return result
 

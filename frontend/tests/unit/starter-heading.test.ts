@@ -45,3 +45,50 @@ it('supports Monday and English greeting copy', async () => {
   expect(page.find('h2').text()).toBe('A new week, a new exploration')
   page.unmount()
 })
+
+
+it('does not show an unloaded editorial font, then reveals the exact text on readiness', async () => {
+  let finishLoad!: (value: FontFace[]) => void
+  const load = vi.fn(() => new Promise<FontFace[]>(resolve => { finishLoad = resolve }))
+  const oldFonts = Object.getOwnPropertyDescriptor(document, 'fonts')
+  Object.defineProperty(document, 'fonts', {
+    configurable: true, value: { check: () => false, load },
+  })
+  try {
+    const page = mount(WorkbenchStarterHeading)
+    const title = page.find('h2')
+    expect(title.attributes('data-font-state')).toBe('loading')
+    expect(load).toHaveBeenCalledWith('600 36px "Noto Serif SC Variable"', title.text())
+    finishLoad([])
+    await Promise.resolve()
+    await page.vm.$nextTick()
+    expect(title.attributes('data-font-state')).toBe('ready')
+    page.unmount()
+  } finally {
+    if (oldFonts) Object.defineProperty(document, 'fonts', oldFonts)
+    else Reflect.deleteProperty(document, 'fonts')
+  }
+})
+
+it('keeps a stable system font on timeout even when the webfont arrives late', async () => {
+  let finishLoad!: (value: FontFace[]) => void
+  const oldFonts = Object.getOwnPropertyDescriptor(document, 'fonts')
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: { check: () => false, load: () => new Promise<FontFace[]>(resolve => { finishLoad = resolve }) },
+  })
+  try {
+    const page = mount(WorkbenchStarterHeading)
+    vi.advanceTimersByTime(4000)
+    await page.vm.$nextTick()
+    expect(page.find('h2').attributes('data-font-state')).toBe('fallback')
+    finishLoad([])
+    await Promise.resolve()
+    await page.vm.$nextTick()
+    expect(page.find('h2').attributes('data-font-state')).toBe('fallback')
+    page.unmount()
+  } finally {
+    if (oldFonts) Object.defineProperty(document, 'fonts', oldFonts)
+    else Reflect.deleteProperty(document, 'fonts')
+  }
+})

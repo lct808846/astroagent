@@ -267,3 +267,40 @@ def test_simbad_outage_does_not_repeat_network_lookup_and_gaia_still_runs():
     assert body["gaia_results"][0]["status"] == "success"
     assert "本轮不要重复失败的名称查询" in SYSTEM_PROMPT
     assert "已有用户确认的 DR4 source_id" in SYSTEM_PROMPT
+
+
+def test_explicit_dr3_overrides_omitted_model_release():
+    gaia = StubGaia(
+        execute(
+            votable(
+                [
+                    source_row(
+                        ref_epoch=2016.0, astrometric_params_solved=31, duplicated_source=False
+                    )
+                ],
+                release="DR3",
+            ),
+            query=GaiaQuery(mode="source_id", source_id=SOURCE_ID, release="DR3"),
+        )[0]
+    )
+    model = ScriptedModel(
+        AIMessage(content="", tool_calls=[gaia_call()]),
+        AIMessage(content="已查询 DR3。"),
+    )
+    response = AstroAgent(model, StubSimbad(), Settings(_env_file=None), gaia=gaia).converse(
+        "明确查询 Gaia DR3 的 source_id。", None
+    )
+    assert gaia.queries[0].release == "DR3"
+    assert response.gaia_results[0].release == "Gaia DR3"
+
+
+def test_comparison_keeps_model_selected_release():
+    gaia = StubGaia(found())
+    model = ScriptedModel(
+        AIMessage(content="", tool_calls=[gaia_call(release="DR4")]),
+        AIMessage(content="DR4 查询成功。"),
+    )
+    AstroAgent(model, StubSimbad(), Settings(_env_file=None), gaia=gaia).converse(
+        "比较 Gaia DR3 与 DR4，先查 DR4。", None
+    )
+    assert gaia.queries[0].release == "DR4"

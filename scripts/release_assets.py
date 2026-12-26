@@ -638,6 +638,77 @@ def migrate_library_formats_v284(compose, sha, migration, backup_dir):
     print("v2.8.4 library format expansion verified; existing records preserved.")
 
 
+def authenticator_legacy_state(compose):
+    """Preflight old MFA storage without disclosing accounts or credential values."""
+    pg = [*compose, "exec", "-T", "postgres"]
+    psql = [*pg, "psql", "-X", "-U", "postgres", "-d", "astroagent", "-v", "ON_ERROR_STOP=1"]
+
+    def query(statement):
+        return capture([*psql, "-Atq", "-c", statement])
+
+    ownership = (
+        "SELECT current_database()='astroagent' AND pg_get_userbyid(datdba)='astroagent' "
+        "AND (SELECT count(*)=2 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+        "WHERE n.nspname='public' AND c.relname IN ('auth_users','auth_sessions') "
+        "AND c.relkind='r' AND pg_get_userbyid(c.relowner)='astroagent') "
+        "FROM pg_database WHERE datname=current_database()"
+    )
+    if query(ownership) != "t":
+        raise ValueError(
+            "Authenticator retirement requires the existing application-owned identity database."
+        )
+    columns = query(
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND "
+        "((table_name='auth_users' AND column_name IN "
+        "('totp_secret','totp_pending','totp_pending_until','totp_step')) "
+        "OR (table_name='auth_sessions' AND column_name='mfa_at'))"
+    )
+    recovery = query("SELECT to_regclass('public.auth_recovery') IS NOT NULL")
+    if columns == "0" and recovery == "f":
+        return False
+    if columns != "5" or recovery != "t":
+        raise ValueError(
+            "Partial authenticator schema requires operator review; no migration performed."
+        )
+    if (
+        query(
+            "SELECT pg_get_userbyid(relowner)='astroagent' AND relkind='r' "
+            "FROM pg_class WHERE oid=to_regclass('public.auth_recovery')"
+        )
+        != "t"
+    ):
+        raise ValueError("Unexpected authenticator recovery table ownership.")
+    if (
+        query("SELECT NOT EXISTS(SELECT 1 FROM public.auth_users WHERE totp_secret IS NOT NULL)")
+        != "t"
+    ):
+        raise ValueError("Authenticator retirement blocked: enrolled accounts still exist.")
+    if query("SELECT NOT EXISTS(SELECT 1 FROM public.auth_recovery)") != "t":
+        raise ValueError("Authenticator retirement blocked: recovery records still exist.")
+    return True
+
+
+def migrate_authenticator_v285(compose, migration):
+    """Apply only after new code is healthy, under the same verified backup and admission gate."""
+    if not authenticator_legacy_state(compose):
+        print("Authenticator storage already retired; no migration performed.")
+        return
+    pg = [*compose, "exec", "-T", "postgres"]
+    psql = [*pg, "psql", "-X", "-U", "postgres", "-d", "astroagent", "-v", "ON_ERROR_STOP=1"]
+    subprocess.run(
+        psql,
+        input="SET ROLE astroagent;\n" + migration.read_text(encoding="utf-8"),
+        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        check=True,
+        timeout=180,
+    )
+    if authenticator_legacy_state(compose):
+        raise ValueError("Authenticator retirement did not pass post-migration verification.")
+    print("v2.8.5 authenticator storage retired; accounts, sessions and business data preserved.")
+
+
 @contextmanager
 def deployment_admission(compose):
     """Fence existing running backend before replacing application or sandbox images."""
@@ -783,7 +854,19 @@ def deploy_ssh(version, sha, repository, registry_user):
         override.write_text(json.dumps(service_override), "utf-8")
         pull = [*compose, "-f", str(override)]
         subprocess.run([*pull, "pull", *services], check=True, timeout=900, env=config)
+        # Refuse a bound account or unexpected schema before closing task admission.
+        retire_authenticator = version == "v2.8.5" and authenticator_legacy_state(compose)
         gate_stack.enter_context(deployment_admission(compose))
+        if retire_authenticator:
+            if authenticator_legacy_state(compose):
+                backup_library_database(
+                    [*compose, "exec", "-T", "postgres"],
+                    sha,
+                    Path.home() / ".astroagent-release-backups",
+                    "v2.8.5-authenticator",
+                )
+            else:
+                retire_authenticator = False
         has_compute = capture([*sql, "SELECT to_regclass('public.compute_tasks') IS NOT NULL"])
         if compute == "1" and has_compute != "t":
             raise ValueError("Initialize the optional compute schema on the server first.")
@@ -865,6 +948,14 @@ def deploy_ssh(version, sha, repository, registry_user):
                 check=True,
                 timeout=30,
             )
+
+        if retire_authenticator:
+            # Only drop fields after old services have been replaced and candidate health verified.
+            # This keeps the unchanged old schema available if image startup fails.
+            migrate_authenticator_v285(
+                compose, directory.parent.parent / "migrations" / "0004_retire_authenticator.sql"
+            )
+            subprocess.run([*verify, "verify"], check=True, timeout=240, env=runtime)
 
 
 def _strip_signature_blocks(text):

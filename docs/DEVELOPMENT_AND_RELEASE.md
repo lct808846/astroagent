@@ -10,7 +10,7 @@
 
 学院服务器独立于 GCP，使用已测试的 main 更新流程，参见[学院部署手册](../containers/college/README.md)。不能用 GCP 发布成功或 CI 通过代替学院实际部署验收。
 
-本机站点经同源代理访问 FastAPI。认证、CSRF、MFA、按账号数据边界沿用应用实现。SIMBAD、Gaia、ADS、LangChain 模型客户端、RAG、脚本绘图及计算队列继续使用仓库现有组件。涉及数据库试验或正式业务验收时，使用独立环境与专用数据。
+本机站点经同源代理访问 FastAPI。认证、CSRF、按账号数据边界沿用应用实现。SIMBAD、Gaia、ADS、LangChain 模型客户端、RAG、脚本绘图及计算队列继续使用仓库现有组件。涉及数据库试验或正式业务验收时，使用独立环境与专用数据。
 
 ## 2. 本机启动、更新和预览
 
@@ -37,7 +37,7 @@ Windows 仅作为备选：打开 Docker Desktop，使用 Linux 容器和 WSL2 �
 .\scripts\dev.ps1 -Action Logs -Service backend
 ```
 
-Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开发网络访问。各机器开发数据彼此独立，日常使用已初始化的本机账号和 MFA。`.astroagent/dev/runtime.env` 与持久卷配套保存。全新隔离实例才需要初始化身份表或用 `.\scripts\dev.ps1 -Action Account` 创建合成账号。开发默认关闭邮件注册和外部模型凭据。邮箱注册、找回密码及实际送达使用专用测试环境验证。[打开 5173 预览](http://127.0.0.1:5173)
+Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开发网络访问。各机器开发数据彼此独立，日常使用已初始化的本机账号与密码。`.astroagent/dev/runtime.env` 与持久卷配套保存。全新隔离实例才需要初始化身份表或用 `.\scripts\dev.ps1 -Action Account` 创建合成账号。开发默认关闭邮件注册和外部模型凭据。邮箱注册、找回密码及实际送达使用专用测试环境验证。[打开 5173 预览](http://127.0.0.1:5173)
 
 开发脚本先检查 5173 的占用。若已核对的 `astroagent-v16` 入口仍占用端口，脚本在开发镜像就绪后只暂停该入口容器。开发启动失败时会尝试恢复旧入口。若遇到其他端口占用，脚本报出冲突并停止。迁移后的本机业务数据由 `astroagent_dev` 持久卷保存，涉及数据库试验时使用专用测试实例。
 
@@ -160,6 +160,8 @@ sudo /usr/bin/python3 -I /usr/local/lib/astroagent/release_apply.py status
 - 版本更新前先核实服务器已安装支持[任务排空](DEPLOYMENT_DRAIN.md)的受信部署脚本和运行基线。停止接受新任务，活动任务、流式会话及计算/编译等结束后才切换；未排空时延期（退出码 75），不杀进程、不删除科研数据。旧镜像不支持门禁时停止常规自动更新，首次受控维护另行批准。
 - v2.8.4 新增 `migrations/0003_library_formats.sql`，用于扩展馆藏文件格式约束。发布前必须核对目标数据库架构、备份并获批增量迁移；本地迁移成功不等于 GCP 或学院已迁移，获批的 v2.8.4 GCP SSH 发布在任务排空后校验库所有权与原格式约束、备份并完整解码，再增量执行迁移。学院受信更新器与数据库迁移仍须独立维护。
 
+- v2.8.5 新增 `migrations/0004_retire_authenticator.sql`：已批准、排空并验证全库私有备份后，先启动并核验新后端，再校验无已绑定账号和恢复记录，最后事务移除废弃认证字段及专用表；已退役跳过，部分结构或有绑定／恢复记录则停止。学院运行版本及数据库结构独立核对。迁移完成后回退旧代码必须先获批恢复兼容空结构，不得覆盖新数据。
+
 - CI 失败时，在 Actions 查看真实失败及跳过报告。标签推送前的修改继续走开发流程。修正已打标签的源码使用新版本。遇到可恢复网络问题、队列忙或 GitHub 服务故障，可对同一受权标签重跑失败的作业。
 - 生产目标、签名、SHA、提出的镜像摘要或生产文件不匹配时，在更新前停止。检测到架构、认证边界、生产 Compose 变化或新增架构语句时安排单独审查。数据库兼容性还需以项目约定及验收证据确认。
 - 服务更新后检查 Docker 健康、HTTPS 登录页、认证预检、匿名业务拦截和探针隔离。失败记录包含目标、原镜像及改动服务。`pending.json` 保留于部署状态目录，未核对状态前不继续其它版本。操作员先查现状、之前的镜像和备份，再决定恢复方案。
@@ -169,7 +171,7 @@ sudo /usr/bin/python3 -I /usr/local/lib/astroagent/release_apply.py status
 
 ## 7. 当前交付状态
 
-主要开发环境为 Mac 的 `~/Developer/astroagent`，Compose 项目 `astroagent-dev`，预览端口 5173。v2.8.4 发布以实际验收记录为准；学院实际运行版本另行验证。每轮新测试以该版记录为准，不沿用旧版本通过结论。
+主要开发环境为 Mac 的 `~/Developer/astroagent`，Compose 项目 `astroagent-dev`，预览端口 5173。v2.8.5 发布以实际验收记录为准；学院实际运行版本另行验证。每轮新测试以该版记录为准，不沿用旧版本通过结论。
 
 ## 8. 常用文件清单
 
@@ -181,3 +183,5 @@ sudo /usr/bin/python3 -I /usr/local/lib/astroagent/release_apply.py status
 | CI 与发布 | [test.yml](../.github/workflows/test.yml)、[release.yml](../.github/workflows/release.yml)、[CI 核对脚本](../scripts/ci_verify.py)、[镜像清单脚本](../scripts/release_assets.py) |
 | GCP | [服务器更新脚本](../containers/gcp/release_apply.py)、[服务器配置模板](../containers/gcp/release-settings.example.json)、[SSH 入口](../containers/gcp/release-ssh.sh)、[sshd 配置](../containers/gcp/release.sshd.conf)、[sudoers 规则](../containers/gcp/release.sudoers) |
 | 文档 | 本手册、[README](../README.md)、[V2.0 开发文档](PROJECT_PLAN_V2.0.md) |
+
+- 新版身份结构移除可选身份验证器，邮箱激活、密码及会话管理不变。后续发布先核对每个目标库的历史绑定数量，备份并获批；停止旧身份服务后执行 `migrations/0004_retire_authenticator.sql`。迁移发现仍已绑定账号或恢复码记录会事务回滚，绝不绕过或静默解绑。

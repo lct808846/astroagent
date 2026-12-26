@@ -1682,57 +1682,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/totp/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Confirm Totp */
-        post: operations["confirm_totp_api_v1_auth_totp_confirm_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/totp/disable": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Disable Totp */
-        post: operations["disable_totp_api_v1_auth_totp_disable_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/totp/enroll": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Enroll */
-        post: operations["enroll_api_v1_auth_totp_enroll_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/catalogs": {
         parameters: {
             query?: never;
@@ -2565,7 +2514,7 @@ export interface paths {
         put?: never;
         /**
          * 自然语言天文查询
-         * @description 单次无状态 SIMBAD、ADS 与 Gaia DR4 查询。天体结果在 results，文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；数据库失败也逐次保留，status 可为 partial 或 error。
+         * @description 单次无状态 SIMBAD、ADS 与 Gaia DR3/DR4 查询（默认 DR4）。天体结果在 results，文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；数据库失败也逐次保留，status 可为 partial 或 error。
          */
         post: operations["chat_api_v1_chat_post"];
         delete?: never;
@@ -3707,6 +3656,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/literature/items/{item_id}/files/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch Private Pdf */
+        post: operations["fetch_private_pdf_api_v1_literature_items__item_id__files_fetch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/items/{item_id}/files/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Private Pdf */
+        post: operations["save_private_pdf_api_v1_literature_items__item_id__files_pdf_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/items/{item_id}/files/{file_id}/link-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link Private Pdf */
+        post: operations["link_private_pdf_api_v1_literature_items__item_id__files__file_id__link_project_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/literature/items/{item_id}/knowledge-links": {
         parameters: {
             query?: never;
@@ -3820,6 +3820,26 @@ export interface paths {
         put?: never;
         /** Link */
         post: operations["link_api_v1_literature_library_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/literature/library-links/move-to-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move To Project
+         * @description 把公共馆藏书目挂载到科研项目：先归入个人文献库，再把馆藏文件导入项目知识库。
+         */
+        post: operations["move_to_project_api_v1_literature_library_links_move_to_project_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7896,6 +7916,11 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_save_private_pdf_api_v1_literature_items__item_id__files_pdf_post */
+        Body_save_private_pdf_api_v1_literature_items__item_id__files_pdf_post: {
+            /** File */
+            file: string;
+        };
         /** Body_submit_feedback_api_v1_feedback_post */
         Body_submit_feedback_api_v1_feedback_post: {
             /**
@@ -9292,11 +9317,6 @@ export interface components {
         /** ChangePasswordInput */
         ChangePasswordInput: {
             /**
-             * Code
-             * @default
-             */
-            code: string;
-            /**
              * New Password
              * Format: password
              */
@@ -9417,11 +9437,6 @@ export interface components {
             kind: string;
             /** Subjects */
             subjects: string[];
-        };
-        /** CodeInput */
-        CodeInput: {
-            /** Code */
-            code: string;
         };
         /** CompareRequest */
         CompareRequest: {
@@ -13383,11 +13398,6 @@ export interface components {
         };
         /** LoginInput */
         LoginInput: {
-            /**
-             * Code
-             * @default
-             */
-            code: string;
             /** Email */
             email: string;
             /**
@@ -13905,6 +13915,26 @@ export interface components {
             target_project_id: string | null;
             /** Target Project Name */
             target_project_name: string | null;
+        };
+        /** MoveToProjectInput */
+        MoveToProjectInput: {
+            /**
+             * Edition Id
+             * Format: uuid
+             */
+            edition_id: string;
+            /** Item Id */
+            item_id?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Separate
+             * @default false
+             */
+            separate: boolean;
         };
         /** MultiMatchPreview */
         MultiMatchPreview: {
@@ -15827,6 +15857,21 @@ export interface components {
             /** Vocabulary */
             vocabulary: string;
         };
+        /** PrivateFileReceipt */
+        PrivateFileReceipt: {
+            /** Duplicate */
+            duplicate: boolean;
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+        };
         /** PrivateFiles */
         PrivateFiles: {
             classification: components["schemas"]["Classification"] | null;
@@ -15834,6 +15879,33 @@ export interface components {
             files: components["schemas"]["PrivateAttachment"][];
             /** Links */
             links: components["schemas"]["EditionLink"][];
+        };
+        /** PrivatePdfFetch */
+        PrivatePdfFetch: {
+            /**
+             * Confirmed
+             * @constant
+             */
+            confirmed: true;
+            /**
+             * Source
+             * @default auto
+             * @enum {string}
+             */
+            source: "auto" | "arxiv";
+        };
+        /** PrivatePdfLink */
+        PrivatePdfLink: {
+            /**
+             * Client Request Id
+             * Format: uuid
+             */
+            client_request_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /** ProfileAccountInfo */
         ProfileAccountInfo: {
@@ -15851,10 +15923,6 @@ export interface components {
             id: string;
             /** Last Login */
             last_login?: string | null;
-            /** Mfa Verified */
-            mfa_verified: boolean;
-            /** Totp Enabled */
-            totp_enabled: boolean;
             /** Username */
             username: string;
         };
@@ -16908,11 +16976,6 @@ export interface components {
              * @default
              */
             login_location: string;
-            /**
-             * Mfa Verified
-             * @default false
-             */
-            mfa_verified: boolean;
             /**
              * Os
              * @default
@@ -23937,79 +24000,6 @@ export interface operations {
             };
         };
     };
-    confirm_totp_api_v1_auth_totp_confirm_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CodeInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    disable_totp_api_v1_auth_totp_disable_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    enroll_api_v1_auth_totp_enroll_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
     list_catalogs_api_v1_catalogs_get: {
         parameters: {
             query?: {
@@ -29242,7 +29232,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PrivateFileReceipt"];
                 };
             };
             /** @description Validation Error */
@@ -30830,6 +30820,112 @@ export interface operations {
             };
         };
     };
+    fetch_private_pdf_api_v1_literature_items__item_id__files_fetch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrivatePdfFetch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivateFileReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_private_pdf_api_v1_literature_items__item_id__files_pdf_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_save_private_pdf_api_v1_literature_items__item_id__files_pdf_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivateFileReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    link_private_pdf_api_v1_literature_items__item_id__files__file_id__link_project_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrivatePdfLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiteratureAttachPdfResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_item_knowledge_links_api_v1_literature_items__item_id__knowledge_links_get: {
         parameters: {
             query?: never;
@@ -31484,6 +31580,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_to_project_api_v1_literature_library_links_move_to_project_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveToProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

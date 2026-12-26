@@ -129,9 +129,12 @@ GaiaSourceId = Annotated[str, Field(strict=True, pattern=r"^[1-9][0-9]{0,18}$")]
 class GaiaQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+    release: Literal["DR3", "DR4"] = Field(
+        default="DR4", description="Gaia 数据发布版，默认 DR4；仅在用户明确指定 DR3 时选 DR3"
+    )
     mode: Literal["source_id", "cone"] = Field(
         description=(
-            "查询模式：source_id 按 Gaia DR4 64 位有符号正整数编号精确查询"
+            "查询模式：source_id 按所选 Gaia 发布版 64 位有符号正整数编号精确查询"
             "（不可传坐标、半径、limit 或筛选条件）；cone 按 ICRS 坐标与半径圆锥查询"
             "（不可传 source_id）"
         )
@@ -139,7 +142,7 @@ class GaiaQuery(BaseModel):
     source_id: GaiaSourceId | None = Field(
         default=None,
         description=(
-            "Gaia DR4 source_id 十进制字符串（正 64 位有符号整数）；"
+            "所选 Gaia 发布版 source_id 十进制字符串（正 64 位有符号整数）；"
             "仅 mode=source_id 必填，与圆锥参数互斥"
         ),
     )
@@ -243,7 +246,7 @@ class GaiaQuery(BaseModel):
     def check_mode(self):
         if self.mode == "source_id":
             if self.source_id is None or int(self.source_id) > 2**63 - 1:
-                raise ValueError("A positive signed 64-bit DR4 source_id is required")
+                raise ValueError("A positive signed 64-bit source_id is required")
             cone_fields = {
                 "ra_deg",
                 "dec_deg",
@@ -290,7 +293,10 @@ class GaiaQuery(BaseModel):
 
     def effective_parameters(self) -> dict:
         if self.mode == "source_id":
-            return self.model_dump(include={"mode", "source_id", "estimate_distance"})
+            fields = {"mode", "source_id", "estimate_distance"}
+            if self.release != "DR4" or "release" in self.model_fields_set:
+                fields.add("release")
+            return self.model_dump(include=fields)
         base = {
             "mode",
             "ra_deg",
@@ -310,6 +316,8 @@ class GaiaQuery(BaseModel):
             "pmdec_max",
             "g_mag_max",
         )
+        if self.release != "DR4" or "release" in self.model_fields_set:
+            base.add("release")
         for key in optional:
             if getattr(self, key) is not None:
                 base.add(key)
@@ -340,7 +348,7 @@ class GaiaSourceData(BaseModel):
     ruwe: float | None = Field(default=None, ge=0)
     astrometric_params: int | None = None
     unreliable_astrometry: bool | None = None
-    # Only present on historical DR3 responses.
+    # DR3 fields are retained separately; they have different semantics from DR4.
     astrometric_params_solved: int | None = None
     duplicated_source: bool | None = None
     separation_arcsec: float | None = Field(default=None, ge=0, description="arcsec")

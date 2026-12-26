@@ -287,9 +287,9 @@ def freeze_effective_settings(repository, response_preferences: str = "") -> lis
             continue
         actual = req
         diff_reason = ""
-        if key == "gaia" and req != "DR4":
+        if key == "gaia" and req not in ("DR3", "DR4"):
             actual = "DR4"
-            diff_reason = "当前 Gaia 查询服务固定使用 Gaia DR4（gaiadr4.gaia_source）"
+            diff_reason = "Gaia 查询支持 DR3 和 DR4，默认 DR4"
         elif key == "dpi":
             try:
                 if int(req) > 600:

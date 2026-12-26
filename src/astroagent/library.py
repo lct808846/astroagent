@@ -208,6 +208,24 @@ class SubmissionPage(BaseModel):
     total: int = 0
 
 
+class PrivatePdfFetch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmed: Literal[True]
+    source: Literal["auto", "arxiv"] = "auto"
+
+
+class PrivatePdfLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: UUID
+    client_request_id: UUID
+
+
+class PrivateFileReceipt(BaseModel):
+    item_id: UUID
+    file_id: UUID
+    duplicate: bool
+
+
 class PrivateAttachment(LibraryFile):
     book: Book
     evidence: dict[str, str]
@@ -263,7 +281,10 @@ def classify(text, fmt):
 
 
 def parse_document(file):
-    raw = file.file.read(MAX_BYTES + 1)
+    return parse_document_bytes(file.file.read(MAX_BYTES + 1), file.filename or "Untitled")
+
+
+def parse_document_bytes(raw: bytes, filename: str):
     if not raw or len(raw) > MAX_BYTES:
         raise ServiceError(413, "library_size", "文件须在 100 MiB 以内且不能为空。")
     if not _PARSERS.acquire(blocking=False):
@@ -274,7 +295,7 @@ def parse_document(file):
                 sys.executable,
                 "-I",
                 str(Path(__file__).with_name("library_parser.py").resolve()),
-                Path(file.filename or "").suffix.lower().lstrip("."),
+                Path(filename).suffix.lower().lstrip("."),
             ],
             input=raw,
             stdout=subprocess.PIPE,
@@ -289,7 +310,7 @@ def parse_document(file):
         raise ServiceError(422, "library_invalid", "无法解析文档，请核对文件格式和内容。") from exc
     finally:
         _PARSERS.release()
-    title = parsed["title"].strip() or Path(file.filename or "Untitled").stem.strip() or "Untitled"
+    title = parsed["title"].strip() or Path(filename).stem.strip() or "Untitled"
     identifier = parsed["identifier"].strip()[:256]
     subjects, kind, evidence = classify(
         " ".join([title, identifier, parsed["sample"]]), parsed["format"]
@@ -399,7 +420,9 @@ def private_filter(db, subject, kind, fmt):
 
 def private_item(db, book, item_id=None, *, match=False, separate=False):
     if item_id:
-        if not db.execute("SELECT 1 FROM literature_items WHERE id=?", (str(item_id),)).fetchone():
+        if not db.execute(
+            "SELECT 1 FROM literature_items WHERE id=? FOR UPDATE", (str(item_id),)
+        ).fetchone():
             raise ServiceError(404, "item_missing", "未找到个人文献。")
         return str(item_id)
     doi = validate_doi(book.identifier)

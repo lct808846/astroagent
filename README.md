@@ -25,7 +25,7 @@
 
 [打开线上工作台](https://www.siderfolio.com/login) · [本地快速开始](#快速开始) · [系统架构](#系统架构)
 
-本文档对应 v2.8.4 发布候选；[版本验收记录](docs/test-records/v2.8.4/README.md)记录实际测试与部署边界。学院实例的实际更新状态须独立验收。历史截图不代表本版的全部改动。
+本文档对应 v2.8.5 发布候选；[版本验收记录](docs/test-records/v2.8.5/README.md)记录实际测试与部署边界。学院实例的实际更新状态须独立验收。历史截图不代表本版的全部改动。
 
 ## 界面一览
 
@@ -75,7 +75,7 @@
 | **隔离科研绘图与 N 体模拟** | 明确要求时，工作台直接执行标准 **Matplotlib** 绘图，或将 **REBOUND** / **PeTar** 模拟提交到独立计算队列。自定义 **Python / Gnuplot** 脚本仍在绘图工具中运行。 |
 | **多模态附件分析** | 支持上传 PDF、DOCX、TXT/Markdown、CSV/TSV、JSON 及 PNG/JPG/WebP/GIF 图片附件，后端离线解析文本并对图片执行校验、去元数据重编码与分辨率收敛后传入多模态模型。 |
 | **科研技能、MCP 与长期记忆** | 内置 `SKILL.md` 科研技能并按统一服务端工具目录渐进披露；支持本地 `stdio` Astronomy MCP 及默认关闭的受控外部 Streamable HTTP MCP（管理员逐项审批只读工具；用户本轮须明确指定外部服务、工具和参数）；启用记忆后由模型判断值得保存的内容；手动添加的记忆默认为全局，项目可设为仅使用项目记忆。保留脱敏运行追踪。 |
-| **多账号安全与运维管理** | 邮箱注册激活、Argon2id 口令哈希、CSRF 与同源防护、可选 TOTP 双因素认证、多设备登录管理与异地提醒、按账号用量配额与后台审计日志、站内用户反馈与域名邮件通知。 |
+| **多账号安全与运维管理** | 邮箱注册激活、Argon2id 口令哈希、CSRF 与同源防护、多设备登录管理与异地提醒、按账号用量配额与后台审计日志、站内用户反馈与域名邮件通知。 |
 
 ---
 
@@ -102,7 +102,7 @@
 | **数据库与检索** | PostgreSQL（CI 使用 17）、`pgvector`（语义向量检索）、`pg_trgm`（中英文词法检索）、`sentence-transformers`（本地多语言嵌入） |
 | **天文与科学计算** | `astroquery`、`astropy`、`defusedxml`（严格 VOTable 解析）、NumPy、Matplotlib、Gnuplot、REBOUND、PeTar、Pillow、`pypdf` |
 | **工具协议与扩展** | `mcp`（Model Context Protocol，支持本地 `stdio` 与受控外部 Streamable HTTP）、内置 `SKILL.md` 技能规范 |
-| **认证与安全** | Argon2id（`argon2-cffi`）、Fernet 对称加密（`cryptography`）、TOTP MFA、CSRF 双重防护、出站 DNS/IP 校验 |
+| **认证与安全** | Argon2id（`argon2-cffi`）、Fernet 对称加密（`cryptography`）、CSRF 双重防护、出站 DNS/IP 校验 |
 | **容器与部署** | Docker Compose、Docker Buildx Bake、Caddy（自动 HTTPS 与边缘头透传）、Rootless 隔离绘图执行器、GitHub Actions CI/CD + GHCR |
 | **测试与质量保障** | Pytest、Ruff、Vitest、ESLint、`vue-tsc`、Playwright（Chromium / Edge 端到端）、REBOUND/PeTar 数值回归校验 |
 

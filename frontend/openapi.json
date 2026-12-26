@@ -3670,6 +3670,20 @@
         "title": "Body_save_file_api_v1_literature_files_post",
         "type": "object"
       },
+      "Body_save_private_pdf_api_v1_literature_items__item_id__files_pdf_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_save_private_pdf_api_v1_literature_items__item_id__files_pdf_post",
+        "type": "object"
+      },
       "Body_submit_feedback_api_v1_feedback_post": {
         "properties": {
           "category": {
@@ -7995,12 +8009,6 @@
       "ChangePasswordInput": {
         "additionalProperties": false,
         "properties": {
-          "code": {
-            "default": "",
-            "maxLength": 80,
-            "title": "Code",
-            "type": "string"
-          },
           "new_password": {
             "format": "password",
             "title": "New Password",
@@ -8391,22 +8399,6 @@
           "kind"
         ],
         "title": "Classification",
-        "type": "object"
-      },
-      "CodeInput": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "maxLength": 6,
-            "minLength": 6,
-            "title": "Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code"
-        ],
-        "title": "CodeInput",
         "type": "object"
       },
       "CompareRequest": {
@@ -19738,12 +19730,6 @@
       "LoginInput": {
         "additionalProperties": false,
         "properties": {
-          "code": {
-            "default": "",
-            "maxLength": 80,
-            "title": "Code",
-            "type": "string"
-          },
           "email": {
             "maxLength": 254,
             "title": "Email",
@@ -21086,6 +21072,43 @@
           "preview_digest"
         ],
         "title": "MovePreviewResponse",
+        "type": "object"
+      },
+      "MoveToProjectInput": {
+        "properties": {
+          "edition_id": {
+            "format": "uuid",
+            "title": "Edition Id",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "separate": {
+            "default": false,
+            "title": "Separate",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "edition_id",
+          "project_id"
+        ],
+        "title": "MoveToProjectInput",
         "type": "object"
       },
       "MultiMatchPreview": {
@@ -25771,6 +25794,31 @@
         "title": "PrivateAttachment",
         "type": "object"
       },
+      "PrivateFileReceipt": {
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "file_id",
+          "duplicate"
+        ],
+        "title": "PrivateFileReceipt",
+        "type": "object"
+      },
       "PrivateFiles": {
         "properties": {
           "classification": {
@@ -25804,6 +25852,51 @@
           "classification"
         ],
         "title": "PrivateFiles",
+        "type": "object"
+      },
+      "PrivatePdfFetch": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "const": true,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "source": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "arxiv"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmed"
+        ],
+        "title": "PrivatePdfFetch",
+        "type": "object"
+      },
+      "PrivatePdfLink": {
+        "additionalProperties": false,
+        "properties": {
+          "client_request_id": {
+            "format": "uuid",
+            "title": "Client Request Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "client_request_id"
+        ],
+        "title": "PrivatePdfLink",
         "type": "object"
       },
       "ProfileAccountInfo": {
@@ -25843,14 +25936,6 @@
             ],
             "title": "Last Login"
           },
-          "mfa_verified": {
-            "title": "Mfa Verified",
-            "type": "boolean"
-          },
-          "totp_enabled": {
-            "title": "Totp Enabled",
-            "type": "boolean"
-          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -25862,8 +25947,6 @@
           "username",
           "avatar_url",
           "admin",
-          "totp_enabled",
-          "mfa_verified",
           "created_at",
           "active_sessions"
         ],
@@ -28536,11 +28619,6 @@
             "default": "",
             "title": "Login Location",
             "type": "string"
-          },
-          "mfa_verified": {
-            "default": false,
-            "title": "Mfa Verified",
-            "type": "boolean"
           },
           "os": {
             "default": "",
@@ -33198,7 +33276,7 @@
   },
   "info": {
     "title": "AstroAgent",
-    "version": "2.8.4"
+    "version": "2.8.5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -40166,83 +40244,6 @@
         ]
       }
     },
-    "/api/v1/auth/totp/confirm": {
-      "post": {
-        "operationId": "confirm_totp_api_v1_auth_totp_confirm_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CodeInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Confirm Totp",
-        "tags": [
-          "identity"
-        ]
-      }
-    },
-    "/api/v1/auth/totp/disable": {
-      "post": {
-        "operationId": "disable_totp_api_v1_auth_totp_disable_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Disable Totp",
-        "tags": [
-          "identity"
-        ]
-      }
-    },
-    "/api/v1/auth/totp/enroll": {
-      "post": {
-        "operationId": "enroll_api_v1_auth_totp_enroll_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Enroll",
-        "tags": [
-          "identity"
-        ]
-      }
-    },
     "/api/v1/catalogs": {
       "get": {
         "operationId": "list_catalogs_api_v1_catalogs_get",
@@ -42951,7 +42952,7 @@
     },
     "/api/v1/chat": {
       "post": {
-        "description": "单次无状态 SIMBAD、ADS 与 Gaia DR4 查询。天体结果在 results，文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；数据库失败也逐次保留，status 可为 partial 或 error。",
+        "description": "单次无状态 SIMBAD、ADS 与 Gaia DR3/DR4 查询（默认 DR4）。天体结果在 results，文献结果在 literature_results，Gaia 数据与程序统计在 gaia_results；数据库失败也逐次保留，status 可为 partial 或 error。",
         "operationId": "chat_api_v1_chat_post",
         "requestBody": {
           "content": {
@@ -47738,7 +47739,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PrivateFileReceipt"
+                }
               }
             },
             "description": "Successful Response"
@@ -49739,6 +49742,175 @@
         ]
       }
     },
+    "/api/v1/literature/items/{item_id}/files/fetch": {
+      "post": {
+        "operationId": "fetch_private_pdf_api_v1_literature_items__item_id__files_fetch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivatePdfFetch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivateFileReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fetch Private Pdf",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/literature/items/{item_id}/files/pdf": {
+      "post": {
+        "operationId": "save_private_pdf_api_v1_literature_items__item_id__files_pdf_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_save_private_pdf_api_v1_literature_items__item_id__files_pdf_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivateFileReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Private Pdf",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/literature/items/{item_id}/files/{file_id}/link-project": {
+      "post": {
+        "operationId": "link_private_pdf_api_v1_literature_items__item_id__files__file_id__link_project_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivatePdfLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiteratureAttachPdfResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Private Pdf",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/v1/literature/items/{item_id}/knowledge-links": {
       "get": {
         "operationId": "get_item_knowledge_links_api_v1_literature_items__item_id__knowledge_links_get",
@@ -50600,6 +50772,46 @@
           }
         },
         "summary": "Link",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/literature/library-links/move-to-project": {
+      "post": {
+        "description": "把公共馆藏书目挂载到科研项目：先归入个人文献库，再把馆藏文件导入项目知识库。",
+        "operationId": "move_to_project_api_v1_literature_library_links_move_to_project_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveToProjectInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move To Project",
         "tags": [
           "library"
         ]

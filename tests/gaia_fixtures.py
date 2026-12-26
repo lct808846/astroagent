@@ -2,7 +2,13 @@
 
 from xml.etree import ElementTree as ET
 
-from astroagent.gaia import GAIA_COLUMNS, GAIA_UNITS, GaiaService
+from astroagent.gaia import (
+    GAIA_COLUMNS,
+    GAIA_DR3_COLUMNS,
+    GAIA_DR3_UNITS,
+    GAIA_UNITS,
+    GaiaService,
+)
 from astroagent.schemas import GaiaQuery
 
 SOURCE_ID = "5853498713190525696"
@@ -27,14 +33,26 @@ def source_row(**updates):
     }
 
 
-def votable(rows=None, *, before="OK", after=None, cone=False, missing=(), types=None, units=None):
+def votable(
+    rows=None,
+    *,
+    before="OK",
+    after=None,
+    cone=False,
+    missing=(),
+    types=None,
+    units=None,
+    release="DR4",
+):
     rows = [source_row()] if rows is None else rows
     root = ET.Element("VOTABLE", version="1.3", xmlns="http://www.ivoa.net/xml/VOTable/v1.3")
     resource = ET.SubElement(root, "RESOURCE", type="results")
     if before is not None:
         ET.SubElement(resource, "INFO", name="QUERY_STATUS", value=before).text = "Synthetic status"
     table = ET.SubElement(resource, "TABLE")
-    columns = [name for name in GAIA_COLUMNS if name not in missing]
+    release_columns = GAIA_DR3_COLUMNS if release == "DR3" else GAIA_COLUMNS
+    release_units = GAIA_DR3_UNITS if release == "DR3" else GAIA_UNITS
+    columns = [name for name in release_columns if name not in missing]
     if cone:
         columns.append("separation_deg")
     for name in columns:
@@ -42,8 +60,10 @@ def votable(rows=None, *, before="OK", after=None, cone=False, missing=(), types
             "source_id": "long",
             "unreliable_astrometry": "boolean",
             "astrometric_params": "short",
+            "astrometric_params_solved": "short",
+            "duplicated_source": "boolean",
         }.get(name, "double")
-        unit = "deg" if name == "separation_deg" else GAIA_UNITS[name]
+        unit = "deg" if name == "separation_deg" else release_units[name]
         field = ET.SubElement(
             table,
             "FIELD",

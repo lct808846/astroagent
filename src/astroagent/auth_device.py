@@ -447,7 +447,6 @@ def build_anomalous_login_email(
     *,
     current: ClientContext,
     reasons: list[str],
-    mfa_used: bool,
     when_beijing: str,
 ) -> str:
     reason_text = "、".join(format_anomaly_labels(reasons)) or "异常登录"
@@ -458,7 +457,6 @@ def build_anomalous_login_email(
         "unknown": "未知设备类型",
     }.get(current.device_type, "未知设备类型")
     ip_display = current.ip or "未上报"
-    mfa_display = "已通过双因素验证" if mfa_used else "未启用双因素验证"
     lines = [
         f"检测到您的 Firmament 账号发生了{reason_text}，以下为本次登录详情：",
         "",
@@ -469,12 +467,12 @@ def build_anomalous_login_email(
         f"• 浏览器：{current.browser}",
         f"• 网络地址：{ip_display}",
         f"• 大致位置：{current.location}",
-        f"• 验证方式：{mfa_display}",
+        "• 验证方式：账号密码",
         "",
         "为保障多设备正常使用，本次登录不会强制退出您当前或其他设备的登录状态。",
         (
             "如果这是您本人操作，无需处理；如非本人操作，请立即登录 Firmament "
-            "前往「设置 → 账户安全与登录 → 已登录设备」强制退出该设备，并尽快修改登录密码。"
+            "前往「设置 → 账户 → 已登录设备」强制退出该设备，并尽快修改登录密码。"
         ),
     ]
     return "\n".join(lines)

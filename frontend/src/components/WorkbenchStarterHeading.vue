@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from '../stores/locale'
 
 type DayPeriod = 'late_night' | 'early_morning' | 'morning' | 'noon' | 'afternoon' | 'evening' | 'night'
@@ -349,11 +349,57 @@ function selectCopyOnEntry(): StarterCopyItem {
 const selectedCopy = selectCopyOnEntry()
 const headingText = computed(() => bi(selectedCopy.headingZh, selectedCopy.headingEn))
 const subtitleText = computed(() => bi(selectedCopy.subtitleZh, selectedCopy.subtitleEn))
+
+// The editorial font is divided into unicode-range WOFF2 files. A cold reload
+// can otherwise show the system serif before all glyphs for this greeting arrive.
+const headingFontState = ref<'loading' | 'ready' | 'fallback'>('loading')
+const editorialHeadingFont = '600 36px "Noto Serif SC Variable"'
+
+watch(headingText, (text, _previous, onCleanup) => {
+  const fonts = typeof document === 'undefined' ? undefined : document.fonts
+  if (!fonts?.check || !fonts.load) {
+    headingFontState.value = 'fallback'
+    return
+  }
+  try {
+    if (fonts.check(editorialHeadingFont, text)) {
+      headingFontState.value = 'ready'
+      return
+    }
+  } catch {
+    headingFontState.value = 'fallback'
+    return
+  }
+
+  // Reserve the title's layout while loading just the displayed glyphs.
+  // If fonts are unavailable, lock to the system serif for this text rather
+  // than showing a fallback and swapping to another typeface seconds later.
+  headingFontState.value = 'loading'
+  let active = true
+  const finish = (state: 'ready' | 'fallback') => {
+    if (!active) return
+    active = false
+    clearTimeout(timeout)
+    headingFontState.value = state
+  }
+  const timeout = setTimeout(() => finish('fallback'), 4000)
+  onCleanup(() => {
+    active = false
+    clearTimeout(timeout)
+  })
+  try {
+    void fonts.load(editorialHeadingFont, text)
+      .then(() => finish('ready'), () => finish('fallback'))
+  } catch {
+    finish('fallback')
+  }
+}, { immediate: true })
+
 </script>
 
 <template>
   <div class="starter-heading">
-    <h2>{{ headingText }}</h2>
+    <h2 :data-font-state="headingFontState">{{ headingText }}</h2>
     <p>{{ subtitleText }}</p>
   </div>
 </template>
@@ -374,6 +420,14 @@ const subtitleText = computed(() => bi(selectedCopy.subtitleZh, selectedCopy.sub
   line-height: 1.4;
   color: var(--ink);
   text-wrap: balance;
+}
+
+.starter-heading h2[data-font-state="loading"] {
+  visibility: hidden;
+}
+
+.starter-heading h2[data-font-state="fallback"] {
+  font-family: "Songti SC", "Source Han Serif SC", "Noto Serif SC", Georgia, serif !important;
 }
 
 .starter-heading p {

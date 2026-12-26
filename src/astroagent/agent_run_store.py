@@ -1339,9 +1339,12 @@ class AgentRunStore:
                 status = "applied"
                 applied_at = now
             elif action in ("supplement", "revise") and message:
+                if new_state in TERMINAL_RUN_STATES:
+                    raise ServiceError(409, "run_not_active", "任务已结束，请发送新的对话消息。")
                 cver += 1
                 constraints = list(rec.get("constraints") or ())
-                constraints.append(message.strip()[:300])
+                user_text = message.strip()[:4000]
+                constraints.append(user_text)
                 rec["constraints"] = constraints
                 seq = int(run_row["last_seq"]) + 1
                 db.execute(
@@ -1354,7 +1357,7 @@ class AgentRunStore:
                 ev_payload = {
                     "action": action,
                     "constraint_version": cver,
-                    "message": message.strip()[:400],
+                    "message": user_text,
                 }
                 db.execute(
                     "INSERT INTO agent_events "
@@ -1363,7 +1366,7 @@ class AgentRunStore:
                     (
                         run_id,
                         seq,
-                        f"已收到补充指令：{message.strip()[:120]}",
+                        user_text[:120],
                         _dumps(ev_payload),
                         now,
                     ),
@@ -1372,7 +1375,7 @@ class AgentRunStore:
                     run_id=run_id,
                     seq=seq,
                     type="message.note",
-                    summary=f"已收到补充指令：{message.strip()[:120]}",
+                    summary=user_text[:120],
                     payload=ev_payload,
                     created_at=now,
                 )
@@ -1410,6 +1413,34 @@ class AgentRunStore:
         if emitted_event is not None:
             self.broker.publish(self.repository.namespace, run_id, emitted_event)
         return resp
+
+    def latest_run_constraints(self, run_id: str) -> list[str]:
+        self.initialize()
+        with self.repository.connection() as db:
+            row = db.execute("SELECT record FROM agent_runs WHERE id=?", (run_id,)).fetchone()
+            if not row:
+                return []
+            return list(_loads(row["record"], {}).get("constraints") or ())
+
+    def claim_supplement_reply(self, run_id: str, control_id: str) -> bool:
+        """Idempotently claim one short reply for a persisted steering request."""
+        self.initialize()
+        with self.repository.connection() as db, self.repository.transaction(db):
+            row = db.execute(
+                "SELECT action, record FROM agent_controls WHERE run_id=? AND id=? FOR UPDATE",
+                (run_id, control_id),
+            ).fetchone()
+            if not row or row["action"] not in ("supplement", "revise"):
+                return False
+            record = _loads(row["record"], {})
+            if record.get("reply_claimed"):
+                return False
+            record["reply_claimed"] = True
+            db.execute(
+                "UPDATE agent_controls SET record=? WHERE run_id=? AND id=?",
+                (_dumps(record), run_id, control_id),
+            )
+            return True
 
     def save_plan(
         self,
@@ -2219,6 +2250,19 @@ class AgentRunStore:
             "ORDER BY seq ASC LIMIT ?",
             (run_id, is_active_state, run_id, MAX_SNAPSHOT_EVENTS),
         ).fetchall()
+        # A long stream of draft tokens can fill the work log before the user
+        # sends a follow-up. Keep the conversation intact on snapshot refresh.
+        if len(ev_rows) == MAX_SNAPSHOT_EVENTS and int(row["constraint_version"]) > 1:
+            ev_rows.extend(
+                db.execute(
+                    "SELECT run_id, seq, event_type, step_id, attempt, summary, "
+                    "payload, created_at FROM agent_events WHERE run_id=? AND seq>? AND seq<=? "
+                    "AND event_type='message.note' "
+                    "AND (payload::jsonb->>'action' IN ('supplement', 'revise') "
+                    "OR payload::jsonb->>'kind'='supplement_reply') ORDER BY seq",
+                    (run_id, ev_rows[-1]["seq"], row["last_seq"]),
+                ).fetchall()
+            )
         events = [
             AgentEvent(
                 run_id=r["run_id"],

@@ -37,6 +37,7 @@ from astroagent.database_schemas import (
 from astroagent.deliverable_tools import (
     DELIVERABLE_TOOL_NAMES,
     CreateDocumentInput,
+    CreateDocumentMetadataInput,
     CreatePresentationInput,
     CreateSpreadsheetInput,
 )
@@ -166,7 +167,12 @@ class ToolCatalogEntry:
                 "parameters": (
                     self.input_schema
                     if self.source == "external_mcp"
-                    else compact_builtin_schema(self.tool_id, self.input_schema)
+                    else compact_builtin_schema(
+                        self.tool_id,
+                        CreateDocumentMetadataInput.model_json_schema()
+                        if self.tool_id == "create_document"
+                        else self.input_schema,
+                    )
                 ),
             },
         }
@@ -305,16 +311,16 @@ def builtin_tool_entries(
         ),
         (
             "query_gaia",
-            "Gaia DR4 星表查询",
-            "按 DR4 编号或有界 ICRS 圆锥查询 Gaia，返回测量、统计、条件和来源。",
+            "Gaia 星表查询",
+            "默认 DR4，明确指定 DR3 时用 release=DR3；按所选版本编号或 ICRS 圆锥查询。",
             astro_source,
             "account_readonly",
             "readonly",
             GaiaQuery,
             False,
-            ("提供合法 DR4 source_id 或 ICRS 坐标与半径（<=30 角分）", "根据实际任务需要调用"),
+            ("提供所选版本合法 source_id 或 ICRS 坐标与半径（<=30 角分）", "根据实际任务需要调用"),
             ("validation", "not_found", "timeout", "upstream", "mcp_subprocess", "mcp_protocol"),
-            "正在查询 Gaia DR4 星表数据…",
+            "正在查询 Gaia 星表数据…",
             astro_proto,
         ),
         (
@@ -486,6 +492,9 @@ def builtin_tool_entries(
             "在工作台准备天文星表的查询、导入、跨库查询、匹配或管理卡片。"
             "查表有真实星表编号时传 reference，否则传用户提供的 search。"
             "筛选列与条件必须严格使用 find_shared_catalogs 返回的真实 columns 名称。"
+            "用户明确要求绘图时，直接使用 action=query 和 statistics 指定图表类型、真实字段"
+            "及 selection 行数和筛选；"
+            "将执行绘图并交付实际图像，不要求用户点击卡片再次执行。"
             "筛选通过 query 提交；用户要求统计分布时直接在同一次 action=query 调用中附带 "
             'statistics={"kind": "stats"}（无需手写聚合 SQL）。'
             "需要复杂筛选或连接时可构造只读 SELECT/ADQL 并传 statement。"
@@ -846,9 +855,11 @@ def builtin_tool_entries(
                 (
                     "create_document",
                     "生成 Word / PDF 正式报告",
-                    "在隔离沙箱中生成排版精良的 Word（.docx）和/或中文安全"
-                    " PDF（.pdf）科研与通用报告，"
-                    "支持摘要、多级章节、要点提示框、着色表格、嵌入科研插图及编号参考文献，产物归档到科研画布可直接下载。",
+                    "生成 Word（docx）、PDF（pdf）或两者（both）的正式报告。"
+                    "只填写标题、格式和可选短元数据（已生成图件可填写 figure_paths）；"
+                    "禁止传正文、摘要、章节、参考文献或嵌套 JSON。"
+                    "系统直接用已获取资料独立撰写完整正文、表格与参考文献，再生成可下载文件。"
+                    "用户要求特殊复杂版式时可以使用 sandbox_execute 定制。",
                     "builtin",
                     "project_draft",
                     "internal_write",

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { BRAND } from '../i18n/brand'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, ref } from 'vue'
 import StatusNotice from './StatusNotice.vue'
@@ -46,7 +45,7 @@ const selectedMainFile = ref('')
 const templateOptions = computed<UiSelectOption<string>[]>(() =>
   props.templates.map(tpl => ({
     value: tpl.key,
-    label: `${locale.value === 'zh-CN' ? tpl.name : tpl.name_en} (${tpl.badge})`,
+    label: locale.value === 'zh-CN' ? tpl.name : tpl.name_en,
   })),
 )
 
@@ -55,7 +54,7 @@ const activeTemplate = computed(
 )
 
 const projectOptions = computed<UiSelectOption<string>[]>(() => [
-  { value: '', label: bi('不关联科研项目（仅保存在论文空间）', 'No linked project (Paper workspace only)') },
+  { value: '', label: bi('不关联项目', 'No project') },
   ...projectsStore.customProjects.map(p => ({ value: p.id, label: p.name })),
 ])
 
@@ -172,8 +171,7 @@ defineExpose({ open, close })
 
     <div class="dialog-header">
       <div class="dialog-header-copy">
-        <h2>{{ bi('新建或导入 LaTeX 论文', 'New or Import LaTeX Paper') }}</h2>
-        <p class="small muted">{{ bi(`论文默认私密保存，后续可按 ${BRAND.productName} 账号私密邀请导师批阅或学生共写。`, 'Papers are private by default. Invite advisors or co-authors privately by Firmament account.') }}</p>
+        <h2>{{ bi('新建论文', 'New paper') }}</h2>
       </div>
       <button type="button" class="dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="close">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
@@ -189,7 +187,7 @@ defineExpose({ open, close })
           :class="{ active: mode === 'template' }"
           @click="mode = 'template'"
         >
-          {{ bi('从内置模板新建', 'Built-in Template') }}
+          {{ bi('从模板新建', 'From template') }}
         </button>
         <button
           type="button"
@@ -198,7 +196,7 @@ defineExpose({ open, close })
           :class="{ active: mode === 'zip' }"
           @click="mode = 'zip'"
         >
-          {{ bi('手动导入模板', 'Import Template') }}
+          {{ bi('导入 LaTeX 项目', 'Import LaTeX project') }}
         </button>
       </div>
 
@@ -214,7 +212,7 @@ defineExpose({ open, close })
 
         <div v-if="activeTemplate" class="paper-template-summary">
           <div class="paper-template-summary-top">
-            <span class="ui-pill ui-pill-accent">{{ activeTemplate.badge }}</span>
+            <span class="ui-pill ui-pill-accent">XeLaTeX</span>
             <span class="ui-pill ui-pill-mono">{{ activeTemplate.main_file }}</span>
             <span class="small muted">{{ bi(`含 ${activeTemplate.files.length} 个模板文件`, `${activeTemplate.files.length} starter files`) }}</span>
           </div>
@@ -230,7 +228,8 @@ defineExpose({ open, close })
           class="sr-only"
           @change="onFileChange"
         />
-        <div
+        <button
+          type="button"
           class="paper-zip-dropzone"
           :class="{ 'is-dragging': dragging, 'has-result': !!inspectResult }"
           @dragover.prevent="dragging = true"
@@ -238,18 +237,16 @@ defineExpose({ open, close })
           @drop.prevent="onDrop"
           @click="fileInputRef?.click()"
         >
-          <div class="paper-zip-icon" aria-hidden="true">
+          <span class="paper-zip-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
-          </div>
-          <div class="paper-zip-copy">
-            <b v-if="inspecting">{{ bi('正在校验压缩包结构与候选主文件…', 'Validating archive and detecting main .tex…') }}</b>
+          </span>
+          <span class="paper-zip-copy">
+            <b v-if="inspecting">{{ bi('正在检查项目文件', 'Checking project files') }}</b>
             <b v-else-if="zipFile">{{ zipFile.name }}</b>
-            <b v-else>{{ bi('点击选择或拖拽论文模板压缩包', 'Click or drop a paper template archive') }}</b>
-            <p class="small muted">
-              {{ bi('支持 .zip / .tar / .tar.gz / .tgz / .tar.bz2 / .tar.xz / .7z 压缩包；内含 .tex / .bib / .cls / .sty / .bst 与图片/PDF，自动校验路径、文件数与解压大小上限。', 'Supports .zip / .tar / .tar.gz / .tgz / .tar.bz2 / .tar.xz / .7z archives containing .tex, .bib, .cls, .sty, .bst, figures/PDFs, with strict path, count, and size checks.') }}
-            </p>
-          </div>
-        </div>
+            <b v-else>{{ bi('选择或拖入 LaTeX 项目压缩包', 'Choose or drop a LaTeX project archive') }}</b>
+            <small class="muted">.zip · .tar · .tar.gz · .tgz · .tar.bz2 · .tar.xz · .7z</small>
+          </span>
+        </button>
 
         <div v-if="inspectResult" class="paper-inspect-box">
           <div class="paper-inspect-summary">
@@ -300,7 +297,7 @@ defineExpose({ open, close })
             v-model="title"
             type="text"
             maxlength="160"
-            :placeholder="bi('留空自动命名，或输入如：Gaia DR4 疏散星团成员证认与动力学研究', 'Leave blank to auto-name, or enter a manuscript title…')"
+            :placeholder="bi('留空自动命名', 'Leave blank for an automatic title')"
           />
         </label>
 

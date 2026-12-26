@@ -271,9 +271,6 @@ onMounted(() => { void loadSummary() })
 
         <div class="profile-meta-pills">
           <span class="tag">{{ (summary?.account.admin ?? identityUser?.admin) ? bi('管理员', 'Admin') : bi('科研用户', 'Researcher') }}</span>
-          <span class="tag" :class="(summary?.account.totp_enabled ?? identityUser?.totp_enabled) ? '' : 'partial'">
-            {{ (summary?.account.totp_enabled ?? identityUser?.totp_enabled) ? bi('MFA 已启用', 'MFA Enabled') : bi('未启用 MFA', 'MFA Disabled') }}
-          </span>
         </div>
 
         <div class="profile-mobile-actions">

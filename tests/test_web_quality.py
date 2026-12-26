@@ -190,3 +190,203 @@ def test_model_failure_returns_only_pages_actually_read_in_fallback():
     assert url in result.answer and "2026-12-15" in result.answer
     assert "example.test" not in result.answer
     assert result.warnings[0].code == "model_unavailable"
+
+
+def test_specific_astronomy_news_does_not_inject_unrelated_feed(monkeypatch):
+    web = WebSearchService(SimpleNamespace())
+    feeds = Mock(
+        return_value=[{"title": "Unrelated telescope", "url": "https://phys.org/news/other"}]
+    )
+    google = Mock(
+        return_value=[
+            {
+                "title": "神舟二十四号发射",
+                "url": "https://news.example.org/shenzhou",
+                "domain": "news.example.org",
+            }
+        ]
+    )
+    bing = Mock(side_effect=ValueError("HTML instead of RSS"))
+    monkeypatch.setattr(web, "_fetch_official_astro_feeds", feeds)
+    monkeypatch.setattr(web, "_search_google_news_rss", google)
+    monkeypatch.setattr(web, "_search_bing_rss", bing)
+    result, _ = web._search_zero_key_smart(
+        "神舟二十四号 航天 发射",
+        effective_query="神舟二十四号 航天 发射",
+        domain="",
+        max_results=8,
+        freshness="week",
+    )
+    assert len(result) == 1
+    assert result[0]["title"] == "神舟二十四号发射"
+    feeds.assert_not_called()
+    bing.assert_called_once()
+
+
+def test_bing_html_is_rejected_and_other_endpoint_can_return_rss(monkeypatch):
+    web = WebSearchService(SimpleNamespace())
+
+    def response(content, content_type):
+        r = Mock()
+        r.headers = {"Content-Type": content_type}
+        r.content = content
+        return r
+
+    get = Mock(
+        side_effect=[
+            response(b"<!doctype html><html>not RSS</html>", "text/html"),
+            response(
+                b"<rss><channel><item><title>Valid</title>"
+                b"<link>https://example.org/news/valid</link>"
+                b"</item></channel></rss>",
+                "application/xml",
+            ),
+        ]
+    )
+    monkeypatch.setattr("astroagent.web_search.requests.get", get)
+    result = web._search_bing_rss("新闻", max_results=8, freshness="week")
+    assert result[0]["title"] == "Valid"
+    assert get.call_args_list[0].args[0] == "https://www.bing.com/search"
+    assert get.call_count == 2
+
+
+def test_brief_news_stops_when_verified_coverage_is_sufficient():
+    web = Mock()
+    urls = ["https://a.example.org/one", "https://b.example.org/two", "https://c.example.org/three"]
+    web.search.return_value = (
+        {"status": "success", "results": [{"title": str(i), "url": u} for i, u in enumerate(urls)]},
+        [],
+    )
+
+    def fetch(args):
+        return {
+            "status": "success",
+            "url": args.url,
+            "title": args.url.rsplit("/", 1)[-1],
+            "content": "Verified article.",
+        }, []
+
+    web.fetch_page.side_effect = fetch
+    model = ScriptedModel(
+        turn(call("search_web", "s1", query="今日新闻")),
+        turn(*(call("fetch_web_page", f"f{i}", url=u) for i, u in enumerate(urls))),
+        AIMessage(content="三条新闻概览。"),
+    )
+    result = build(model, web).chat("最近有什么新闻？")
+    assert result.answer == "三条新闻概览。"
+    assert web.search.call_count == 1
+    assert web.fetch_page.call_count == 3
+    assert "普通新闻概览已有多篇" in model.calls[-1][-1].content
+
+
+def test_failed_duplicate_url_is_not_requested_again():
+    web = Mock()
+    web.search.return_value = (
+        {
+            "status": "success",
+            "results": [
+                {
+                    "title": "Dated news article",
+                    "url": "https://example.org/missing",
+                    "published_at": datetime.now(UTC).isoformat(),
+                }
+            ],
+        },
+        [],
+    )
+    web.fetch_page.return_value = {"status": "error", "code": "http_404", "message": "Missing"}, []
+    url = "https://example.org/missing"
+    model = ScriptedModel(
+        turn(call("search_web", "s1", query="今日新闻")),
+        turn(call("fetch_web_page", "f1", url=url)),
+        turn(call("fetch_web_page", "f2", url=url)),
+        AIMessage(content="现有摘要未证实。"),
+    )
+    result = build(model, web).chat("最近有什么新闻？")
+    assert result.answer == "现有摘要未证实。"
+    assert web.fetch_page.call_count == 1
+    assert "最近检索没有增加有效证据" in model.calls[-1][-1].content
+
+
+def test_detailed_news_investigation_not_forced_to_stop_after_brief_coverage():
+    web = Mock()
+    urls = ["https://a.example.org/one", "https://b.example.org/two", "https://c.example.org/three"]
+    web.search.return_value = (
+        {"status": "success", "results": [{"title": str(i), "url": u} for i, u in enumerate(urls)]},
+        [],
+    )
+    web.fetch_page.side_effect = lambda args: (
+        {
+            "status": "success",
+            "url": args.url,
+            "title": args.url.rsplit("/", 1)[-1],
+            "content": "Verified article.",
+        },
+        [],
+    )
+    model = ScriptedModel(
+        turn(call("search_web", "s1", query="今日新闻")),
+        turn(*(call("fetch_web_page", f"f{i}", url=u) for i, u in enumerate(urls))),
+        turn(call("search_web", "s2", query="另一个重要主题")),
+        AIMessage(content="完整详细的新闻调研。"),
+    )
+    result = build(model, web).chat("详细调研最近新闻，逐条核实来源")
+    assert result.answer == "完整详细的新闻调研。"
+    assert web.search.call_count == 2
+
+
+def test_brief_news_rejects_fabricated_article_url_before_http():
+    web = Mock()
+    known = "https://example.org/article/real"
+    fake = "https://example.org/article/guessed"
+    web.search.return_value = (
+        {"status": "success", "results": [{"title": "News", "url": known}]},
+        [],
+    )
+    web.fetch_page.return_value = (
+        {"status": "success", "url": known, "title": "Real article", "content": "Evidence"},
+        [],
+    )
+    model = ScriptedModel(
+        turn(call("search_web", "s1", query="今日新闻")),
+        turn(call("fetch_web_page", "f1", url=fake), call("fetch_web_page", "f2", url=known)),
+        AIMessage(content="真实新闻。"),
+    )
+    result = build(model, web).chat("最近有什么科技方面的新闻吗？")
+    assert result.answer == "真实新闻。"
+    assert web.fetch_page.call_count == 1
+    assert web.fetch_page.call_args.args[0].url == known
+    assert any(
+        "web_source_unverified_link" in m.content
+        for m in model.calls[-1]
+        if isinstance(m, ToolMessage)
+    )
+
+
+def test_dated_digest_has_a_final_verification_opportunity_not_endless_search():
+    web = Mock()
+    today = datetime.now(UTC).isoformat()
+    web.search.return_value = (
+        {
+            "status": "success",
+            "results": [
+                {
+                    "title": f"Substantive technology headline {i}",
+                    "url": f"https://s{i}.example.org/news",
+                    "domain": f"s{i}.example.org",
+                    "published_at": today,
+                }
+                for i in range(5)
+            ],
+        },
+        [],
+    )
+    model = ScriptedModel(
+        turn(call("search_web", "s1", query="科技新闻")),
+        turn(call("search_web", "s2", query="更多新闻")),
+        AIMessage(content="有来源的科技新闻概览。"),
+    )
+    result = build(model, web).chat("最近有什么科技方面的新闻吗？")
+    assert result.answer == "有来源的科技新闻概览。"
+    assert web.search.call_count == 2
+    assert "已完成补充核实机会" in model.calls[-1][-1].content

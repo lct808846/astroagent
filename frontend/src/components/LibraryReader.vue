@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { apiUrl } from '../api'
 import { root, type LibraryFile } from '../api/library'
 import { sessionFetch } from '../session-http'
@@ -8,16 +8,20 @@ import { closeDialogWithMotion } from '../utils/dialogMotion'
 import UiSelect from './UiSelect.vue'
 import StatusNotice from './StatusNotice.vue'
 
-const PdfCanvas = defineAsyncComponent(() => import('./PaperMobilePdf.vue'))
+const emit = defineEmits<{ openPdf: [id: string, file: Blob] }>()
 const props = withDefaults(defineProps<{ files: LibraryFile[]; scope?: 'public' | 'private' | 'submission' }>(), { scope: 'public' })
 const { bi, intlLocale } = useI18n()
 const selected = ref('')
 const file = computed(() => props.files.find(f => f.id === selected.value) ?? props.files[0])
+function fileSize(bytes: number) {
+  const unit = bytes >= 1048576 ? 'MiB' : 'KiB'
+  const size = bytes / (unit === 'MiB' ? 1048576 : 1024)
+  return size.toLocaleString(intlLocale.value, { maximumFractionDigits: 2 }) + ' ' + unit
+}
 const choices = computed(() => props.files.map(f => ({
-  value: f.id, label: f.format.toUpperCase() + ' · ' + (f.size / 1048576).toLocaleString(intlLocale.value, { maximumFractionDigits: 2 }) + ' MiB',
+  value: f.id, label: f.format.toUpperCase() + ' · ' + fileSize(f.size),
 })))
 const dialog = ref<HTMLDialogElement>()
-const pdf = shallowRef<Blob>()
 const chapters = ref<string[]>([])
 const chapter = ref(0)
 const font = ref(18)
@@ -27,7 +31,6 @@ const loading = ref(false)
 let controller: AbortController | undefined
 function clear() {
   controller?.abort()
-  pdf.value = undefined
   text.value = ''
   chapters.value = []
   loading.value = false
@@ -58,14 +61,14 @@ async function read(download = false, index = 0) {
     if (current.format === 'pdf') {
       const blob = await response.blob()
       if (job.signal.aborted) return
-      pdf.value = blob
-    } else {
-      const data = await response.json()
-      if (job.signal.aborted) return
-      chapters.value = data.chapters
-      chapter.value = index
-      text.value = data.text
+      emit('openPdf', props.scope + ':' + current.id, blob)
+      return
     }
+    const data = await response.json()
+    if (job.signal.aborted) return
+    chapters.value = data.chapters
+    chapter.value = index
+    text.value = data.text
     if (!job.signal.aborted && !dialog.value?.open) dialog.value?.showModal()
   } catch (e) {
     if (!job.signal.aborted) error.value = (e as Error).message
@@ -76,13 +79,15 @@ async function read(download = false, index = 0) {
 </script>
 
 <template>
-  <div v-if="file" class="ui-pill-list">
-    <UiSelect v-if="files.length > 1" :model-value="file.id" :options="choices" :aria-label="bi('格式', 'Format')" @change="selected = $event" />
-    <span v-else class="ui-pill ui-pill-neutral">{{ choices[0].label }}</span>
-    <button type="button" :disabled="loading" @click="read()">{{ bi('在线阅读', 'Read online') }}</button>
-    <button type="button" :disabled="loading" @click="read(true)">{{ bi('下载', 'Download') }} {{ file.format.toUpperCase() }}</button>
+  <div v-if="file" :class="{ 'ui-pill-list': !$slots.controls }">
+    <slot name="controls" :read="read" :loading="loading" :size="fileSize(file.size)">
+      <UiSelect v-if="files.length > 1" :model-value="file.id" :options="choices" :aria-label="bi('格式', 'Format')" @change="selected = $event" />
+      <span v-else class="ui-pill ui-pill-neutral">{{ choices[0].label }}</span>
+      <button type="button" :disabled="loading" @click="read()">{{ file.format === 'pdf' ? bi('阅读 PDF', 'Read PDF') : bi('在线阅读', 'Read online') }}</button>
+      <button type="button" :disabled="loading" @click="read(true)">{{ bi('下载', 'Download') }} {{ file.format.toUpperCase() }}</button>
+    </slot>
     <StatusNotice v-model:message="error" />
-    <dialog ref="dialog" class="catalog-modal-dialog is-xl" :aria-label="bi('在线阅读', 'Reader')" @close="clear">
+    <dialog v-if="file.format !== 'pdf'" ref="dialog" class="catalog-modal-dialog is-xl" :aria-label="bi('在线阅读', 'Reader')" @close="clear">
       <header class="catalog-modal-header">
         <div v-if="chapters.length" class="ui-pill-list">
           <UiSelect :model-value="chapter" :disabled="loading" :aria-label="bi('目录', 'Contents')" :options="chapters.map((label, value) => ({ label, value }))" @change="read(false, $event)" />
@@ -91,11 +96,9 @@ async function read(download = false, index = 0) {
           <button :disabled="font <= 14" @click="font -= 2">A−</button>
           <button :disabled="font >= 32" @click="font += 2">A+</button>
         </div>
-        <strong v-else>PDF</strong>
         <button type="button" @click="closeDialogWithMotion(dialog)">{{ bi('关闭', 'Close') }}</button>
       </header>
-      <PdfCanvas v-if="pdf" :file="pdf" standalone />
-      <article v-else :key="chapter" :style="{ fontSize: font + 'px' }">{{ text }}</article>
+      <article :key="chapter" :style="{ fontSize: font + 'px' }">{{ text }}</article>
     </dialog>
   </div>
 </template>

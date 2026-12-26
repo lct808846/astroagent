@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -42,26 +43,46 @@ class AgentRunHooks:
     stage_dataset_fn: Callable[[str, str, str], dict[str, Any] | None] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _pending_instructions: list[str] = field(default_factory=list)
+    _pending_instruction_replies: list[threading.Event] = field(default_factory=list)
     _consecutive_errors: dict[tuple[str, str], int] = field(default_factory=dict)
     max_retries_per_step: int = 2
     retries_used: int = 0
 
-    def add_instruction(self, text: str) -> None:
+    def add_instruction(self, text: str, reply_ready: threading.Event | None = None) -> None:
         clean = text.strip()
         if not clean:
             return
         with self._lock:
             self._pending_instructions.append(clean)
+            if reply_ready is not None:
+                self._pending_instruction_replies.append(reply_ready)
             merged = [c.text for c in self.constraints] + [clean]
             self.constraints = extract_constraints(self.goal, merged)
 
-    def drain_instructions(self) -> list[str]:
+    def has_pending_instructions(self) -> bool:
         with self._lock:
-            if not self._pending_instructions:
-                return []
-            items = list(self._pending_instructions)
-            self._pending_instructions.clear()
-            return items
+            return bool(self._pending_instructions)
+
+    def drain_instructions(self) -> list[str]:
+        # Wait for the independent, bounded user-facing reply before starting
+        # the next inference. Do not hold the lock while the reply worker runs.
+        deadline = time.monotonic() + 12.0
+        while not self.stop_event.is_set():
+            with self._lock:
+                waiting = [
+                    event for event in self._pending_instruction_replies if not event.is_set()
+                ]
+                if not waiting or time.monotonic() >= deadline:
+                    # Fail open to the substantive task even if a reply worker
+                    # cannot be scheduled. The persisted receipt remains visible.
+                    for event in waiting:
+                        event.set()
+                    items = list(self._pending_instructions)
+                    self._pending_instructions.clear()
+                    self._pending_instruction_replies.clear()
+                    return items
+            waiting[0].wait(0.05)
+        return []
 
     def active_constraints_prompt(self) -> str:
         with self._lock:

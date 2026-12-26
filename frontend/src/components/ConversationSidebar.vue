@@ -262,8 +262,9 @@ function beginSidebarDrag(event: DragEvent, id: string) {
     return
   }
   dragSource.value = id
+  dragTarget.value = null
   event.dataTransfer.effectAllowed = 'move'
-  event.dataTransfer.setData('application/x-astroagent-sidebar', 'project')
+  event.dataTransfer.setData('application/x-astroagent-sidebar', id)
 }
 
 function canDropOnProject(id: string) {
@@ -290,15 +291,18 @@ function leaveProjectRow(event: DragEvent, id: string) {
 
 function dropOnProject(event: DragEvent, id: string) {
   const from = dragSource.value
-  const target = dragTarget.value
-  if (!from || !target || target.id !== id || !canDropOnProject(id)) return
+  if (!from || !canDropOnProject(id) || event.dataTransfer?.getData('application/x-astroagent-sidebar') !== from) return
   event.preventDefault()
+  // Native dragleave can fire between dragover and drop (for example when
+  // the pointer crosses a child button). Compute the actual drop edge again.
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const edge = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after'
   clearSidebarDrag()
   const ids = [...new Set([...projectOrder.value, ...orderedProjects.value.map(project => project.id)])]
     .filter(pid => pid !== from)
   const index = ids.indexOf(id)
   if (index === -1) return
-  ids.splice(index + (target.edge === 'after' ? 1 : 0), 0, from)
+  ids.splice(index + (edge === 'after' ? 1 : 0), 0, from)
   rememberProjectOrder(ids)
 }
 
@@ -740,7 +744,14 @@ onBeforeUnmount(() => {
                   <div v-for="project in orderedProjects" :key="project.id">
                     <div
                       class="sidebar-project-row"
-                      :class="{ 'on-overview': route.path === `/projects/${project.id}` }"
+                      :class="{
+                        'on-overview': route.path === `/projects/${project.id}`,
+                        'sidebar-drop-before': dragTarget?.id === project.id && dragTarget.edge === 'before',
+                        'sidebar-drop-after': dragTarget?.id === project.id && dragTarget.edge === 'after',
+                      }"
+                      :draggable="!locked && !selecting && orderedProjects.length > 1"
+                      @dragstart="beginSidebarDrag($event, project.id)"
+                      @dragend="clearSidebarDrag"
                       @dragover="dragOverProject($event, project.id)"
                       @dragleave="leaveProjectRow($event, project.id)"
                       @drop="dropOnProject($event, project.id)"
@@ -763,13 +774,10 @@ onBeforeUnmount(() => {
                       <button
                         type="button"
                         class="sidebar-project-item"
-                        :draggable="!locked && !selecting"
                         data-tooltip-truncated
                         :aria-current="route.path === `/projects/${project.id}` ? 'page' : undefined"
                         aria-haspopup="menu"
                         :aria-expanded="projectMenuId === project.id"
-                        @dragstart="beginSidebarDrag($event, project.id)"
-                        @dragend="clearSidebarDrag"
                         @contextmenu.prevent="openContextMenu($event, project.id, true)"
                         @click="chooseProject(project.id)"
                       >
@@ -1192,7 +1200,10 @@ aside.history-panel.history-panel { overflow: hidden; --selection-duration: 200m
 .sidebar-project-chat-link:hover {
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
-.sidebar-project-item[draggable="true"]:active { cursor: grabbing; }
+.sidebar-project-row[draggable="true"] .sidebar-project-item { cursor: grab; user-select: none; }
+.sidebar-project-row[draggable="true"]:active .sidebar-project-item { cursor: grabbing; }
+.sidebar-project-row.sidebar-drop-before { box-shadow: inset 0 2px var(--accent); }
+.sidebar-project-row.sidebar-drop-after { box-shadow: inset 0 -2px var(--accent); }
 .sidebar-project-row.on-overview,
 .sidebar-project-chat-link.selected {
   background: color-mix(in srgb, var(--ink) 9%, transparent);

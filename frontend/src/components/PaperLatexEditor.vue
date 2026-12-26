@@ -985,69 +985,72 @@ defineExpose({ jumpToLine, openSearch, triggerReview, getCurrentText, getCursorP
         role="toolbar"
         :aria-label="bi('LaTeX 编辑工具栏', 'LaTeX formatting toolbar')"
       >
-        <div class="ov-toolbar-group">
-          <button type="button" class="ov-tool-btn" :disabled="readonly" :title="bi('撤销 (Ctrl+Z)', 'Undo (Ctrl+Z)')" @click="runUndo">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
-          </button>
-          <button type="button" class="ov-tool-btn" :disabled="readonly" :title="bi('重做 (Ctrl+Y)', 'Redo (Ctrl+Y)')" @click="runRedo">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
-          </button>
-        </div>
+        <div class="ov-toolbar-formatting">
+          <div class="ov-toolbar-group">
+            <button type="button" class="ov-tool-btn" :disabled="readonly" :title="bi('撤销 (Ctrl+Z)', 'Undo (Ctrl+Z)')" @click="runUndo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+            </button>
+            <button type="button" class="ov-tool-btn" :disabled="readonly" :title="bi('重做 (Ctrl+Y)', 'Redo (Ctrl+Y)')" @click="runRedo">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+            </button>
+          </div>
 
-        <span class="ov-tool-divider" aria-hidden="true" />
+          <span class="ov-tool-divider" aria-hidden="true" />
 
-        <div class="ov-toolbar-group">
-          <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('插入章节 \\section{}', 'Insert \\section{}')" @click="wrapSelection('\\section{', '}', 'Section Title')">§</button>
-          <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('加粗 \\textbf{}', 'Bold \\textbf{}')" @click="wrapSelection('\\textbf{', '}', 'text')"><b>B</b></button>
-          <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('斜体 \\textit{}', 'Italic \\textit{}')" @click="wrapSelection('\\textit{', '}', 'text')"><i>I</i></button>
-          <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('行内公式 $...$', 'Inline math $...$')" @click="wrapSelection('$', '$', 'x')">∑</button>
-          <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('注释 / 取消注释行', 'Toggle line comment (%)')" @click="toggleLineComment">%</button>
-        </div>
+          <div class="ov-toolbar-group">
+            <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('插入章节 \\section{}', 'Insert \\section{}')" @click="wrapSelection('\\section{', '}', 'Section Title')">§</button>
+            <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('加粗 \\textbf{}', 'Bold \\textbf{}')" @click="wrapSelection('\\textbf{', '}', 'text')"><b>B</b></button>
+            <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('斜体 \\textit{}', 'Italic \\textit{}')" @click="wrapSelection('\\textit{', '}', 'text')"><i>I</i></button>
+            <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('行内公式 $...$', 'Inline math $...$')" @click="wrapSelection('$', '$', 'x')">∑</button>
+            <button type="button" class="ov-tool-btn is-text" :disabled="readonly" :title="bi('注释 / 取消注释行', 'Toggle line comment (%)')" @click="toggleLineComment">%</button>
+          </div>
 
-        <span class="ov-tool-divider" aria-hidden="true" />
+          <span class="ov-tool-divider" aria-hidden="true" />
 
-        <div class="ov-toolbar-group">
-          <button
-            type="button"
-            class="ov-tool-btn"
-            :disabled="readonly"
-            :title="bi('插入文献引用 \\citep{}', 'Insert citation \\citep{}')"
-            @click="wrapSelection('\\citep{', '}', 'bibkey')"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 11H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4M20 11h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4" /></svg>
-          </button>
-          <button
-            type="button"
-            class="ov-tool-btn"
-            :disabled="readonly"
-            :title="bi('插入插图环境', 'Insert figure environment')"
-            @click="insertBlockSnippet('\n\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.48\\textwidth]{Fig1.pdf}\n  \\caption{Caption text.}\n  \\label{fig:new}\n\\end{figure}\n')"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="8.5" cy="10" r="1.5" /><path d="m21 16-5-5-4 4-2-2-5 5" /></svg>
-          </button>
-          <button
-            type="button"
-            class="ov-tool-btn"
-            :disabled="readonly"
-            :title="bi('插入三线表环境', 'Insert table environment')"
-            @click="insertBlockSnippet('\n\\begin{table}[htbp]\n  \\centering\n  \\caption{Table caption.}\n  \\label{tab:new}\n  \\begin{tabular}{lcc}\n    \\toprule\n    Column A & Column B & Column C \\\\\n    \\midrule\n    Item 1 & 0.00 & 1.00 \\\\\n    \\bottomrule\n  \\end{tabular}\n\\end{table}\n')"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 4v16M15 4v16" /></svg>
-          </button>
-          <button
-            type="button"
-            class="ov-tool-btn"
-            :title="bi('搜索与替换 (Ctrl+F)', 'Find & Replace (Ctrl+F)')"
-            @click="openSearch"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          </button>
+          <div class="ov-toolbar-group">
+            <button
+              type="button"
+              class="ov-tool-btn"
+              :disabled="readonly"
+              :title="bi('插入文献引用 \\citep{}', 'Insert citation \\citep{}')"
+              @click="wrapSelection('\\citep{', '}', 'bibkey')"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 11H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4M20 11h-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3v6a4 4 0 0 1-4 4" /></svg>
+            </button>
+            <button
+              type="button"
+              class="ov-tool-btn"
+              :disabled="readonly"
+              :title="bi('插入插图环境', 'Insert figure environment')"
+              @click="insertBlockSnippet('\n\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.48\\textwidth]{Fig1.pdf}\n  \\caption{Caption text.}\n  \\label{fig:new}\n\\end{figure}\n')"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="8.5" cy="10" r="1.5" /><path d="m21 16-5-5-4 4-2-2-5 5" /></svg>
+            </button>
+            <button
+              type="button"
+              class="ov-tool-btn"
+              :disabled="readonly"
+              :title="bi('插入三线表环境', 'Insert table environment')"
+              @click="insertBlockSnippet('\n\\begin{table}[htbp]\n  \\centering\n  \\caption{Table caption.}\n  \\label{tab:new}\n  \\begin{tabular}{lcc}\n    \\toprule\n    Column A & Column B & Column C \\\\\n    \\midrule\n    Item 1 & 0.00 & 1.00 \\\\\n    \\bottomrule\n  \\end{tabular}\n\\end{table}\n')"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M9 4v16M15 4v16" /></svg>
+            </button>
+            <button
+              type="button"
+              class="ov-tool-btn"
+              :title="bi('搜索与替换 (Ctrl+F)', 'Find & Replace (Ctrl+F)')"
+              @click="openSearch"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+            </button>
+          </div>
         </div>
 
         <div class="ov-toolbar-right">
           <button
             v-if="hasSynctex"
             type="button"
+            :aria-label="bi('定位 PDF', 'To PDF')"
             class="ov-tool-pill"
             :title="bi('定位当前源码行到右侧 PDF (Ctrl+Shift+J)', 'Jump from cursor line to PDF (Ctrl+Shift+J)')"
             @click="triggerSynctexForward"
@@ -1057,6 +1060,7 @@ defineExpose({ jumpToLine, openSearch, triggerReview, getCurrentText, getCursorP
           </button>
           <button
             type="button"
+            :aria-label="bi('批注', 'Comment')"
             class="ov-tool-pill"
             :title="bi('对选中内容或当前行添加批注', 'Comment on selection or current line')"
             @click="triggerReview('comment', true)"
@@ -1066,6 +1070,7 @@ defineExpose({ jumpToLine, openSearch, triggerReview, getCurrentText, getCursorP
           </button>
           <button
             type="button"
+            :aria-label="bi('建议', 'Suggest')"
             class="ov-tool-pill is-accent"
             :title="bi('对选中内容或当前行提出改写建议', 'Propose rewrite suggestion')"
             @click="triggerReview('suggestion', true)"

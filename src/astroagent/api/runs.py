@@ -24,6 +24,7 @@ from astroagent.agent_schemas import (
     ConversationTimelineResponse,
 )
 from astroagent.api.conversations import Service, _agent_factory
+from astroagent.errors import ServiceError
 from astroagent.schemas import ErrorResponse
 
 router = APIRouter(
@@ -300,6 +301,31 @@ def get_run_artifact_content(
     service: Service,
     download: bool = Query(default=False),
 ) -> Response:
+    artifact = next(
+        (
+            item
+            for item in service.runs.store.list_artifacts(str(run_id))
+            if item.id == str(artifact_id)
+        ),
+        None,
+    )
+    if artifact is None:
+        raise ServiceError(404, "artifact_not_found", "找不到该运行产物。")
+    source = artifact.source_ref or {}
+    if source.get("type") == "catalog_plot":
+        catalog_agent = service.catalog_agent
+        if catalog_agent is None:
+            raise ServiceError(403, "catalog_plot_denied", "无法核验原星表的访问权限。")
+        if download and source.get("allow_download") != "true":
+            raise ServiceError(403, "catalog_download_denied", "该星表未允许下载图表。")
+        with catalog_agent.store.access(catalog_agent.user, "agent_catalog_plot_view") as db:
+            detail = catalog_agent.store.detail(
+                db, catalog_agent.user, UUID(source["catalog_id"]), int(source["version"])
+            )
+            if not detail.entry.policy.allow_model_summary:
+                raise ServiceError(403, "catalog_plot_denied", "该星表未允许模型使用统计摘要。")
+            if download and not detail.entry.policy.allow_download:
+                raise ServiceError(403, "catalog_download_denied", "该星表未允许下载图表。")
     raw, mime_type, filename = service.runs.store.get_artifact_content(
         str(run_id), str(artifact_id)
     )

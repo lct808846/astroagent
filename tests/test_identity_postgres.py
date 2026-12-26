@@ -15,7 +15,6 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from psycopg import sql
 from starlette.websockets import WebSocketDisconnect
-from test_identity_security import otp
 
 from astroagent.auth_config import AuthSettings
 from astroagent.auth_store import AuthStore, generate_invite_code, normalize_invite_code
@@ -148,62 +147,84 @@ def account(client, email="observer@example.org", *, login=True, approved=True):
 
 
 def synthetic_admin(client):
-    """Promote only this disposable database's synthetic account and enroll MFA."""
+    """Promote only this disposable database's synthetic account."""
     account(client)
     with client.store.connect() as db:
         db.execute("UPDATE public.auth_users SET admin=true")
-    enrollment = post(client, "auth/totp/enroll", {})
-    code = otp(enrollment.json()["secret"], int(time.time()) // 30)
-    response = post(client, "auth/totp/confirm", {"code": code})
-    assert response.status_code == 200, response.text
-    return response.json()["recovery_codes"]
 
 
-def test_disable_mfa_clears_secrets_and_revokes_sessions(identity_client):
+def test_retired_authenticator_routes_and_schema_are_absent(identity_client):
     client = identity_client
     account(client)
-    enrollment = post(client, "auth/totp/enroll", {})
-    code = otp(enrollment.json()["secret"], int(time.time()) // 30)
-    confirmed = post(client, "auth/totp/confirm", {"code": code})
-    assert confirmed.status_code == 200, confirmed.text
-    cookie = client.cookies.get("astroagent_session")
-    assert client.post("/api/v1/auth/totp/disable", json={}).status_code == 403
-    response = post(client, "auth/totp/disable", {})
-    assert response.status_code == 200, response.text
-    assert client.store.authenticate(cookie) is None
-    assert client.get("/api/v1/auth/session").status_code == 401
+    for path in ("auth/totp/enroll", "auth/totp/confirm", "auth/totp/disable"):
+        assert post(client, path, {}).status_code == 404
+    user = client.get("/api/v1/auth/session").json()["user"]
+    assert "totp_enabled" not in user and "mfa_verified" not in user
     with client.store.connect() as db:
-        user = db.execute(
-            "SELECT totp_secret,totp_pending,totp_pending_until,totp_step FROM public.auth_users"
-        ).fetchone()
-        assert user == {
-            "totp_secret": None,
-            "totp_pending": None,
-            "totp_pending_until": None,
-            "totp_step": -1,
-        }
-        assert db.execute("SELECT count(*) AS n FROM public.auth_recovery").fetchone()["n"] == 0
         assert (
-            db.execute(
-                "SELECT count(*) AS n FROM public.auth_sessions WHERE NOT revoked"
-            ).fetchone()["n"]
-            == 0
+            db.execute("SELECT to_regclass('public.auth_recovery') AS relation").fetchone()[
+                "relation"
+            ]
+            is None
         )
-        assert db.execute("SELECT 1 FROM public.auth_audit WHERE event='totp_disabled'").fetchone()
-    response = post(client, "auth/login", {"email": "observer@example.org", "password": PASSWORD})
-    assert response.status_code == 200 and "totp_required" not in response.text
+        columns = db.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema='public' AND table_name IN ('auth_users','auth_sessions')"
+        ).fetchall()
+        assert not {"totp_secret", "totp_pending", "totp_pending_until", "totp_step", "mfa_at"} & {
+            row["column_name"] for row in columns
+        }
 
 
-def test_admin_can_disable_optional_mfa_and_keep_admin_access(identity_client):
+def test_legacy_authenticator_retirement_refuses_bound_account_and_preserves_login(
+    identity_client,
+):
+    from pathlib import Path
+
+    client = identity_client
+    account(client)
+    cookie = client.cookies.get("astroagent_session")
+    migration = (
+        Path(__file__).resolve().parents[1] / "migrations/0004_retire_authenticator.sql"
+    ).read_text(encoding="utf-8")
+    with client.store.connect() as db:
+        db.execute("ALTER TABLE public.auth_users ADD COLUMN totp_secret text")
+        db.execute("ALTER TABLE public.auth_users ADD COLUMN totp_pending text")
+        db.execute("ALTER TABLE public.auth_users ADD COLUMN totp_pending_until timestamptz")
+        db.execute("ALTER TABLE public.auth_users ADD COLUMN totp_step bigint DEFAULT -1")
+        db.execute("ALTER TABLE public.auth_sessions ADD COLUMN mfa_at timestamptz")
+        db.execute("CREATE TABLE public.auth_recovery (hash text)")
+        db.execute("UPDATE public.auth_users SET totp_secret='synthetic legacy marker'")
+    with pytest.raises(ServiceError) as denied:
+        client.store.check()
+    assert denied.value.status_code == 503
+    with pytest.raises(psycopg.Error):
+        with client.store.connect() as db:
+            db.execute(migration)
+    with client.store.connect() as db:
+        db.execute(
+            "UPDATE public.auth_users SET totp_secret=NULL, totp_pending='synthetic pending'"
+        )
+    with client.store.connect() as db:
+        db.execute(migration)
+    client.store.check()
+    assert client.store.authenticate(cookie) is not None
+    assert client.get("/api/v1/auth/session").is_success
+    assert post(client, "auth/logout", {}).is_success
+    assert post(
+        client, "auth/login", {"email": "observer@example.org", "password": PASSWORD}
+    ).is_success
+
+
+def test_admin_password_login_keeps_admin_access(identity_client):
     client = identity_client
     synthetic_admin(client)
-    response = post(client, "auth/totp/disable", {})
-    assert response.status_code == 200, response.text
+    assert client.get("/api/v1/admin/overview").status_code == 200
+    assert post(client, "auth/logout", {}).status_code == 200
     assert client.get("/api/v1/auth/session").status_code == 401
     relogin = post(client, "auth/login", {"email": "observer@example.org", "password": PASSWORD})
     assert relogin.status_code == 200, relogin.text
-    session = client.get("/api/v1/auth/session").json()["user"]
-    assert session["admin"] is True and session["totp_enabled"] is False
+    assert client.get("/api/v1/auth/session").json()["user"]["admin"] is True
     assert client.get("/api/v1/admin/overview").status_code == 200
 
 
@@ -313,21 +334,19 @@ def test_provider_validation_redacts_key_and_blocks_internal_directory(
     assert client.put("/api/v1/admin/model-providers", json=body).status_code == 403
 
 
-def test_password_precedes_mfa_challenge(identity_client):
+def test_password_is_required_before_session(identity_client):
     client = identity_client
     synthetic_admin(client)
     email = "observer@example.org"
     assert post(client, "auth/logout", {}).status_code == 200
     wrong = post(client, "auth/login", {"email": email, "password": "wrong-password"})
     assert wrong.status_code == 401
-    assert "totp_required" not in wrong.text
-    # Clear synthetic backoff to isolate challenge semantics, without weakening production logic.
+    # Clear synthetic backoff to isolate credential checking.
     with client.store.connect() as db:
         db.execute("DELETE FROM public.auth_attempts")
     response = post(client, "auth/login", {"email": email, "password": PASSWORD})
     assert response.status_code == 200, response.text
-    assert response.json()["action"] == "totp_required"
-    assert client.get("/api/v1/auth/session").status_code == 401
+    assert client.get("/api/v1/auth/session").status_code == 200
 
 
 def test_session_revocation_is_owned_and_protects_current(identity_client):
@@ -697,7 +716,7 @@ def test_concurrent_email_confirmation_is_one_use(identity_client):
     assert sorted(results) == [200, 422]
 
 
-def test_admin_optional_totp_and_one_use_recovery(identity_client):
+def test_admin_role_and_self_lockout_boundary(identity_client):
     client = identity_client
     account(client)
     assert client.get("/api/v1/admin/overview").status_code == 403
@@ -707,19 +726,6 @@ def test_admin_optional_totp_and_one_use_recovery(identity_client):
         db.execute("UPDATE public.auth_users SET admin=true WHERE id=%s", (user["id"],))
     assert client.get("/api/v1/conversations").status_code == 200
     assert client.get("/api/v1/admin/overview").status_code == 200
-    enrollment = post(client, "auth/totp/enroll", {})
-    assert enrollment.status_code == 200, enrollment.text
-    code = otp(enrollment.json()["secret"], int(time.time()) // 30)
-    confirmation = post(client, "auth/totp/confirm", {"code": code})
-    assert confirmation.status_code == 200, confirmation.text
-    recovery = confirmation.json()["recovery_codes"]
-    assert len(recovery) == 10 and len(set(recovery)) == 10
-    assert client.get("/api/v1/admin/overview").status_code == 200
-    login = {"email": "observer@example.org", "password": PASSWORD, "code": recovery[0]}
-    with closing(client.fresh()) as verified:
-        assert post(verified, "auth/login", login).status_code == 200
-    with closing(client.fresh()) as replay:
-        assert post(replay, "auth/login", login).status_code == 401
     response = post(
         client,
         "admin/users/" + user["id"],
@@ -732,8 +738,6 @@ def test_admin_optional_totp_and_one_use_recovery(identity_client):
     assert response.status_code == 409 and response.json()["error"]["code"] == "self_lockout"
     with client.store.connect() as db:
         db.execute("UPDATE public.auth_sessions SET reauth_at=now()-interval '6 minutes'")
-        stored = db.execute("SELECT hash FROM public.auth_recovery").fetchall()
-        assert not any(value in str(stored) for value in recovery)
     assert post(client, "admin/mail/" + str(uuid4()) + "/retry", {}).status_code == 409
 
 
@@ -1026,21 +1030,6 @@ def test_existing_browser_session_survives_network_change_and_new_login(identity
         other.close()
 
 
-def test_enrollment_uri_roundtrip_matches_returned_secret(identity_client):
-    client = identity_client
-    account(client)
-    response = post(client, "auth/totp/enroll", {})
-    assert response.status_code == 200, response.text
-    value = response.json()
-    uri = urlsplit(value["otpauth_uri"])
-    query = parse_qs(uri.query)
-    assert uri.scheme == "otpauth" and uri.netloc == "totp"
-    assert query["secret"] == [value["secret"]]
-    assert query["issuer"] == ["Siderfolio"]
-    assert query["digits"] == ["6"] and query["period"] == ["30"]
-    assert query["image"] == [f"{ORIGIN}/siderfolio-logo.png"]
-
-
 def test_current_email_continue_flow_and_resend_cooldown(identity_client):
     client = identity_client
     account(client, login=False)
@@ -1048,7 +1037,7 @@ def test_current_email_continue_flow_and_resend_cooldown(identity_client):
         client, "auth/continue", {"email": "observer@example.org", "request_id": str(uuid4())}
     )
     assert known.status_code == 200
-    assert known.json() == {"action": "login", "totp_enabled": False}
+    assert known.json() == {"action": "login"}
     body = {"email": "new@example.org", "request_id": str(uuid4())}
     unregistered = post(client, "auth/continue", body)
     assert unregistered.status_code == 200
@@ -1468,7 +1457,7 @@ def test_registration_approval_workflow_permissions_and_idempotency(identity_cli
 
 
 def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_client, monkeypatch):
-    from langchain_core.messages import AIMessage
+    from langchain_core.messages import AIMessage, AIMessageChunk
 
     from astroagent.agent import AstroAgent
     from astroagent.agent_schema import install_v27_all_existing_tenants, install_v27_control_plane
@@ -1479,6 +1468,11 @@ def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_clien
     class SyntheticModel:
         def invoke(self, _messages):
             return AIMessage(content="Synthetic v2.7 answer.")
+
+        def stream(self, _messages):
+            for part in ("Synthetic ", "v2.7 ", "answer."):
+                yield AIMessageChunk(content=part)
+                time.sleep(0.12)
 
     def agent():
         return AstroAgent(
@@ -1537,6 +1531,21 @@ def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_clien
     assert final["project_id"] == project.json()["id"]
     assert final["answer_text"] == "Synthetic v2.7 answer."
     assert sum(ev["type"] == "run.finished" for ev in final["events"]) == 1
+    # Durably replay the exact streamed reply with no late, duplicate or missing text.
+    replay = client.get(f"/api/v1/runs/{run_id}/events?after=0")
+    assert replay.status_code == 200
+    events = [
+        json.loads(line[6:])
+        for line in replay.text.splitlines()
+        if line.startswith("data: ") and '"type"' in line
+    ]
+    assert (
+        "".join(event["payload"]["text"] for event in events if event["type"] == "message.delta")
+        == final["answer_text"]
+    )
+    seqs = [event["seq"] for event in events]
+    assert seqs == sorted(set(seqs))
+    assert events[-1]["type"] == "run.finished"
     assert len(client.get(f"/api/v1/conversations/{key}").json()["turns"]) == 1
     with closing(client.fresh()) as stranger:
         stranger.store = client.store

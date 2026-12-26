@@ -12,6 +12,13 @@
   background: var(--pane-header-bg);
 }
 
+/* The space switch always occupies the leading slot of the reading toolbar,
+   regardless of whether the right pane is showing a list, a detail or loading. */
+.lit-detail-bar {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+}
+
 .lit-pane-title-group {
   display: flex;
   align-items: center;

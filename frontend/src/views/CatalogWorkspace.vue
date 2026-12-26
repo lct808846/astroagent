@@ -48,11 +48,10 @@ interface ProjectTreeNode {
   items: CatalogEntry[]
 }
 
-const EXPANDED_PROJECTS_KEY = 'astroagent.catalog.expanded_projects.v2'
-
-function loadExpandedProjects(): Record<string, boolean> {
+function loadExpansion(key: string): Record<string, boolean> {
+  if (!key) return {}
   try {
-    const raw = localStorage.getItem(EXPANDED_PROJECTS_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return {}
     const parsed = JSON.parse(raw)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -64,9 +63,10 @@ function loadExpandedProjects(): Record<string, boolean> {
   return {}
 }
 
-function saveExpandedProjects(state: Record<string, boolean>) {
+function saveExpansion(key: string, state: Record<string, boolean>) {
+  if (!key) return
   try {
-    localStorage.setItem(EXPANDED_PROJECTS_KEY, JSON.stringify(state))
+    localStorage.setItem(key, JSON.stringify(state))
   } catch { /* Ignore storage unavailability */ }
 }
 
@@ -157,8 +157,33 @@ const allCatalogEntries = ref<CatalogEntry[]>([])
 const indexedGroups = ref(new Map<string, CatalogEntry[]>())
 const indexComplete = ref(false)
 const busyGroups = ref(new Set<string>())
-const treeEntries = computed(() => indexComplete.value
+type CatalogOrderChange = {
+  dragged: CatalogEntry
+  group: { id: string; name: string }
+  anchorId?: string
+  placement: 'before' | 'after' | 'end'
+}
+const reorderBusy = ref(false)
+const optimisticOrder = ref<CatalogOrderChange | null>(null)
+const rawTreeEntries = computed(() => indexComplete.value
   ? allCatalogEntries.value : Array.from(indexedGroups.value.values()).flat())
+
+function applyIndexOrder(items: CatalogEntry[], change: CatalogOrderChange): CatalogEntry[] {
+  const { dragged, group, anchorId, placement } = change
+  // Clone only the affected sidebar entries. Do not mutate directory card objects.
+  const ordered = items.filter(item => item.group_id === group.id && item.id !== dragged.id)
+    .sort((a, b) => (a.display_order ?? Number.MAX_SAFE_INTEGER) - (b.display_order ?? Number.MAX_SAFE_INTEGER))
+  const anchor = anchorId ? ordered.findIndex(item => item.id === anchorId) : -1
+  const position = anchor < 0 ? ordered.length : anchor + (placement === 'after' ? 1 : 0)
+  ordered.splice(position, 0, { ...dragged, group_id: group.id, group_name: group.name })
+  return [
+    ...items.filter(item => item.id !== dragged.id && item.group_id !== group.id),
+    ...ordered.map((item, i) => ({ ...item, display_order: i + 1 })),
+  ]
+}
+
+const treeEntries = computed(() => optimisticOrder.value
+  ? applyIndexOrder(rawTreeEntries.value, optimisticOrder.value) : rawTreeEntries.value)
 const detail = ref<CatalogDetail | null>(null)
 const sourceRequestRadius = computed(() => isAstro.value && detail.value
   ? sourceQueryRadiusArcmin(detail.value.data.coverage, detail.value.data.origin_query, detail.value.data.institution)
@@ -174,7 +199,6 @@ const error = ref(''), toast = ref('')
 const loading = ref(false), loadingDetail = ref(false)
 const mode = ref<WorkspaceMode>(parseMode(route.query.mode))
 const toolProjectId = ref('')
-const expandedProjects = ref<Record<string, boolean>>(loadExpandedProjects())
 const sqlCatalogId = ref('')
 const sqlVersion = ref<number | undefined>()
 const comparisonRef = ref<InstanceType<typeof CatalogComparison> | null>(null)
@@ -247,15 +271,47 @@ function isSidebarCatalogActive(entryId: string): boolean {
   return catalogId.value === entryId
 }
 
-const surveysOpen = ref(true)
-const surveys = computed(() => indexComplete.value
-  ? surveyGroups(allCatalogEntries.value.filter(entry => entry.asset_type === 'catalog')) : [])
-function openSurveys(event: Event) {
-  surveysOpen.value = (event.target as HTMLDetailsElement).open
-  if (surveysOpen.value) void loadEntries()
+const surveyExpansionKey = computed(() => identityUser.value?.id && isAstro.value
+  ? `astroagent.catalog.sidebar.surveys.v1:${identityUser.value.id}`
+  : '')
+const surveyExpansion = ref<Record<string, boolean>>({})
+watch(surveyExpansionKey, key => {
+  surveyExpansion.value = loadExpansion(key)
+}, { immediate: true, flush: 'sync' })
+
+const surveysOpen = computed(() => surveyExpansion.value.root ?? true)
+const projectExpansionKey = computed(() => identityUser.value?.id
+  ? `astroagent.catalog.sidebar.collections.v1:${identityUser.value.id}:${activeDomain.key}`
+  : '')
+const expandedProjects = ref<Record<string, boolean>>({})
+watch(projectExpansionKey, key => {
+  expandedProjects.value = loadExpansion(key)
+}, { immediate: true, flush: 'sync' })
+const collectionsOpen = computed(() => !isAstro.value || expandedProjects.value.root === true)
+
+function toggleCollections() {
+  expandedProjects.value.root = !collectionsOpen.value
+  saveExpansion(projectExpansionKey.value, expandedProjects.value)
+  if (collectionsOpen.value) void readCatalogIndex()
+  else closeProjectMenu()
 }
 
-const projectTree = computed<ProjectTreeNode[]>(() => {
+const surveys = computed(() => indexComplete.value
+  ? surveyGroups(allCatalogEntries.value.filter(entry => entry.asset_type === 'catalog')) : [])
+
+function toggleSurvey(key = 'root') {
+  const expanded = key === 'root' ? !surveysOpen.value : !surveyExpansion.value[key]
+  surveyExpansion.value[key] = expanded
+  saveExpansion(surveyExpansionKey.value, surveyExpansion.value)
+  if (key === 'root' && expanded) void loadEntries()
+}
+
+function surveyChildLabel(text: string, survey: string): string {
+  const prefix = survey + ' · '
+  return text.startsWith(prefix) ? text.slice(prefix.length).trim() || text : text
+}
+
+const baseProjectTree = computed<ProjectTreeNode[]>(() => {
   const byGroup = new Map<string, CatalogEntry[]>()
   for (const entry of treeEntries.value) {
     const bucket = byGroup.get(entry.group_id) || []
@@ -277,6 +333,40 @@ const projectTree = computed<ProjectTreeNode[]>(() => {
     nodes.push({ id: groupId, name: groupLabel(groupItems[0].group_name), items: groupItems })
   }
   return nodes
+})
+
+// Category header order is a personal sidebar preference, not a change to
+// a shared catalog, its ownership, or the ordering of the result grid.
+const categoryOrder = ref<string[]>([])
+const categoryOrderKey = computed(() => identityUser.value?.id
+  ? `astroagent.catalog.sidebar.categoryOrder.v1:${identityUser.value.id}:${activeDomain.key}`
+  : '')
+watch(categoryOrderKey, key => {
+  categoryOrder.value = []
+  if (!key) return
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) || '[]')
+    if (Array.isArray(value)) categoryOrder.value = value.filter(id => typeof id === 'string')
+  } catch { /* Keep directory order if browser storage is unavailable. */ }
+}, { immediate: true, flush: 'sync' })
+
+function rememberCategoryOrder(ids: string[]) {
+  categoryOrder.value = ids
+  if (!categoryOrderKey.value) return
+  try { localStorage.setItem(categoryOrderKey.value, JSON.stringify(ids)) }
+  catch { /* In-memory order is still available. */ }
+}
+
+watch(() => baseProjectTree.value.map(group => group.id), ids => {
+  const known = new Set(categoryOrder.value)
+  const added = ids.filter(id => !known.has(id))
+  if (added.length) rememberCategoryOrder([...categoryOrder.value, ...added])
+}, { immediate: true })
+
+const projectTree = computed(() => {
+  const order = new Map(categoryOrder.value.map((id, index) => [id, index]))
+  return [...baseProjectTree.value].sort((a, b) =>
+    (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER))
 })
 
 const activeSelectedCollection = computed(() =>
@@ -383,27 +473,27 @@ watch(detail, result => {
 
 async function reorderPhoneCatalog(direction: 'up' | 'down' | 'group') {
   const result = detail.value
-  if (!result?.entry.can_manage || phoneSortBusy.value) return
+  if (!result?.entry.can_manage || phoneSortBusy.value || reorderBusy.value) return
   const targetGroup = groups.value.find(group => group.id === phoneMoveGroup.value)
   const anchor = direction === 'up' ? phoneSortNeighbors.value.before : phoneSortNeighbors.value.after
   if (direction === 'group' ? !targetGroup || targetGroup.id === result.entry.group_id : !anchor) return
   phoneSortBusy.value = true
   try {
-    if (direction === 'group' && targetGroup) {
-      await catalogsApi.reorder(result.entry.id, { group_id: targetGroup.id, placement: 'end' })
-      if (detail.value === result) detail.value = { ...result, entry: { ...result.entry, group_id: targetGroup.id, group_name: targetGroup.name } }
-    } else if (anchor) await catalogsApi.reorder(result.entry.id, { anchor_id: anchor.id, placement: direction === 'up' ? 'before' : 'after' })
+    const group = direction === 'group' && targetGroup
+      ? targetGroup : { id: result.entry.group_id, name: result.entry.group_name }
+    await persistCatalogOrder({
+      dragged: result.entry, group,
+      anchorId: direction === 'group' ? undefined : anchor?.id,
+      placement: direction === 'group' ? 'end' : direction === 'up' ? 'before' : 'after',
+    }, 'grid')
     toast.value = direction === 'group' ? bi('已移动到所选分类。', 'Moved to selected group.') : bi('已更新分类内顺序。', 'Updated group order.')
-    const affectedGroups = direction === 'group' && targetGroup
-      ? [result.entry.group_id, targetGroup.id]
-      : [result.entry.group_id]
-    invalidateIndexGroups(affectedGroups)
-    await Promise.all([refreshAffectedGroups(affectedGroups), readDirectory()])
   } catch (failure) { showError(failure) }
   finally { phoneSortBusy.value = false }
 }
 
 const draggingEntry = ref<CatalogEntry | null>(null)
+const draggingCategoryId = ref('')
+const categoryOrderTarget = ref<{ id: string; edge: 'before' | 'after' } | null>(null)
 const categoryDropTarget = ref('')
 type CatalogDropSurface = 'sidebar' | 'grid'
 const entryDropTarget = ref<{ id: string; placement: 'before' | 'after'; surface: CatalogDropSurface } | null>(null)
@@ -415,8 +505,68 @@ function entryDropClass(id: string, surface: CatalogDropSurface) {
 let categoryExpandTimer: ReturnType<typeof setTimeout> | undefined
 let pendingCategoryExpand = ''
 
+function clearCategoryOrderDrag() {
+  draggingCategoryId.value = ''
+  categoryOrderTarget.value = null
+}
+
+function beginCategoryOrderDrag(event: DragEvent, groupId: string) {
+  if (phoneMode.value || !event.dataTransfer || projectTree.value.length < 2) {
+    event.preventDefault()
+    return
+  }
+  stopCategoryDrag()
+  draggingCategoryId.value = groupId
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('application/x-astroagent-catalog-group', groupId)
+}
+
+function categoryOrderEdge(event: DragEvent): 'before' | 'after' {
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  return event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after'
+}
+
+function dragOverCategoryRow(event: DragEvent, groupId: string) {
+  if (!draggingCategoryId.value) {
+    allowCategoryDrop(event, groupId)
+    return
+  }
+  if (draggingCategoryId.value === groupId) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  categoryOrderTarget.value = { id: groupId, edge: categoryOrderEdge(event) }
+}
+
+function leaveCategoryRow(event: DragEvent, groupId: string) {
+  leaveDropTarget(event, () => {
+    if (categoryOrderTarget.value?.id === groupId) categoryOrderTarget.value = null
+    categoryDropTarget.value = ''
+  })
+}
+
+function dropOnCategoryRow(event: DragEvent, group: ProjectTreeNode) {
+  const from = draggingCategoryId.value
+  if (!from) {
+    void moveToCategory(event, group, 'sidebar')
+    return
+  }
+  if (from === group.id || event.dataTransfer?.getData('application/x-astroagent-catalog-group') !== from) return
+  event.preventDefault()
+  const edge = categoryOrderEdge(event)
+  clearCategoryOrderDrag()
+  const ids = [...new Set([...categoryOrder.value, ...projectTree.value.map(item => item.id)])].filter(id => id !== from)
+  const target = ids.indexOf(group.id)
+  if (target < 0) return
+  ids.splice(target + (edge === 'after' ? 1 : 0), 0, from)
+  rememberCategoryOrder(ids)
+}
+
 function startCategoryDrag(event: DragEvent, entry: CatalogEntry) {
-  if (!entry.can_manage || !event.dataTransfer) return
+  if (!entry.can_manage || !event.dataTransfer || reorderBusy.value) {
+    event.preventDefault()
+    return
+  }
+  clearCategoryOrderDrag()
   draggingEntry.value = entry
   event.dataTransfer.effectAllowed = 'move'
   event.dataTransfer.setData('application/x-siderfolio-catalog', entry.id)
@@ -454,7 +604,11 @@ function allowEntryDrop(event: DragEvent, target: CatalogEntry, surface: Catalog
   pendingCategoryExpand = ''
   categoryDropTarget.value = ''
   const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  entryDropTarget.value = { id: target.id, surface, placement: event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after' }
+  const placement = event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after'
+  const current = entryDropTarget.value
+  if (current?.id !== target.id || current.surface !== surface || current.placement !== placement) {
+    entryDropTarget.value = { id: target.id, surface, placement }
+  }
 }
 
 function leaveDropTarget(event: DragEvent, clear: () => void) {
@@ -471,27 +625,16 @@ function leaveEntryDrop(event: DragEvent, id: string, surface: CatalogDropSurfac
 async function moveToCategory(event: DragEvent, category: ProjectTreeNode, surface: CatalogDropSurface, anchor?: CatalogEntry) {
   const dragged = draggingEntry.value
   if (!dragged || anchor?.id === dragged.id || event.dataTransfer?.getData('application/x-siderfolio-catalog') !== dragged.id) return
-  const target = entryDropTarget.value
-  const placement = target?.surface === surface && target.id === anchor?.id ? target.placement : 'after'
-  const changesGroup = dragged.group_id !== category.id
+  // As for category headings, use the actual insertion position rather
+  // than a hover target that can be cleared by native dragleave.
+  const placement = anchor ? categoryOrderEdge(event) : 'after'
   event.preventDefault()
   stopCategoryDrag()
+  if (reorderBusy.value) return
   try {
-    await catalogsApi.reorder(dragged.id, anchor
-      ? { anchor_id: anchor.id, placement }
-      : { group_id: category.id, placement: 'end' })
-    const affectedGroups = changesGroup ? [dragged.group_id, category.id] : [category.id]
-    invalidateIndexGroups(affectedGroups)
-    setProjectExpanded(category.id, true)
-    if (changesGroup && detail.value?.entry.id === dragged.id) {
-      const result = detail.value
-      detail.value = { ...result, entry: { ...result.entry, group_id: category.id, group_name: category.name } }
-    }
-    // A sidebar-only sort should not reorder or redraw the current grid.
-    const filteredGroup = filterCategoryId.value
-    const visibleMembershipChanged = changesGroup && (!filteredGroup
-      || filteredGroup === dragged.group_id || filteredGroup === category.id)
-    await Promise.all([refreshAffectedGroups(affectedGroups), ...(surface === 'grid' || visibleMembershipChanged ? [readDirectory()] : [])])
+    await persistCatalogOrder({
+      dragged, group: category, anchorId: anchor?.id, placement: anchor ? placement : 'end',
+    }, surface)
   } catch (failure) { showError(failure) }
 }
 
@@ -598,38 +741,78 @@ function invalidateIndex() {
   allCatalogEntries.value = []
 }
 
-function invalidateIndexGroups(groupIds: string[]) {
-  const unique = [...new Set(groupIds.filter(Boolean))]
-  if (!unique.length) return
+// A reorder is a write followed by a quiet reconciliation, not a directory
+// navigation. Keep the mounted rows visible throughout, and fence old reads
+// which started before the write so they cannot snap the ordering back.
+async function persistCatalogOrder(change: CatalogOrderChange, surface: CatalogDropSurface) {
+  if (reorderBusy.value) return
+  reorderBusy.value = true
+  optimisticOrder.value = change
+  const { dragged, group, anchorId, placement } = change
+  const changesGroup = dragged.group_id !== group.id
+  const affected = [...new Set([dragged.group_id, group.id])]
+  // Fence older index reads at the start of each new gesture. This also
+  // lets a second sort proceed while the previous quiet read is still pending.
+  const revision = ++indexRevision
   pendingPages.clear()
-  if (indexComplete.value) {
-    indexRequests.delete('')
-    indexComplete.value = false
-  }
-  for (const id of unique) {
-    indexRequests.delete(id)
-    busyGroups.value.delete(id)
-    indexedGroups.value.delete(id)
-  }
-  if (allCatalogEntries.value.length) {
-    const affected = new Set(unique)
-    const remaining = allCatalogEntries.value.filter(entry => !affected.has(entry.group_id))
-    allCatalogEntries.value = remaining
-    for (const entry of remaining) {
-      if (!indexedGroups.value.has(entry.group_id)) {
-        indexedGroups.value.set(entry.group_id, remaining.filter(item => item.group_id === entry.group_id))
-      }
-    }
-  }
-}
+  indexRequests.clear()
+  busyGroups.value = new Set()
+  try {
+    await catalogsApi.reorder(dragged.id, anchorId
+      ? { anchor_id: anchorId, placement: placement === 'end' ? 'after' : placement }
+      : { group_id: group.id, placement: 'end' })
+    if (revision !== indexRevision) return
 
-async function refreshAffectedGroups(groupIds: string[]) {
-  if (mode.value !== 'directory' || (isAstro.value && surveysOpen.value)) {
-    await loadEntries('')
-    return
+    // Commit the optimistic order to the currently loaded cache. All older
+    // reads must be ignored, but unrelated existing groups stay mounted.
+    pendingPages.clear()
+    const next = applyIndexOrder(rawTreeEntries.value, change)
+    if (indexComplete.value) {
+      allCatalogEntries.value = next
+    } else {
+      const groupsNext = new Map(indexedGroups.value)
+      for (const id of affected) groupsNext.set(id, next.filter(item => item.group_id === id))
+      indexedGroups.value = groupsNext
+    }
+    optimisticOrder.value = null
+    if (changesGroup && detail.value?.entry.id === dragged.id) {
+      const result = detail.value
+      detail.value = { ...result, entry: { ...result.entry, group_id: group.id, group_name: group.name } }
+    }
+    // Avoid a redundant load on the already cached destination.
+    setProjectExpanded(group.id, true)
+
+    const filteredGroup = filterCategoryId.value
+    const visibleMembershipChanged = changesGroup && (!filteredGroup
+      || filteredGroup === dragged.group_id || filteredGroup === group.id)
+
+    const reconcile = Promise.all(affected.map(async id => {
+      try {
+        const result = await catalogsApi.index(id, 'catalog')
+        if (revision !== indexRevision) return
+        const items = result.items.filter(item => item.asset_type === 'catalog' && item.group_id === id)
+          .map(indexEntryToCatalogEntry)
+        if (indexComplete.value) {
+          allCatalogEntries.value = [...allCatalogEntries.value.filter(item => item.group_id !== id), ...items]
+        } else {
+          const groupsNext = new Map(indexedGroups.value)
+          groupsNext.set(id, items)
+          indexedGroups.value = groupsNext
+        }
+      } catch {
+        // The write succeeded. Keep the committed order and never clear the
+        // visible list or report a failed write just because this read failed.
+        // The next directory visit rechecks canonical server state.
+      }
+    }))
+    // The write is complete: do not make the next drag wait for this read.
+    void Promise.all([reconcile, ...(surface === 'grid' || visibleMembershipChanged ? [readDirectory()] : [])])
+      .then(() => { if (revision === indexRevision) void readCatalogIndex() })
+  } finally {
+    // A failed write restores the original cache by dropping the overlay.
+    optimisticOrder.value = null
+    reorderBusy.value = false
   }
-  const unique = [...new Set(groupIds.filter(Boolean))]
-  await Promise.all(unique.map(id => loadEntries(id)))
 }
 
 // Single-shot lightweight index read (F01); an empty group key requests all entries for SQL/cross-catalog tools.
@@ -666,13 +849,16 @@ function loadEntries(group = ''): Promise<void> {
 async function readCatalogIndex() {
   if (indexComplete.value) return
   if (mode.value !== 'directory' || (isAstro.value && surveysOpen.value)) return loadEntries()
-  const ids = groups.value.filter(group => isProjectExpanded(group.id)).map(group => group.id)
+  const ids = collectionsOpen.value
+    ? groups.value.filter(group => isProjectExpanded(group.id)).map(group => group.id)
+    : []
   if (detail.value?.entry.can_manage) ids.push(detail.value.entry.group_id)
   await Promise.all(ids.map(loadEntries))
 }
 
 async function readDirectory() {
   const revision = ++listRevision
+  const indexAtRead = indexRevision
   const filters = directoryFilters.value
   const filterKey = directoryFilterKey.value
   loading.value = true
@@ -684,7 +870,8 @@ async function readDirectory() {
         appliedDirectoryFilterKey.value = filterKey
       }
       directory.value = result
-      if (page.value === 1 && filterKey === JSON.stringify({ asset_type: 'catalog' })) {
+      if (indexAtRead === indexRevision && !reorderBusy.value
+        && page.value === 1 && filterKey === JSON.stringify({ asset_type: 'catalog' })) {
         if (!result.has_more) {
           allCatalogEntries.value = result.items
           indexComplete.value = true
@@ -959,7 +1146,7 @@ function isProjectExpanded(id: string) {
 
 function setProjectExpanded(id: string, expanded: boolean) {
   expandedProjects.value = { ...expandedProjects.value, [id]: expanded }
-  saveExpandedProjects(expandedProjects.value)
+  saveExpansion(projectExpansionKey.value, expandedProjects.value)
   if (expanded) void loadEntries(id)
 }
 
@@ -1016,7 +1203,7 @@ async function submitProjectAction() {
       const nextExpanded = { ...expandedProjects.value }
       delete nextExpanded[target.id]
       expandedProjects.value = nextExpanded
-      saveExpandedProjects(nextExpanded)
+      saveExpansion(projectExpansionKey.value, nextExpanded)
     }
     projectActionBusy.value = false
     closeProjectAction()
@@ -1227,29 +1414,63 @@ function bandLabel(band: string): string {
             </div>
 
             <template v-else-if="directory">
-              <details v-if="isAstro" class="survey-browser" :open="surveysOpen" @toggle.self="openSurveys">
-                <summary>{{ bi('按巡天来源与版本浏览', 'Browse by survey and release') }}</summary>
-                <small v-if="busyGroups.has('')">{{ bi('加载中…', 'Loading…') }}</small>
-                <details v-for="survey in surveys" :key="survey.id">
-                  <summary>{{ survey.name }} · {{ survey.items.length }}</summary>
-                  <small>{{ survey.description }}</small>
-                  <button
-                    v-for="item in survey.items"
-                    :key="item.id"
-                    type="button"
-                    class="catalog-directory-item"
-                    @click="handleDirectoryClick(item)"
-                  >
-                    {{ item.name }}
-                  </button>
+              <details v-if="isAstro" class="survey-browser" :open="surveysOpen">
+                <summary class="catalog-directory-heading" @click.prevent="toggleSurvey()">
+                  {{ bi('巡天来源', 'Surveys') }}
+                  <svg class="survey-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                </summary>
+                <div v-if="busyGroups.has('')" class="catalog-tree-empty-leaf" role="status">{{ bi('加载中…', 'Loading…') }}</div>
+                <div v-else-if="indexComplete && !surveys.length" class="catalog-tree-empty-leaf">{{ bi('暂无巡天数据', 'No survey data') }}</div>
+                <details
+                  v-for="survey in surveys"
+                  :key="survey.id"
+                  class="survey-group"
+                  :open="surveyExpansion[survey.id] ?? false"
+                >
+                  <summary class="survey-heading" @click.prevent="toggleSurvey(survey.id)">
+                    <svg class="survey-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+                    <svg class="catalog-tree-folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="12" r="7" />
+                      <ellipse cx="12" cy="12" rx="11" ry="3.5" transform="rotate(-35 12 12)" />
+                    </svg>
+                    <span class="catalog-tree-project-name">{{ survey.name }}</span>
+                  </summary>
+                  <div class="survey-items">
+                    <span class="survey-description">{{ surveyChildLabel(survey.description, survey.name) }}</span>
+                    <button
+                      v-for="item in survey.items"
+                      :key="item.id"
+                      type="button"
+                      class="survey-item"
+                      :title="item.name"
+                      :aria-label="item.name"
+                      :aria-pressed="isSidebarCatalogActive(item.id)"
+                      @click="handleDirectoryClick(item)"
+                    >
+                      <svg class="catalog-tree-folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="16" rx="2" />
+                        <path d="M3 9h18M3 14.5h18M9 9v11" />
+                      </svg>
+                      <span>{{ surveyChildLabel(item.name, survey.name) }}</span>
+                    </button>
+                  </div>
                 </details>
               </details>
-              <small v-if="isAstro">{{ bi('管理分组', 'Managed collections') }}</small>
-              <div v-if="!projectTree.length && !loading" class="catalog-sidebar-empty">
+              <button
+                v-if="isAstro"
+                type="button"
+                class="catalog-directory-heading collection-toggle"
+                :aria-expanded="collectionsOpen"
+                @click="toggleCollections"
+              >
+                {{ bi('管理分组', 'Managed collections') }}
+                <svg class="survey-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+              </button>
+              <div v-if="!projectTree.length && !loading" v-show="collectionsOpen" class="catalog-sidebar-empty">
                 <p class="ui-empty-inline">{{ bi('当前数据库暂无已发布' + tableWord + '。', 'No published catalogs in archive yet.') }}</p>
               </div>
 
-              <div v-else class="catalog-tree" role="tree" :aria-label="bi('按分类组织的星表目录', 'Catalogs grouped by collection')">
+              <div v-else v-show="collectionsOpen" class="catalog-tree" role="tree" :aria-label="bi('按分类组织的星表目录', 'Catalogs grouped by collection')">
                 <section
                   v-for="project in projectTree"
                   :key="project.id"
@@ -1258,10 +1479,17 @@ function bandLabel(band: string): string {
                 >
                   <div
                     class="catalog-tree-project-row"
-                    :class="{ 'catalog-category-drop-target': categoryDropTarget === project.id }"
-                    @dragover="allowCategoryDrop($event, project.id)"
-                    @dragleave="leaveDropTarget($event, () => { categoryDropTarget = '' })"
-                    @drop="moveToCategory($event, project, 'sidebar')"
+                    :class="{
+                      'catalog-category-drop-target': categoryDropTarget === project.id,
+                      'catalog-drop-before': categoryOrderTarget?.id === project.id && categoryOrderTarget.edge === 'before',
+                      'catalog-drop-after': categoryOrderTarget?.id === project.id && categoryOrderTarget.edge === 'after',
+                    }"
+                    :draggable="!phoneMode && projectTree.length > 1"
+                    @dragstart="beginCategoryOrderDrag($event, project.id)"
+                    @dragend="clearCategoryOrderDrag"
+                    @dragover="dragOverCategoryRow($event, project.id)"
+                    @dragleave="leaveCategoryRow($event, project.id)"
+                    @drop="dropOnCategoryRow($event, project)"
                     @contextmenu="openProjectContextMenu($event, project)"
                   >
                     <button
@@ -1298,9 +1526,9 @@ function bandLabel(band: string): string {
                     :aria-hidden="!isProjectExpanded(project.id)"
                   >
                     <div class="catalog-tree-disclosure-inner">
-                      <ul class="catalog-tree-children">
-                        <li v-if="busyGroups.has(project.id) || busyGroups.has('')" class="catalog-tree-empty-leaf">{{ bi('加载中…', 'Loading…') }}</li>
-                        <li v-else-if="!project.items.length" class="catalog-tree-empty-leaf">{{ bi('暂无' + tableWord, 'Empty') }}</li>
+                      <TransitionGroup tag="ul" name="catalog-entry-order" class="catalog-tree-children">
+                        <li v-if="!project.items.length && (busyGroups.has(project.id) || busyGroups.has(''))" key="loading" class="catalog-tree-empty-leaf">{{ bi('加载中…', 'Loading…') }}</li>
+                        <li v-else-if="!project.items.length" key="empty" class="catalog-tree-empty-leaf">{{ bi('暂无' + tableWord, 'Empty') }}</li>
                         <li
                           v-for="entry in project.items" :key="entry.id"
                           :class="entryDropClass(entry.id, 'sidebar')"
@@ -1327,7 +1555,7 @@ function bandLabel(band: string): string {
                             </span>
                           </button>
                         </li>
-                      </ul>
+                      </TransitionGroup>
                     </div>
                   </div>
                 </section>
@@ -1686,7 +1914,6 @@ function bandLabel(band: string): string {
                   @notice="toast = $event"
                 />
               </template>
-
               <!-- Unified Global Catalog Discovery Portal -->
               <section v-else ref="discoveryPortal" class="ui-card catalog-card catalog-overview-card" :aria-label="bi(isAstro ? '天文星表目录' : domainLabel + '数据表目录', 'Catalog Directory')">
                 <header class="catalog-dir-header">
@@ -1763,7 +1990,8 @@ function bandLabel(band: string): string {
                         <span>{{ bi('半径 (′)', 'Radius (′)') }}</span>
                         <input v-model="skyRadiusArcmin" type="number" step="any" min="0.01" max="10800" />
                       </label>
-                      <button type="submit" class="button-primary catalog-mini-btn" :disabled="!canApplySkyCone"
+                      <button
+type="submit" class="button-primary catalog-mini-btn" :disabled="!canApplySkyCone"
                         :data-tooltip="bi('按天区中心（RA/Dec）与半径做锥形检索，一次匹配多个星表中该范围内的天体。', 'Cone search: match objects across catalogs within a sky position and radius.')">
                         {{ bi('天区检索', 'Sky Search') }}
                       </button>
@@ -2133,10 +2361,3 @@ v-else-if="modalKind === 'tasks'" @error="showError"
     <SuccessToast v-model:message="toast" />
   </div>
 </template>
-
-<style scoped>
-.survey-browser { margin-bottom: 12px; color: var(--ink); font-size: 13px; }
-.survey-browser summary { padding: 7px 0; cursor: pointer; }
-.survey-browser details { padding-inline-start: 12px; }
-.survey-browser small { display: block; color: var(--muted); margin-block: 4px; }
-</style>

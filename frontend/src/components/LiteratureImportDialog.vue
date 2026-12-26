@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useProjects } from '../stores/projects'
 import { maxDocumentBytes } from '../documentLimits'
 import { preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
@@ -20,47 +19,33 @@ import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 
 export type ImportDialogMode = 'identifier' | 'manual' | 'batch' | 'zotero'
 
+const props = defineProps<{ allowDocumentUpload?: boolean }>()
 const emit = defineEmits<{
+  upload: []
   saved: [receipt: LiteratureSaveReceipt]
 }>()
 
 const { bi, intlLocale } = useI18n()
 
-const projects = useProjects()
-const destination = ref('')
 const includeFulltext = ref(true)
 const progress = ref('')
-const destinations = computed(() => projects.customProjects.map(p => ({ value: p.id, label: p.name })))
 
-async function linkSources(receipt: LiteratureSaveReceipt, original?: File | null) {
-  if (!includeFulltext.value) return
+async function saveFulltexts(receipt: LiteratureSaveReceipt, original?: File | null) {
+  if (!includeFulltext.value || !canSaveFulltext.value) return
   const rows = (receipt.items ?? []).filter(row => row.item_id && ['added', 'updated', 'already_saved'].includes(row.status))
-  if (!rows.length) return
-  if (!destination.value) {
-    try {
-      await projects.load()
-      const target = projects.customProjects[0] ?? await projects.create('个人空间')
-      destination.value = target.id
-    } catch (e) {
-      receipt.warnings = [...(receipt.warnings ?? []), bi('书目已保存，无法关联项目。', 'Metadata saved. Project unavailable. ') + (e as Error).message]
-      return
-    }
-  }
   const failures: string[] = []
-  const target = destination.value
   for (const [index, row] of rows.entries()) {
     if (!row.item_id) continue
-    progress.value = bi('关联全文', 'Linking files') + ' ' + (index + 1) + '/' + rows.length
+    progress.value = bi('正在保存全文', 'Saving full text') + ' ' + (index + 1) + '/' + rows.length
     try {
-      if (original) await literatureApi.attachLocalPdf(row.item_id, target, original, crypto.randomUUID())
-      else await literatureApi.fetchFulltext(row.item_id, target)
+      if (original) await literatureApi.savePrivatePdf(row.item_id, original)
+      else await literatureApi.fetchFulltext(row.item_id)
     } catch (e) {
       failures.push((row.title || row.bibcode) + ' · ' + (e as Error).message)
     }
   }
   progress.value = ''
-  projects.invalidateProject(target)
-  if (failures.length) receipt.warnings = [...(receipt.warnings ?? []), bi('书目已保留，全文未关联', 'Metadata saved, files unavailable') + ' (' + failures.length + ') ' + failures[0]]
+  if (failures.length) receipt.warnings = [...(receipt.warnings ?? []), bi('书目已保留，全文未保存', 'Metadata saved, files unavailable') + ' (' + failures.length + ') ' + failures[0]]
 }
 
 const dialogEl = ref<HTMLDialogElement | null>(null)
@@ -211,6 +196,14 @@ function formatUtc(value?: string | null) {
   })
 }
 
+const canSaveFulltext = computed(() => {
+  if (!props.allowDocumentUpload) return false
+  if (mode.value === 'zotero') return true
+  if (mode.value === 'batch') return false
+  const candidate = previewData.value?.candidate
+  return Boolean(uploadedPdf.value || candidate?.arxiv_id || candidate?.doi?.length)
+})
+
 function resetForm() {
   stopPdfExtraction()
   step.value = 'input'
@@ -255,11 +248,6 @@ function resetForm() {
 async function open(initialMode: ImportDialogMode = 'identifier', identifier = '') {
   resetForm()
   includeFulltext.value = true
-  destination.value = ''
-  void projects.load().then(() => {
-    destination.value ||= projects.customProjects.find(p => p.name === '个人空间')?.id
-      || projects.activeCustomProjectId || projects.customProjects[0]?.id || ''
-  }).catch(e => { error.value = (e as Error).message })
   mode.value = initialMode
   identifierInput.value = identifier
   await nextTick()
@@ -685,7 +673,7 @@ async function confirmSave() {
         existing_item_id: existingItem.value?.id || null,
         expected_revision: existingItem.value?.revision || null,
       })
-      await linkSources(receipt, mode.value === 'manual' ? uploadedPdf.value : null)
+      await saveFulltexts(receipt, mode.value === 'manual' ? uploadedPdf.value : null)
       dialogEl.value?.close()
       emit('saved', receipt)
       return
@@ -741,7 +729,7 @@ async function confirmSave() {
         tags: parsedZoteroTags.value,
         entries: selected,
       })
-      await linkSources(receipt)
+      await saveFulltexts(receipt)
       dialogEl.value?.close()
       emit('saved', receipt)
     }
@@ -1540,16 +1528,21 @@ defineExpose({ open, close })
         </template>
       </div>
 
-      <div v-if="step === 'preview' && mode !== 'batch'" class="ui-pill-list">
+      <div v-if="step === 'preview' && canSaveFulltext" class="ui-pill-list">
         <label><input v-model="includeFulltext" type="checkbox" :disabled="isBusy" />
-          {{ bi('保存可用全文到项目', 'Save available full text to project') }}</label>
-        <UiSelect
-          v-if="includeFulltext && destinations.length" v-model="destination" :options="destinations"
-          :disabled="isBusy" :aria-label="bi('全文存入项目', 'Full-text destination')" />
+          {{ uploadedPdf ? bi('将 PDF 保存到个人文献库', 'Save PDF to personal library') : bi('获取可用全文并保存到个人文献库', 'Save available full text to personal library') }}</label>
         <span v-if="progress" role="status">{{ progress }}</span>
-        <span v-if="includeFulltext && !destinations.length">{{ bi('创建个人空间', 'Create personal space') }}</span>
       </div>
       <div class="project-actions lit-import-footer">
+        <button
+          v-if="allowDocumentUpload && step === 'input'"
+          type="button"
+          class="button-secondary lit-document-upload"
+          :disabled="isBusy"
+          @click="emit('upload')"
+        >
+          {{ bi('上传文档', 'Upload document') }}
+        </button>
         <button
           v-if="step === 'preview'"
           type="button"
@@ -2072,9 +2065,14 @@ defineExpose({ open, close })
 
 .lit-import-footer {
   flex: none;
+  flex-wrap: wrap;
   margin-top: 0;
   border-top: 1px solid var(--line);
   padding-top: 12px;
+}
+
+.lit-document-upload {
+  margin-inline-end: auto;
 }
 
 @media (max-width: 640px) {

@@ -109,14 +109,10 @@ def main():
     rb_default.add_argument("--expect-database", required=True)
     rb_default.add_argument("--manifest-file", type=Path, required=True)
     rb_default.add_argument("--apply", action="store_true")
-    for name in ("bootstrap-admin", "recover-admin-totp", "claim-legacy"):
+    for name in ("bootstrap-admin", "claim-legacy"):
         entry = sub.add_parser(name)
         entry.add_argument("--email", required=True)
         entry.add_argument("--apply", action="store_true")
-        if name == "recover-admin-totp":
-            entry.add_argument(
-                "--reason", choices=["lost_authenticator", "administrator_recovery"], required=True
-            )
         if name == "claim-legacy":
             entry.add_argument("--backup-file", type=Path)
             entry.add_argument("--backup-sha256")
@@ -282,25 +278,6 @@ def main():
                 "ok",
                 user["id"],
                 reason="local_operator_confirmation",
-            )
-        elif args.action == "recover-admin-totp":
-            if not user["admin"]:
-                raise ValueError("Only an existing administrator can be recovered")
-            if not args.apply:
-                print(json.dumps({"target_id": user["id"], "status": "preview_only"}))
-                return
-            confirm(user, args.action)
-            db.execute(
-                (
-                    "UPDATE public.auth_users SET totp_secret=NULL,totp_pending=NULL,totp_pending"
-                    "_until=NULL,totp_step=-1,generation=generation+1 WHERE id=%s"
-                ),
-                (user["id"],),
-            )
-            db.execute("DELETE FROM public.auth_recovery WHERE user_id=%s", (user["id"],))
-            store.revoke(db, user["id"])
-            store.audit(
-                db, None, "admin_totp_recovered_offline", "ok", user["id"], reason=args.reason
             )
         else:
             counts = inventory(db, "public")

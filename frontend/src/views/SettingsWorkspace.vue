@@ -84,7 +84,7 @@ const sections = computed(() => [
   { id: 'guides', group: 'app', label: bi('操作指引和功能导览', 'Guides & tours'), description: bi('按模块查看或重播操作步骤。', 'View or replay a module walkthrough.'), keywords: '教程 导览 上手 智能体 天文数据库 图书馆 文献库 论文 图像 项目 guides tutorials library catalogs images papers projects agent', icon: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' },
   { id: 'labs', group: 'app', label: bi('实验性功能', 'Experimental features'), description: bi('试用新的数据阅读方式。', 'Preview new ways to read data.'), keywords: '数据表 高亮 实验 preview', icon: 'M9 3h6M10 3v7L4 20h16l-6-10V3M8 14h8' },
   { id: 'about', group: 'app', label: bi(`关于${BRAND.productName}`, 'About'), description: bi('学院归属与品牌信息', 'Institute and branding.'), keywords: '学院归属与品牌信息 Institute and branding.', icon: 'M12 11v6M12 7v1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0' },
-  { id: 'account', group: 'account', label: bi('账户', 'Account'), description: bi('查看并管理个人资料、账户安全、登录方式与已登录设备。', 'Manage your profile, account security, sign-in, and active devices.'), keywords: '账户 账号 安全 登录 密码 身份 验证器 双因素 会话 设备 详情 用户名 邮箱 角色 资料 account security password sessions devices username email role', icon: 'M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM5.5 19.2a7 7 0 0 1 13 0M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z' },
+  { id: 'account', group: 'account', label: bi('账户', 'Account'), description: bi('查看并管理个人资料、账户安全、登录方式与已登录设备。', 'Manage your profile, account security, sign-in, and active devices.'), keywords: '账户 账号 安全 登录 密码 会话 设备 详情 用户名 邮箱 角色 资料 account security password sessions devices username email role', icon: 'M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM5.5 19.2a7 7 0 0 1 13 0M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z' },
   { id: 'language', group: 'app', label: bi('语言', 'Language'), description: bi('切换中英文界面语言。', 'Choose your interface language.'), keywords: '语言 language 中文 English 英文 切换 学院 大理大学 天信院 项目信息 关于 brand institute', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' },
   { id: 'appearance', group: 'app', label: bi('外观与主题', 'Appearance & Themes'), description: bi('自定义配色主题、天文动态背景、界面密度、字号、排版与视觉性能开关。', 'Customize themes, celestial backdrop, density, font size, and visual effects.'), keywords: '外观 主题 配色 暗黑 暗夜 深色 浅色 白色 天文 背景 星空 轨道 动态 圆角 密度 字体 字号 排版 毛玻璃 模糊 阴影 光影 性能 省电 流畅 动效 appearance theme dark light', icon: 'M12 3a9 9 0 1 0 0 18 1.5 1.5 0 0 0 1.5-1.5c0-.4-.15-.77-.4-1.05-.25-.28-.4-.65-.4-1.05a1.5 1.5 0 0 1 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-7.9-9-7.9ZM7.5 10.5h.01M10.5 7.5h.01M14.5 7.5h.01M17 10.5h.01' },
   { id: 'skills', group: 'app', label: bi('技能与工具', 'Skills & Tools'), description: bi('管理可手动选用的科研技能，查看模型在对话中可调用的工具。', 'Manage manually selectable research skills and inspect the tools available to the chat model.'), keywords: '技能 skill 自动匹配 科研 工具 目录 MCP 天体 文献 绘图 N体 skills tools', icon: 'M12 3l2.2 5.2L19.5 10l-5.3 1.8L12 17l-2.2-5.2L4.5 10l5.3-1.8L12 3z' },
@@ -99,7 +99,8 @@ const availableSections = computed(() => sections.value.filter(section => canMan
 const mergedIntoStartup = new Set(['chat', 'language', 'notifications', 'shortcuts'])
 const active = computed(() => {
   const requested = route.path === '/account' ? 'account' : route.query.section
-  const id = mergedIntoStartup.has(String(requested)) ? 'startup' : requested
+  const aliases: Record<string, string> = { security: 'account', memory: 'models', assistant: 'models', storage: 'data', connections: 'privacy', research: 'queries' }
+  const id = mergedIntoStartup.has(String(requested)) ? 'startup' : aliases[String(requested)] ?? requested
   return availableSections.value.find(section => section.id === id)
     || availableSections.value[0] || sections.value[0]!
 })
@@ -470,8 +471,10 @@ v-if="identityUser?.admin" class="settings-nav-footer"
             </div>
           </header>
           <WorkspacePreferences v-if="active.id !== 'startup'" :key="active.id" :section="active.id" />
+          <WorkspacePreferences v-if="active.id === 'queries'" section="research" :title="bi('科研偏好', 'Research preferences')" />
           <GuideDirectory v-if="active.id === 'guides'" />
           <ResearchPrivacy v-if="active.id === 'privacy'" />
+          <WorkspacePreferences v-if="active.id === 'privacy'" section="connections" :title="bi('第三方服务', 'Integrations')" />
           <AccountWorkspace v-if="accountOpened" v-show="active.id === 'account'" mode="all" />
 
           <!-- 通用设置：归并对话与交互 / 语言 / 通知与提醒 / 快捷键，按小标题细分 -->
@@ -598,6 +601,40 @@ v-if="identityUser?.admin" class="settings-nav-footer"
             </section>
           </div>
 
+          <div v-show="active.id === 'data'">
+            <section class="settings-group">
+              <div class="settings-group-head">
+                <h3>{{ bi('数据库存储', 'Database Storage') }}</h3>
+                <span class="ui-pill" :class="state?.ready ? 'ui-pill-success' : 'ui-pill-warning'"><span class="ui-dot" aria-hidden="true" />{{ databaseStatus }}</span>
+              </div>
+              <p class="small muted">{{ state?.message || bi('尚未确认数据库状态。', 'Database status unconfirmed.') }}</p>
+              <template v-if="state?.ready">
+                <div style="display: grid; gap: 6px; margin: 14px 0 4px;">
+                  <div class="ui-card-head"><span class="small muted">{{ bi('业务数据占用', 'Workspace Storage Used') }}</span><span class="small mono">{{ bytes(state.database_used_bytes) }} / {{ bytes(state.business_budget_bytes) }} ({{ databaseUsagePercent }}%)</span></div>
+                  <div class="ui-progress" role="progressbar" :aria-valuenow="databaseUsagePercent" aria-valuemin="0" aria-valuemax="100"><div class="ui-progress-fill" :style="{ width: `${databaseUsagePercent}%` }" /></div>
+                </div>
+                <dl class="ui-param-grid">
+                  <div class="ui-param-tile"><dt>{{ bi('PostgreSQL 版本', 'PostgreSQL Version') }}</dt><dd>{{ state.database_version }}</dd></div>
+                  <div class="ui-param-tile"><dt>{{ bi('Schema 版本', 'Schema Version') }}</dt><dd>schema {{ state.database_schema }}</dd></div>
+                  <div class="ui-param-tile"><dt>{{ bi('pgvector 扩展', 'pgvector Extension') }}</dt><dd>{{ state.vector_version }}</dd></div>
+                </dl>
+              </template>
+              <p v-if="state && !state.ready" class="settings-footnote">{{ bi('数据库尚未就绪，请由管理员按部署维护手册检查连接与账号数据空间。此页不执行数据库初始化。', 'Database is not ready. Contact an administrator; this page does not run migrations.') }}</p>
+            </section>
+            <section class="settings-group">
+              <div class="settings-group-head">
+                <h3>{{ bi('语义检索模型', 'Semantic Retrieval Model') }}</h3>
+                <span class="ui-pill" :class="state?.embedding_configured ? 'ui-pill-success' : 'ui-pill-warning'"><span class="ui-dot" aria-hidden="true" />{{ embeddingStatus }}</span>
+              </div>
+              <p class="small muted">{{ !state ? bi('配置状态未确认', 'Unverified') : state.embedding_configured ? bi('已配置；文件与推理能力在构建索引时核对', 'Configured; verified during indexing') : bi('未配置时仍可使用词法检索，语义检索显示降级', 'Lexical search remains available; semantic search degraded') }}</p>
+              <dl class="ui-param-grid">
+                <div class="ui-param-tile"><dt>{{ bi('嵌入模型', 'Embedding Model') }}</dt><dd>{{ state?.embedding_model || bi('未确认', 'Unverified') }}</dd></div>
+                <div class="ui-param-tile"><dt>{{ bi('向量维度', 'Vector Dimensions') }}</dt><dd>{{ state?.embedding_dimension ?? bi('未确认', 'Unverified') }}</dd></div>
+                <div class="ui-param-tile"><dt>{{ bi('向量存储预算', 'Vector Budget') }}</dt><dd>{{ bytes(state?.vector_budget_bytes) }}</dd></div>
+              </dl>
+            </section>
+            <details class="settings-maintenance"><summary>{{ bi('部署与维护说明', 'Deployment & Maintenance Notes') }}</summary><p v-if="state?.deployment_mode === 'container'">{{ bi('数据库与模型存储由容器部署配置管理，原生环境中的数据不会自动迁入。', 'Managed by container volumes; native data is not migrated automatically.') }}</p><p>{{ bi('连接由服务端的 ASTROAGENT_DATABASE_URL 管理，需提前安装 pgvector 和 pg_trgm。连接串与密钥不能放进浏览器配置或版本仓库。', 'Managed server-side via ASTROAGENT_DATABASE_URL with pgvector and pg_trgm.') }}</p><p>{{ bi('本地模型使用固定文件及哈希，通过 ASTROAGENT_RAG_MODEL_PATH 和 ASTROAGENT_RAG_MODEL_SHA256 配置。', 'Local embedding model uses pinned files and SHA-256 verification.') }}</p><a href="https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2" target="_blank" rel="noopener noreferrer">{{ bi('查看嵌入模型来源与许可 ↗', 'View embedding model license ↗') }}</a></details>
+          </div>
           </template>
 
           <div v-show="active.id === 'data'">

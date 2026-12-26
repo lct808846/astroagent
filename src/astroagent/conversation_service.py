@@ -1032,9 +1032,65 @@ class ConversationService:
             catalog_cards = []
             if self.catalog_agent is not None and "catalog_tool" in converse_params:
                 catalog_import_receipt = None
+                catalog_plot_receipts = {}
 
                 def catalog_tool(name, arguments):
                     nonlocal catalog_import_receipt
+                    if (
+                        name == "prepare_shared_catalog_action"
+                        and arguments.action == "query"
+                        and arguments.statistics is not None
+                        and arguments.statistics.kind != "stats"
+                    ):
+                        from astroagent.agent_runtime_hooks import active_run_hooks
+                        from astroagent.catalog_chat_plot import (
+                            execute_catalog_chat_plot,
+                            requests_catalog_plot,
+                        )
+
+                        if requests_catalog_plot(request.message):
+                            hooks = active_run_hooks.get()
+                            if hooks is None or getattr(self, "runs", None) is None:
+                                raise ServiceError(
+                                    503, "catalog_plot_unavailable", "当前对话不支持保存绘图产物。"
+                                )
+                            if hooks.conversation_id != identifier:
+                                raise ServiceError(
+                                    403, "catalog_plot_scope", "绘图任务范围不匹配。"
+                                )
+                            key = arguments.model_dump_json()
+                            if key not in catalog_plot_receipts:
+
+                                def publish(name, raw, ref, allow_download):
+                                    if hooks.stop_event.is_set():
+                                        raise ServiceError(
+                                            409, "catalog_plot_stopped", "绘图任务已停止。"
+                                        )
+                                    artifact, _ = self.runs.store.record_artifact(
+                                        hooks.run_id,
+                                        kind="figure",
+                                        title=name,
+                                        path=f"plots/{name}",
+                                        mime_type="image/png",
+                                        content_bytes=raw,
+                                        source_ref={
+                                            "type": "catalog_plot",
+                                            "catalog_id": str(ref.catalog_id),
+                                            "version": str(ref.version),
+                                            "allow_download": "true" if allow_download else "false",
+                                        },
+                                        binary=True,
+                                    )
+                                    return artifact.preview_url
+
+                                catalog_plot_receipts[key] = execute_catalog_chat_plot(
+                                    self.catalog_agent, arguments, publish
+                                )
+                            return catalog_plot_receipts[key]
+                        return {
+                            "status": "not_executed",
+                            "message": "按本轮要求仅解释方法，未生成图表。",
+                        }, None
                     if name != "prepare_shared_catalog_action" or arguments.action != "import":
                         return self.catalog_agent.run(name, arguments, catalog_cards)
                     from astroagent.catalog_schemas import CatalogFromProjectTable

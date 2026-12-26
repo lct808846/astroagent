@@ -442,3 +442,89 @@ def test_unknown_scalar_column_does_not_enter_api_or_model_data():
     result, _, _ = execute(xml)
     assert result.status == "success", result.model_dump_json()
     assert "extra" not in result.data[0].model_dump()
+
+
+def test_dr3_exact_query_preserves_native_fields_and_release():
+    query = GaiaQuery(mode="source_id", source_id=SOURCE_ID, release="DR3")
+    body = votable(
+        [source_row(ref_epoch=2016.0, astrometric_params_solved=31, duplicated_source=False)],
+        release="DR3",
+    )
+    result, session, _ = execute(body, query=query)
+    assert result.status == "success"
+    assert result.release == "Gaia DR3" and result.table == "gaiadr3.gaia_source"
+    assert result.query["release"] == "DR3"
+    assert "FROM gaiadr3.gaia_source" in result.adql
+    assert "astrometric_params_solved" in result.adql and "unreliable_astrometry" not in result.adql
+    assert result.data[0].source_id == SOURCE_ID
+    assert result.data[0].ref_epoch == 2016.0
+    assert result.data[0].astrometric_params_solved == 31
+    assert result.data[0].duplicated_source is False
+    assert result.data[0].astrometric_params is None
+    assert result.data[0].unreliable_astrometry is None
+    assert "duplicated_source" in result.units and "unreliable_astrometry" not in result.units
+    assert session.calls[0][1]["data"]["QUERY"] == result.adql
+
+
+def test_dr3_cone_query_and_wrong_release_payload_rejected():
+    query = GaiaQuery(
+        mode="cone",
+        release="DR3",
+        ra_deg=56.75,
+        dec_deg=24.12,
+        radius_arcmin=1,
+        limit=1,
+    )
+    body = votable(
+        [source_row(ref_epoch=2016.0, astrometric_params_solved=31, duplicated_source=False)],
+        cone=True,
+        release="DR3",
+    )
+    result, _, _ = execute(body, query=query)
+    assert result.status == "success" and result.returned_count == 1
+    assert "FROM gaiadr3.gaia_source" in result.adql
+    wrong, _, _ = execute(votable(cone=True), query=query)
+    assert wrong.status == "error" and wrong.release == "Gaia DR3" and not wrong.data
+
+
+def test_default_release_is_dr4():
+    query = GaiaQuery(mode="source_id", source_id=SOURCE_ID)
+    result, _, _ = execute(votable(), query=query)
+    assert query.release == "DR4"
+    assert result.release == "Gaia DR4" and result.table == "gaiadr4.gaia_source"
+
+
+def test_dr3_mirror_keeps_same_release(monkeypatch):
+    class MirrorSession(FakeSession):
+        def __init__(self):
+            super().__init__()
+            self.responses = iter(
+                (
+                    FakeResponse(status=503),
+                    FakeResponse(
+                        votable(
+                            [
+                                source_row(
+                                    ref_epoch=2016.0,
+                                    astrometric_params_solved=31,
+                                    duplicated_source=False,
+                                )
+                            ],
+                            release="DR3",
+                        )
+                    ),
+                )
+            )
+
+        def post(self, *args, **kwargs):
+            self.calls.append((args, kwargs))
+            return next(self.responses)
+
+    session = MirrorSession()
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    result = GaiaService().query(GaiaQuery(mode="source_id", source_id=SOURCE_ID, release="DR3"))
+    assert result.status == "success" and result.release == "Gaia DR3"
+    assert result.endpoint == "https://gaia.aip.de/tap/sync"
+    assert "gaiadr3/gaia_source" in result.source.url
+    assert len(session.calls) == 2
+    assert all("FROM gaiadr3.gaia_source" in kw["data"]["QUERY"] for _, kw in session.calls)

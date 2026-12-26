@@ -1,12 +1,9 @@
 """Email ownership is confirmed by POST; credentials never appear in URLs or logs."""
 
-import base64
 import hmac
-import secrets
 import unicodedata
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Literal
-from urllib.parse import quote
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request, Response
@@ -26,7 +23,6 @@ from astroagent.auth_security import (
     hash_password,
     keyed,
     opaque,
-    totp_step,
     verify_password,
 )
 from astroagent.auth_store import (
@@ -115,12 +111,10 @@ def clean_username(value: str) -> str:
 class LoginInput(Input):
     email: str = Field(max_length=254)
     password: SecretStr
-    code: str = Field(default="", max_length=80)
 
 
 class ProofInput(Input):
     password: SecretStr
-    code: str = Field(default="", max_length=80)
 
 
 class ChangePasswordInput(ProofInput):
@@ -135,17 +129,12 @@ class SessionRevokeInput(Input):
     session_id: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-class CodeInput(Input):
-    code: str = Field(min_length=6, max_length=6)
-
-
 class SessionInfo(BaseModel):
     id: str
     current: bool
     created_at: datetime
     last_seen: datetime
     expires_at: datetime
-    mfa_verified: bool = False
     device_type: DeviceType = "unknown"
     device_name: str = ""
     os: str = ""
@@ -220,24 +209,6 @@ def consume(db, token, purpose):
         raise invalid_link()
     db.execute("UPDATE public.auth_tokens SET consumed_at=now() WHERE hash=%s", (row["hash"],))
     return row["user_id"]
-
-
-def check_otp(store, db, user, code):
-    if not user["totp_secret"]:
-        return False
-    secret = store.crypto.decrypt(user["totp_secret"].encode()).decode()
-    step = totp_step(secret, code, user["totp_step"])
-    if step is not None:
-        db.execute("UPDATE public.auth_users SET totp_step=%s WHERE id=%s", (step, user["id"]))
-        return True
-    result = db.execute(
-        (
-            "UPDATE public.auth_recovery SET consumed_at=now() WHERE user_id=%s AND "
-            "hash=%s AND consumed_at IS NULL RETURNING hash"
-        ),
-        (user["id"], digest(code)),
-    ).fetchone()
-    return bool(result)
 
 
 @router.get("/csrf")
@@ -476,7 +447,7 @@ def continue_auth(body: EmailInput, request: Request):
     service.store.rate("continue", source(request), limit=30, seconds=600)
     with service.store.connect() as db:
         user = db.execute(
-            "SELECT id, active, disabled, approval_status, totp_secret "
+            "SELECT id, active, disabled, approval_status "
             "FROM public.auth_users WHERE email_key=%s",
             (canonical,),
         ).fetchone()
@@ -485,9 +456,9 @@ def continue_auth(body: EmailInput, request: Request):
                 raise ServiceError(403, "account_disabled", "该账号已被禁用，请联系管理员。")
             approval = user.get("approval_status", "approved")
             if user["active"] and approval == "approved":
-                return {"action": "login", "totp_enabled": bool(user["totp_secret"])}
+                return {"action": "login"}
             if approval in ("pending_review", "rejected"):
-                return {"action": "login", "totp_enabled": False}
+                return {"action": "login"}
         else:
             if not service.email_ready:
                 raise ServiceError(
@@ -674,7 +645,6 @@ def finish_password(body, request, purpose):
             else "密码已设置，请返回登录。"
         ),
         "email": user["email_display"],
-        "totp_enabled": bool(user["totp_secret"]),
         "approval_status": result_approval,
     }
 
@@ -759,7 +729,6 @@ def login(body: LoginInput, request: Request, response: Response):
             token = service.store.session(
                 db,
                 user["id"],
-                False,
                 source_hash=current_source,
                 client=client_ctx,
                 anomaly_reason="",
@@ -781,15 +750,6 @@ def login(body: LoginInput, request: Request, response: Response):
                 and not user["disabled"]
                 and approval == "approved"
             )
-            if valid and user["totp_secret"] and not body.code.strip():
-                return {"action": "totp_required", "message": "请输入双因素验证码。"}
-            mfa = (
-                check_otp(service.store, db, user, body.code)
-                if valid and user["totp_secret"]
-                else False
-            )
-            if valid and user["totp_secret"] and not mfa:
-                valid = False
             if not valid:
                 service.store.audit(db, None, "login", "denied", source=current_source)
             else:
@@ -841,7 +801,6 @@ def login(body: LoginInput, request: Request, response: Response):
                             build_anomalous_login_email(
                                 current=client_ctx,
                                 reasons=anomalies,
-                                mfa_used=mfa,
                                 when_beijing=when_beijing,
                             ),
                             subject="Firmament 异常登录提醒",
@@ -854,7 +813,6 @@ def login(body: LoginInput, request: Request, response: Response):
                 token = service.store.session(
                     db,
                     user["id"],
-                    mfa,
                     source_hash=current_source,
                     client=client_ctx,
                     anomaly_reason=anomaly_reason,
@@ -865,7 +823,7 @@ def login(body: LoginInput, request: Request, response: Response):
                 service.store.audit(db, user["id"], "login", "ok", source=current_source)
     if not valid:
         service.store.login_backoff(canonical, source(request), failed=True)
-        raise ServiceError(401, "login_failed", "邮箱、密码或验证码不正确，或账号暂不可用。")
+        raise ServiceError(401, "login_failed", "邮箱或密码不正确，或账号暂不可用。")
     service.store.clear_login_backoff(canonical)
     set_session(response, service.settings, token)
     if status_only_login:
@@ -976,8 +934,6 @@ def proof(service, request, body, db):
     current = authenticated_user(request, db)
     if not verify_password(current["password_hash"], body.password.get_secret_value()):
         raise ServiceError(403, "reauth_failed", "当前密码不正确。")
-    if current["totp_secret"] and not check_otp(service.store, db, current, body.code):
-        raise ServiceError(403, "reauth_failed", "验证码或恢复码不正确。")
     return current
 
 
@@ -1050,7 +1006,7 @@ def sessions(request: Request):
     with service.store.connect() as db:
         rows = db.execute(
             (
-                "SELECT hash,created_at,last_seen,expires_at,mfa_at,"
+                "SELECT hash,created_at,last_seen,expires_at,"
                 "device_type,device_name,os,browser,user_agent,"
                 "login_ip,last_ip,login_location,last_location,country_code,anomaly_reason "
                 "FROM public.auth_sessions WHERE "
@@ -1063,7 +1019,6 @@ def sessions(request: Request):
     result = []
     for row in rows:
         session_hash = row.pop("hash")
-        mfa_at = row.pop("mfa_at", None)
         reasons = parse_anomaly_reasons(row.pop("anomaly_reason", ""))
         raw_device_type = row.get("device_type") or "unknown"
         if raw_device_type not in {"desktop", "mobile", "tablet", "unknown"}:
@@ -1075,7 +1030,6 @@ def sessions(request: Request):
                 created_at=row["created_at"],
                 last_seen=row["last_seen"],
                 expires_at=row["expires_at"],
-                mfa_verified=bool(mfa_at),
                 device_type=raw_device_type,
                 device_name=row.get("device_name") or "",
                 os=row.get("os") or "",
@@ -1167,101 +1121,3 @@ def revoke_all(request: Request, response: Response):
         COOKIE, secure=service.settings.secure, httponly=True, samesite="lax", path="/"
     )
     return {"message": "所有会话已退出。"}
-
-
-@router.post("/totp/enroll")
-def enroll(request: Request):
-    service, user = runtime(request), actor(request)
-    service.store.rate("totp_enroll", source(request), user["id"], limit=5)
-    with service.store.connect() as db:
-        authenticated_user(request, db)
-        secret = base64.b32encode(secrets.token_bytes(20)).decode()
-        db.execute(
-            (
-                "UPDATE public.auth_users SET "
-                "totp_pending=%s,totp_pending_until=now()+interval '10 minutes' WHERE id=%s"
-            ),
-            (service.store.crypto.encrypt(secret.encode()).decode(), user["id"]),
-        )
-    account_label = quote(user.get("email_display") or user.get("email_key") or "user", safe="@.")
-    icon_url = f"{service.settings.origin}/siderfolio-logo.png"
-    otpauth_uri = (
-        f"otpauth://totp/Siderfolio:{account_label}"
-        f"?secret={secret}&issuer=Siderfolio&algorithm=SHA1&digits=6&period=30"
-        f"&image={quote(icon_url, safe='')}"
-    )
-    return {
-        "secret": secret,
-        "otpauth_uri": otpauth_uri,
-        "image_url": icon_url,
-        "issuer": "Siderfolio",
-        "period": 30,
-        "digits": 6,
-        "message": "请使用身份验证器扫描二维码，并输入 6 位动态验证码完成绑定。",
-    }
-
-
-@router.post("/totp/disable")
-def disable_totp(request: Request, response: Response):
-    service, user = runtime(request), actor(request)
-    service.store.rate("totp_disable", source(request), user["id"], limit=5)
-    with service.store.connect() as db:
-        current = authenticated_user(request, db)
-        if not current["totp_secret"]:
-            raise ServiceError(409, "totp_not_enabled", "身份验证器尚未启用，请刷新账号状态。")
-        db.execute(
-            (
-                "UPDATE public.auth_users SET totp_secret=NULL,totp_pending=NULL,"
-                "totp_pending_until=NULL,totp_step=-1,generation=generation+1 WHERE id=%s"
-            ),
-            (user["id"],),
-        )
-        db.execute("DELETE FROM public.auth_recovery WHERE user_id=%s", (user["id"],))
-        service.store.revoke(db, user["id"])
-        service.store.security_mail(db, current, "多因素身份验证已关闭；所有旧会话已退出。")
-        service.store.audit(db, user["id"], "totp_disabled", "ok")
-    response.delete_cookie(
-        COOKIE, secure=service.settings.secure, httponly=True, samesite="lax", path="/"
-    )
-    return {"message": "多因素身份验证已关闭，请重新登录。"}
-
-
-@router.post("/totp/confirm")
-def confirm_totp(body: CodeInput, request: Request, response: Response):
-    service, user = runtime(request), actor(request)
-    service.store.rate("totp_confirm", source(request), user["id"], limit=10)
-    with service.store.connect() as db:
-        current = db.execute(
-            "SELECT * FROM public.auth_users WHERE id=%s FOR UPDATE", (user["id"],)
-        ).fetchone()
-        if not current["totp_pending"] or current["totp_pending_until"] < datetime.now(UTC):
-            raise ServiceError(422, "totp_expired", "绑定已过期，请重新开始。")
-        secret = service.store.crypto.decrypt(current["totp_pending"].encode()).decode()
-        step = totp_step(secret, body.code)
-        if step is None:
-            raise ServiceError(422, "totp_invalid", "验证码不正确，请核对验证器时间。")
-        db.execute(
-            (
-                "UPDATE public.auth_users SET totp_secret=totp_pending,totp_pending=NULL,totp"
-                "_pending_until=NULL,totp_step=%s,generation=generation+1 WHERE id=%s"
-            ),
-            (step, user["id"]),
-        )
-        db.execute("DELETE FROM public.auth_recovery WHERE user_id=%s", (user["id"],))
-        codes = [secrets.token_hex(10) for _ in range(10)]
-        for code in codes:
-            db.execute(
-                "INSERT INTO public.auth_recovery VALUES (%s,%s,NULL)", (digest(code), user["id"])
-            )
-        service.store.revoke(db, user["id"])
-        current_ip = source(request)
-        token = service.store.session(
-            db,
-            user["id"],
-            True,
-            source_hash=service.source_hash(current_ip),
-            client=extract_client_context(request, current_ip),
-        )
-        service.store.audit(db, user["id"], "totp_bound", "ok")
-    set_session(response, service.settings, token)
-    return {"recovery_codes": codes, "message": "恢复码仅显示一次，请离线保存。"}

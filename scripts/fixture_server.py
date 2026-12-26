@@ -229,8 +229,6 @@ def fixture_identity():
             "id": "00000000-0000-0000-0000-000000000001",
             "email": "fixture@example.org",
             "admin": True,
-            "totp_enabled": True,
-            "mfa_verified": True,
         },
         "csrf_token": "synthetic-fixture-not-a-credential",
         "registration_available": False,

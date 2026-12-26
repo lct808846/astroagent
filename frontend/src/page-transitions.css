@@ -209,6 +209,15 @@
     animation: sf-rise-dock 600ms var(--sf-ease-emerge) 340ms backwards;
   }
 
+  /* Keep the original stagger clock at the start while the greeting's
+     editorial font is loading. Visibility alone lets the animation finish
+     unseen; resume the entire starter group together once the font is ready. */
+  :root:not([data-motion='reduced']) .workbench .is-starting:has(
+    .starter-heading > h2[data-font-state='loading']
+  ) :is(.starter-heading > h2, .starter-heading > p, .composer, .task-grid > button, .more-toggle) {
+    animation-play-state: paused;
+  }
+
   /* ------------------------------------------------------------------------
      3. Profile Workspace (ProfileWorkspace.vue)
      ------------------------------------------------------------------------ */
@@ -529,6 +538,20 @@
     animation: sf-emerge 540ms var(--sf-ease-emerge) 170ms backwards;
   }
 
+  /* Personal and public library overview: introduce the card before its entries. */
+  :root:not([data-motion='reduced']) .library-overview:not(.lit-start-overview) {
+    animation: sf-emerge 540ms var(--sf-ease-emerge) 115ms backwards;
+  }
+  :root:not([data-motion='reduced']) .library-overview:not(.lit-start-overview) > .overview-heading {
+    animation: sf-emerge 460ms var(--sf-ease-emerge) 175ms backwards;
+  }
+  :root:not([data-motion='reduced']) .library-overview > .overview-list > li {
+    animation: sf-emerge 490ms var(--sf-ease-emerge) 260ms backwards;
+  }
+  :root:not([data-motion='reduced']) .library-overview > .overview-list > li:nth-child(2) { animation-delay: 305ms; }
+  :root:not([data-motion='reduced']) .library-overview > .overview-list > li:nth-child(3) { animation-delay: 350ms; }
+  :root:not([data-motion='reduced']) .library-overview > .overview-list > li:nth-child(n+4) { animation-delay: 395ms; }
+
   /* Literature monograph detail */
   :root:not([data-motion='reduced']) .lit-detail-content > section {
     animation: sf-emerge 560ms var(--sf-ease-emerge) 380ms backwards;
@@ -537,6 +560,10 @@
   :root:not([data-motion='reduced']) .lit-detail-content > section:nth-child(2) { animation-delay: 195ms; }
   :root:not([data-motion='reduced']) .lit-detail-content > section:nth-child(3) { animation-delay: 295ms; }
   :root:not([data-motion='reduced']) .lit-detail-content > section:nth-child(4) { animation-delay: 395ms; }
+  /* The redesigned literature tools column is an aside, not a section. */
+  :root:not([data-motion='reduced']) .lit-detail-scroll:not(.is-reading) .lit-detail-content > .lit-inspector {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 195ms backwards;
+  }
 
   :root:not([data-motion='reduced']) .lit-detail-content .lit-meta-strip > .lit-meta-tile {
     animation: sf-emerge 520ms var(--sf-ease-emerge) 330ms backwards;
@@ -902,15 +929,16 @@
     animation: sf-emerge var(--sf-dur-chrome) var(--sf-ease-emerge) 90ms backwards;
   }
 
-  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-copy > :is(h2, p),
-  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-grid > .ov-launch-card,
-  :root:not([data-motion='reduced']) .papers-workspace .ov-import-zip {
+  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-copy {
     animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 150ms backwards;
   }
-  :root:not([data-motion='reduced']) .papers-workspace .ov-welcome-copy > p { animation-delay: 220ms; }
-  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-card:nth-child(1) { animation-delay: 300ms; }
-  :root:not([data-motion='reduced']) .papers-workspace .ov-launch-card:nth-child(2) { animation-delay: 390ms; }
-  :root:not([data-motion='reduced']) .papers-workspace .ov-import-zip { animation-delay: 470ms; }
+
+  :root:not([data-motion='reduced']) .papers-workspace .ov-template-card {
+    animation: sf-emerge var(--sf-dur-item) var(--sf-ease-emerge) 210ms backwards;
+  }
+  :root:not([data-motion='reduced']) .papers-workspace .ov-template-card:nth-child(n+5) {
+    animation-delay: 270ms;
+  }
 
   :root:not([data-motion='reduced']) .papers-workspace .ov-invites-banner {
     animation: sf-emerge 520ms var(--sf-ease-emerge) 140ms backwards;

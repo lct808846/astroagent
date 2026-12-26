@@ -110,9 +110,7 @@ DDL = (
         "namespace text UNIQUE NOT NULL "
         "CHECK(namespace ~ '^aa_[0-9a-f]{32}$'), generation "
         "integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), "
-        "last_login timestamptz, avatar_updated_at timestamptz, "
-        "totp_secret text, totp_pending text, "
-        "totp_pending_until timestamptz, totp_step bigint NOT NULL DEFAULT -1)"
+        "last_login timestamptz, avatar_updated_at timestamptz)"
     ),
     (
         "CREATE TABLE public.auth_avatars (user_id text PRIMARY KEY REFERENCES "
@@ -128,8 +126,8 @@ DDL = (
         "CREATE TABLE public.auth_sessions (hash text PRIMARY KEY, user_id text NOT "
         "NULL REFERENCES public.auth_users(id), created_at timestamptz NOT NULL "
         "DEFAULT now(), last_seen timestamptz NOT NULL DEFAULT now(), expires_at "
-        "timestamptz NOT NULL, revoked boolean NOT NULL DEFAULT false, mfa_at "
-        "timestamptz, reauth_at timestamptz, source_hash text, "
+        "timestamptz NOT NULL, revoked boolean NOT NULL DEFAULT false, "
+        "reauth_at timestamptz, source_hash text, "
         "login_ip text NOT NULL DEFAULT '', last_ip text NOT NULL DEFAULT '', "
         "login_location text NOT NULL DEFAULT '', last_location text NOT NULL DEFAULT '', "
         "country_code text NOT NULL DEFAULT '', network_prefix text NOT NULL DEFAULT '', "
@@ -138,10 +136,6 @@ DDL = (
         "user_agent text NOT NULL DEFAULT '', anomaly_reason text NOT NULL DEFAULT '')"
     ),
     "CREATE INDEX auth_session_user ON public.auth_sessions(user_id)",
-    (
-        "CREATE TABLE public.auth_recovery (hash text PRIMARY KEY, user_id text NOT "
-        "NULL REFERENCES public.auth_users(id), consumed_at timestamptz)"
-    ),
     (
         "CREATE TABLE public.auth_outbox (id text PRIMARY KEY, user_id text NOT NULL "
         "REFERENCES public.auth_users(id), request_id text UNIQUE NOT NULL, purpose "
@@ -269,6 +263,22 @@ class AuthStore:
             if not key or key["value"] != keyed(self.settings, "key", "identity-v1"):
                 raise ServiceError(
                     503, "identity_key_mismatch", "身份服务密钥不匹配，请恢复原密钥。"
+                )
+            # A password-only build must never silently accept accounts that still
+            # have a legacy authenticator attached. Old empty schemas can be migrated
+            # separately; fresh installs no longer create the retired columns.
+            legacy = db.execute(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema='public' "
+                "AND table_name='auth_users' AND column_name='totp_secret'"
+            ).fetchone()
+            if (
+                legacy
+                and db.execute(
+                    "SELECT 1 FROM public.auth_users WHERE totp_secret IS NOT NULL LIMIT 1"
+                ).fetchone()
+            ):
+                raise ServiceError(
+                    503, "identity_migration_required", "存在历史绑定账号，不能直接升级身份结构。"
                 )
             db.execute(
                 "ALTER TABLE public.auth_users "
@@ -503,7 +513,7 @@ class AuthStore:
         with self.connect() as db:
             row = db.execute(
                 (
-                    "SELECT u.*,s.hash AS session_hash,s.mfa_at,s.reauth_at,s.last_seen AS "
+                    "SELECT u.*,s.hash AS session_hash,s.reauth_at,s.last_seen AS "
                     "session_last_seen,s.created_at AS session_created, "
                     "s.device_name AS session_device_name, s.last_ip AS session_last_ip, "
                     "s.last_location AS session_last_location FROM public.auth_sessions s "
@@ -631,22 +641,21 @@ class AuthStore:
                 ).fetchone()
             )
 
-    def session(self, db, user_id, mfa=False, source_hash=None, *, client=None, anomaly_reason=""):
+    def session(self, db, user_id, source_hash=None, *, client=None, anomaly_reason=""):
         token = opaque()
         now = datetime.now(UTC)
         db.execute(
             (
                 "INSERT INTO public.auth_sessions("
-                "hash,user_id,expires_at,mfa_at,reauth_at,source_hash,"
+                "hash,user_id,expires_at,reauth_at,source_hash,"
                 "login_ip,last_ip,login_location,last_location,country_code,network_prefix,"
                 "device_type,device_name,browser,os,user_agent,anomaly_reason"
-                ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
+                ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)"
             ),
             (
                 digest(token),
                 user_id,
                 now + timedelta(seconds=self.settings.absolute_seconds),
-                now if mfa else None,
                 now,
                 source_hash,
                 client.ip if client else "",
@@ -691,6 +700,4 @@ class AuthStore:
             "avatar_url": avatar_url,
             "admin": user["admin"],
             "approval_status": user.get("approval_status", "approved"),
-            "totp_enabled": bool(user["totp_secret"]),
-            "mfa_verified": bool(user.get("mfa_at")),
         }

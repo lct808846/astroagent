@@ -102,9 +102,13 @@ def fetch_remote(options):
     ) or ";" in options.query.rstrip().removesuffix(";"):
         raise ServiceError(422, "catalog_remote_query", "外部导入需要一条 SELECT 查询。")
     if options.source == "gaia" and re.search(
-        r"\bgaiae?dr[123]\s*[\x22]?\s*\.", options.query, re.I
+        r"\b(?:gaiadr[12]|gaiaedr3)\s*[\x22]?\s*\.", options.query, re.I
     ):
-        raise ServiceError(422, "catalog_gaia_release", "请使用 Gaia DR4 数据库并核对相应字段。")
+        raise ServiceError(
+            422,
+            "catalog_gaia_release",
+            "请使用 Gaia DR4 或明确指定 Gaia DR3 数据库并核对相应字段。",
+        )
     endpoints = _endpoints(options)
     last_error: ServiceError | None = None
     for idx, endpoint in enumerate(endpoints):

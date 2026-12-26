@@ -45,8 +45,6 @@ export interface ProfileAccountInfo {
   username: string
   avatar_url: string
   admin: boolean
-  totp_enabled: boolean
-  mfa_verified: boolean
   created_at: string
   last_login?: string | null
   active_sessions: number

@@ -74,8 +74,6 @@ def test_avatar_version_changes_for_updates_in_the_same_second():
         "email_display": "observer@example.org",
         "username": "Observer",
         "admin": False,
-        "totp_secret": None,
-        "mfa_at": None,
         "avatar_updated_at": datetime(2026, 11, 16, tzinfo=UTC),
     }
     before = AuthStore.public_user(user)["avatar_url"]

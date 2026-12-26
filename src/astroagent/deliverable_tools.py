@@ -6,12 +6,13 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from astroagent.sandbox_schemas import SandboxExecuteRequest
 
+SYSTEM_AUTHOR = "苍穹数智系统"
 DELIVERABLE_TOOL_NAMES = frozenset({"create_presentation", "create_document", "create_spreadsheet"})
 
 _SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -162,7 +163,15 @@ class CreatePresentationInput(BrandedDeliverableInput):
     )
     title: str = Field(min_length=1, max_length=160, description="演示文稿总标题。")
     subtitle: str = Field(default="", max_length=260, description="副标题。")
-    author: str = Field(default="Firmament", max_length=120, description="作者或机构。")
+    author: str = Field(
+        default=SYSTEM_AUTHOR, max_length=120, description="作者或机构；未指定时为苍穹数智系统。"
+    )
+
+    @field_validator("author")
+    @classmethod
+    def normalize_system_author(cls, author):
+        return SYSTEM_AUTHOR if author.strip().casefold() == "firmament" else author
+
     date_label: str = Field(default="", max_length=60, description="日期或会议名称。")
     theme: Literal[
         "observatory_dark",
@@ -176,7 +185,7 @@ class CreatePresentationInput(BrandedDeliverableInput):
     slides: list[PresentationSlideSpec] = Field(
         min_length=1,
         max_length=20,
-        description="逐页结构化幻灯片内容（建议 6–12 页，多样化搭配版式，避免单调罗列）。",
+        description="逐页结构化幻灯片内容（用户指定页数时严格匹配，包含封面和总结；未指定时建议 6–12 页）。",
     )
     render_preview_sheet: bool = Field(
         default=True,
@@ -201,22 +210,62 @@ class DocumentSectionSpec(BaseModel):
     caption: str = Field(default="", max_length=220)
 
 
-class CreateDocumentInput(BrandedDeliverableInput):
+class CreateDocumentMetadataInput(BrandedDeliverableInput):
+    """The only document schema sent to the model; body is generated separately."""
+
     filename: str = Field(
         default="research_report.docx",
         max_length=120,
         description="输出文件名（.docx 或 .pdf）。",
     )
     format: Literal["docx", "pdf", "both"] = Field(
-        default="docx", description="输出文档格式：docx、pdf 或 both（同时生成两种格式）。"
+        description="按用户请求选择 docx、pdf 或 both（同时生成两份）。"
     )
-    title: str = Field(min_length=1, max_length=200)
+    title: str = Field(min_length=1, max_length=200, description="简短报告标题。")
     subtitle: str = Field(default="", max_length=280)
-    author: str = Field(default="Firmament", max_length=120)
+    author: str = Field(default=SYSTEM_AUTHOR, max_length=120)
     date_label: str = Field(default="", max_length=60)
+    figure_paths: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(
+        default_factory=list,
+        max_length=23,
+        description="仅填已实际生成或用户提供的工作区图件路径；不填写正文或 Markdown。",
+    )
+
+    @field_validator("author")
+    @classmethod
+    def normalize_system_author(cls, author):
+        return SYSTEM_AUTHOR if author.strip().casefold() == "firmament" else author
+
+
+class CreateDocumentInput(CreateDocumentMetadataInput):
+    # Internal renderer and restored historical structured requests retain the full schema.
+    format: Literal["docx", "pdf", "both"] = Field(default="docx")
     abstract: str = Field(default="", max_length=1600, description="文档摘要或核心发现总览。")
-    sections: list[DocumentSectionSpec] = Field(min_length=1, max_length=24)
+    # Long text reports are drafted as ordinary model text, then rendered by
+    # the server. Existing explicit section/table/image specs remain supported.
+    draft_from_context: bool = Field(
+        default=False,
+        description="长篇文字报告设为 true；仅提供标题、格式和文件名，服务端用已核实上下文撰写正文。",
+    )
+    sections: list[DocumentSectionSpec] = Field(default_factory=list, max_length=24)
     references: list[str] = Field(default_factory=list, max_length=40)
+
+    @model_validator(mode="before")
+    @classmethod
+    def infer_metadata_mode(cls, data):
+        if isinstance(data, dict) and "draft_from_context" not in data and not data.get("sections"):
+            return {**data, "draft_from_context": True}
+        return data
+
+    @model_validator(mode="after")
+    def validate_document_content(self):
+        if not self.draft_from_context and not self.sections:
+            raise ValueError("请提供 sections，或使用 draft_from_context=true 撰写文字报告。")
+        if self.draft_from_context and self.sections:
+            raise ValueError("正文撰写模式不应同时提供 sections。")
+        if not self.draft_from_context and self.figure_paths:
+            raise ValueError("结构化报告须在 sections 中指定图件。")
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -738,7 +787,7 @@ def add_header(slide, sspec, page_num, total_pages, dark=False):
     else:
         line_y = 1.20
     add_rect(slide, 0.65, line_y, 12.03, 0.015, (52, 74, 112) if dark else T["card_border"])
-    footer_left = sspec.get("citation") or SPEC.get("author") or "Firmament"
+    footer_left = sspec.get("citation") or SPEC.get("author") or "苍穹数智系统"
     footer_width = 6.25 if BRAND else 9.8
     add_textbox(slide, 0.65, 7.06, footer_width, 0.28, footer_left, size=9.5, color=fg_muted, auto_fit=True, min_pt=8)
     if BRAND:
@@ -2021,6 +2070,8 @@ def execute_deliverable_tool(
 
     if tool_name == "create_document":
         parsed = CreateDocumentInput.model_validate(args)
+        if parsed.draft_from_context:
+            raise ValueError("Document draft must be prepared before rendering.")
         req_ext = ".pdf" if parsed.format == "pdf" else ".docx"
         safe_name = _safe_filename(parsed.filename, "research_report", req_ext)
         spec = parsed.model_dump(mode="json")

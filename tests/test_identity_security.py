@@ -1,17 +1,13 @@
 """V1.6 identity primitives; no legacy middleware bypass or private configuration."""
 
 import asyncio
-import base64
-import hashlib
-import hmac
-import struct
 
 import pytest
 from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
 from astroagent.auth_config import AuthSettings
-from astroagent.auth_security import email_address, hash_password, totp_step, verify_password
+from astroagent.auth_security import email_address, hash_password, verify_password
 from astroagent.errors import ServiceError
 
 pytestmark = pytest.mark.identity
@@ -207,21 +203,6 @@ def test_email_domain_normalized_without_merging_local_parts():
         email_address("not-an-email")
 
 
-def otp(secret, step):
-    raw = hmac.new(base64.b32decode(secret), struct.pack(">Q", step), hashlib.sha1).digest()
-    offset = raw[-1] & 15
-    return f"{(struct.unpack('>I', raw[offset : offset + 4])[0] & 0x7FFFFFFF) % 1000000:06d}"
-
-
-def test_totp_one_use_window_and_ascii(monkeypatch):
-    monkeypatch.setattr("astroagent.auth_security.time.time", lambda: 3000)
-    secret = base64.b32encode(b"fixed synthetic seed").decode()
-    assert totp_step(secret, otp(secret, 100)) == 100
-    assert totp_step(secret, otp(secret, 100), 100) is None
-    assert totp_step(secret, otp(secret, 98)) is None
-    assert totp_step(secret, "１２３４５６") is None
-
-
 def test_secure_session_cookie_flags():
     from fastapi import Response
 
@@ -311,7 +292,6 @@ def test_device_parsing_and_anomaly_detection():
     mail_body = build_anomalous_login_email(
         current=mobile_ctx,
         reasons=anomalies,
-        mfa_used=True,
         when_beijing="2026-11-25 08:30:00",
     )
     assert "203.0.113.45" in mail_body

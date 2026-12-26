@@ -1,4 +1,6 @@
 import { apiUrl, ApiError, assertApiConfiguration, request } from './index'
+import { sendFile } from './library'
+import type { components } from '../types/generated'
 import { sessionFetch } from '../session-http'
 import type {
   LiteratureAttachPdfResponse,
@@ -6,7 +8,6 @@ import type {
   LiteratureBatchPreviewRequest,
   LiteratureBatchPreviewResponse,
   LiteratureExportRequest,
-  LiteratureFetchArxivPdfRequest,
   LiteratureImportConfirmRequest,
   LiteratureImportPreviewRequest,
   LiteratureImportPreviewResponse,
@@ -33,6 +34,9 @@ import type {
 } from '../types'
 
 const prefix = '/api/v1/literature'
+type PrivateFileReceipt = components['schemas']['PrivateFileReceipt']
+type PdfSource = components['schemas']['PrivatePdfFetch']['source']
+const filesPath = (itemId: string) => prefix + '/items/' + encodeURIComponent(itemId) + '/files'
 
 export interface LiteratureListParams {
   q?: string
@@ -229,39 +233,18 @@ export const literatureApi = {
     )
   },
 
-  async attachLocalPdf(
-    itemId: string,
-    projectId: string,
-    file: File,
-    clientRequestId: string,
-  ): Promise<LiteratureAttachPdfResponse> {
-    assertApiConfiguration()
-    const form = new FormData()
-    form.append('file', file)
-    form.append('project_id', projectId)
-    form.append('client_request_id', clientRequestId)
-    const res = await sessionFetch(apiUrl(`${prefix}/items/${encodeURIComponent(itemId)}/attach-pdf`), {
-      method: 'POST',
-      body: form,
-    })
-    if (!res.ok) {
-      throw new ApiError('attach_pdf_failed', await parseErrorMessage(res, '上传 PDF 到项目知识库失败。'), res.status)
-    }
-    return (await res.json()) as LiteratureAttachPdfResponse
+  savePrivatePdf(itemId: string, file: File) {
+    return sendFile<PrivateFileReceipt>(filesPath(itemId) + '/pdf', file)
   },
 
-  fetchFulltext(itemId: string, projectId: string) {
-    return request<LiteratureAttachPdfResponse>(prefix + '/items/' + encodeURIComponent(itemId) + '/fetch-fulltext', 'POST', {
-      project_id: projectId, client_request_id: crypto.randomUUID(), confirmed: true,
-    })
+  fetchFulltext(itemId: string, source: PdfSource = 'auto') {
+    return request<PrivateFileReceipt>(filesPath(itemId) + '/fetch', 'POST', { source, confirmed: true })
   },
 
-  fetchArxivPdf(itemId: string, payload: LiteratureFetchArxivPdfRequest): Promise<LiteratureAttachPdfResponse> {
-    return request<LiteratureAttachPdfResponse>(
-      `${prefix}/items/${encodeURIComponent(itemId)}/fetch-arxiv-pdf`,
-      'POST',
-      payload,
-    )
+  linkPrivatePdf(itemId: string, fileId: string, projectId: string) {
+    return request<LiteratureAttachPdfResponse>(filesPath(itemId) + '/' + encodeURIComponent(fileId) + '/link-project', 'POST', {
+      project_id: projectId, client_request_id: crypto.randomUUID(),
+    })
   },
 
   deleteKnowledgeLink(itemId: string, linkId: string): Promise<void> {

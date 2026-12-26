@@ -11,7 +11,7 @@ const initialSubmission = { ...file, book, rights: '', revision: 1, status: 'pen
 async function fixture(page: Page, admin: boolean, initiallyPending = true) {
   await page.addInitScript(() => localStorage.setItem('astroagent.locale', 'zh-CN'))
   await page.route('**/api/v1/auth/session', route => route.fulfill({
-    json: { user: { id: 'v3-library-fixture', email: 'fixture@example.org', admin, totp_enabled: true, mfa_verified: true }, csrf_token: 'fixture', idle_seconds: 3600, absolute_seconds: 7200 },
+    json: { user: { id: 'v3-library-fixture', email: 'fixture@example.org', admin }, csrf_token: 'fixture', idle_seconds: 3600, absolute_seconds: 7200 },
   }))
   await page.route('**/api/v1/library/status', route => route.fulfill({ json: { public: true, private: true } }))
   await page.route(/\/api\/v1\/literature\/items(?:\?.*)?$/, route => route.fulfill({
@@ -50,12 +50,35 @@ async function fixture(page: Page, admin: boolean, initiallyPending = true) {
   })
 }
 
+for (const [theme, paper, ink] of [
+  ['obsidian', 'rgb(9, 38, 56)', 'rgb(229, 242, 250)'],
+  ['emerald', 'rgb(251, 253, 255)', 'rgb(16, 45, 66)'],
+]) {
+  test(`personal overview and document import follow the ${theme} workspace`, async ({ page }) => {
+    await personalFixture(page)
+    await page.addInitScript(theme => {
+      localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme }))
+    }, theme)
+    await page.goto('/literature')
+    const overview = page.locator('.library-overview')
+    await expect(overview).toHaveCSS('background-color', paper)
+    await expect(overview.locator('.reading-entry strong')).toHaveCSS('color', ink)
+    await expect(overview).toContainText('1 篇')
+    const rail = page.locator('.lit-list-pane')
+    await expect(rail.getByRole('button', { name: /文献总览|上传文档/ })).toHaveCount(0)
+    await rail.locator('.lit-header-import-btn').click()
+    await page.getByRole('button', { name: '上传文档', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '上传个人文献' })).toBeVisible()
+  })
+}
+
 test('personal and public library overviews, paper palette, navigation and reader', async ({ page }) => {
   await fixture(page, true)
   await page.goto('/literature')
   const personal = page.locator('.literature-workspace')
   await expect(personal.locator('.library-overview')).toBeVisible()
-  await expect(personal.locator('.library-overview')).toContainText('个人文献总览')
+  await expect(personal.locator('.library-overview')).toHaveAccessibleName('个人文献总览')
+  await expect(personal.locator('.library-overview')).toHaveCSS('background-color', 'rgb(9, 38, 56)')
   await expect(personal.getByRole('heading', { name: '添加第一篇文献' })).toBeVisible()
   await personal.locator('.lit-detail-bar a[href="/library"]').click()
   await expect(page).toHaveURL(/\/library$/)
@@ -64,8 +87,8 @@ test('personal and public library overviews, paper palette, navigation and reade
   await expect(summary).toBeVisible()
   await expect(summary).toContainText('馆藏总览')
   await expect(summary.getByRole('button', { name: /合成馆藏验收/ })).toBeVisible()
-  await expect(summary).toHaveCSS('background-color', 'rgb(247, 246, 242)')
-  await expect(summary).toHaveCSS('color', 'rgb(16, 45, 67)')
+  await expect(summary).toHaveCSS('background-color', 'rgb(9, 38, 56)')
+  await expect(summary).toHaveCSS('color', 'rgb(229, 242, 250)')
   const sizes = await publicLibrary.evaluate(el => {
     const rail = el.querySelector('.library-rail')!.getBoundingClientRect()
     const detail = el.querySelector('.library-detail')!.getBoundingClientRect()
@@ -75,7 +98,7 @@ test('personal and public library overviews, paper palette, navigation and reade
   await summary.getByRole('button', { name: /合成馆藏验收/ }).click()
   await expect(page).toHaveURL(new RegExp('/library/' + editionId + '$'))
   await expect(publicLibrary.getByRole('heading', { name: book.title })).toBeVisible()
-  await expect(publicLibrary.locator('article.reading-sheet')).toHaveCSS('background-color', 'rgb(247, 246, 242)')
+  await expect(publicLibrary.locator('article.reading-sheet')).toHaveCSS('background-color', 'rgb(9, 38, 56)')
   await publicLibrary.getByRole('button', { name: '在线阅读', exact: true }).click()
   const reader = page.getByRole('dialog', { name: '在线阅读' })
   await expect(reader).toContainText('合成在线阅读原文')
@@ -137,4 +160,199 @@ test('member can submit without a distribution note and withdraw pending submiss
   await overview.getByRole('button', { name: /合成馆藏验收/ }).click()
   await expect(publicLibrary.getByRole('button', { name: '撤回投稿' })).toHaveCount(0)
   await expect(publicLibrary.getByRole('button', { name: '修改并重提' })).toBeVisible()
+})
+
+
+// Measure the real visible control rather than a hidden compact/desktop copy.
+// In every route the leading toolbar slot must remain stable as details load.
+async function spaceSwitchGeometry(page: Page) {
+  const nav = page.locator('.literature-space-nav:visible')
+  await expect(nav).toHaveCount(1)
+  await expect(nav).toBeVisible()
+  return nav.evaluate(el => {
+    const rect = el.getBoundingClientRect()
+    const toolbar = el.closest('header')!.getBoundingClientRect()
+    return {
+      x: rect.x, y: rect.y, width: rect.width,
+      left: rect.left - toolbar.left, top: rect.top - toolbar.top,
+      right: rect.right, toolbarRight: toolbar.right,
+    }
+  })
+}
+
+const paperId = 'd9ed8b47-8e0a-46fc-9f79-7ca914d01a92'
+const paper = {
+  id: paperId, bibcode: '2026A&A...123A...1S', provider: 'ADS',
+  title: '合成个人文献验收', authors: ['Synthetic author'], year: 2026,
+  publication: 'Astronomy and Astrophysics', citation_count: 8,
+  abstract: 'Synthetic abstract.', note: '', tags: [], revision: 1,
+  doi: ['10.0000/synthetic-literal-long-identifier'], doi_urls: ['https://example.org/synthetic'],
+  arxiv_id: '2612.12345', created_at: '2026-12-26T00:00:00Z',
+  updated_at: '2026-12-26T00:00:00Z',
+}
+
+async function personalFixture(page: Page) {
+  await fixture(page, true)
+  await page.route(/\/api\/v1\/literature\/items(?:\?.*)?$/, route => route.fulfill({
+    json: { items: [paper], total: 1, page: 1, page_size: 20, has_more: false, available_years: [2026], available_tags: [] },
+  }))
+  await page.route('**/api/v1/literature/items/' + paperId, route => route.fulfill({ json: paper }))
+  await page.route('**/api/v1/literature/items/' + paperId + '/files', route => route.fulfill({
+    json: { files: [], links: [], classification: null },
+  }))
+  await page.route('**/api/v1/literature/items/' + paperId + '/knowledge-links', route => route.fulfill({
+    json: { item_id: paperId, links: [] },
+  }))
+  await page.route('**/api/v1/literature/items/' + paperId + '/relations?**', route => route.fulfill({
+    json: { papers: [], has_more: false, kind: 'citations', rows: 10, sort: 'citation_count_desc',
+      source_bibcode: paper.bibcode, source_item_id: paperId, ads_search_url: 'https://example.org/', total: 0 },
+  }))
+}
+
+for (const theme of ['emerald', 'obsidian'] as const) {
+  test(`space switch stays at the leading toolbar slot across all four desktop views (${theme})`, async ({ page }) => {
+    await page.addInitScript(selected => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: selected, reducedMotion: true })), theme)
+    await personalFixture(page)
+    await page.goto('/literature')
+    const initial = await spaceSwitchGeometry(page)
+    expect(initial.left).toBeLessThan(28)
+    await page.goto('/literature/' + paperId)
+    await expect(page.locator('.lit-bib-copy')).toBeVisible()
+    const detail = await spaceSwitchGeometry(page)
+    expect(detail.x).toBeCloseTo(initial.x, 0)
+    expect(detail.y).toBeCloseTo(initial.y, 0)
+    expect(detail.width).toBeCloseTo(initial.width, 0)
+    const metadataX = await page.locator('.lit-detail-bar-meta').evaluate(el => el.getBoundingClientRect().left)
+    expect(metadataX).toBeGreaterThan(detail.right)
+    // Preserve the resized pane's position through the shared sidebar-width preference.
+    await page.locator('.lit-sidebar-resizer').press('ArrowRight')
+    await expect.poll(async () => (await spaceSwitchGeometry(page)).x - detail.x).toBeCloseTo(20, 0)
+    const resized = await spaceSwitchGeometry(page)
+    await page.locator('.literature-space-nav:visible a[href="/library"]').click()
+    await expect(page.locator('.shared-library .library-overview')).toBeVisible()
+    const publicList = await spaceSwitchGeometry(page)
+    expect(publicList.x).toBeCloseTo(resized.x, 0)
+    expect(publicList.y).toBeCloseTo(resized.y, 0)
+    expect(publicList.width).toBeCloseTo(resized.width, 0)
+    await page.goto('/library/' + editionId)
+    await expect(page.locator('.shared-library').getByRole('heading', { name: book.title })).toBeVisible()
+    const publicDetail = await spaceSwitchGeometry(page)
+    expect(publicDetail.x).toBeCloseTo(resized.x, 0)
+    expect(publicDetail.y).toBeCloseTo(resized.y, 0)
+    // Narrow the reading pane: secondary tools may scroll, the switch must not.
+    await page.setViewportSize({ width: 1050, height: 900 })
+    await page.goto('/literature/' + paperId)
+    await expect(page.locator('.lit-detail-tools')).toBeVisible()
+    const narrow = await spaceSwitchGeometry(page)
+    expect(narrow.left).toBeCloseTo(initial.left, 0)
+    expect(narrow.top).toBeCloseTo(initial.top, 0)
+    expect(narrow.right).toBeLessThan(narrow.toolbarRight)
+    const strip = await page.locator('.lit-detail-tools').evaluate(el => ({ client: el.clientWidth, scroll: el.scrollWidth }))
+    expect(strip.scroll).toBeGreaterThan(strip.client)
+  })
+}
+
+test('space switch stays visible in the same mobile header position on list and detail', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: 'emerald', reducedMotion: true })))
+  await personalFixture(page)
+  await page.goto('/literature')
+  const list = await spaceSwitchGeometry(page)
+  expect(list.left).toBeLessThan(20)
+  await expect(page.getByRole('button', { name: '+ 导入' })).toBeVisible()
+  await page.goto('/literature/' + paperId)
+  await expect(page.getByRole('button', { name: '返回文献列表' })).toBeVisible()
+  const detail = await spaceSwitchGeometry(page)
+  expect(detail.x).toBeCloseTo(list.x, 0)
+  expect(detail.y).toBeCloseTo(list.y, 0)
+  await page.locator('.literature-space-nav:visible a[href="/library"]').click()
+  await expect(page).toHaveURL(/\/library$/)
+  const publicList = await spaceSwitchGeometry(page)
+  expect(publicList.x).toBeCloseTo(list.x, 0)
+  expect(publicList.y).toBeCloseTo(list.y, 0)
+  await page.goto('/library/' + editionId)
+  await expect(page.locator('.shared-library').getByRole('heading', { name: book.title })).toBeVisible()
+  const publicDetail = await spaceSwitchGeometry(page)
+  expect(publicDetail.x).toBeCloseTo(list.x, 0)
+  expect(publicDetail.y).toBeCloseTo(list.y, 0)
+  await page.getByRole('button', { name: '返回列表', exact: true }).click()
+  await expect(page).toHaveURL(/\/library$/)
+  await expect(page.locator('.library-space-mobile')).toBeVisible()
+})
+
+test('library overview card, heading and entry fade in in order and respect reduced motion', async ({ page }) => {
+  await personalFixture(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: 'emerald', reducedMotion: false })))
+  for (const path of ['/literature', '/library']) {
+    await page.goto(path)
+    const overview = page.locator('.library-overview')
+    const heading = overview.locator('.overview-heading')
+    const row = overview.locator('.overview-list > li').first()
+    await expect(row).toBeVisible()
+    for (const element of [overview, heading, row]) await expect(element).toHaveCSS('animation-name', 'sf-emerge')
+    const delays = await Promise.all([overview, heading, row].map(element => element.evaluate(el => parseFloat(getComputedStyle(el).animationDelay))))
+    expect(delays[0]).toBeLessThan(delays[1])
+    expect(delays[1]).toBeLessThan(delays[2])
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/literature')
+  const overview = page.locator('.library-overview')
+  await expect(overview.locator('.overview-list > li').first()).toBeVisible()
+  for (const element of [overview, overview.locator('.overview-heading'), overview.locator('.overview-list > li').first()]) {
+    await expect(element).toHaveCSS('animation-name', 'none')
+  }
+})
+
+test('multi-attachment menus receive keyboard focus, stay in viewport, and act on the selected file', async ({ page }) => {
+  await personalFixture(page)
+  await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: 'emerald', reducedMotion: true })))
+  const firstId = 'd9ed8b47-8e0a-46fc-9f79-7ca914d01a93'
+  const secondId = 'd9ed8b47-8e0a-46fc-9f79-7ca914d01a94'
+  let files = [firstId, secondId].map((id, i) => ({
+    id, format: 'pdf', size: (i + 1) * 1024, sha256: 'a'.repeat(64),
+    book: { ...book, title: `${i ? 'Second' : 'First'}-${'LongFilename-'.repeat(12)}.pdf` },
+  }))
+  const deletes: string[] = []
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/api/v1/literature/items/' + paperId + '/files', route => route.fulfill({
+    json: { files, links: [], classification: { kind: 'article', subjects: ['astronomy'] } },
+  }))
+  await page.route('**/api/v1/literature/files/*', route => {
+    expect(route.request().method()).toBe('DELETE')
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)!
+    deletes.push(id)
+    files = files.filter(file => file.id !== id)
+    return route.fulfill({ json: {} })
+  })
+  await page.goto('/literature/' + paperId)
+  const attachments = page.locator('.private-files .attachment')
+  await expect(attachments).toHaveCount(2)
+  for (const width of [1440, 1000, 800, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const attachment = attachments.nth(1)
+    const trigger = attachment.locator('.file-more')
+    await trigger.scrollIntoViewIfNeeded()
+    await expect.poll(() => attachment.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await trigger.click()
+    const menu = page.locator('.library-file-menu:popover-open')
+    await expect(menu).toBeVisible()
+    await expect(menu.getByRole('menuitem').first()).toBeFocused()
+    await expect.poll(() => menu.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return rect.left >= 7 && rect.right <= innerWidth - 7 && rect.top >= 7 && rect.bottom <= innerHeight - 7
+    })).toBe(true)
+    await page.keyboard.press('End')
+    await expect(menu.getByRole('menuitem', { name: '删除附件', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+  }
+  await attachments.nth(1).locator('.file-more').click()
+  await page.locator('.library-file-menu:popover-open').getByRole('menuitem', { name: '删除附件', exact: true }).click()
+  await page.getByRole('dialog', { name: '删除附件', exact: true }).getByRole('button', { name: '确认删除' }).click()
+  await expect(attachments).toHaveCount(1)
+  expect(deletes).toEqual([secondId])
+  expect(files.map(file => file.id)).toEqual([firstId])
+  expect(errors).toEqual([])
 })

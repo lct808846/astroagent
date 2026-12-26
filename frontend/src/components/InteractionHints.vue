@@ -35,6 +35,9 @@ function formatTooltip(element: HTMLElement, rawText: string) {
   return element.matches(':disabled, [aria-disabled="true"]') ? `${shortened}${bi('（当前不可用）', ' (unavailable)')}` : shortened
 }
 function label(element: HTMLElement) {
+  // A trigger's tooltip must not compete with its native open menu/popover.
+  const popup = element.getAttribute('popovertarget') || element.getAttribute('aria-controls')
+  if (element.getAttribute('aria-expanded') === 'true' || (popup && document.getElementById(popup)?.matches(':popover-open'))) return ''
   const explicit = element.getAttribute('data-tooltip')
   if (explicit === '') return ''
   if (element.hasAttribute('data-tooltip-truncated')) {
@@ -83,7 +86,18 @@ async function show() {
   await nextTick()
   if (token !== revision || !current || !tooltip.value) return
   const bubble = tooltip.value
-  if (typeof bubble.showPopover === 'function' && !bubble.matches(':popover-open')) bubble.showPopover()
+  if (!label(current)) { hide(); return }
+  // Focus events can arrive while another native popover is still opening.
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  if (token !== revision || !current?.isConnected || !label(current)) { if (token === revision) hide(); return }
+  if (typeof bubble.showPopover === 'function' && !bubble.matches(':popover-open')) {
+    try { bubble.showPopover() }
+    catch (failure) {
+      if (!(failure instanceof DOMException) || failure.name !== 'InvalidStateError') throw failure
+      hide()
+      return
+    }
+  }
   const anchor = current.getBoundingClientRect(), size = bubble.getBoundingClientRect()
   const below = anchor.bottom + 9
   const above = below + size.height > window.innerHeight - 8 && anchor.top > size.height + 17

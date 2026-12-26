@@ -235,8 +235,6 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
         username=public["username"],
         avatar_url=public["avatar_url"],
         admin=public["admin"],
-        totp_enabled=public["totp_enabled"],
-        mfa_verified=public["mfa_verified"],
         created_at=_iso_utc(row["created_at"] if row else None) or "",
         last_login=_iso_utc(row["last_login"] if row else None),
         active_sessions=int(sessions_count),

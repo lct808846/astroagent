@@ -1,4 +1,6 @@
+import json
 from datetime import UTC, datetime
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -342,3 +344,151 @@ def test_incomplete_openai_response_never_dispatches_even_valid_looking_tool(fin
     assert error.value.error.code == "model_incomplete_response"
     assert web.search.call_count == 0
     assert len(model.calls) == 1
+
+
+def test_long_document_argument_stream_reports_real_progress_before_tool_execution(monkeypatch):
+    monkeypatch.setattr("astroagent.agent.MODEL_PROGRESS_INTERVAL_SECONDS", 0.01)
+    heartbeat = Event()
+    events = []
+    executor = Mock(return_value={"status": "success", "outputs": [{"path": "report.docx"}]})
+
+    class SlowDocument:
+        calls = 0
+
+        def stream(self, messages):
+            self.calls += 1
+            if self.calls == 1:
+                yield AIMessageChunk(content="<astroagent-pro")
+                yield AIMessageChunk(content="gress>我会根据已经获取的材料撰写报告。")
+                yield AIMessageChunk(content="</astroagent-progress>")
+                assert any(
+                    e.get("kind") == "commentary"
+                    and e.get("text") == "我会根据已经获取的材料撰写报告。"
+                    for e in events
+                ), "public progress must be delivered before tool arguments"
+                assert executor.call_count == 0
+                yield AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {
+                            "name": "create_document",
+                            "id": "report",
+                            "index": 0,
+                            "args": json.dumps(
+                                {
+                                    "title": "研究笔记",
+                                    "filename": "report.docx",
+                                    "sections": [{"heading": "结果", "paragraphs": ["核对材料"]}],
+                                }
+                            ),
+                        }
+                    ],
+                )
+                # The API has announced the tool name but the complete response is
+                # still outstanding. The actual sandbox must not run yet.
+                assert heartbeat.wait(5), "long-wait status was not delivered"
+                assert executor.call_count == 0
+            else:
+                yield AIMessageChunk(
+                    content="<astroagent-progress>文件已保存，接下来交付。</astroagent-progress>"
+                )
+                yield AIMessageChunk(content="文档已生成。")
+
+    def on_event(event):
+        events.append(event)
+        if sum(e.get("label") == "正在准备工具参数" for e in events) >= 2:
+            heartbeat.set()
+
+    hooks = AgentRunHooks("r", "c", None, "agent", "报告", sandbox_executor=executor)
+    token = active_run_hooks.set(hooks)
+    try:
+        result = build(SlowDocument())._run(
+            "生成 Word 研究笔记",
+            on_event=on_event,
+            tool_catalog=build_turn_tool_catalog(include_agent_tools=True),
+        )
+    finally:
+        active_run_hooks.reset(token)
+    assert result.answer == "文档已生成。"
+    assert executor.call_count == 1
+    preparation, waiting, *_ = [
+        i for i, e in enumerate(events) if e.get("label") == "正在准备工具参数"
+    ]
+    execution = next(
+        i
+        for i, e in enumerate(events)
+        if e.get("type") == "step_started" and e.get("action") == "create_document"
+    )
+    assert preparation < waiting < execution
+    assert events[waiting]["phase"] == "thinking"
+    assert all(
+        "模型说明" not in e.get("label", "") and "本轮已等待" not in e.get("label", "")
+        for e in events
+    )
+    notes = [e["text"] for e in events if e.get("kind") == "commentary"]
+    assert notes == ["我会根据已经获取的材料撰写报告。", "文件已保存，接下来交付。"]
+    assert "".join(e.get("text", "") for e in events if e.get("type") == "delta") == "文档已生成。"
+
+
+def test_long_nonstreaming_recovery_reports_progress_without_replaying_tools(monkeypatch):
+    monkeypatch.setattr("astroagent.agent.MODEL_PROGRESS_INTERVAL_SECONDS", 0.01)
+    heartbeat = Event()
+    events = []
+
+    class SlowRetry:
+        def stream(self, messages):
+            yield AIMessageChunk(content="尚未完成的草稿")
+            raise ValueError("invalid response")
+
+        def invoke(self, messages):
+            assert heartbeat.wait(5)
+            return AIMessage(
+                content="<astroagent-progress>继续完成原请求。</astroagent-progress>恢复成功。"
+            )
+
+    def on_event(event):
+        events.append(event)
+        if "重试模型请求" in event.get("label", ""):
+            heartbeat.set()
+
+    hooks = AgentRunHooks("r", "c", None, "agent", "恢复")
+    token = active_run_hooks.set(hooks)
+    try:
+        result = build(SlowRetry())._run("解释概念", on_event=on_event)
+    finally:
+        active_run_hooks.reset(token)
+    assert result.answer == "恢复成功。"
+    assert hooks.retries_used == 1
+    assert any("自动纠正" in e.get("label", "") for e in events)
+    assert any(e.get("label") == "正在重试模型请求" for e in events)
+
+
+def test_nonstreaming_commentary_is_not_part_of_final_answer():
+    model = ScriptedModel(
+        AIMessage(
+            content=[
+                {"type": "thinking", "thinking": "PRIVATE"},
+                {
+                    "type": "text",
+                    "text": "<astroagent-progress>先说明已知事实。</astroagent-progress>最终回答。",
+                },
+            ]
+        )
+    )
+    events = []
+    result = build(model)._run("解释概念", on_event=events.append)
+    assert result.answer == "最终回答。"
+    assert [e["text"] for e in events if e.get("kind") == "commentary"] == ["先说明已知事实。"]
+    assert "PRIVATE" not in str(events)
+
+
+def test_incomplete_commentary_is_not_a_successful_answer():
+    model = ScriptedModel(
+        AIMessage(content="<astroagent-progress>没有结束的进展"),
+        AIMessage(content="恢复后的回答。"),
+    )
+    events = []
+    result = build(model)._run("解释概念", on_event=events.append)
+    assert result.answer == "恢复后的回答。"
+    assert not any(e.get("kind") == "commentary" for e in events)
+    assert "没有结束的进展" not in str(events)

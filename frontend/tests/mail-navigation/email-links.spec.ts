@@ -33,7 +33,7 @@ test.beforeAll(async () => {
         }
         res.end(JSON.stringify(body.email === 'new@example.org'
           ? { action: 'activate_sent', cooldown: 60, message: 'Synthetic activation sent' }
-          : { action: 'login', totp_enabled: body.email === 'mfa@example.org' })); return
+          : { action: 'login' })); return
       }
       if (req.url === '/api/v1/auth/register') {
         if (String(body.invite_code || '').trim().toUpperCase() !== 'SF-TEST-2026') {
@@ -47,18 +47,15 @@ test.beforeAll(async () => {
       if (req.url === '/api/v1/auth/login') {
         if (body.password !== 'Synthetic nebula entropy 2048') {
           res.writeHead(401)
-          res.end(JSON.stringify({ error: { code: 'login_failed', message: '邮箱、密码或验证码不正确，或账号暂不可用。' } }))
+          res.end(JSON.stringify({ error: { code: 'login_failed', message: '邮箱或密码不正确，或账号暂不可用。' } }))
           return
         }
-        if (body.email === 'mfa@example.org' && !String(body.code || '').trim()) {
-          res.end(JSON.stringify({ action: 'totp_required', message: '请输入双因素验证码。' }))
-          return
-        }
+
         res.end(JSON.stringify({ message: '登录成功。' }))
         return
       }
       if (req.url === '/api/v1/auth/activate/complete' || req.url === '/api/v1/auth/reset-password') {
-        res.end(JSON.stringify({ message: 'Synthetic password saved', email: 'new@example.org', totp_enabled: false })); return
+        res.end(JSON.stringify({ message: 'Synthetic password saved', email: 'new@example.org' })); return
       }
       res.end(JSON.stringify({ setup_token: 'synthetic-one-use-setup-token-for-acceptance' })); return
     }
@@ -150,27 +147,17 @@ test('cross-site APIs, writes, embeds and private pages stay rejected', async ({
   expect(posts).toEqual([])
 })
 
-test('current two-step email flow opens password and optional verification step', async ({ page }) => {
-  for (const email of ['observer@example.org', 'mfa@example.org']) {
-    await page.goto('/login')
-    await page.getByLabel('邮箱', { exact: true }).fill(email)
-    await expect(page.locator('input[type=password]')).toHaveCount(0)
-    await page.getByRole('button', { name: '继续', exact: true }).click()
-    await expect(page.getByLabel('密码', { exact: true })).toBeVisible()
-    await expect(page.locator('input[autocomplete="one-time-code"]')).toHaveCount(0)
-    if (email === 'mfa@example.org') {
-      await page.getByLabel('密码', { exact: true }).fill('wrong-password')
-      await page.getByRole('button', { name: '继续', exact: true }).click()
-      await expect(page.locator('input[autocomplete="one-time-code"]')).toHaveCount(0)
-      await expect(page.getByRole('alert')).toContainText('密码')
-      await page.getByLabel('密码', { exact: true }).fill('Synthetic nebula entropy 2048')
-      await page.getByRole('button', { name: '继续', exact: true }).click()
-      await expect(page.locator('input[type=password]')).toHaveCount(0)
-      await expect(page.locator('input[autocomplete="one-time-code"]')).toBeVisible()
-    } else {
-      expect(posts.filter(value => value.path === '/api/v1/auth/login')).toHaveLength(0)
-    }
-  }
+test('current two-step email flow opens password only', async ({ page }) => {
+  await page.goto('/login')
+  await page.getByLabel('邮箱', { exact: true }).fill('observer@example.org')
+  await expect(page.locator('input[type=password]')).toHaveCount(0)
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.getByLabel('密码', { exact: true })).toBeVisible()
+  await expect(page.locator('input[autocomplete="one-time-code"]')).toHaveCount(0)
+  await page.getByLabel('密码', { exact: true }).fill('wrong-password')
+  await page.getByRole('button', { name: '继续', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('密码')
+  expect(posts.filter(value => value.path === '/api/v1/auth/login')).toHaveLength(1)
 })
 
 test('new email continuation displays activation notice and resend cooldown', async ({ page }) => {

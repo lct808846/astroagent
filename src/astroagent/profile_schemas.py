@@ -47,8 +47,6 @@ class ProfileAccountInfo(BaseModel):
     username: str
     avatar_url: str
     admin: bool
-    totp_enabled: bool
-    mfa_verified: bool
     created_at: str
     last_login: str | None = None
     active_sessions: int

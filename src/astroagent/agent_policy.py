@@ -219,7 +219,7 @@ def extract_constraints(
         if clean and clean not in seen_texts:
             seen_texts.add(clean)
             if not any(c.text == clean for c in parsed):
-                parsed.append(ParsedConstraint(code="custom", text=clean[:300], inherited=True))
+                parsed.append(ParsedConstraint(code="custom", text=clean[:4000], inherited=True))
     return parsed
 
 
