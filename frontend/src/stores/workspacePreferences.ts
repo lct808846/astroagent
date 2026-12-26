@@ -84,6 +84,7 @@ export const choices = {
   pasteFiles: ['on', 'off'],
   wrapCode: ['off', 'on'],
   tasks: ['off', 'on'],
+  autoTranslate: ['off', 'on'],
 } as const
 export type Pref = keyof typeof choices
 type Values = { [K in Pref]: K extends Shortcut | 'size' ? string : typeof choices[K][number] }

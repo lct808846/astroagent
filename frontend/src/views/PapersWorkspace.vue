@@ -49,7 +49,7 @@ import { useProjects } from '../stores/projects'
 
 const route = useRoute()
 const router = useRouter()
-const { bi, intlLocale } = useI18n()
+const { bi, intlLocale, locale } = useI18n()
 const { settings: paperSettings } = usePaperSettings()
 const projectsStore = useProjects()
 
@@ -1518,42 +1518,66 @@ onBeforeUnmount(() => {
 
             <div v-else-if="!filteredLobbyPapers.length && !searchQuery" class="ov-welcome">
               <div class="ov-welcome-copy">
-                <h2>{{ bi('新建论文', 'Start a paper') }}</h2>
-                <p>{{ bi('选择 LaTeX 模板，或导入已有项目。', 'Choose a LaTeX template or import an existing project.') }}</p>
+                <h2>{{ bi('开始一篇新论文', 'Start a new paper') }}</h2>
+                <p>{{ bi('从内置期刊模板一键新建，或手动导入你已有的 LaTeX 模板项目。', 'Start from a built-in journal template, or import your existing LaTeX project.') }}</p>
               </div>
-              <div class="ov-launch-grid">
-                <button
-                  v-for="key in (['aa', 'zh_astro'] as const)" :key="key"
-                  type="button" class="ov-launch-card"
-                  @click="createDialog?.open('template', projectFilter, key)"
-                >
-                  <span class="ov-proof" :class="{ 'is-zh': key === 'zh_astro' }" aria-hidden="true">
-                    <svg viewBox="0 0 180 156">
-                      <text x="16" y="24" font-size="12">{{ key === 'aa' ? 'A&A' : '天文学' }}</text>
-                      <path d="M16 30H164" stroke="currentColor" />
-                      <text x="90" y="52" font-size="13" text-anchor="middle">{{ key === 'aa' ? 'Astronomy & Astrophysics' : '中文天文论文' }}</text>
-                      <path d="M68 62H112" stroke="currentColor" stroke-width="3" />
-                      <g stroke="currentColor" stroke-width="2" opacity=".36">
-                        <path v-for="n in 3" :key="n" :d="'M24 ' + (68 + n * 5) + 'h132'" />
-                        <path v-for="n in 12" :key="'line' + n" :d="'M16 ' + (92 + n * 5) + (key === 'aa' ? 'h70m8 0h70' : 'h148')" />
-                      </g>
-                      <g :transform="key === 'aa' ? 'translate(94 93)' : 'translate(55 106)'">
-                        <rect width="70" height="46" fill="var(--surface-card)" />
-                        <path d="M5 4v36h60M5 33l9-3 4-11 6 8 7-2 4-18 5 15 6-4 5 10 13 4" fill="none" stroke="currentColor" stroke-width="1.5" />
-                      </g>
-                    </svg>
-                  </span>
-                  <span class="ov-template-label">
-                    <strong>{{ key === 'aa' ? bi('A&A 期刊论文', 'A&A journal paper') : bi('中文天文论文', 'Chinese astronomy paper') }}</strong>
-                    <small>{{ key === 'aa' ? bi('英文双栏 · aa.cls', 'Two columns · aa.cls') : 'XeLaTeX · xeCJK' }}</small>
-                  </span>
-                  <span class="ov-launch-arrow" aria-hidden="true">→</span>
-                </button>
+              <div class="ov-welcome-panels">
+                <!-- 左侧：使用内置模板 -->
+                <section class="ov-welcome-panel ov-templates-panel" aria-labelledby="ov-templates-title">
+                  <div class="ov-panel-head">
+                    <span class="ov-panel-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path d="M3 5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /><path d="M8 14h8M8 17h5" /></svg>
+                    </span>
+                    <div>
+                      <h3 id="ov-templates-title">{{ bi('使用内置模板', 'Built-in templates') }}</h3>
+                      <p class="small muted">{{ bi('选择期刊模板，开箱即可编译。', 'Pick a journal template and compile right away.') }}</p>
+                    </div>
+                  </div>
+                  <div class="ov-templates-grid">
+                    <button
+                      v-for="tpl in templates"
+                      :key="tpl.key"
+                      type="button"
+                      class="ov-template-card"
+                      @click="createDialog?.open('template', projectFilter, tpl.key)"
+                    >
+                      <span class="ov-template-card-badge ui-pill ui-pill-accent">{{ tpl.badge }}</span>
+                      <strong>{{ locale === 'zh-CN' ? tpl.name : tpl.name_en }}</strong>
+                      <span class="ov-template-card-desc small muted">{{ locale === 'zh-CN' ? tpl.description : tpl.description_en }}</span>
+                      <span class="ov-template-card-foot">
+                        <span class="ov-meta-mono">{{ tpl.main_file }}</span>
+                        <span class="small muted">{{ bi(`${tpl.files.length} 个文件`, `${tpl.files.length} files`) }}</span>
+                      </span>
+                    </button>
+                  </div>
+                </section>
+
+                <!-- 右侧：手动导入模板 -->
+                <section class="ov-welcome-panel ov-import-panel" aria-labelledby="ov-import-title">
+                  <div class="ov-panel-head">
+                    <span class="ov-panel-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>
+                    </span>
+                    <div>
+                      <h3 id="ov-import-title">{{ bi('手动上传 LaTeX 项目', 'Import a LaTeX project') }}</h3>
+                      <p class="small muted">{{ bi('导入你自己的论文模板压缩包。', 'Bring your own template archive.') }}</p>
+                    </div>
+                  </div>
+                  <button type="button" class="ov-import-panel-btn" @click="createDialog?.open('zip', projectFilter)">
+                    <span class="ov-import-glyph" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" /><path d="M13 2v7h7" /></svg>
+                    </span>
+                    <span class="ov-import-btn-copy">
+                      <strong>{{ bi('手动导入模板', 'Import template') }}</strong>
+                      <small>{{ bi('支持 .zip / .tar / .7z 等压缩包', 'Supports .zip / .tar / .7z archives') }}</small>
+                    </span>
+                    <span class="ov-launch-arrow" aria-hidden="true">→</span>
+                  </button>
+                  <p class="small muted ov-import-hint">
+                    {{ bi('上传包含 .tex 主文件的论文模板压缩包，系统会自动识别主编译入口并安全校验。', 'Upload a template archive containing a .tex main file; the main entry is detected and validated automatically.') }}
+                  </p>
+                </section>
               </div>
-              <button type="button" class="ov-import-zip" @click="createDialog?.open('zip', projectFilter)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14v6h18v-6M12 16V3m-5 5 5-5 5 5" /></svg>
-                {{ bi('导入 LaTeX 项目 ZIP', 'Import LaTeX ZIP') }}
-              </button>
             </div>
 
             <div v-else-if="!filteredLobbyPapers.length" class="ov-quiet-empty">
@@ -1860,6 +1884,7 @@ PDF
               v-if="paper"
               type="button"
               class="ov-header-btn is-share"
+              :data-tooltip="bi('邀请合作者共同编辑：按成员分配编辑 / 审阅 / 只读权限，支持实时协同。', 'Invite collaborators to edit together with per-member edit / review / view permissions.')"
               @click="membersDialog?.open()"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2 20a7 7 0 0 1 14 0" /><path d="M19 8v6M16 11h6" /></svg>

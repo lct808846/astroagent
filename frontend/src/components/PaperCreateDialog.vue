@@ -106,7 +106,7 @@ async function handleZipSelect(file: File | null) {
     }
   } catch (err) {
     zipFile.value = null
-    error.value = err instanceof Error ? err.message : bi('ZIP 模板解析失败。', 'Failed to inspect ZIP archive.')
+    error.value = err instanceof Error ? err.message : bi('论文模板压缩包解析失败。', 'Failed to inspect archive.')
   } finally {
     inspecting.value = false
   }
@@ -198,7 +198,7 @@ defineExpose({ open, close })
           :class="{ active: mode === 'zip' }"
           @click="mode = 'zip'"
         >
-          {{ bi('上传 LaTeX 项目 ZIP', 'Import LaTeX ZIP') }}
+          {{ bi('手动导入模板', 'Import Template') }}
         </button>
       </div>
 
@@ -226,7 +226,7 @@ defineExpose({ open, close })
         <input
           ref="fileInputRef"
           type="file"
-          accept=".zip,application/zip"
+          accept=".zip,.tar,.tar.gz,.tgz,.tar.bz2,.tar.xz,.7z,application/zip,application/x-tar,application/x-7z-compressed"
           class="sr-only"
           @change="onFileChange"
         />
@@ -244,9 +244,9 @@ defineExpose({ open, close })
           <div class="paper-zip-copy">
             <b v-if="inspecting">{{ bi('正在校验压缩包结构与候选主文件…', 'Validating archive and detecting main .tex…') }}</b>
             <b v-else-if="zipFile">{{ zipFile.name }}</b>
-            <b v-else>{{ bi('点击选择或拖拽 LaTeX 项目 ZIP 压缩包', 'Click or drop a LaTeX project ZIP archive') }}</b>
+            <b v-else>{{ bi('点击选择或拖拽论文模板压缩包', 'Click or drop a paper template archive') }}</b>
             <p class="small muted">
-              {{ bi('支持 .tex / .bib / .cls / .sty / .bst 与图片/PDF；自动校验路径、文件数与解压大小上限。', 'Supports .tex, .bib, .cls, .sty, .bst, figures/PDFs with strict path, count, and size checks.') }}
+              {{ bi('支持 .zip / .tar / .tar.gz / .tgz / .tar.bz2 / .tar.xz / .7z 压缩包；内含 .tex / .bib / .cls / .sty / .bst 与图片/PDF，自动校验路径、文件数与解压大小上限。', 'Supports .zip / .tar / .tar.gz / .tgz / .tar.bz2 / .tar.xz / .7z archives containing .tex, .bib, .cls, .sty, .bst, figures/PDFs, with strict path, count, and size checks.') }}
             </p>
           </div>
         </div>

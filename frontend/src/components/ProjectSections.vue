@@ -168,7 +168,7 @@ const filteredMembers = computed(() => {
 const deliverable = computed(() => conversationDetail.value?.turns.filter(t => t.response_status) || [])
 const experimentKinds = computed<Record<string, string>>(() => ({
   snapshot: bi('快照', 'Snapshot'), rerun: bi('重跑', 'Rerun'), compute: bi('模拟', 'Simulation'),
-  table_run: bi('表分析', 'Analysis'), plot_run: bi('绘图', 'Plot'),
+  table_run: bi('表分析', 'Analysis'), plot_run: bi('绘图', 'Plot'), paper: bi('论文', 'Paper'),
 }))
 const experimentStates = computed<Record<string, string>>(() => ({
   completed: bi('已完成', 'Completed'), succeeded: bi('成功', 'Succeeded'), success: bi('成功', 'Success'),
@@ -878,6 +878,11 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
               <b :title="exp.title">{{ exp.title }}</b>
               <small>{{ exp.meta }}</small>
             </div>
+            <RouterLink
+              v-if="exp.kind === bi('论文', 'Paper')"
+              class="drawer-inline-btn"
+              :to="`/papers/${String(exp.key.split(':')[1])}`"
+            >{{ bi('打开', 'Open') }} ↗</RouterLink>
           </li>
         </ul>
         <p v-else class="ui-empty-inline">{{ bi('暂无已完成的表分析、绘图、模拟或快照成果。', 'No completed deliverables recorded yet.') }}</p>

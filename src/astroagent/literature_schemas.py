@@ -1216,3 +1216,30 @@ class LiteratureDigestSaveEntryRequest(BaseModel):
     @classmethod
     def check_tags(cls, values: list[str]) -> list[str]:
         return normalize_tags(values)
+
+
+# ----------------------------------------------------------------------
+# V3.0: Automatic Chinese Translation for Literature Abstracts / Titles
+# ----------------------------------------------------------------------
+
+
+class LiteratureTranslateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    item_id: str
+    target_lang: Literal["zh", "en"] = "zh"
+    fields: Literal["abstract", "title_abstract"] = "abstract"
+
+    @field_validator("item_id")
+    @classmethod
+    def check_item_id(cls, value: str) -> str:
+        return str(UUID(value))
+
+
+class LiteratureTranslateResponse(BaseModel):
+    item_id: str
+    target_lang: Literal["zh", "en"]
+    title: str = ""
+    abstract: str = ""
+    translated_title: str = ""
+    translated_abstract: str = ""

@@ -382,6 +382,14 @@ class ProjectRepository:
                             (identifier,),
                         ).fetchone()[0]
                     )
+                if db.execute("SELECT to_regclass('paper_collab.papers')").fetchone()[0]:
+                    counts["papers"] = int(
+                        db.execute(
+                            "SELECT count(*) FROM paper_collab.papers "
+                            "WHERE owner_project_id=? AND NOT archived",
+                            (identifier,),
+                        ).fetchone()[0]
+                    )
                 if db.execute("SELECT to_regclass('agent_schedules')").fetchone()[0]:
                     counts["schedules"] = int(
                         db.execute(
@@ -1011,6 +1019,29 @@ class ProjectRepository:
                                     },
                                 }
                             )
+                if db.execute("SELECT to_regclass('paper_collab.papers')").fetchone()[0]:
+                    for row in db.execute(
+                        "SELECT id, title, created_at, main_file, template_key "
+                        "FROM paper_collab.papers WHERE owner_project_id=? AND NOT archived "
+                        "ORDER BY created_at DESC LIMIT 40",
+                        (identifier,),
+                    ).fetchall():
+                        items.append(
+                            {
+                                "kind": "paper",
+                                "id": str(row[0]),
+                                "title": str(row[1]),
+                                "state": "completed",
+                                "is_deliverable": True,
+                                "created_at": row[2].isoformat()
+                                if hasattr(row[2], "isoformat")
+                                else str(row[2]),
+                                "summary": {
+                                    "main_file": row[3],
+                                    "template_key": row[4],
+                                },
+                            }
+                        )
             db.commit()
         items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
         return items

@@ -131,3 +131,15 @@ rpds-py==2026.9.1
 sse-starlette==3.7.0
 # Paper collaboration Yjs CRDT runtime (Rust wheel for Linux x86_64 / CPython 3.12).
 pycrdt==0.14.13
+# Manual archive import (7z support via py7zr; CPython 3.12 Linux x86_64 wheels).
+py7zr==0.22.0
+texttable==1.7.6
+pycryptodomex==3.24.2
+pyzstd==0.20.1
+backports-zstd==1.9.0
+pyppmd==1.1.1
+pybcj==1.0.8
+multivolumefile==0.2.3
+inflate64==1.0.4
+brotli==1.2.1
+psutil==7.2.2

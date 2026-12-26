@@ -5,7 +5,6 @@ import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { clearPrivateBrowserData, identityRequest, identityUser, logout, refreshIdentity } from '../identity-state'
 import { useI18n } from '../stores/locale'
-import { buildOtpAuthUri, encodeQrCode } from '../utils/qrcode'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
 import type { RevokeOthersResponse, SessionInfo } from '../types'
@@ -35,22 +34,16 @@ watch(
   { immediate: true },
 )
 
-// 2FA / TOTP enrollment state
+// Account panels (MFA/authenticator module removed per V3.0 requirements)
 const dialog = ref<HTMLDialogElement | null>(null)
-const panel = ref<'profile' | 'password' | 'mfa-enable' | 'mfa-disable' | 'sessions' | 'revoke' | 'revoke-others' | 'delete-account'>('profile')
+const panel = ref<'profile' | 'password' | 'sessions' | 'revoke' | 'revoke-others' | 'delete-account'>('profile')
 const dialogOpen = ref(false)
 const sessionsLoading = ref(false), sessionsLoaded = ref(false)
-const secret = ref('')
-const otpauthUri = ref('')
-const confirmCode = ref('')
-const confirmCodeInput = ref<HTMLInputElement | null>(null)
-const recovery = ref<string[]>([])
-const copiedRecovery = ref(false)
 
 // Password change state
 const password = ref('')
 const nextPassword = ref('')
-const code = ref('')
+const confirmPassword = ref('')
 
 // Self account deletion state
 const deleteEmail = ref('')
@@ -61,18 +54,6 @@ const deleteEmailMatches = computed(() => {
 
 const displayName = computed(() => {
   return (identityUser.value?.username || identityUser.value?.email?.split('@')[0] || bi(`${BRAND.productName} 用户`, 'Firmament User')).trim()
-})
-
-const qrCode = computed(() => {
-  if (!secret.value) return null
-  const uri =
-    otpauthUri.value ||
-    buildOtpAuthUri(identityUser.value?.email || 'user', secret.value, 'Siderfolio')
-  try {
-    return encodeQrCode(uri, 3)
-  } catch {
-    return null
-  }
 })
 
 const sessions = ref<SessionInfo[]>([])
@@ -157,123 +138,27 @@ async function saveProfile() {
   }
 }
 
-async function enrollTotp() {
-  if (busy.value) return
-  busy.value = true
-  clearFeedback()
-  try {
-    const value = await identityRequest<{ secret: string; otpauth_uri?: string; message: string }>(
-      'auth/totp/enroll',
-      'POST',
-      {},
-    )
-    secret.value = value.secret
-    otpauthUri.value =
-      value.otpauth_uri ||
-      buildOtpAuthUri(
-        identityUser.value?.email || 'user',
-        value.secret,
-        'Siderfolio',
-        typeof window !== 'undefined' ? `${window.location.origin}/siderfolio-logo.png` : undefined,
-      )
-    confirmCode.value = ''
-    recovery.value = []
-    await nextTick()
-    confirmCodeInput.value?.focus()
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : bi('无法生成绑定二维码，请稍后重试。', 'Unable to generate authenticator QR code. Please retry.')
-  } finally {
-    busy.value = false
-  }
-}
-
-function cancelTotpEnroll() {
-  secret.value = ''
-  otpauthUri.value = ''
-  confirmCode.value = ''
-  clearFeedback()
-  closeDialog()
-}
-
-async function confirmTotp() {
-  const sanitized = confirmCode.value.trim()
-  if (busy.value || sanitized.length !== 6) return
-  busy.value = true
-  clearFeedback()
-  try {
-    const value = await identityRequest<{ recovery_codes: string[]; message: string }>(
-      'auth/totp/confirm',
-      'POST',
-      { code: sanitized },
-    )
-    recovery.value = value.recovery_codes
-    copiedRecovery.value = false
-    secret.value = ''
-    otpauthUri.value = ''
-    confirmCode.value = ''
-    message.value = '多因素身份验证已启用，请妥善保存本次恢复码。'
-    await refreshIdentity()
-    await loadSessions()
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '验证码校验未通过，请核对手机验证器时间。'
-  } finally {
-    busy.value = false
-  }
-}
-
-async function copyRecoveryCodes() {
-  if (!recovery.value.length) return
-  try {
-    await navigator.clipboard.writeText(recovery.value.join('\n'))
-    copiedRecovery.value = true
-    setTimeout(() => {
-      copiedRecovery.value = false
-    }, 2500)
-  } catch {
-    error.value = '浏览器未授权剪贴板访问，请使用下载功能或手动选择复制。'
-  }
-}
-
-function downloadRecoveryCodes() {
-  if (!recovery.value.length) return
-  const lines = [
-    `${BRAND.productName} 双因素验证 (2FA) 一次性应急恢复码`,
-    `账号: ${identityUser.value?.email || ''}`,
-    `生成时间: ${new Date().toLocaleString('zh-CN')}`,
-    '说明: 每个恢复码仅可使用一次，请离线妥善保管。',
-    '----------------------------------------',
-    ...recovery.value.map((item, idx) => `${String(idx + 1).padStart(2, '0')}. ${item}`),
-    '',
-  ]
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `astroagent-recovery-codes-${(identityUser.value?.email || 'account').split('@')[0]}.txt`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
-}
-
 async function changePassword() {
   if (busy.value || !password.value || nextPassword.value.length < 8) return
+  if (nextPassword.value !== confirmPassword.value) {
+    error.value = bi('两次输入的新密码不一致，请重新核对。', 'The two passwords do not match.')
+    return
+  }
   busy.value = true
   clearFeedback()
   try {
     const value = await identityRequest('auth/change-password', 'POST', {
       password: password.value,
-      code: code.value.trim(),
       new_password: nextPassword.value,
     })
     message.value = value.message
     password.value = ''
     nextPassword.value = ''
-    code.value = ''
+    confirmPassword.value = ''
     clearPrivateBrowserData()
     window.location.replace('/login')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '密码修改未完成，请核对当前密码与验证码。'
+    error.value = e instanceof Error ? e.message : '密码修改未完成，请核对当前密码。'
   } finally {
     busy.value = false
   }
@@ -333,8 +218,6 @@ async function handleLogout() {
 const panelTitle = computed(() => ({
   profile: bi('修改用户名', 'Edit Username'),
   password: bi('修改登录密码', 'Change Password'),
-  'mfa-enable': recovery.value.length ? bi('保存恢复码', 'Save Recovery Codes') : bi('启用身份验证器', 'Enable Authenticator'),
-  'mfa-disable': bi('关闭多因素身份验证', 'Disable MFA'),
   sessions: bi('已登录设备', 'Signed-in Devices'),
   revoke: bi('强制退出所选设备', 'Sign Out Device'),
   'revoke-others': bi('强制退出其他全部设备', 'Sign Out All Other Devices'),
@@ -362,13 +245,10 @@ async function openPanel(value: typeof panel.value) {
   await nextTick()
   dialog.value?.showModal()
   if (value === 'sessions') void loadSessions()
-  if (value === 'mfa-enable' && !secret.value && !recovery.value.length) void enrollTotp()
 }
 function resetSensitiveInputs() {
-  confirmCode.value = ''
-  password.value = ''; nextPassword.value = ''; code.value = ''
+  password.value = ''; nextPassword.value = ''; confirmPassword.value = ''
   deleteEmail.value = ''
-  secret.value = ''; otpauthUri.value = ''
 }
 
 async function deleteOwnAccount() {
@@ -392,23 +272,6 @@ async function deleteOwnAccount() {
 }
 function closeDialog() { void closeDialogWithMotion(dialog.value) }
 function dialogClosed() { dialogOpen.value = false; selectedSession.value = null; resetSensitiveInputs() }
-function toggleMfa(event: Event) {
-  const enabled = !!identityUser.value?.totp_enabled
-  ;(event.target as HTMLInputElement).checked = enabled
-  if (busy.value) return
-  void openPanel(enabled ? 'mfa-disable' : 'mfa-enable')
-}
-async function disableMfa() {
-  if (busy.value) return
-  busy.value = true; clearFeedback()
-  try {
-    await identityRequest('auth/totp/disable', 'POST', {})
-    resetSensitiveInputs(); recovery.value = []
-    clearPrivateBrowserData()
-    window.location.replace('/login')
-  } catch (e) { error.value = e instanceof Error ? e.message : bi('未能关闭身份验证器，请稍后重试。', 'Failed to disable authenticator. Please try again.') }
-  finally { busy.value = false }
-}
 async function loadSessions() {
   if (sessionsLoading.value) return
   sessionsLoading.value = true
@@ -430,14 +293,10 @@ onMounted(() => { void loadSessions() })
         <h3 id="account-advice-title">{{ bi('安全建议', 'Security Recommendations') }}</h3>
         <div
           class="account-security-advice"
-          :class="!identityUser?.totp_enabled || anomalousSessionsCount > 0 ? 'is-warn' : 'is-ok'"
+          :class="anomalousSessionsCount > 0 ? 'is-warn' : 'is-ok'"
         >
           <div>
-            <template v-if="!identityUser?.totp_enabled">
-              <strong>{{ bi('建议启用多因素身份验证 (MFA)', 'Enable Multi-Factor Authentication (MFA)') }}</strong>
-              <p>{{ bi('开启身份验证器一次性验证码，可有效防止密码泄露导致的未授权登录。', 'Add one-time authenticator codes to protect your account even if your password is compromised.') }}</p>
-            </template>
-            <template v-else-if="anomalousSessionsCount > 0">
+            <template v-if="anomalousSessionsCount > 0">
               <strong>{{ bi(`有 ${anomalousSessionsCount} 台设备存在异常登录标记`, `${anomalousSessionsCount} device(s) flagged with unusual sign-in`) }}</strong>
               <p>{{ bi('异常登录已发送提醒邮件且未强制退出。请核对设备详情，如非本人操作请及时强制退出并修改密码。', 'Review flagged sessions below and sign out any unrecognized device.') }}</p>
               <button type="button" class="account-recovery-reminder" @click="openPanel('sessions')">{{ bi('查看并核对登录设备 →', 'Review Signed-in Devices →') }}</button>
@@ -450,7 +309,7 @@ onMounted(() => { void loadSessions() })
           <span class="account-advice-shield" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6z" />
-              <path v-if="identityUser?.totp_enabled && anomalousSessionsCount === 0" d="m9 12 2 2 4-4" />
+              <path v-if="anomalousSessionsCount === 0" d="m9 12 2 2 4-4" />
               <path v-else d="M12 8.5v4m0 3.2h.01" />
             </svg>
           </span>
@@ -463,15 +322,6 @@ onMounted(() => { void loadSessions() })
           <div><h4>{{ bi('密码', 'Password') }}</h4><p>{{ bi('管理你的登录密码', 'Manage your account password') }}</p></div>
           <button type="button" class="account-value-action" :disabled="busy" @click="openPanel('password')">{{ bi('修改', 'Change') }}<span aria-hidden="true">›</span></button>
         </div>
-      </section>
-
-      <section class="account-preferences-group" aria-labelledby="account-mfa-title">
-        <h3 id="account-mfa-title">{{ bi('多因素身份验证 (MFA)', 'Multi-Factor Authentication (MFA)') }}</h3>
-        <div class="settings-row settings-switch-row">
-          <div><h4><label for="account-mfa-switch">{{ bi('身份验证器应用', 'Authenticator App') }}</label></h4><p id="account-mfa-description">{{ bi('使用身份验证器应用生成的一次性验证码', 'Use time-based one-time codes from an authenticator app') }}</p></div>
-          <input id="account-mfa-switch" class="settings-switch" type="checkbox" role="switch" :checked="!!identityUser?.totp_enabled" :disabled="busy" aria-describedby="account-mfa-description" @change="toggleMfa" />
-        </div>
-        <button v-if="recovery.length" type="button" class="account-recovery-reminder" @click="openPanel('mfa-enable')">{{ bi('查看并保存本次恢复码 →', 'View & Save Recovery Codes →') }}</button>
       </section>
 
       <section class="account-preferences-group" aria-labelledby="account-sessions-title">
@@ -510,10 +360,6 @@ onMounted(() => { void loadSessions() })
           <div><h4>{{ bi('账户身份', 'Role') }}</h4><p>{{ bi('当前账号在工作台中的权限级别', 'Permission level for this account') }}</p></div>
           <span class="account-detail-value">{{ identityUser?.admin ? bi('管理员', 'Administrator') : bi('普通用户', 'Standard User') }}</span>
         </div>
-        <div class="settings-row">
-          <div><h4>{{ bi('多因素验证', 'MFA Status') }}</h4><p>{{ bi('账号登录的双重验证状态', 'Two-factor authentication status for sign-in') }}</p></div>
-          <span class="account-detail-value">{{ identityUser?.totp_enabled ? bi('已启用', 'Enabled') : bi('未启用', 'Disabled') }}</span>
-        </div>
       </section>
 
       <section class="account-preferences-group" aria-labelledby="account-close-title">
@@ -530,7 +376,7 @@ onMounted(() => { void loadSessions() })
       </section>
     </template>
 
-    <dialog ref="dialog" class="project-dialog account-preferences-dialog" :class="{ 'account-dialog-wide': panel === 'sessions' || panel === 'mfa-enable' }" aria-labelledby="account-panel-title" @close="dialogClosed" @cancel="busy && $event.preventDefault()">
+    <dialog ref="dialog" class="project-dialog account-preferences-dialog" :class="{ 'account-dialog-wide': panel === 'sessions' }" aria-labelledby="account-panel-title" @close="dialogClosed" @cancel="busy && $event.preventDefault()">
       <header class="account-dialog-heading"><h2 id="account-panel-title">{{ panelTitle }}</h2><button type="button" class="account-dialog-close" :aria-label="bi('关闭', 'Close')" :disabled="busy" @click="closeDialog">×</button></header>
       <StatusNotice v-if="error && dialogOpen" :title="bi('操作未完成', 'Action Failed')" :message="error" @dismiss="error = ''" />
 
@@ -543,37 +389,11 @@ onMounted(() => { void loadSessions() })
         <p>{{ bi('修改后所有旧会话会退出，请使用新密码重新登录。', 'All active sessions will be signed out after changing your password.') }}</p>
         <label>{{ bi('当前密码', 'Current Password') }}<input v-model="password" type="password" autocomplete="current-password" maxlength="128" required :disabled="busy" /></label>
         <label>{{ bi('新密码（至少 8 位）', 'New Password (min 8 chars)') }}<input v-model="nextPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required :disabled="busy" /></label>
-        <label v-if="identityUser?.totp_enabled">{{ bi('验证码或恢复码', 'Verification or Recovery Code') }}<input v-model="code" type="text" autocomplete="one-time-code" maxlength="80" required :disabled="busy" /></label>
-        <div class="project-actions"><button type="button" :disabled="busy" @click="closeDialog">{{ bi('取消', 'Cancel') }}</button><button class="button-primary" :disabled="busy || !password || nextPassword.length < 8 || (!!identityUser?.totp_enabled && !code.trim())">{{ busy ? bi('正在修改…', 'Updating…') : bi('修改密码并退出', 'Update Password & Sign Out') }}</button></div>
+        <label>{{ bi('再次输入新密码', 'Confirm New Password') }}<input v-model="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required :disabled="busy" /></label>
+        <p v-if="nextPassword && confirmPassword && nextPassword !== confirmPassword" class="notice danger">{{ bi('两次输入的新密码不一致，请重新核对。', 'The two passwords do not match.') }}</p>
+        <div class="project-actions"><button type="button" :disabled="busy" @click="closeDialog">{{ bi('取消', 'Cancel') }}</button><button class="button-primary" :disabled="busy || !password || nextPassword.length < 8 || nextPassword !== confirmPassword">{{ busy ? bi('正在修改…', 'Updating…') : bi('修改密码并退出', 'Update Password & Sign Out') }}</button></div>
       </form>
 
-      <template v-else-if="panel === 'mfa-enable'">
-        <div v-if="recovery.length" class="account-recovery-workbench">
-          <p>{{ bi('恢复码仅显示一次。每个恢复码只能使用一次，请离线保存；不要与他人分享。', 'Recovery codes are shown once. Save them securely offline; each works once.') }}</p>
-          <div class="account-recovery-grid" role="list" :aria-label="bi('一次性恢复码', 'One-time recovery codes')"><div v-for="(item, idx) in recovery" :key="item" class="account-recovery-chip" role="listitem"><span class="account-recovery-index">{{ String(idx + 1).padStart(2, '0') }}</span><code>{{ item }}</code></div></div>
-          <div class="project-actions"><button type="button" @click="copyRecoveryCodes">{{ copiedRecovery ? bi('已复制', 'Copied') : bi('复制恢复码', 'Copy Codes') }}</button><button type="button" @click="downloadRecoveryCodes">{{ bi('下载恢复码', 'Download') }}</button><button type="button" class="button-primary" @click="recovery = []; closeDialog()">{{ bi('我已保存', 'I Saved Them') }}</button></div>
-        </div>
-        <form v-else-if="secret" class="identity-form" @submit.prevent="confirmTotp">
-          <p>{{ bi('在手机身份验证器中扫描二维码，再输入 6 位验证码完成启用。', 'Scan the QR code in your authenticator app and enter the 6-digit code.') }}</p>
-          <div class="account-mfa-setup">
-            <div class="account-mfa-qr"><svg v-if="qrCode" :viewBox="'0 0 ' + qrCode.viewBoxSize + ' ' + qrCode.viewBoxSize" role="img" :aria-label="bi('身份验证器绑定二维码', 'Authenticator QR code')" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff" /><path :d="qrCode.path" fill="#183228" /></svg><p class="settings-footnote">{{ bi('10 分钟内有效，请勿分享', 'Expires in 10 minutes') }}</p></div>
-            <div class="account-mfa-verify"><p>{{ bi('支持标准 TOTP 验证器，如 Microsoft Authenticator、Google Authenticator。', 'Supports standard TOTP apps such as Google or Microsoft Authenticator.') }}</p><details class="account-manual-key"><summary>{{ bi('无法扫码？手动输入密钥', 'Enter key manually') }}</summary><code>{{ secret }}</code><p>{{ bi('基于时间，30 秒周期，6 位验证码。', 'Time-based, 30s period, 6 digits.') }}</p></details><label for="totp-confirm-code">{{ bi('6 位动态验证码', '6-Digit Code') }}</label><input id="totp-confirm-code" ref="confirmCodeInput" v-model="confirmCode" type="text" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" minlength="6" maxlength="6" required :disabled="busy" /></div>
-          </div>
-          <div class="project-actions"><button type="button" :disabled="busy" @click="cancelTotpEnroll">{{ bi('取消', 'Cancel') }}</button><button class="button-primary" :disabled="busy || !/^[0-9]{6}$/.test(confirmCode.trim())">{{ busy ? bi('正在验证…', 'Verifying…') : bi('验证并启用', 'Verify & Enable') }}</button></div>
-        </form>
-        <div v-else class="identity-form">
-          <p v-if="busy" role="status">{{ bi('正在生成身份验证器二维码…', 'Generating authenticator QR code…') }}</p>
-          <p v-else>{{ bi('未能生成身份验证器二维码，可重试或关闭弹窗。', 'Could not generate the authenticator QR code. Retry or close this dialog.') }}</p>
-          <div class="project-actions">
-            <button type="button" :disabled="busy" @click="closeDialog">{{ bi('取消', 'Cancel') }}</button>
-            <button v-if="!busy" type="button" class="button-primary" @click="enrollTotp">{{ bi('重新生成二维码', 'Retry QR Code') }}</button>
-          </div>
-        </div>
-      </template>
-      <form v-else-if="panel === 'mfa-disable'" class="identity-form" @submit.prevent="disableMfa">
-        <p>{{ bi('关闭后登录将不再要求动态验证码，现有恢复码会失效，所有旧会话会退出。', 'Disabling MFA invalidates recovery codes and signs out all sessions.') }}</p>
-        <div class="project-actions"><button type="button" :disabled="busy" @click="closeDialog">{{ bi('取消', 'Cancel') }}</button><button class="button-danger" :disabled="busy">{{ busy ? bi('正在关闭…', 'Disabling…') : bi('关闭 MFA 并退出', 'Disable MFA & Sign Out') }}</button></div>
-      </form>
       <div v-else-if="panel === 'sessions'" class="account-session-detail">
         <div class="account-session-toolbar">
           <span class="small muted">
@@ -618,7 +438,6 @@ onMounted(() => { void loadSessions() })
                 <div class="ui-pill-list">
                   <span v-if="item.current" class="ui-pill ui-pill-success">{{ bi('当前设备', 'Current') }}</span>
                   <span class="ui-pill ui-pill-neutral">{{ deviceTypeLabel(item) }}</span>
-                  <span v-if="item.mfa_verified" class="ui-pill ui-pill-accent">{{ bi('已通过 MFA', 'MFA Verified') }}</span>
                   <span
                     v-for="reason in item.anomaly_reasons || []"
                     :key="reason"

@@ -1,0 +1,45 @@
+% !TEX program = xelatex
+\documentclass{letter}
+
+\begin{document}
+
+\titlerunning{Astrophysical Letter on Gaia DR4 Clusters}
+\authorrunning{Zhang et al.}
+
+\title{Compact Kinematic Evidence for a Newly Identified Stellar Association from Gaia DR4}
+
+\author{Zhang\inst{1}, Liu\inst{1}, Li\inst{1}}
+\institute{Institute of Astronomy and Information, Dali University, Dali 671003, People's Republic of China}
+\email{author@dali.edu.cn}
+
+\letterabstract{We report a compact stellar association identified from Gaia DR4 astrometry and photometry. The member candidates share a coherent three-dimensional velocity and a tight isochrone in the color--magnitude diagram, consistent with a coeval population. This letter provides a self-contained Nature Astronomy-style template for concise discovery reporting with offline XeLaTeX compilation.}
+
+\keywords{stellar associations --- astrometry --- kinematics --- open clusters}
+
+\maketitle
+
+\section{Main}
+\label{sec:main}
+
+High-precision space astrometry enables the discovery of previously unresolved stellar groups \citep{2018A&A...616A...1G}. We search for overdensities in position and proper-motion space and validate them kinematically. Figure~\ref{fig:diag} shows the diagnostic distribution of member candidates.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\columnwidth]{Fig1.pdf}
+  \caption{Diagnostic distribution of candidate members in the newly identified association.}
+  \label{fig:diag}
+\end{figure}
+
+\section{Discussion}
+\label{sec:discussion}
+
+The coherent kinematics and age estimate are consistent with a single star-formation event. Follow-up spectroscopy will refine the radial-velocity membership and the binary fraction.
+
+\begin{acknowledgements}
+This work uses data from the European Space Agency (ESA) mission Gaia.
+\end{acknowledgements}
+
+\bibliographystyle{aa}
+\bibliography{references}
+
+\end{document}

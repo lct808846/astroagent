@@ -56,3 +56,6 @@ desktop.ini
 vue-tsc
 vue-tsc
 *tronomy_catalog*
+
+# WorkBuddy 项目数据目录（自动化记忆、本地状态）
+.workbuddy/

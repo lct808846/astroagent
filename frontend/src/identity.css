@@ -4193,3 +4193,23 @@
   color: var(--ink);
   background: var(--surface-tint);
 }
+
+/* ------------------------------------------------------------------
+   V3.0 设置 / 账户 / 管理员控制台字号放大
+   ------------------------------------------------------------------ */
+.settings-workspace .settings-nav-title { font-size: 14.5px; }
+.settings-workspace .settings-nav-desc { font-size: 12.5px; }
+.settings-workspace .settings-detail-heading h2 { font-size: 22px; }
+.settings-workspace .settings-detail-heading p { font-size: 14px; }
+.settings-workspace .settings-group h3 { font-size: 16px; }
+.settings-workspace .settings-row h4 { font-size: 14.5px; }
+.settings-workspace .settings-row p,
+.settings-workspace .settings-group p { font-size: 13.5px; }
+.settings-workspace .pref-row h4 { font-size: 14.5px; }
+.settings-workspace .settings-row,
+.settings-workspace .pref-row { font-size: 14px; }
+.admin-workspace .admin-pane-header h2 { font-size: 18px; }
+.admin-workspace .admin-ops-controls,
+.admin-workspace .admin-ops-controls input,
+.admin-workspace .admin-ops-controls select { font-size: 14px; }
+.admin-workspace .admin-shell-panel { font-size: 14px; }

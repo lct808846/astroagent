@@ -12,6 +12,7 @@ export function projectResources(summary: ProjectSummary | null) {
     { icon: 'plot', label: bi('绘图', 'Plots'), count: counts.plots, id: 'plot' },
     { icon: 'compute', label: bi('模拟任务', 'Simulations'), count: counts.compute_tasks, id: 'compute' },
     { icon: 'snapshot', label: bi('快照', 'Snapshots'), count: counts.snapshots, id: 'snapshots' },
+    { icon: 'paper', label: bi('论文', 'Papers'), count: counts.papers, id: 'papers' },
   ] as const
 }
 

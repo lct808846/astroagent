@@ -20,6 +20,8 @@ import type {
   LiteratureRelationsResponse,
   LiteratureSaveReceipt,
   LiteratureStatusResponse,
+  LiteratureTranslateRequest,
+  LiteratureTranslateResponse,
   LiteratureUpdateRequest,
   RunTrace,
   ZoteroCollectionsResponse,
@@ -149,6 +151,14 @@ export const literatureApi = {
 
   update(itemId: string, payload: LiteratureUpdateRequest): Promise<LiteratureItem> {
     return request<LiteratureItem>(`${prefix}/items/${encodeURIComponent(itemId)}`, 'PATCH', payload)
+  },
+
+  translate(itemId: string, payload: LiteratureTranslateRequest): Promise<LiteratureTranslateResponse> {
+    return request<LiteratureTranslateResponse>(
+      `${prefix}/items/${encodeURIComponent(itemId)}/translate`,
+      'POST',
+      payload,
+    )
   },
 
   remove(itemId: string, expectedRevision: number): Promise<void> {

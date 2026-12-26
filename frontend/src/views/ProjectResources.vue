@@ -136,6 +136,14 @@ v-else-if="category === 'plot'" :project-id="projectId"
         <ComputeResultPanel
 v-else-if="category === 'compute'" :project-id="projectId"
           :task-id="item" @select-task="select($event)" @changed="loadSummary(generation)" />
+        <div v-else-if="category === 'papers'" class="resource-papers-stack">
+          <p class="ui-empty-inline" style="text-align: left;">
+            {{ bi('该科研项目关联的论文会展示在这里。点击下方按钮进入论文协作模块查看与管理。', 'Papers linked to this project are listed in the collaboration module.') }}
+          </p>
+          <RouterLink class="button-primary resource-papers-link" :to="`/papers?project=${encodeURIComponent(projectId)}`">
+            {{ bi('打开论文协作', 'Open Papers') }} ↗
+          </RouterLink>
+        </div>
         <ProjectSections
 v-else-if="detail && (category === 'knowledge' || category === 'snapshots')" :project="detail" :resource="category"
           :tab="category === 'knowledge' ? 'data' : 'experiments'" :prompt-delete="false"
@@ -227,6 +235,17 @@ h2 .project-icon { color: var(--accent); width: 23px; height: 23px; }
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+.resource-papers-stack {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+}
+.resource-papers-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .workflow-results { margin-top: var(--space-4); border: 0; background: transparent; }
 .workflow-results :deep(.results-panel) { display: block; }

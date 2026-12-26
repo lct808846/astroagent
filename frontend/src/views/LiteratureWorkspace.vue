@@ -28,6 +28,7 @@ import type {
   LiteratureListResponse,
   LiteraturePushToPaperResponse,
   LiteratureSaveReceipt,
+  LiteratureTranslateResponse,
 } from '../types'
 import { useSidebarResize } from '../utils/useSidebarResize'
 
@@ -101,6 +102,10 @@ const saveError = ref('')
 const conflictDetected = ref(false)
 const bibcodeCopied = ref(false)
 
+const translating = ref(false)
+const translateError = ref('')
+const translated = ref<LiteratureTranslateResponse | null>(null)
+
 const deleteDialog = ref<HTMLDialogElement | null>(null)
 const deleting = ref(false)
 const deleteError = ref('')
@@ -166,6 +171,23 @@ function syncDraft(item: LiteratureItem | null) {
   conflictDetected.value = false
   deleteError.value = ''
   bibcodeCopied.value = false
+  translated.value = null
+  translateError.value = ''
+}
+
+async function translateAbstract() {
+  const item = activeItem.value
+  if (!item || translating.value) return
+  translating.value = true
+  translateError.value = ''
+  try {
+    const result = await literatureApi.translate(item.id, { item_id: item.id, target_lang: 'zh', fields: 'title_abstract' })
+    if (activeItem.value?.id === item.id) translated.value = result
+  } catch (reason) {
+    translateError.value = reason instanceof Error ? reason.message : '翻译失败。'
+  } finally {
+    translating.value = false
+  }
 }
 
 function formatUtc(value: string | null | undefined) {
@@ -238,6 +260,7 @@ async function loadDetail(itemId: string) {
     if (token !== detailToken) return
     activeItem.value = item
     syncDraft(item)
+    if (preferences.autoTranslate === 'on' && item.abstract) void translateAbstract()
   } catch (reason) {
     if (token !== detailToken) return
     activeItem.value = null
@@ -554,6 +577,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="button-primary lit-header-import-btn"
+            :data-tooltip="bi('支持按 DOI / ADS 检索、上传原文识别、BibTeX / RIS 批量导入与 Zotero 同步。', 'Import by DOI / ADS lookup, upload auto-detect, BibTeX / RIS batch, or Zotero sync.')"
             @click="openImportDialog(preferences.importMode)"
           >
             + {{ bi('导入', 'Import') }}
@@ -953,11 +977,29 @@ onBeforeUnmount(() => {
               <div class="lit-abstract-block">
                 <div class="lit-subhead">
                   <h2 id="lit-sec-abstract" tabindex="-1">{{ activeItem.provider === 'manual' ? '文献摘要' : 'ADS 摘要快照' }}</h2>
+                  <button
+                    v-if="activeItem.abstract"
+                    type="button"
+                    class="lit-translate-btn"
+                    :disabled="translating"
+                    @click="translateAbstract"
+                  >
+                    {{ translating ? '翻译中…' : translated?.translated_abstract ? '重新翻译' : '翻译为中文' }}
+                  </button>
                 </div>
                 <p v-if="activeItem.abstract" class="lit-abstract-text">{{ activeItem.abstract }}</p>
                 <p v-else class="small muted">
                   {{ activeItem.provider === 'manual' ? '未录入摘要。' : 'ADS 原始记录未提供摘要，不推测结论。' }}
                 </p>
+                <div v-if="translated?.translated_title" class="lit-translate-block">
+                  <div class="lit-translate-label">标题译文</div>
+                  <p class="lit-translate-text">{{ translated.translated_title }}</p>
+                </div>
+                <div v-if="translated?.translated_abstract" class="lit-translate-block">
+                  <div class="lit-translate-label">摘要译文</div>
+                  <p class="lit-translate-text">{{ translated.translated_abstract }}</p>
+                </div>
+                <p v-if="translateError" class="notice danger" role="status">{{ translateError }}</p>
               </div>
             </section>
 
@@ -1851,6 +1893,62 @@ onBeforeUnmount(() => {
 .lit-abstract-text {
   margin: 0;
   font-family: var(--reading-font, var(--font-ui));
+  font-size: 14px;
+  line-height: 1.85;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.lit-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lit-translate-btn {
+  min-height: 26px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lit-translate-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.lit-translate-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.lit-translate-block {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface-card));
+  display: grid;
+  gap: 5px;
+}
+
+.lit-translate-label {
+  font-size: 11px;
+  font-weight: 640;
+  letter-spacing: 0.03em;
+  color: var(--accent);
+}
+
+.lit-translate-text {
+  margin: 0;
   font-size: 14px;
   line-height: 1.85;
   color: var(--ink);

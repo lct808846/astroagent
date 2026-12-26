@@ -1,4 +1,4 @@
-"""Safe LaTeX template ZIP validation, built-in template loading, and source export."""
+"""Safe LaTeX template archive validation, built-in template loading, and source export."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import io
 import mimetypes
 import posixpath
 import re
+import tarfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -276,94 +277,145 @@ def _strip_single_root_folder(paths: list[str]) -> tuple[list[str], str]:
     return paths, ""
 
 
-def extract_latex_zip(
-    raw_zip: bytes, filename: str = "template.zip"
-) -> tuple[list[PreparedPaperFile], list[str], str]:
-    """Safely validate and unpack a LaTeX template ZIP archive in memory with strict bounds."""
-    if not raw_zip:
-        raise ServiceError(422, "empty_zip", "上传的 ZIP 文件为空。")
-    if len(raw_zip) > MAX_ZIP_UPLOAD_BYTES:
-        raise ServiceError(413, "zip_too_large", "ZIP 文件超过 30 MiB 上限。")
-    if not raw_zip.startswith(b"PK"):
-        raise ServiceError(422, "invalid_zip", "上传的文件不是有效的 ZIP 压缩包。")
+def _detect_archive_format(raw: bytes, filename: str) -> str:
+    """Detect archive container from magic bytes, falling back to filename extension."""
+    lower = (filename or "").lower()
+    if raw.startswith(b"PK\x03\x04") or raw.startswith(b"PK\x05\x06") or raw.startswith(b"PK\x07\x08"):
+        return "zip"
+    if raw.startswith(b"7z\xbc\xaf\x27\x1c"):
+        return "7z"
+    if len(raw) > 262 and raw[257:262] == b"ustar":
+        return "tar"
+    if raw.startswith(b"\x1f\x8b"):
+        return "tar.gz"
+    if raw.startswith(b"BZh"):
+        return "tar.bz2"
+    if raw.startswith(b"\xfd7zXZ\x00"):
+        return "tar.xz"
+    # Fall back to extension-based detection for tar variants that may be
+    # produced without a clear magic prefix (e.g. empty or compressed streams).
+    if lower.endswith((".tar.gz", ".tgz")):
+        return "tar.gz"
+    if lower.endswith(".tar.bz2"):
+        return "tar.bz2"
+    if lower.endswith(".tar.xz"):
+        return "tar.xz"
+    if lower.endswith(".tar"):
+        return "tar"
+    if lower.endswith(".7z"):
+        return "7z"
+    return "zip"
 
-    warnings: list[str] = []
-    raw_entries: list[tuple[str, bytes]] = []
+
+def _iter_archive_entries(raw: bytes, fmt: str) -> list[tuple[str, bytes]]:
+    """Extract (name, content) pairs from a supported archive, enforcing bounds."""
     total_uncompressed = 0
+    entries: list[tuple[str, bytes]] = []
 
-    try:
-        zf = zipfile.ZipFile(io.BytesIO(raw_zip))
-    except zipfile.BadZipFile as exc:
-        raise ServiceError(422, "invalid_zip", "ZIP 压缩包已损坏或格式不受支持。") from exc
+    def guard(raw_name: str, chunk: bytes, buf: bytearray) -> None:
+        nonlocal total_uncompressed
+        total_uncompressed += len(chunk)
+        if total_uncompressed > MAX_UNCOMPRESSED_TOTAL_BYTES:
+            raise ServiceError(413, "archive_uncompressed_too_large", "压缩包解压总大小超过 80 MiB 上限，已中止导入。")
+        if len(buf) + len(chunk) > MAX_SINGLE_BINARY_BYTES:
+            raise ServiceError(413, "paper_file_too_large", f"压缩包内文件「{raw_name}」超过单文件 15 MiB 上限。")
 
-    with zf:
-        infos = zf.infolist()
-        if not infos:
-            raise ServiceError(422, "empty_zip", "ZIP 压缩包不包含任何文件。")
+    if fmt == "zip":
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                unix_mode = (info.external_attr >> 16) & 0o170000
+                if unix_mode == 0o120000:
+                    raise ServiceError(422, "zip_symlink_forbidden", f"压缩包包含符号链接「{info.filename}」，已拒绝导入。")
+                if info.flag_bits & 0x1:
+                    raise ServiceError(422, "zip_encrypted_unsupported", "不支持导入加密 ZIP 压缩包。")
+                raw_name = info.filename
+                if "\\" in raw_name:
+                    raise ServiceError(422, "invalid_paper_path", f"压缩包路径「{raw_name}」包含反斜杠，已拒绝导入。")
+                if _should_skip_archive_entry(raw_name):
+                    continue
+                if len(entries) >= MAX_PAPER_FILE_COUNT:
+                    raise ServiceError(422, "archive_too_many_files", f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。")
+                buf = bytearray()
+                with zf.open(info, "r") as stream:
+                    while True:
+                        chunk = stream.read(65536)
+                        if not chunk:
+                            break
+                        guard(raw_name, chunk, buf)
+                        buf.extend(chunk)
+                entries.append((raw_name, bytes(buf)))
+    elif fmt == "7z":
+        try:
+            import py7zr
+        except ImportError as exc:
+            raise ServiceError(503, "7z_unsupported", "当前服务未安装 7z 解压组件，请改用 ZIP 或 TAR 压缩包。") from exc
+        try:
+            with py7zr.SevenZipFile(io.BytesIO(raw), mode="r") as zf:
+                names = zf.getnames()
+                for raw_name in names:
+                    if raw_name.endswith("/") or raw_name.endswith("\\"):
+                        continue
+                    if "\\" in raw_name:
+                        raise ServiceError(422, "invalid_paper_path", f"压缩包路径「{raw_name}」包含反斜杠，已拒绝导入。")
+                    if _should_skip_archive_entry(raw_name):
+                        continue
+                    if len(entries) >= MAX_PAPER_FILE_COUNT:
+                        raise ServiceError(422, "archive_too_many_files", f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。")
+                    data = zf.read([raw_name])
+                    content = data[raw_name].read()
+                    buf = bytearray(content)
+                    guard(raw_name, content, bytearray())
+                    entries.append((raw_name, content))
+        except ServiceError:
+            raise
+        except Exception as exc:
+            raise ServiceError(422, "invalid_archive", "7z 压缩包已损坏或格式不受支持。") from exc
+    else:
+        mode = "r:gz" if fmt == "tar.gz" else "r:bz2" if fmt == "tar.bz2" else "r:xz" if fmt == "tar.xz" else "r:"
+        try:
+            with tarfile.open(fileobj=io.BytesIO(raw), mode=mode) as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    if member.issym() or member.islnk():
+                        raise ServiceError(422, "tar_link_forbidden", f"压缩包包含链接「{member.name}」，已拒绝导入。")
+                    raw_name = member.name.replace("\\", "/")
+                    if _should_skip_archive_entry(raw_name):
+                        continue
+                    if len(entries) >= MAX_PAPER_FILE_COUNT:
+                        raise ServiceError(422, "archive_too_many_files", f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。")
+                    buf = bytearray()
+                    fobj = tf.extractfile(member)
+                    if fobj is None:
+                        continue
+                    while True:
+                        chunk = fobj.read(65536)
+                        if not chunk:
+                            break
+                        guard(raw_name, chunk, buf)
+                        buf.extend(chunk)
+                    entries.append((raw_name, bytes(buf)))
+        except ServiceError:
+            raise
+        except (tarfile.TarError, EOFError) as exc:
+            raise ServiceError(422, "invalid_archive", "TAR 压缩包已损坏或格式不受支持。") from exc
 
-        for info in infos:
-            if info.is_dir():
-                continue
-            # Detect symlinks inside POSIX zip archives
-            unix_mode = (info.external_attr >> 16) & 0o170000
-            if unix_mode == 0o120000:
-                raise ServiceError(
-                    422,
-                    "zip_symlink_forbidden",
-                    f"压缩包包含符号链接「{info.filename}」，已拒绝导入。",
-                )
-            if info.flag_bits & 0x1:
-                raise ServiceError(422, "zip_encrypted_unsupported", "不支持导入加密 ZIP 压缩包。")
+    return entries
 
-            raw_name = info.filename
-            if "\\" in raw_name:
-                raise ServiceError(
-                    422, "invalid_paper_path", f"压缩包路径「{raw_name}」包含反斜杠，已拒绝导入。"
-                )
-            if _should_skip_archive_entry(raw_name):
-                continue
 
-            if len(raw_entries) >= MAX_PAPER_FILE_COUNT:
-                raise ServiceError(
-                    422,
-                    "zip_too_many_files",
-                    f"压缩包内文件数量超过上限（最多 {MAX_PAPER_FILE_COUNT} 个文件）。",
-                )
-
-            # Stream read to defeat zip bombs regardless of declared header file_size
-            buf = bytearray()
-            with zf.open(info, "r") as stream:
-                while True:
-                    chunk = stream.read(65536)
-                    if not chunk:
-                        break
-                    total_uncompressed += len(chunk)
-                    if total_uncompressed > MAX_UNCOMPRESSED_TOTAL_BYTES:
-                        raise ServiceError(
-                            413,
-                            "zip_uncompressed_too_large",
-                            "ZIP 解压总大小超过 80 MiB 上限，已中止导入。",
-                        )
-                    if len(buf) + len(chunk) > MAX_SINGLE_BINARY_BYTES:
-                        raise ServiceError(
-                            413,
-                            "paper_file_too_large",
-                            f"压缩包内文件「{raw_name}」超过单文件 15 MiB 上限。",
-                        )
-                    buf.extend(chunk)
-            raw_entries.append((raw_name, bytes(buf)))
-
+def _prepare_from_entries(
+    raw_entries: list[tuple[str, bytes]], filename: str
+) -> tuple[list[PreparedPaperFile], list[str], str]:
+    warnings: list[str] = []
     if not raw_entries:
-        raise ServiceError(422, "empty_zip", "ZIP 压缩包未包含可导入的论文文件。")
+        raise ServiceError(422, "empty_archive", "压缩包未包含可导入的论文文件。")
 
-    # Validate raw paths before stripping a single common wrapper folder
     pre_paths: list[str] = []
     for raw_name, _ in raw_entries:
-        # Check dangerous traversal before stripping
         if raw_name.startswith("/") or ".." in raw_name.split("/"):
-            raise ServiceError(
-                422, "invalid_paper_path", f"压缩包包含越界路径「{raw_name}」，已拒绝导入。"
-            )
+            raise ServiceError(422, "invalid_paper_path", f"压缩包包含越界路径「{raw_name}」，已拒绝导入。")
         pre_paths.append(raw_name)
 
     stripped_paths, wrapper_folder = _strip_single_root_folder(pre_paths)
@@ -376,28 +428,42 @@ def extract_latex_zip(
         item = classify_and_validate_file(path, content)
         low = item.path.lower()
         if low in seen_lower:
-            raise ServiceError(
-                422,
-                "duplicate_paper_path",
-                f"压缩包存在重名或仅大小写不同的文件冲突：「{item.path}」。",
-            )
+            raise ServiceError(422, "duplicate_paper_path", f"压缩包存在重名或仅大小写不同的文件冲突：「{item.path}」。")
         seen_lower.add(low)
         prepared.append(item)
 
     prepared.sort(key=lambda f: f.path.lower())
     tex_candidates = [f for f in prepared if f.candidate_score > 0]
     if not tex_candidates:
-        raise ServiceError(
-            422, "no_tex_file_found", "压缩包中未检测到 .tex 文件，请上传包含 LaTeX 源码的模板包。"
-        )
+        raise ServiceError(422, "no_tex_file_found", "压缩包中未检测到 .tex 文件，请上传包含 LaTeX 源码的模板包。")
 
     suggested_stem = wrapper_folder or Path(filename).stem
     suggested_title = re.sub(r"[_-]+", " ", suggested_stem).strip()[:120] or "未命名论文"
     return prepared, warnings, suggested_title
 
 
+def extract_latex_archive(
+    raw: bytes, filename: str = "template.zip"
+) -> tuple[list[PreparedPaperFile], list[str], str]:
+    """Safely validate and unpack a LaTeX template archive (ZIP / TAR / 7z) in memory."""
+    if not raw:
+        raise ServiceError(422, "empty_archive", "上传的压缩包为空。")
+    if len(raw) > MAX_ZIP_UPLOAD_BYTES:
+        raise ServiceError(413, "archive_too_large", "压缩包超过 30 MiB 上限。")
+    fmt = _detect_archive_format(raw, filename)
+    entries = _iter_archive_entries(raw, fmt)
+    return _prepare_from_entries(entries, filename)
+
+
+def extract_latex_zip(
+    raw_zip: bytes, filename: str = "template.zip"
+) -> tuple[list[PreparedPaperFile], list[str], str]:
+    """Backward-compatible alias for ZIP-only callers."""
+    return extract_latex_archive(raw_zip, filename=filename)
+
+
 def inspect_latex_zip(raw_zip: bytes, filename: str = "template.zip") -> PaperImportInspectResponse:
-    prepared, warnings, suggested_title = extract_latex_zip(raw_zip, filename=filename)
+    prepared, warnings, suggested_title = extract_latex_archive(raw_zip, filename=filename)
     ranked = sorted(
         (f for f in prepared if f.candidate_score > 0),
         key=lambda f: (-f.candidate_score, f.path.lower()),
@@ -516,6 +582,52 @@ BUILTIN_TEMPLATES: tuple[dict[str, str], ...] = (
         ),
         "main_file": "main.tex",
         "badge": "中文 · XeLaTeX",
+    },
+    {
+        "key": "letter",
+        "name": "Nature Astronomy 通讯快报模板（Letter）",
+        "name_en": "Nature Astronomy Letter Template",
+        "description": (
+            "面向短篇发现性快报的单栏/双栏 Letter 版式，预置精简摘要、关键词与致谢章节，"
+            "适合快速呈现阶段性科学发现。"
+        ),
+        "description_en": (
+            "A compact Letter layout for concise discovery reporting, with abstract, keywords, "
+            "and acknowledgements sections ready for offline XeLaTeX compilation."
+        ),
+        "main_file": "main.tex",
+        "badge": "Letter · 快报",
+    },
+    {
+        "key": "review",
+        "name": "综述论文模板（Review）",
+        "name_en": "Review Article Template",
+        "description": (
+            "面向年度综述与领域进展的整页单栏版式，预置章节层级、摘要与致谢结构，"
+            "适合系统性总结研究现状。"
+        ),
+        "description_en": (
+            "A full-width single-column review layout with section hierarchy, abstract, and "
+            "acknowledgements for comprehensive literature surveys."
+        ),
+        "main_file": "main.tex",
+        "badge": "Review · 综述",
+    },
+    {
+        "key": "demo",
+        "name": "演示样例论文（协作编辑演示）",
+        "name_en": "Demo Sample Paper (Collaborative Editing Demo)",
+        "description": (
+            "预填完整示例内容的演示手稿：标题、摘要、公式、表格、插图与参考文献齐备，"
+            "开箱即可演示论文编辑器的实时协作、共享、审阅与 XeLaTeX 编译等全部功能。"
+        ),
+        "description_en": (
+            "A fully populated sample manuscript with title, abstract, equations, table, figure "
+            "and references, ready to demo real-time collaboration, sharing, review and XeLaTeX "
+            "compilation in the paper editor."
+        ),
+        "main_file": "main.tex",
+        "badge": "演示样例 · Demo",
     },
 )
 

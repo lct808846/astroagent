@@ -18,12 +18,14 @@ import SuccessToast from '../components/SuccessToast.vue'
 import UiSelect from '../components/UiSelect.vue'
 import WorkspaceAccountMenu from '../components/WorkspaceAccountMenu.vue'
 import { useSidebarResize } from '../utils/useSidebarResize'
+import { useProjects } from '../stores/projects'
 
 type Entry = Edition | Submission
 type Candidate = { id: string; bibcode: string; title: string; year: number | null }
 const route = useRoute()
 const router = useRouter()
 const { bi, intlLocale } = useI18n()
+const projectsStore = useProjects()
 const { subjects, kinds, options } = useBookLabels()
 const admin = computed(() => !!identityUser.value?.admin)
 const sidebar = ref<HTMLElement | null>(null)
@@ -162,6 +164,35 @@ async function collect(entry: Edition) {
   } catch (e) { error.value = (e as Error).message }
   finally { busy.value = false }
 }
+// 「移入科研项目」：选择目标项目后，把馆藏 PDF 导入项目知识库并建立文献关联。
+const moveTarget = ref('')
+const moving = ref(false)
+const moveProjects = computed(() => projectsStore.customProjects.map(p => ({ value: p.id, label: p.name })))
+async function openMoveToProject(entry: Edition) {
+  moveTarget.value = ''
+  await projectsStore.load().catch(() => undefined)
+  if (!projectsStore.customProjects.length) {
+    error.value = bi('暂无科研项目，请先在工作台创建项目。', 'No project yet. Create one in the workbench first.')
+    return
+  }
+  moveTarget.value = projectsStore.customProjects[0]?.id || ''
+}
+async function moveToProject(entry: Edition) {
+  if (!moveTarget.value || moving.value) return
+  moving.value = true
+  try {
+    const result = await request<{ item_id: string; document_id: string; project_id: string; duplicate: boolean; message: string }>(
+      personal + '/library-links/move-to-project', 'POST', {
+        edition_id: entry.id, project_id: moveTarget.value,
+        item_id: selection.value && selection.value !== 'new' ? selection.value : null,
+        separate: selection.value === 'new',
+      })
+    if (detail.value?.id !== entry.id) return
+    entry.item_id = result.item_id
+    notice.value = result.duplicate ? bi('已关联到项目', 'Linked to project') : bi('已移入科研项目', 'Moved to project')
+  } catch (e) { error.value = (e as Error).message }
+  finally { moving.value = false }
+}
 watch([filters, status, q], () => search(), { deep: true })
 watch(page, () => search(false))
 watch(() => route.params.editionId, value => {
@@ -260,7 +291,14 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
             <UiSelect
 v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书目，请选择', 'Choose a possible match')" :aria-label="bi('关联个人书目', 'Match personal record')"
               :options="[{ value: 'new', label: bi('另存为新书目', 'Create new record') }, ...candidates.map(c => ({ value: c.id, label: c.title + ' · ' + c.bibcode }))]" />
-            <button class="button-primary" :disabled="busy || (!!candidates.length && !selection)" @click="collect(detail)">{{ bi('加入个人文献库', 'Add to personal library') }}</button>
+            <div class="library-collect-actions">
+              <button class="button-primary" :disabled="busy || (!!candidates.length && !selection)" @click="collect(detail)">{{ bi('加入个人文献库', 'Add to personal library') }}</button>
+              <button class="button-secondary" :disabled="busy || moving" @click="openMoveToProject(detail)">{{ bi('移入科研项目', 'Move to project') }}</button>
+            </div>
+            <div v-if="moveTarget" class="library-move-row">
+              <UiSelect v-model="moveTarget" :options="moveProjects" :aria-label="bi('选择目标项目', 'Choose target project')" :placeholder="bi('选择目标项目', 'Choose target project')" />
+              <button class="button-primary" :disabled="moving" @click="moveToProject(detail)">{{ bi('确认移入', 'Confirm') }}</button>
+            </div>
           </template>
           <LibraryReview v-if="admin" :entry="detail" @changed="changed" />
         </template>
@@ -336,6 +374,9 @@ v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书�
 .lit-rail-segmented.is-admin { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .lit-rail-segmented button { min-width: 0; padding-inline: 5px; white-space: normal; }
 .library-rows, article, .library-row { display: grid; gap: var(--space-3); align-content: start; grid-template-columns: minmax(0, 1fr) }
+.library-collect-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.library-move-row { display: flex; gap: var(--space-2); align-items: center; margin-top: var(--space-2); }
+.library-move-row :deep(.ui-select) { flex: 1 1 auto; min-width: 0; }
 .library-row { text-align: start; white-space: normal; padding: var(--space-3); gap: var(--space-1); overflow-wrap: anywhere; }
 .library-row strong { font-size: var(--r2-label, 16px); }
 .library-row[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft) }

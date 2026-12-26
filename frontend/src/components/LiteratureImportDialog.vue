@@ -837,6 +837,7 @@ defineExpose({ open, close })
           :aria-pressed="mode === 'identifier'"
           :class="{ active: mode === 'identifier' }"
           :disabled="isBusy"
+          :data-tooltip="bi('按 DOI 或 ADS 文献编码检索并预览书目。', 'Look up a record by DOI or ADS bibcode.')"
           @click="switchMode('identifier')"
         >
           ADS / DOI
@@ -847,6 +848,7 @@ defineExpose({ open, close })
           :aria-pressed="mode === 'manual'"
           :class="{ active: mode === 'manual' }"
           :disabled="isBusy"
+          :data-tooltip="bi('上传 PDF 或 Word 原文，自动识别书目信息。', 'Upload a PDF or Word file to auto-detect metadata.')"
           @click="switchMode('manual')"
         >
           {{ bi('上传文件识别', 'Upload File') }}
@@ -857,6 +859,7 @@ defineExpose({ open, close })
           :aria-pressed="mode === 'batch'"
           :class="{ active: mode === 'batch' }"
           :disabled="isBusy"
+          :data-tooltip="bi('粘贴或上传 BibTeX / RIS 批量导入多条文献。', 'Paste or upload BibTeX / RIS to import many records at once.')"
           @click="switchMode('batch')"
         >
           {{ bi('BibTeX / RIS 批量', 'BibTeX / RIS') }}
@@ -867,6 +870,7 @@ defineExpose({ open, close })
           :aria-pressed="mode === 'zotero'"
           :class="{ active: mode === 'zotero' }"
           :disabled="isBusy"
+          :data-tooltip="bi('从 Zotero 文献库只读同步到个人文献库。', 'Sync your Zotero library into your personal library (read-only).')"
           @click="switchMode('zotero')"
         >
           {{ bi('Zotero 同步', 'Zotero Sync') }}

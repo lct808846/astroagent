@@ -229,9 +229,9 @@ const tableWord = computed(() => (isAstro.value ? '星表' : '数据表'))
 const uncategorizedId = computed(() => groups.value.find(group => isDefaultCollection(group.name))?.id)
 const groupLabel = (name: string) => isDefaultCollection(name) ? bi('未分类', 'Uncategorized') : name
 const toolModes = computed(() => [
-  { value: 'sql', label: bi('SQL 查询', 'SQL Query') },
-  { value: 'region', label: bi('跨库查询', 'Sky Query') },
-  { value: 'match', label: bi('交叉匹配', 'Cross-Match') },
+  { value: 'sql', label: bi('SQL 查询', 'SQL Query'), tip: bi('用 SQL 语句对单个星表进行筛选、统计与导出。', 'Filter, aggregate and export a single catalog with SQL.') },
+  { value: 'region', label: bi('跨库查询', 'Sky Query'), tip: bi('按天区坐标与半径，一次检索多个星表（锥形检索）。', 'Search multiple catalogs by sky position and radius (cone search).') },
+  { value: 'match', label: bi('交叉匹配', 'Cross-Match'), tip: bi('按坐标把两个星表中的同一天体对应起来。', 'Match objects across two catalogs by sky position.') },
 ] as const)
 const groupFilterOptions = computed(() => [
   { value: '', label: bi('全部分类', 'All Groups') },
@@ -1455,6 +1455,7 @@ function bandLabel(band: string): string {
               role="tab"
               :aria-selected="mode === item.value"
               :aria-pressed="mode === item.value"
+              :data-tooltip="item.tip"
               @click="selectToolMode(item.value)"
             >
               <svg v-if="item.value === 'sql'" class="catalog-tab-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -1762,7 +1763,8 @@ function bandLabel(band: string): string {
                         <span>{{ bi('半径 (′)', 'Radius (′)') }}</span>
                         <input v-model="skyRadiusArcmin" type="number" step="any" min="0.01" max="10800" />
                       </label>
-                      <button type="submit" class="button-primary catalog-mini-btn" :disabled="!canApplySkyCone">
+                      <button type="submit" class="button-primary catalog-mini-btn" :disabled="!canApplySkyCone"
+                        :data-tooltip="bi('按天区中心（RA/Dec）与半径做锥形检索，一次匹配多个星表中该范围内的天体。', 'Cone search: match objects across catalogs within a sky position and radius.')">
                         {{ bi('天区检索', 'Sky Search') }}
                       </button>
                       <button v-if="activeCone" type="button" class="button-secondary catalog-mini-btn" @click="clearSkyCone">

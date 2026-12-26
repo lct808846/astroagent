@@ -152,7 +152,7 @@ def create_paper_from_template(request: Request, payload: PaperCreateFromTemplat
 @router.post("/import/inspect", response_model=PaperImportInspectResponse)
 async def inspect_paper_zip(request: Request, file: Annotated[UploadFile, File()]):
     _ = actor(request)
-    raw = await _read_bounded_upload(file, MAX_ZIP_UPLOAD_BYTES, "ZIP 模板包")
+    raw = await _read_bounded_upload(file, MAX_ZIP_UPLOAD_BYTES, "论文模板包")
     return await run_in_threadpool(inspect_latex_zip, raw, file.filename or "template.zip")
 
 
@@ -167,7 +167,7 @@ async def import_paper_zip(
 ):
     store, _, _ = _papers(request)
     user = actor(request)
-    raw = await _read_bounded_upload(file, MAX_ZIP_UPLOAD_BYTES, "ZIP 模板包")
+    raw = await _read_bounded_upload(file, MAX_ZIP_UPLOAD_BYTES, "论文模板包")
     parsed_project: UUID | None = None
     if project_id.strip():
         try:
@@ -462,6 +462,12 @@ async def delete_paper_file(
 # ----------------------------------------------------------------------
 # Members, Invitations & Instant Revocation
 # ----------------------------------------------------------------------
+
+
+@router.get("/directory/users")
+def list_directory_users(request: Request, q: Annotated[str, Query(max_length=120)] = ""):
+    store, _, _ = _papers(request)
+    return {"items": store.list_directory_users(actor(request), q=q)}
 
 
 @router.post("/{paper_id}/invitations", response_model=PaperInvitationSummary, status_code=201)

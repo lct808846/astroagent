@@ -8,7 +8,7 @@ import { useModels } from '../stores/models'
 import UiSelect from './UiSelect.vue'
 import StatusNotice from './StatusNotice.vue'
 
-const props = defineProps<{ section: string }>()
+const props = defineProps<{ section: string; title?: string }>()
 const { bi } = useI18n()
 const models = useModels()
 const modelScope = 'draft'
@@ -22,7 +22,7 @@ function setModel(id: string) {
 }
 const permissionError = ref('')
 const groups: Record<string, Pref[]> = {
-  startup: ['rememberModel', 'dateFormat', 'timeFormat', 'zone', 'rightPanel', 'home', 'sidebar'],
+  startup: ['rememberModel', 'zone', 'rightPanel', 'home', 'sidebar', 'autoTranslate'],
   chat: ['detail', 'style', 'language', 'math', 'trace', 'sendKey', 'starters', 'follow', 'wrapCode'],
   notifications: ['quiet', 'queryNotice', 'sound', 'desktop', 'tasks'],
   shortcuts: shortcutKeys,
@@ -132,6 +132,7 @@ const labels = computed<Record<Pref, string>>(() => ({
   importMode: bi('默认导入方式', 'Default import mode'),
   retrieval: bi('项目会话知识库检索', 'Project chat retrieval'),
   pasteFiles: bi('允许粘贴图片', 'Allow pasting images'),
+  autoTranslate: bi('文献自动翻译', 'Auto-translate literature'),
 }))
 const names = computed<Record<string, string>>(() => ({
   '/workbench': bi('查询工作台','Workbench'), '/catalogs': bi('天文数据库','Catalogs'),
@@ -256,7 +257,7 @@ async function toggle(key: Pref, event: Event) {
 <template>
   <section v-if="groups[section]" class="settings-group">
     <div class="settings-group-head">
-      <h3>{{ bi('本机偏好', 'Device preferences') }}</h3>
+      <h3>{{ title ?? bi('本机偏好', 'Device preferences') }}</h3>
     </div>
     <template v-if="section === 'plotting'">
       <div v-for="item in presets" :key="item.name" class="settings-row pref-row">
@@ -272,6 +273,9 @@ async function toggle(key: Pref, event: Event) {
       <span>{{ bi('跨设备同步常用偏好','Sync preferences across devices') }}</span>
       <input type="checkbox" class="settings-switch" role="switch" :checked="syncing" @change="setSync(!syncing)" />
     </label>
+    <p v-if="section === 'startup' && selected('autoTranslate') === 'on'" class="small muted" style="margin: 0 0 4px;">
+      {{ bi('开启后，在文献库打开文献详情时，摘要会自动翻译为中文；也可在详情页手动点击「翻译」按钮随时翻译。', 'When enabled, literature abstracts are auto-translated to Chinese on open; you can also tap "Translate" in the detail view anytime.') }}
+    </p>
     <input v-if="section === 'shortcuts'" v-model="search" type="search" :placeholder="bi('搜索操作或按键','Search actions or keys')" />
     <p v-if="!fields.length" class="ui-empty-inline">{{ bi('没有匹配的快捷键','No matching shortcuts') }}</p>
     <div v-if="section === 'chat' && models.options.length" class="settings-row pref-row">

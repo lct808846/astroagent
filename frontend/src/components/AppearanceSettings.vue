@@ -4,7 +4,6 @@ import { useI18n } from '../stores/locale'
 import {
   THEME_PRESETS,
   useAppearance,
-  type CornerStyle,
   type DensityMode,
   type FontScale,
   type ReadingFont,
@@ -29,12 +28,6 @@ const fontScaleOptions = computed<{ value: FontScale; label: string }[]>(() => [
   { value: 'md', label: bi('标准', 'Default') },
   { value: 'lg', label: bi('大 108%', 'Large 108%') },
   { value: 'xl', label: bi('特大 115%', 'XL 115%') },
-])
-
-const cornerOptions = computed<{ value: CornerStyle; label: string }[]>(() => [
-  { value: 'sharp', label: bi('利落', 'Sharp') },
-  { value: 'rounded', label: bi('圆润', 'Rounded') },
-  { value: 'soft', label: bi('柔和', 'Soft') },
 ])
 
 const readingWidthOptions = computed<{ value: ReadingWidth; label: string }[]>(() => [
@@ -136,24 +129,6 @@ const readingFontOptions = computed<{ value: ReadingFont; label: string }[]>(() 
             type="button"
             :aria-pressed="appearance.fontScale === opt.value"
             @click="appearance.update('fontScale', opt.value)"
-          >
-            {{ opt.label }}
-          </button>
-        </div>
-      </div>
-
-      <div class="settings-row appearance-control-row">
-        <div>
-          <h4>{{ bi('边角风格', 'Corner Style') }}</h4>
-          <p>{{ bi('调整面板、卡片、输入框与按钮的圆角气质。', 'Customize border radius across panels, cards, inputs, and buttons.') }}</p>
-        </div>
-        <div class="ui-segmented" role="group" :aria-label="bi('边角风格', 'Corner style')">
-          <button
-            v-for="opt in cornerOptions"
-            :key="opt.value"
-            type="button"
-            :aria-pressed="appearance.cornerStyle === opt.value"
-            @click="appearance.update('cornerStyle', opt.value)"
           >
             {{ opt.label }}
           </button>

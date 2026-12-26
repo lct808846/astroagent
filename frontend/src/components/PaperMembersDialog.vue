@@ -37,6 +37,26 @@ const busy = ref(false)
 const error = ref('')
 const toast = ref('')
 
+const directoryUsers = ref<{ user_id: string; username: string; email: string }[]>([])
+const directoryLoading = ref(false)
+
+async function loadDirectory() {
+  directoryLoading.value = true
+  try {
+    const res = await papersApi.directoryUsers('')
+    directoryUsers.value = res.items
+  } catch {
+    directoryUsers.value = []
+  } finally {
+    directoryLoading.value = false
+  }
+}
+
+function pickDirectoryUser(id: string) {
+  const user = directoryUsers.value.find(u => u.user_id === id)
+  if (user) account.value = user.email || user.username
+}
+
 const isOwner = computed(() => props.myRole === 'owner')
 
 const roleOptions = computed<UiSelectOption<PaperInviteRole>[]>(() => [
@@ -58,6 +78,7 @@ async function open() {
   inviteMessage.value = ''
   await nextTick()
   dialogRef.value?.showModal()
+  void loadDirectory()
 }
 
 function close() {
@@ -179,6 +200,16 @@ defineExpose({ open, close })
 
     <div class="paper-modal-body">
       <form v-if="isOwner" class="paper-invite-form" @submit.prevent="sendInvite">
+        <div v-if="directoryUsers.length" class="paper-field paper-directory-field">
+          <span class="paper-field-label">{{ bi('从账号中选择', 'Pick from accounts') }}</span>
+          <UiSelect
+            :model-value="''"
+            :options="directoryUsers.map(u => ({ value: u.user_id, label: `${u.username}（${u.email}）` }))"
+            :placeholder="bi('选择在线账号…', 'Select an account…')"
+            :aria-label="bi('选择要邀请的账号', 'Select account to invite')"
+            @update:model-value="pickDirectoryUser($event as string)"
+          />
+        </div>
         <div class="paper-invite-row">
           <label class="paper-field paper-invite-account">
             <span class="paper-field-label">{{ bi(`受邀 ${BRAND.productName} 账号（邮箱或用户名）`, 'Invitee Firmament Account (Email or Username)') }}</span>

@@ -36,6 +36,8 @@ from astroagent.literature_schemas import (
     LiteratureRelationsResponse,
     LiteratureSaveReceipt,
     LiteratureStatusResponse,
+    LiteratureTranslateRequest,
+    LiteratureTranslateResponse,
     LiteratureUpdateRequest,
     ZoteroCollectionsResponse,
     ZoteroConnectionPutRequest,
@@ -233,6 +235,15 @@ def confirm_import(request: LiteratureImportConfirmRequest, literature: Literatu
 @router.patch("/items/{item_id}", response_model=LiteratureItem)
 def update_item(item_id: UUID, request: LiteratureUpdateRequest, literature: Literature):
     return literature.update_item(str(item_id), request)
+
+
+@router.post("/items/{item_id}/translate", response_model=LiteratureTranslateResponse)
+def translate_item(
+    item_id: UUID,
+    request: LiteratureTranslateRequest,
+    literature: Literature,
+):
+    return literature.translate_item(request.model_copy(update={"item_id": str(item_id)}))
 
 
 @router.delete("/items/{item_id}", status_code=204)

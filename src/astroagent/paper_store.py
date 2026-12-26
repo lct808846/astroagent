@@ -23,7 +23,7 @@ from astroagent.paper_archive import (
     PreparedPaperFile,
     build_paper_source_zip,
     classify_and_validate_file,
-    extract_latex_zip,
+    extract_latex_archive,
     list_builtin_templates,
     load_builtin_template,
     normalize_paper_path,
@@ -661,6 +661,35 @@ class PaperStore:
             for r in rows
         ]
 
+    def list_directory_users(self, viewer: dict[str, Any], *, q: str = "") -> list[dict[str, Any]]:
+        """List active, approved accounts for the share-member picker (excludes viewer)."""
+        term = q.strip().lower()
+        sql = (
+            "SELECT id, email_display, username FROM public.auth_users "
+            "WHERE active AND NOT disabled AND approval_status = 'approved' AND id <> %s "
+            "ORDER BY lower(coalesce(nullif(username, ''), email_display)) ASC LIMIT 200"
+        )
+        params: list[Any] = [viewer["id"]]
+        if term:
+            sql = (
+                "SELECT id, email_display, username FROM public.auth_users "
+                "WHERE active AND NOT disabled AND approval_status = 'approved' AND id <> %s "
+                "AND (lower(email_display) LIKE %s OR lower(username) LIKE %s) "
+                "ORDER BY lower(coalesce(nullif(username, ''), email_display)) ASC LIMIT 200"
+            )
+            like = f"%{term}%"
+            params.extend([like, like])
+        with self.auth.connect() as db:
+            rows = db.execute(sql, tuple(params)).fetchall()
+        return [
+            {
+                "user_id": r["id"],
+                "username": _display_name(r["username"], r["email_display"]),
+                "email": r["email_display"],
+            }
+            for r in rows
+        ]
+
     def _build_invitation(self, r: dict[str, Any]) -> PaperInvitationSummary:
         return PaperInvitationSummary(
             id=r["id"],
@@ -1014,6 +1043,8 @@ class PaperStore:
                 clean_title = f"A&A 未命名论文 ({stamp})"
             elif info.key == "zh_astro":
                 clean_title = f"未命名中文天文论文 ({stamp})"
+            elif info.key == "demo":
+                clean_title = "演示样例论文"
             else:
                 clean_title = f"{info.name} ({stamp})"
         return self._insert_prepared_paper(
@@ -1039,7 +1070,7 @@ class PaperStore:
         main_file: str,
         project_id: UUID | None,
     ) -> PaperDetail:
-        prepared, _, suggested = extract_latex_zip(raw_zip, filename=filename)
+        prepared, _, suggested = extract_latex_archive(raw_zip, filename=filename)
         stamp = datetime.now(UTC).strftime("%Y-%m-%d")
         final_title = title.strip() or suggested or f"未命名导入论文 ({stamp})"
         return self._insert_prepared_paper(
@@ -1051,7 +1082,7 @@ class PaperStore:
             project_id=project_id,
             prepared_files=prepared,
             reason="import",
-            version_label=f"导入 ZIP 模板（{filename[:60]}）",
+            version_label=f"导入压缩包模板（{filename[:60]}）",
         )
 
     def get_paper_detail(self, paper_id: UUID, user: dict[str, Any]) -> PaperDetail:

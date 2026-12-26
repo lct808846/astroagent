@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import Json
+from pydantic import BaseModel, Json
 
 from astroagent.api.auth import actor
 from astroagent.api.conversations import Service
@@ -553,6 +553,64 @@ def unlink(key: UUID, service: Service):
     with access(service, private=True, write=True) as db:
         db.execute("DELETE FROM literature_library_links WHERE edition_id=?", (key,))
         return {"removed": True}
+
+
+class MoveToProjectInput(BaseModel):
+    edition_id: UUID
+    project_id: UUID
+    item_id: UUID | None = None
+    separate: bool = False
+
+
+@router.post("/literature/library-links/move-to-project")
+def move_to_project(payload: MoveToProjectInput, service: Service):
+    """把公共馆藏书目挂载到科研项目：先归入个人文献库，再把馆藏文件导入项目知识库。"""
+    with access(service, write=True) as db:
+        ensure_private(db, service)
+        row = db.execute(
+            "SELECT book FROM research_library.published WHERE id=?", (payload.edition_id,)
+        ).fetchone()
+        if not row:
+            raise missing()
+        existing = db.execute(
+            "SELECT item_id FROM literature_library_links WHERE edition_id=?", (payload.edition_id,)
+        ).fetchone()
+        book = Book.model_validate(row[0])
+        if existing:
+            item_id = existing[0]
+        else:
+            item_id = private_item(db, book, payload.item_id, match=True, separate=payload.separate)
+            if isinstance(item_id, list):
+                raise ServiceError(
+                    409, "library_candidates_required", "发现同名书目，请先选择关联的个人书目。"
+                )
+            db.execute("INSERT INTO literature_library_links VALUES (?,?)", (payload.edition_id, item_id))
+            set_classification(db, item_id, book)
+        # 读取馆藏 PDF 文件（项目知识库仅支持 PDF/Markdown），导入并建立文献关联。
+        files = db.execute(
+            "SELECT format, octet_length(content) AS size, content FROM research_library.files "
+            "WHERE edition_id=? AND published AND format='pdf' ORDER BY id",
+            (payload.edition_id,),
+        ).fetchall()
+        if not files:
+            raise ServiceError(422, "library_edition_no_pdf", "该馆藏暂无 PDF 文件，暂无法移入项目。")
+        target = files[0]
+        document_id = str(uuid4())
+        literature = service.literature
+        result = literature.attach_local_pdf(
+            item_id,
+            project_id=str(payload.project_id),
+            filename=f"{book.title[:60] or 'document'}.pdf",
+            content=bytes(target["content"]),
+            client_request_id=document_id,
+        )
+        return {
+            "item_id": item_id,
+            "document_id": result.document_id,
+            "project_id": result.project_id,
+            "duplicate": result.duplicate,
+            "message": result.message,
+        }
 
 
 _TRANSFERS = threading.BoundedSemaphore(8)

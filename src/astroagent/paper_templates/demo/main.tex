@@ -1,0 +1,129 @@
+% !TEX program = xelatex
+% AstroAgent 演示样例论文（demo）
+% 这是一篇预填完整内容的示例手稿，用于演示论文协作编辑、共享、审阅与编译功能。
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xeCJK}
+\setCJKmainfont{Noto Serif CJK SC}[BoldFont=Noto Sans CJK SC Bold,ItalicFont=Noto Serif CJK SC]
+\setCJKsansfont{Noto Sans CJK SC}
+\setCJKmonofont{Noto Sans Mono CJK SC}
+
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{natbib}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+% NASA ADS 常用天文期刊缩写宏
+\providecommand{\aap}{A\&A}
+\providecommand{\mnras}{MNRAS}
+\providecommand{\apj}{ApJ}
+\providecommand{\apjl}{ApJL}
+\providecommand{\apjs}{ApJS}
+\providecommand{\aj}{AJ}
+\providecommand{\araa}{ARA\&A}
+\providecommand{\pasp}{PASP}
+\providecommand{\nat}{Nature}
+
+\title{银河系疏散星团成员证认、空间结构与动力学演化研究}
+\author{张天问\textsuperscript{1}，刘观星\textsuperscript{1}，李晗宇\textsuperscript{1} \\
+\small \textsuperscript{1} 大理大学天文与信息研究院，云南大理 671003}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+本文利用高精度空间天体测量数据，对银河系若干疏散星团开展成员星证认与结构分析。
+我们结合视差、自行与色星等图诊断，估计成员概率并刻画星团的空间分布、质量分层与
+动力学演化特征。结果表明目标星团普遍呈现质量分层迹象，其核心区动力学演化时标显著
+短于外围。本研究提供了一套可复现的成员证认流程，可为后续光谱巡天与动力学数值模拟
+提供约束。
+
+\medskip
+\noindent\textbf{关键词：}疏散星团；成员证认；天体测量；恒星动力学
+\end{abstract}
+
+\section{引言}
+\label{sec:intro}
+
+高精度空间天体测量巡天极大推动了银河系星团成员证认与运动学研究 \citep{2018A&A...616A...1G}。
+结合视差、自行及色星等图诊断，可以系统刻画星团空间分布与动力学演化特征
+\citep{2021MNRAS.505.5978V}。星团作为恒星系统动力学的天然实验室，其成员星样本的
+完整性与可靠性直接决定后续质量函数、速度弥散与质量分层等结论的可信度。
+
+本文的工作重点在于：建立一套标准化的成员证认流水线，并将之应用于多个目标星团，
+进而比较其结构参数的演化趋势。
+
+\section{观测数据与样本筛选}
+\label{sec:data}
+
+我们在目标天区范围内提取具备完整五参数天体测量解的恒星样本，并施加视差相对误差
+与自行误差阈值以剔除低质量测量。图~\ref{fig:fig1} 给出了样本在自行空间中的分布
+诊断示意。
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\textwidth]{Fig1.pdf}
+  \caption{候选星团成员在自行空间中的分布诊断示意图，红色与蓝色分别标示两类
+  不同证认判据下的成员候选。}
+  \label{fig:fig1}
+\end{figure}
+
+\section{成员证认方法}
+\label{sec:method}
+
+对每个目标星团，我们采用视差与自行联合高斯混合模型估计各恒星的后验成员概率
+$P_{\mathrm{member}}$。对于第 $i$ 颗恒星，其成员概率由下式给出：
+
+\begin{equation}
+  P_i = \frac{\phi_c(\boldsymbol{\mu}_i, \varpi_i)}
+  {\phi_c(\boldsymbol{\mu}_i, \varpi_i) + \phi_f(\boldsymbol{\mu}_i, \varpi_i)},
+  \label{eq:member}
+\end{equation}
+
+其中 $\phi_c$ 与 $\phi_f$ 分别为星团成员与前景/背景场星的联合概率密度函数，
+$\boldsymbol{\mu}$ 为自行矢量，$\varpi$ 为视差。
+
+\section{结果与讨论}
+\label{sec:results}
+
+表~\ref{tab:sample} 给出了代表性候选成员星的证认概率汇总。可见联合判据下的成员
+概率整体高于单一自行判据，说明视差约束能有效压低场星污染。
+
+\begin{table}[htbp]
+  \centering
+  \caption{代表性候选星团成员参数汇总。}
+  \label{tab:sample}
+  \begin{tabular}{llcccc}
+    \toprule
+    编号 & 类型 & Gaia 源编号 & $P_{\text{本工作}}$ & $P_{R}$ & 所属星团 \\
+    \midrule
+    669 & H & 415502379679 & 1.00 & 1.00 & NGC 2219 \\
+    712 & H & 415502381234 & 0.98 & 0.95 & NGC 2219 \\
+    804 & H & 415502382901 & 0.91 & 0.88 & NGC 2219 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+进一步的结构分析显示，目标星团径向密度剖面在核心区呈现明显的质量分层趋势，较亮的
+成员星更集中地分布于星团中心，与质量分层理论预期一致。
+
+\section{结论}
+\label{sec:conclusion}
+
+我们建立了一套基于高精度天体测量的成员证认流水线，并将其应用于多个疏散星团。结果
+表明联合判据能有效提升成员证认的完整性与可靠性。本示例手稿同时展示了 AstroAgent
+论文协作工作区的完整能力：多人实时编辑、按成员分配权限、版本历史、AI 辅助写作与
+隔离环境下的 XeLaTeX 编译预览。
+
+\begin{acknowledgements}
+本工作得到国家自然科学基金（批准号 12403044）资助。示例数据仅供功能演示使用。
+\end{acknowledgements}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

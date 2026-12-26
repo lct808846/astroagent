@@ -720,6 +720,13 @@ export const papersApi = {
     return paperRequest<void>(`/api/v1/papers/${paperId}/invitations/${invitationId}`, 'DELETE')
   },
 
+  directoryUsers(q = '') {
+    const query = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''
+    return paperRequest<{ items: { user_id: string; username: string; email: string }[] }>(
+      `/api/v1/papers/directory/users${query}`,
+    )
+  },
+
   acceptInvitation(invitationId: string) {
     return paperRequest<PaperInvitationSummary>(
       `/api/v1/papers/invitations/${invitationId}/accept`,
