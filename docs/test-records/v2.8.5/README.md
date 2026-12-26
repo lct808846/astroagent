@@ -32,3 +32,7 @@
 ### 首次候选 CI（47e36f9664f33ab798b58eb95cfd4058e1fab810）
 
 [Tests 51960619629](https://github.com/lct808846/astroagent/actions/runs/51960619629)：10/11 作业通过，含完整 PostgreSQL 116 项、前端及八个容器构建；后端 Ruff/离线测试 933 passed、15 skipped、131 deselected 均完成。唯一失败为 Python 安全扫描：旧 `py7zr 0.22.0` 的多个已修复安全公告，不允许绕过门禁。官方 PyPI 1.1.3 元数据无已知漏洞，升级 `py7zr` 与其必要 `pyppmd` 依赖，移除不再使用的旧 `pyzstd` 依赖；新版内存 writer 在实际写入前限制单文件及总字节，`max_extract_size` 独立限制解压，保留路径、链接和数量预检查。独立容器新库 ZIP/TAR/7z、多文件、总大小及链接拒绝 8/8 通过。等待新候选 CI 全绿，不视前次 CI 为通过。
+
+### 修复后正式候选 CI（8b8369073ac088274745ad8401292e4bfb6f90aa）
+
+[Tests 51961629865](https://github.com/lct808846/astroagent/actions/runs/51961629865) 全部 11/11 成功：Python 936 passed、15 skipped、131 deselected，PostgreSQL 116 passed，前端 Vitest 96 passed、Playwright 工作区浏览器 70 passed、邮件导航浏览器 9 passed，八个容器构建全过；新版 7z 安全扫描不再报告旧漏洞。保留事先审核的单一 Pillow 13.0.0 未修复公告例外（CVE-2026-137940，2027-01-22 UTC 到期，正式审计脚本仍校验其无可用修复及限定范围）。本条补录仅变更文档；合入 main 后再次确认 Tests 与 College gate，正式标签及生产部署仍独立验收。
