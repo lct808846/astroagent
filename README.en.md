@@ -19,7 +19,7 @@ This documentation tracks v2.8.6. See the [release acceptance record](docs/test-
 
 Responsive light and dark themes and interactive astronomical visuals. See the [homepage visual credits](docs/HOME_VISUAL_ASSETS.md) for source and reconstruction information.
 
-Screenshots show the actual v2.8.0 build in Chinese, using offline synthetic workspace data and read-only UI display fixtures.
+The homepage, workbench, and paper-list screenshots show v2.8.0; the library views show the v2.8.6 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
 
 ### Public homepage
 
@@ -37,9 +37,11 @@ Start with a sample catalog, target, or literature query and organize conversati
 
 Organize private PDF, EPUB, DOCX, TXT, Markdown, TeX, and HTML files and read them online. Authorized submissions become shared holdings only after administrator review; signed-in members can read, download or save references.
 
-![Literature workspace](docs/assets/screenshots/v2.8.0/literature.jpg)
+![Literature workspace](docs/assets/screenshots/v2.8.6/literature.jpg)
 
-![Shared library with catalog filters and administrator publishing entry](docs/assets/screenshots/v2.8.0/library.jpg)
+![Shared library with catalog filters and administrator publishing entry](docs/assets/screenshots/v2.8.6/library.jpg)
+
+![Public literature details with full text and the tools panel](docs/assets/screenshots/v2.8.6/library-detail.jpg)
 
 ### LaTeX collaboration
 

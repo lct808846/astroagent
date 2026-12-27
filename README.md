@@ -31,7 +31,7 @@
 
 深色与浅色主题、响应式布局、交互式星空动态视觉。首页与登录页素材来源见[视觉素材说明](docs/HOME_VISUAL_ASSETS.md)。
 
-以下截图来自实际 v2.8.0 构建，工作区使用离线合成数据及只读界面展示夹具。
+首页、工作台与论文入口截图来自 v2.8.0；下面的文献库截图更新自 v2.8.6 候选构建。工作区使用离线合成数据及只读界面展示夹具。
 
 ### 公开首页
 
@@ -49,9 +49,11 @@
 
 个人文献支持私有 PDF、EPUB、DOCX、TXT、Markdown、TeX、HTML 文件、分类整理和在线阅读。经授权投稿的文件通过管理员审核后，才会进入公共图书馆（登录用户可阅读、下载和收藏）。
 
-![文献库：个人文献与公共图书馆入口](docs/assets/screenshots/v2.8.0/literature.jpg)
+![文献库：个人文献与公共图书馆入口](docs/assets/screenshots/v2.8.6/literature.jpg)
 
-![公共图书馆：馆藏筛选与上传发布入口](docs/assets/screenshots/v2.8.0/library.jpg)
+![公共图书馆：馆藏筛选与上传发布入口](docs/assets/screenshots/v2.8.6/library.jpg)
+
+![公共文献详情：原文阅读与右侧工具面板](docs/assets/screenshots/v2.8.6/library-detail.jpg)
 
 ### LaTeX 论文协作
 

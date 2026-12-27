@@ -21,8 +21,10 @@
 ## 版本号更新后的本机复验（10:56）
 
 - Mac 恢复连接后确认 Python、前端、锁文件、实际运行时生成的 OpenAPI 元数据均为 `2.8.6`，由当前后端 `app.openapi()` 生成规范、`openapi-typescript` 生成类型。TypeScript/Vite build、ESLint（0警告）、24文件102项 Vitest 全通过。
-- 完整本机浏览器回归在隔离 fixture（127.0.0.1:18985/18573）重新执行，结果待补录；此时尚未推送 main 或正式标签。
+- 完整本机浏览器回归在隔离 fixture（127.0.0.1:18985/18573）重新执行：候选提交 `78e494dfc7e18a624dff3cd8b93ff8917506248c` 79 通过、1 跳过（container-live，真实绘图需另行预置）、0 失败，3.0 min。包括真实文档回放、首页视频两轮循环、文献新布局、项目和模型设置。独立邮件导航合成回归 9/9 通过（7.5 s）。此前真实执行器检查见 Agent 专项记录。
+
+- README 新截图：[个人文献总览](../../assets/screenshots/v2.8.6/literature.jpg)、[公共馆藏总览](../../assets/screenshots/v2.8.6/library.jpg)、[馆藏阅读详情](../../assets/screenshots/v2.8.6/library-detail.jpg)（候选版合成演示书目、1440×900、Chromium，未披露用户真实资料）。
 
 ## 正式版本验收
 
-完整候选提交及最终 GitHub Actions 核验见后续发布记录。候选、main、正式标签和线上实际运行版本分别核对；没有通过所有必要门禁不推送正式标签。学院实例是否自动更新须独立验证，不能用 GCP 成功代替。
+候选提交 `78e494dfc7e18a624dff3cd8b93ff8917506248c`，[Tests 52047393474](https://github.com/lct808846/astroagent/actions/runs/52047393474) 已完成 **11/11 全部成功**（11:07 北京时间）：离线 Python 950 passed、15 skipped、131 deselected；独立 PostgreSQL 116 passed；前端单测102、浏览器工作区76通过、4 条条件跳过、邮件导航9通过；API 契约、安全扫描与8组容器构建均通过。候选后的补录仅修改文档与合成截图，最终 main 独立复验。候选、main、正式标签和线上实际运行版本分别核对；没有通过所有必要门禁不推送正式标签。学院实例是否自动更新须独立验证，不能用 GCP 成功代替。
