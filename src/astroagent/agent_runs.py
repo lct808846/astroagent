@@ -162,10 +162,14 @@ def _update_public_pointer(
         pass
 
 
-def _agent_factory_for_model(model: str | None):
-    if not model:
+def _agent_factory_for_model(model: str | None, reasoning_effort=None):
+    if not model and reasoning_effort is None:
         return get_agent
-    selected = get_agent_for_model(model)
+    selected = (
+        get_agent_for_model(model)
+        if reasoning_effort is None
+        else get_agent_for_model(model, reasoning_effort=reasoning_effort)
+    )
     return lambda: selected
 
 
@@ -205,6 +209,7 @@ class AgentRunService:
             expected_revision=expected_rev,
             attachments=request.attachments,
             model=request.model,
+            reasoning_effort=request.reasoning_effort,
             tool_mode=request.tool_mode,
             skill_id=request.skill_id,
             skill_ids=request.skill_ids,
@@ -283,7 +288,7 @@ class AgentRunService:
             run_id=run_id,
             snapshot=snap,
             turn_request=saved_req,
-            agent_factory=_agent_factory_for_model(snap.model),
+            agent_factory=_agent_factory_for_model(snap.model, saved_req.reasoning_effort),
             app=app,
             principal=principal,
             auth_store=auth_store,
@@ -1058,6 +1063,14 @@ class AgentRunService:
         detail = self._assert_conversation_exists(conversation_id)
         project_id = self._project_for_conversation(conversation_id)
         frozen = freeze_effective_settings(self.service.repository, request.response_preferences)
+        if request.reasoning_effort is not None:
+            frozen.append(
+                {
+                    "key": "reasoning_effort",
+                    "requested": request.reasoning_effort,
+                    "actual": request.reasoning_effort,
+                }
+            )
         effective_mode = (
             "plan" if (request.mode == "plan" or wants_plan_only(request.message)) else request.mode
         )
@@ -1340,7 +1353,9 @@ class AgentRunService:
                         run_id=run_id,
                         snapshot=self.store.get_run(run_id),
                         turn_request=TurnRequest.model_validate(cp["data"]["turn_request"]),
-                        agent_factory=_agent_factory_for_model(snap.model),
+                        agent_factory=_agent_factory_for_model(
+                            snap.model, cp["data"]["turn_request"].get("reasoning_effort")
+                        ),
                         app=app,
                         principal=principal,
                         auth_store=auth_store,
@@ -1443,7 +1458,7 @@ class AgentRunService:
                     run_id=run_id,
                     snapshot=snap,
                     turn_request=saved_req,
-                    agent_factory=_agent_factory_for_model(snap.model),
+                    agent_factory=_agent_factory_for_model(snap.model, saved_req.reasoning_effort),
                     app=app,
                     principal=principal,
                     auth_store=auth_store,

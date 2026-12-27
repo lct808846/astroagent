@@ -12,7 +12,12 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from astroagent.errors import ServiceError
-from astroagent.model_schemas import ChatModelCatalog, ChatModelOption
+from astroagent.model_schemas import (
+    ChatModelCatalog,
+    ChatModelOption,
+    model_brand_icon,
+    reasoning_efforts,
+)
 
 KEY = "model_providers_v1"
 USER_KEY_PREFIX = "user_model_providers_v1:"
@@ -223,6 +228,10 @@ class ProviderRegistry:
                 label=model["label"],
                 provider=provider["name"],
                 scope=scope,
+                icon=model_brand_icon(model["id"]),
+                reasoning_efforts=reasoning_efforts(
+                    provider["protocol"], model["id"], provider["base_url"]
+                ),
             )
             for provider in providers
             if provider["enabled"] and provider["api_key"]
@@ -266,7 +275,11 @@ class ProviderRegistry:
                 ref = lookup_reference_pricing(
                     [str(model.get("id") or ""), str(model.get("label") or "")]
                 )
-                entry = {**model, "selection_id": model_key(provider, model, personal=personal)}
+                entry = {
+                    **model,
+                    "selection_id": model_key(provider, model, personal=personal),
+                    "icon": model_brand_icon(model["id"]),
+                }
                 if ref is not None:
                     entry["reference_input_price_per_1m"] = ref["input_per_1m"]
                     entry["reference_output_price_per_1m"] = ref["output_per_1m"]

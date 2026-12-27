@@ -9,6 +9,7 @@ from astroagent.attachment_schemas import ChatAttachment
 from astroagent.export_schemas import PlotSpec
 from astroagent.literature_schemas import LiteratureSaveReceipt
 from astroagent.memory_schemas import MemoryContextTrace, MemorySaveReceipt
+from astroagent.model_schemas import ReasoningEffort
 from astroagent.schemas import ChatResponse, ErrorInfo
 from astroagent.skill_schemas import SkillResolution
 from astroagent.trace_schemas import RunTrace
@@ -59,6 +60,7 @@ class TurnRequest(BaseModel):
     client_request_id: str
     expected_revision: StrictInt = Field(ge=0)
     model: str | None = Field(default=None, min_length=1, max_length=128)
+    reasoning_effort: ReasoningEffort | None = None
     attachments: list[ChatAttachment] = Field(default_factory=list)
     tool_mode: Literal["auto", "plot", "compute"] | None = Field(default=None)
     skill_id: str | None = Field(default=None, min_length=1, max_length=64)

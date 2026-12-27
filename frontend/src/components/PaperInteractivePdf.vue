@@ -26,6 +26,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'page-change': [page: number]
+  'page-count': [count: number]
+  'text-ready': [page: number]
   'page-width': [width: number]
   'inverse-jump': [payload: { page: number; x: number; y: number }]
 }>()
@@ -193,7 +195,9 @@ async function paintPage(pageNum: number, valid: () => boolean) {
         container.style.setProperty('--total-scale-factor', String(scale * page.userUnit))
         const layer = new TextLayer({ textContentSource: page.streamTextContent(), container, viewport })
         textLayers.set(pageNum, layer)
-        void layer.render().catch(() => { /* Canvas remains readable without text. */ })
+        void layer.render().then(() => {
+          if (textLayers.get(pageNum) === layer) emit('text-ready', pageNum)
+        }).catch(() => { /* Canvas remains readable without text. */ })
       }
     }
   } catch {
@@ -446,6 +450,7 @@ watch(
       pages.value = Array.from({ length: doc.numPages }, (_, index) => ({
         pageNumber: index + 1, widthPt: viewport.width, heightPt: viewport.height,
       }))
+      emit('page-count', doc.numPages)
       emit('page-width', widest)
       currentPage.value = target
       pageInput.value = String(target)

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from astroagent.attachment_schemas import ChatAttachment
 from astroagent.conversation_schemas import ResourceRef
+from astroagent.model_schemas import ReasoningEffort
 from astroagent.trace_schemas import ModelUsageSummary
 
 AgentMode = Literal["chat", "research", "agent", "plan"]
@@ -305,6 +306,7 @@ class AgentRunCreateRequest(BaseModel):
     constraints: list[str] = Field(default_factory=list, max_length=20)
     attachments: list[ChatAttachment] = Field(default_factory=list, max_length=10)
     model: str | None = Field(default=None, min_length=1, max_length=128)
+    reasoning_effort: ReasoningEffort | None = None
     tool_mode: Literal["auto", "plot", "compute"] | None = None
     skill_id: str | None = Field(default=None, min_length=1, max_length=64)
     skill_ids: list[str] = Field(default_factory=list, max_length=8)

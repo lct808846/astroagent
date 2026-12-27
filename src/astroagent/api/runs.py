@@ -55,7 +55,7 @@ async def create_conversation_run(
     http_request: Request,
 ) -> AgentRunSnapshot:
     loop = asyncio.get_running_loop()
-    factory = _agent_factory(body.model)
+    factory = _agent_factory(body.model, body.reasoning_effort)
     identity = getattr(http_request.app.state, "identity", None)
     principal = getattr(http_request.state, "principal", None)
     snapshot, status_code = await run_in_threadpool(

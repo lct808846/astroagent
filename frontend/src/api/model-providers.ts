@@ -4,6 +4,7 @@ export interface ProviderModel {
   id: string
   label: string
   selection_id?: string
+  icon?: string
   input_price_per_1m?: number | null
   output_price_per_1m?: number | null
   price_currency?: 'USD' | 'CNY'

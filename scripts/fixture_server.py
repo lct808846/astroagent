@@ -117,6 +117,17 @@ class FixtureRuns:
                 created_at=now,
                 updated_at=now,
                 started_at=now,
+                frozen_settings=(
+                    [
+                        {
+                            "key": "reasoning_effort",
+                            "requested": body.reasoning_effort,
+                            "actual": body.reasoning_effort,
+                        }
+                    ]
+                    if body.reasoning_effort is not None
+                    else []
+                ),
             )
             self.snapshots[snapshot.id] = snapshot
             self.claims[key] = snapshot.id
@@ -427,7 +438,7 @@ def fixture_agent():
 
 
 conversations.get_agent = fixture_agent
-conversations.get_agent_for_model = lambda _model: fixture_agent()
+conversations.get_agent_for_model = lambda _model, **_kwargs: fixture_agent()
 models.Settings = lambda: Settings(
     _env_file=None, deepseek_api_key="fixture-only", deepseek_model="synthetic-model"
 )

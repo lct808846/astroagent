@@ -131,10 +131,14 @@ def delete(conversation_id: UUID, service: Service):
     return Response(status_code=204)
 
 
-def _agent_factory(model: str | None):
-    if model is None:
+def _agent_factory(model: str | None, reasoning_effort=None):
+    if model is None and reasoning_effort is None:
         return get_agent
-    selected_agent = get_agent_for_model(model)
+    selected_agent = (
+        get_agent_for_model(model)
+        if reasoning_effort is None
+        else get_agent_for_model(model, reasoning_effort=reasoning_effort)
+    )
 
     def factory():
         return selected_agent
@@ -171,7 +175,7 @@ def submit(
     )
     try:
         turn, response.status_code = service.submit(
-            str(conversation_id), request, _agent_factory(request.model)
+            str(conversation_id), request, _agent_factory(request.model, request.reasoning_effort)
         )
         return public_turn(turn)
     finally:
@@ -205,7 +209,7 @@ async def submit_stream(
     service: Service,
     http_request: Request,
 ):
-    factory = _agent_factory(request.model)
+    factory = _agent_factory(request.model, request.reasoning_effort)
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, dict] | None] = asyncio.Queue()
 

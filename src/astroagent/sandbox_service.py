@@ -343,7 +343,42 @@ class SandboxService:
             "code_sha256": hashlib.sha256(code_bytes).hexdigest(),
             "inputs": input_files,
         }
-        result = _call_executor(f"/v1/sandbox/runs/{exec_id}", "POST", payload=payload, timeout=70)
+        # A 409 plot_executor_busy is emitted before the single-slot executor
+        # admits or records the request. Keep the same ID and payload and wait
+        # inside this tool call: re-running the whole tool would stage files twice.
+        # No replay on a timeout, lost response, duplicate ID or execution failure.
+        from astroagent.agent_runtime_hooks import active_run_hooks
+
+        hooks = active_run_hooks.get()
+        queued = False
+        while True:
+            if hooks is not None and hooks.stop_event.is_set():
+                raise ServiceError(409, "generation_stopped", "已停止当前任务。")
+            try:
+                result = _call_executor(
+                    f"/v1/sandbox/runs/{exec_id}", "POST", payload=payload, timeout=70
+                )
+                break
+            except ServiceError as exc:
+                if (
+                    hooks is None
+                    or hooks.run_id != req.run_id
+                    or exc.status_code != 409
+                    or exc.error.code != "plot_executor_busy"
+                ):
+                    raise
+                if not queued and store is not None:
+                    label = "等待空闲沙箱，随后自动执行"
+                    store.append_event(
+                        req.run_id,
+                        event_type="step.progress",
+                        step_id=req.step_id,
+                        summary=label,
+                        payload={"phase": "sandbox_queue", "label": label},
+                    )
+                queued = True
+                if hooks.stop_event.wait(1.0):
+                    raise ServiceError(409, "generation_stopped", "已停止当前任务。") from exc
         status = result.get("status") or {}
         # Escape NUL visibly in the textual console view before storing JSON/text in
         # PostgreSQL. File contents, hashes and the process exit code are not changed.

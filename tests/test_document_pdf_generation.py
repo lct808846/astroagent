@@ -87,3 +87,98 @@ def test_single_page_pdf_overflow_is_not_published(tmp_path):
     with pytest.raises(ValueError, match="Single-page PDF required"):
         exec(compile(script, "<document generator>", "exec"), {})
     assert not (tmp_path / "overflow.pdf").exists()
+
+
+def test_pdf_scientific_glyphs_keep_exact_meaning(tmp_path):
+    pytest.importorskip("reportlab")
+    reader = pytest.importorskip("pypdf").PdfReader
+    if not Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc").is_file():
+        pytest.skip("Requires the production sandbox's Chinese font")
+    spec = {
+        "filename": "cluster.pdf",
+        "format": "pdf",
+        "title": "星团科学符号",
+        "sections": [
+            {
+                "heading": "参数",
+                "paragraphs": ["**ϖ** ≲ 2 mas、v ≳ −1 km/s", "r₀ 与 cm⁻²"],
+                "table": {"headers": ["参数"], "rows": [["ϖ ≳ −0.1"]]},
+            }
+        ],
+    }
+    (tmp_path / "document_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+    script = _DOCX_PDF_SCRIPT_TEMPLATE.replace('"/input', f'"{tmp_path}').replace(
+        '"/output', f'"{tmp_path}'
+    )
+    exec(compile(script, "<document generator>", "exec"), {})
+    text = "".join(page.extract_text() for page in reader(tmp_path / "cluster.pdf").pages)
+    assert all(char in text for char in "ϖ≲≳−")
+    assert "\x00" not in text and "**" not in text
+
+
+def test_create_document_verifies_both_real_artifacts(tmp_path, capsys):
+    """Exercise the actual built-in rendering/receipt bridge with the sandbox font set."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    pytest.importorskip("docx")
+    pytest.importorskip("reportlab")
+    reader = pytest.importorskip("pypdf").PdfReader
+    if not Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc").is_file():
+        pytest.skip("Requires the production sandbox's Chinese font")
+
+    from astroagent.deliverable_tools import execute_deliverable_tool
+    from astroagent.sandbox_schemas import SandboxOutputFile
+
+    def stage(_kind, _scope, *, path, content, **kwargs):
+        (tmp_path / Path(path).name).write_text(content, encoding="utf-8")
+
+    def execute(_kind, _scope, req):
+        script = req.code.replace('"/input', f'"{tmp_path}').replace('"/output', f'"{tmp_path}')
+        exec(compile(script, "<document generator>", "exec"), {})
+        captured = capsys.readouterr()
+        outputs = [
+            SandboxOutputFile(
+                path=f"results/{file.name}",
+                sha256="",
+                size_bytes=file.stat().st_size,
+                download_url=f"/artifact/{file.name}",
+                artifact_id=file.name,
+            )
+            for file in (tmp_path / "cluster.pdf", tmp_path / "cluster.docx")
+        ]
+        return SimpleNamespace(
+            exec_id="test",
+            exit_code=0,
+            wall_ms=1,
+            stdout=captured.out,
+            stderr=captured.err,
+            outputs=outputs,
+        )
+
+    sandbox = SimpleNamespace(
+        service=SimpleNamespace(workspace=SimpleNamespace(write_file=stage)),
+        execute=Mock(side_effect=execute),
+    )
+    result = execute_deliverable_tool(
+        sandbox,
+        "create_document",
+        {
+            "filename": "cluster.docx",
+            "format": "both",
+            "title": "星团数学符号",
+            "sections": [{"heading": "科学参数", "paragraphs": ["ϖ ≲ 2、v ≳ −1"]}],
+        },
+        project_id=None,
+        conversation_id="fixture",
+        run_id="fixture",
+    )
+    assert result["status"] == "success"
+    assert result["verification"]["status"] == "passed"
+    assert {item["path"] for item in result["verification"]["artifacts"]} == {
+        "results/cluster.pdf",
+        "results/cluster.docx",
+    }
+    assert sandbox.execute.call_count == 1
+    text = "".join(page.extract_text() for page in reader(tmp_path / "cluster.pdf").pages)
+    assert all(c in text for c in "ϖ≲≳−") and "\x00" not in text

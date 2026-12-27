@@ -1,0 +1,293 @@
+{
+  "private": {
+    "model": "deepseek-v4.1-flash-1017",
+    "tokens_per_request": [
+      1693,
+      1450,
+      447,
+      1764,
+      1551
+    ],
+    "pages": [
+      {
+        "page": 3,
+        "blocks": 16,
+        "matched": 16,
+        "visible": 16,
+        "steps": {
+          "zoomR": {
+            "idx": 10,
+            "page": "3",
+            "x": 518,
+            "y": 623,
+            "visible": true,
+            "sc": 3324,
+            "pa": 1992
+          },
+          "scrollR": {
+            "idx": 11,
+            "page": "3",
+            "sc": 3511,
+            "pa": 2915
+          },
+          "panelL": {
+            "idx": 4,
+            "page": "3",
+            "x": 87,
+            "y": 768,
+            "visible": true,
+            "sc": 3469,
+            "pa": 1068
+          },
+          "panelR": {
+            "idx": 10,
+            "page": "3",
+            "x": 518,
+            "y": 623,
+            "visible": true,
+            "sc": 3324,
+            "pa": 2657
+          },
+          "clickR": {
+            "idx": 9,
+            "page": "3",
+            "x": 518,
+            "y": 440,
+            "visible": true,
+            "sc": 3311,
+            "pa": 2386
+          },
+          "wheelR": {
+            "idx": 11,
+            "page": "3",
+            "sc": 3536,
+            "pa": 2915
+          },
+          "clickL": {
+            "idx": 3,
+            "page": "3",
+            "x": 62,
+            "y": 381,
+            "visible": true,
+            "sc": 2921,
+            "pa": 506
+          },
+          "scrollL": {
+            "idx": 4,
+            "page": "3",
+            "sc": 3472,
+            "pa": 1062
+          },
+          "off": {
+            "idx": 4,
+            "page": "3",
+            "sc": 3472,
+            "pa": 1062
+          },
+          "independent": {
+            "idx": 4,
+            "page": "3",
+            "sc": 3472,
+            "pa": 2392
+          },
+          "interleaved": {
+            "idx": 10,
+            "page": "3",
+            "x": 518,
+            "y": 623,
+            "visible": true,
+            "sc": 3324,
+            "pa": 5238
+          }
+        }
+      },
+      {
+        "page": 4,
+        "blocks": 44,
+        "matched": 44,
+        "visible": 44,
+        "steps": {
+          "table": {
+            "idx": 20,
+            "page": "4",
+            "x": 519,
+            "y": 321,
+            "visible": true,
+            "sc": 4450,
+            "pa": 4955
+          },
+          "scrollTable": {
+            "idx": 21,
+            "page": "4",
+            "sc": 4477,
+            "pa": 5057
+          },
+          "leftAgain": {
+            "idx": 5,
+            "page": "4",
+            "x": 87,
+            "y": 650,
+            "visible": true,
+            "sc": 4780,
+            "pa": 5057
+          },
+          "back3": {
+            "idx": 5,
+            "page": "3",
+            "x": 62,
+            "y": 913,
+            "visible": true,
+            "sc": 3606,
+            "pa": 0
+          }
+        }
+      }
+    ]
+  },
+  "public": {
+    "model": "deepseek-v4.1-flash-1017",
+    "tokens_per_request": [
+      1685,
+      1440,
+      448,
+      1774,
+      1546,
+      506
+    ],
+    "pages": [
+      {
+        "page": 3,
+        "blocks": 16,
+        "matched": 16,
+        "visible": 16,
+        "steps": {
+          "zoomR": {
+            "idx": 10,
+            "page": "3",
+            "x": 518,
+            "y": 623,
+            "visible": true,
+            "sc": 3324,
+            "pa": 1992
+          },
+          "scrollR": {
+            "idx": 11,
+            "page": "3",
+            "sc": 3511,
+            "pa": 2915
+          },
+          "panelL": {
+            "idx": 4,
+            "page": "3",
+            "x": 87,
+            "y": 768,
+            "visible": true,
+            "sc": 3469,
+            "pa": 1068
+          },
+          "panelR": {
+            "idx": 10,
+            "page": "3",
+            "x": 518,
+            "y": 623,
+            "visible": true,
+            "sc": 3324,
+            "pa": 2657
+          },
+          "clickR": {
+            "idx": 9,
+            "page": "3",
+            "x": 518,
+            "y": 440,
+            "visible": true,
+            "sc": 3311,
+            "pa": 2386
+          },
+          "wheelR": {
+            "idx": 11,
+            "page": "3",
+            "sc": 3536,
+            "pa": 2915
+          },
+          "clickL": {
+            "idx": 3,
+            "page": "3",
+            "x": 62,
+            "y": 381,
+            "visible": true,
+            "sc": 2921,
+            "pa": 506
+          },
+          "scrollL": {
+            "idx": 4,
+            "page": "3",
+            "sc": 3472,
+            "pa": 1062
+          },
+          "off": {
+            "idx": 4,
+            "page": "3",
+            "sc": 3472,
+            "pa": 1062
+          },
+          "independent": {
+            "idx": 4,
+            "page": "3",
+            "sc": 3472,
+            "pa": 2392
+          },
+          "interleaved": {
+            "idx": 10,
+            "page": "3",
+            "x": 518,
+            "y": 623,
+            "visible": true,
+            "sc": 3324,
+            "pa": 5238
+          }
+        }
+      },
+      {
+        "page": 4,
+        "blocks": 44,
+        "matched": 44,
+        "visible": 44,
+        "steps": {
+          "table": {
+            "idx": 20,
+            "page": "4",
+            "x": 519,
+            "y": 321,
+            "visible": true,
+            "sc": 4450,
+            "pa": 5052
+          },
+          "scrollTable": {
+            "idx": 21,
+            "page": "4",
+            "sc": 4477,
+            "pa": 5154
+          },
+          "leftAgain": {
+            "idx": 5,
+            "page": "4",
+            "x": 87,
+            "y": 650,
+            "visible": true,
+            "sc": 4780,
+            "pa": 5154
+          },
+          "back3": {
+            "idx": 5,
+            "page": "3",
+            "x": 62,
+            "y": 913,
+            "visible": true,
+            "sc": 3606,
+            "pa": 0
+          }
+        }
+      }
+    ]
+  }
+}

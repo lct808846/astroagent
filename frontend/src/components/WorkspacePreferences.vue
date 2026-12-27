@@ -273,9 +273,6 @@ async function toggle(key: Pref, event: Event) {
       <span>{{ bi('跨设备同步常用偏好','Sync preferences across devices') }}</span>
       <input type="checkbox" class="settings-switch" role="switch" :checked="syncing" @change="setSync(!syncing)" />
     </label>
-    <p v-if="section === 'startup' && selected('autoTranslate') === 'on'" class="small muted" style="margin: 0 0 4px;">
-      {{ bi('开启后，在文献库打开文献详情时，摘要会自动翻译为中文；也可在详情页手动点击「翻译」按钮随时翻译。', 'When enabled, literature abstracts are auto-translated to Chinese on open; you can also tap "Translate" in the detail view anytime.') }}
-    </p>
     <input v-if="section === 'shortcuts'" v-model="search" type="search" :placeholder="bi('搜索操作或按键','Search actions or keys')" />
     <p v-if="!fields.length" class="ui-empty-inline">{{ bi('没有匹配的快捷键','No matching shortcuts') }}</p>
     <div v-if="section === 'chat' && models.options.length" class="settings-row pref-row">
@@ -306,10 +303,15 @@ v-if="selected(key) !== defaults[key]" type="button" class="shortcut-reset"
       </div>
       <input
 v-else-if="(choices[key] as readonly string[]).includes('on')" type="checkbox" role="switch"
-        class="settings-switch" :aria-label="labels[key]" :checked="selected(key) === 'on'" @change="toggle(key, $event)">
+        class="settings-switch" :aria-label="labels[key]" :checked="selected(key) === 'on'"
+        :aria-describedby="key === 'autoTranslate' && selected(key) === 'on' ? 'auto-translate-description' : undefined"
+        @change="toggle(key, $event)">
       <UiSelect
 v-else :model-value="selected(key)" :options="options(key)" :aria-label="labels[key]"
         @update:model-value="changePreference(key, $event)" />
+      <p v-if="key === 'autoTranslate' && selected(key) === 'on'" id="auto-translate-description" class="pref-description">
+        {{ bi('开启后，在文献库打开文献详情时，摘要会自动翻译为中文；也可在详情页手动点击「翻译」按钮随时翻译。', 'When enabled, literature abstracts are auto-translated to Chinese on open; you can also tap "Translate" in the detail view anytime.') }}
+      </p>
     </div>
     <div v-if="fields.includes('size')" class="settings-row pref-row">
       <h4>{{ bi('自定义图幅（英寸）','Custom figure size (in)') }}</h4>
@@ -353,6 +355,7 @@ input[type="search"] { width: 100%; margin-block: 12px; }
 .shortcut-reset:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); }
 .settings-group-head, .pref-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .settings-group-head h3, .pref-row h4 { margin: 0; }
+.pref-row > .pref-description { flex: 0 0 100%; margin: 0; }
 .pref-sync-row { flex-wrap: nowrap; }
 .pref-sync-row > span { flex: 1; min-width: 0; max-width: none; text-align: left; font: inherit; font-weight: 550; }
 .pref-sync-row > .settings-switch { flex-shrink: 0; }

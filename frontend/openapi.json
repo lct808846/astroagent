@@ -1040,6 +1040,26 @@
             ],
             "title": "Parent Run Id"
           },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
           "resource_refs": {
             "items": {
               "$ref": "#/components/schemas/ResourceRef"
@@ -8416,6 +8436,11 @@
       "ChatModelOption": {
         "additionalProperties": false,
         "properties": {
+          "icon": {
+            "default": "generic",
+            "title": "Icon",
+            "type": "string"
+          },
           "id": {
             "maxLength": 128,
             "minLength": 1,
@@ -8440,6 +8465,22 @@
               }
             ],
             "title": "Provider"
+          },
+          "reasoning_efforts": {
+            "items": {
+              "enum": [
+                "auto",
+                "minimal",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "type": "string"
+            },
+            "title": "Reasoning Efforts",
+            "type": "array"
           },
           "scope": {
             "default": "shared",
@@ -25191,6 +25232,200 @@
         "title": "PasswordInput",
         "type": "object"
       },
+      "PdfParagraph": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "translation": {
+            "default": "",
+            "title": "Translation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "PdfParagraph",
+        "type": "object"
+      },
+      "PdfProgress": {
+        "properties": {
+          "failed": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "first": {
+            "title": "First",
+            "type": "integer"
+          },
+          "last": {
+            "title": "Last",
+            "type": "integer"
+          },
+          "message": {
+            "default": "",
+            "title": "Message",
+            "type": "string"
+          },
+          "remaining": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Remaining",
+            "type": "array"
+          },
+          "skipped": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "pausing",
+              "paused",
+              "complete"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first",
+          "last",
+          "state",
+          "remaining"
+        ],
+        "title": "PdfProgress",
+        "type": "object"
+      },
+      "PdfTranslationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "status",
+              "selection",
+              "start",
+              "pause",
+              "resume",
+              "retry",
+              "prioritize"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "maximum": 5000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "maximum": 5000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "page": {
+            "maximum": 5000.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "target": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "target",
+          "page"
+        ],
+        "title": "PdfTranslationRequest",
+        "type": "object"
+      },
+      "PdfTranslationResponse": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/PdfParagraph"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PdfProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page",
+          "model",
+          "blocks",
+          "job",
+          "cached",
+          "empty"
+        ],
+        "title": "PdfTranslationResponse",
+        "type": "object"
+      },
       "PeTarResult": {
         "additionalProperties": false,
         "properties": {
@@ -31757,6 +31992,26 @@
             ],
             "title": "Model"
           },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
           "resource_refs": {
             "items": {
               "$ref": "#/components/schemas/ResourceRef"
@@ -33545,7 +33800,7 @@
   },
   "info": {
     "title": "AstroAgent",
-    "version": "2.8.7"
+    "version": "2.8.8"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -47853,6 +48108,74 @@
           }
         },
         "summary": "Withdraw",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/v1/library/translations/{scope}/{file_id}": {
+      "post": {
+        "operationId": "translate_pdf_api_v1_library_translations__scope___file_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "enum": [
+                "private",
+                "public",
+                "submission",
+                "project"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PdfTranslationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfTranslationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Translate Pdf",
         "tags": [
           "library"
         ]

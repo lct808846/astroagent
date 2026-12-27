@@ -48,6 +48,12 @@ from astroagent.library import (
 )
 from astroagent.literature_fulltext import download_available
 from astroagent.literature_schemas import LiteratureAttachPdfResponse
+from astroagent.pdf_translation import (
+    PdfTranslation,
+    PdfTranslationRequest,
+    PdfTranslationResponse,
+    Scope,
+)
 from astroagent.projects import ProjectRepository
 from astroagent.usage import require_storage
 
@@ -735,7 +741,7 @@ def byte_range(header, size):
     raise ServiceError(416, "range_invalid", "文件读取范围无效。")
 
 
-def read_file(db, user, key, scope, action, chapter, header):
+def file_source(db, user, key, scope):
     args = (key,)
     if scope == "private":
         if not private_ready(db):
@@ -756,6 +762,11 @@ def read_file(db, user, key, scope, action, chapter, header):
             " FROM research_library.files f JOIN research_library.editions e "
             "ON e.id=f.edition_id WHERE f.id=? AND f.published"
         )
+    return source, args
+
+
+def read_file(db, user, key, scope, action, chapter, header):
+    source, args = file_source(db, user, key, scope)
     row = db.execute("SELECT f.format,octet_length(f.content) AS size" + source, args).fetchone()
     if not row:
         raise missing()
@@ -815,3 +826,47 @@ def get_file(
     except BaseException:
         _TRANSFERS.release()
         raise
+
+
+def translation_source(service, user, key, scope, content):
+    if scope == "project":
+        with service.repository.connection() as db:
+            row = db.execute(
+                "SELECT project_id,document_id,record::jsonb->>'sha256' AS sha256 "
+                "FROM knowledge_versions WHERE id=? AND content IS NOT NULL "
+                "AND record::jsonb->>'media_type'='application/pdf'",
+                (str(key),),
+            ).fetchone()
+            if not row:
+                raise missing()
+            service.knowledge.repository._document(db, row["project_id"], row["document_id"])
+        if content:
+            return service.knowledge.repository.content(
+                row["project_id"], row["document_id"], str(key)
+            )[1]
+        return row["sha256"]
+    with access(service, private=scope == "private") as db:
+        source, args = file_source(db, user, key, scope)
+        field = "f.content" if content else "f.sha256"
+        row = db.execute("SELECT " + field + source + " AND f.format='pdf'", args).fetchone()
+        if not row:
+            raise missing()
+        return row[0]
+
+
+@router.post("/library/translations/{scope}/{file_id}")
+def translate_pdf(
+    scope: Scope, file_id: UUID, payload: PdfTranslationRequest, request: Request, service: Service
+) -> PdfTranslationResponse:
+    user = actor(request)
+    digest = translation_source(service, user, file_id, scope, False)
+
+    def read(content):
+        result = translation_source(service, user, file_id, scope, content)
+        if not content and result != digest:
+            raise stale()
+        return result
+
+    return PdfTranslation(
+        service.repository.settings.data_dir, digest, payload.target, read
+    ).handle(payload)

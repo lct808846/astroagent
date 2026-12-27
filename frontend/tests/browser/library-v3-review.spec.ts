@@ -13,6 +13,7 @@ async function fixture(page: Page, admin: boolean, initiallyPending = true) {
   await page.route('**/api/v1/auth/session', route => route.fulfill({
     json: { user: { id: 'v3-library-fixture', email: 'fixture@example.org', admin }, csrf_token: 'fixture', idle_seconds: 3600, absolute_seconds: 7200 },
   }))
+  await page.route('**/api/v1/domains', route => route.fulfill({ json: { items: [] } }))
   await page.route('**/api/v1/library/status', route => route.fulfill({ json: { public: true, private: true } }))
   await page.route(/\/api\/v1\/literature\/items(?:\?.*)?$/, route => route.fulfill({
     json: { items: [], total: 0, page: 1, page_size: 20, has_more: false, available_years: [], available_tags: [] },
@@ -553,3 +554,153 @@ test('public literature detail enters in order and reduced motion disables it', 
   await page.goto('/library/' + editionId)
   for (const element of [primary, tools, fileSection]) await expect(element).toHaveCSS('animation-name', 'none')
 })
+
+// A real, selectable, two-page PDF. Model and account responses stay synthetic.
+function readingPdf() {
+  const stream = [
+    'BT /F1 16 Tf 32 446 Td (Synthetic cluster study) Tj',
+    '/F1 9 Tf 0 -20 Td (Astrometry    /    Research notes                                    01) Tj',
+    '/F1 11 Tf 0 -38 Td (The mean parallax is 0.325 mas.) Tj',
+    '0 -28 Td (We use a synthetic sample of stars to illustrate how) Tj',
+    '0 -16 Td (proper motions can be used to identify members of) Tj',
+    '0 -16 Td (an open cluster in the Galactic disk.) Tj',
+    '/F1 13 Tf 0 -38 Td (1. Data and methods) Tj',
+    '/F1 11 Tf 0 -26 Td (Each star is described by its position, parallax and) Tj',
+    '0 -16 Td (two components of proper motion. We keep the) Tj',
+    '0 -16 Td (uncertainties of all measurements.) Tj',
+    '0 -28 Td (The sample is simulated and does not represent an) Tj',
+    '0 -16 Td (observed cluster.) Tj ET',
+  ].join(' ')
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    ...Array(2).fill('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 500] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>'),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    '<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream',
+  ]
+  let data = '%PDF-1.4\n'
+  const offsets = objects.map((object, i) => {
+    const start = data.length
+    data += (i + 1) + ' 0 obj\n' + object + '\nendobj\n'
+    return String(start).padStart(10, '0') + ' 00000 n \n'
+  })
+  return Buffer.from(data + 'xref\n0 7\n0000000000 65535 f \n' + offsets.join('') + 'trailer\n<< /Root 1 0 R /Size 7 >>\nstartxref\n' + data.length + '\n%%EOF\n')
+}
+
+for (const scope of ['public', 'private']) {
+  test('PDF translation and bilingual notes in ' + scope, async ({ page }, info) => {
+    await personalFixture(page)
+    if (scope === 'public') await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: 'emerald', reducedMotion: true })))
+    const pdf = { ...file, format: 'pdf', book }
+    await page.route(/\/api\/v1\/library\/editions(?:\?.*)?$/, route => route.fulfill({ json: { items: [{ ...edition, files: [pdf] }], total: 1, has_more: false } }))
+    await page.route('**/api/v1/library/editions/' + editionId, route => route.fulfill({ json: { ...edition, files: [pdf] } }))
+    await page.route('**/api/v1/literature/items/' + paperId + '/files', route => route.fulfill({ json: { files: [pdf], links: [], classification: null } }))
+    await page.route('**/api/v1/library/files/' + key + '/preview?**', route => route.fulfill({ contentType: 'application/pdf', body: readingPdf() }))
+    await page.route('**/api/v1/literature/library-links', route => route.fulfill({ json: { item_id: paperId } }))
+    let saved = ''
+    await page.route('**/api/v1/literature/items/' + paperId, route => {
+      if (route.request().method() === 'PATCH') saved = route.request().postDataJSON().note
+      return route.fulfill({ json: { ...paper, note: saved } })
+    })
+    const blocks = [
+      { source: 'Synthetic cluster study', translation: '合成星团研究' },
+      { source: 'The mean parallax is 0.325 mas.', translation: '平均视差为 0.325 mas。' },
+      { source: 'We use a synthetic sample of stars to illustrate how proper motions can be used to identify members of an open cluster in the Galactic disk.', translation: '我们以合成的恒星样本为例，展示如何利用自行识别银河系盘中疏散星团的成员星。' },
+      { source: '1. Data and methods', translation: '1. 数据与方法' },
+      { source: 'Each star is described by its position, parallax and two components of proper motion. We keep the uncertainties of all measurements.', translation: '我们用位置、视差和两个自行分量描述每颗恒星，并保留所有测量值的不确定度。' },
+      { source: 'The sample is simulated and does not represent an observed cluster.', translation: '该样本由模拟生成，不代表实际观测到的星团。' },
+    ]
+    let full = false, translated = false
+    let state = 'running'
+    await page.route('**/api/v1/library/translations/' + scope + '/' + key, route => {
+      const payload = route.request().postDataJSON()
+      if (payload.action === 'start') {
+        translated = true
+        full = payload.first === 1 && payload.last === 2
+      }
+      if (payload.action === 'pause') state = 'paused'
+      if (payload.action === 'resume') state = 'complete'
+      const job = full ? { state, first: 1, last: 2, remaining: state === 'complete' ? [] : [2], skipped: [], failed: [], message: '' } : null
+      const selection = payload.action === 'selection'
+      const records = selection ? [blocks[0]] : translated ? blocks : []
+      return route.fulfill({ json: { blocks: records, job, model: 'Synthetic', empty: false, cached: false, page: payload.page } })
+    })
+    await page.goto(scope === 'public' ? '/library/' + editionId : '/literature/' + paperId)
+    await page.getByRole('button', { name: /^阅读 PDF/ }).first().click()
+    const line = page.locator('[data-page="1"] .pdf-text span').first()
+    await expect(line).toHaveText(blocks[0].source)
+    await line.evaluate(el => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      window.getSelection()!.removeAllRanges()
+      window.getSelection()!.addRange(range)
+    })
+    const tools = page.locator('.pdf-selection')
+    await tools.getByRole('button', { name: '翻译', exact: true }).click()
+    await expect(tools).toContainText(blocks[0].translation)
+    await page.screenshot({ path: info.outputPath('selection.png'), animations: 'disabled' })
+    await tools.getByRole('button', { name: '关闭译文' }).click()
+    const reader = page.locator('.library-pdf')
+    await reader.getByRole('button', { name: '翻译', exact: true }).click()
+    await expect(reader.getByRole('button', { name: '翻译此页' })).toBeVisible()
+    await expect(reader.locator('.model')).toHaveText('Synthetic')
+    await expect(reader.locator('.paper-ipdf-zoom-val')).not.toHaveText('260%')
+    await page.screenshot({ path: info.outputPath('entry.png') })
+    await reader.getByRole('button', { name: '翻译此页' }).click()
+    const paragraphs = reader.locator('.translation-text')
+    await expect(paragraphs.nth(1)).toHaveText(blocks[1].translation)
+    await paragraphs.first().click()
+    await expect(line).toHaveClass(/linked-passage/)
+    await expect(reader.locator('.pdf-block.focused')).toContainText(blocks[0].translation)
+    const sync = reader.getByRole('button', { name: '同步滚动', exact: true })
+    await expect(sync).toHaveAttribute('aria-pressed', 'true')
+    await expect(sync).toHaveText('同步滚动')
+    const onBackground = await sync.evaluate(el => getComputedStyle(el).backgroundColor)
+    await sync.click()
+    await expect(sync).toHaveAttribute('aria-pressed', 'false')
+    await expect(sync).toHaveText('同步滚动')
+    expect(await sync.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(onBackground)
+    await reader.getByRole('button', { name: '译文下一页' }).click()
+    await expect(reader.locator('.translation-tools')).toContainText('2 / 2')
+    await expect(reader.getByLabel('当前页码')).toHaveValue('1')
+    await sync.click()
+    await expect(sync).toHaveAttribute('aria-pressed', 'true')
+    await expect(sync).toHaveText('同步滚动')
+    await expect(reader.locator('.translation-tools')).toContainText('1 / 2')
+    await expect(paragraphs.nth(1)).toHaveText(blocks[1].translation)
+    await reader.getByRole('button', { name: '全文翻译' }).click()
+    await page.getByRole('button', { name: '开始翻译' }).click()
+    await expect.poll(() => full).toBe(true)
+    await reader.getByRole('button', { name: '暂停', exact: true }).click()
+    await reader.getByRole('button', { name: '继续', exact: true }).click()
+    await expect(reader.locator('.progress')).toContainText('2 / 2')
+    await reader.getByRole('button', { name: '翻译选项' }).click()
+    await page.getByRole('menuitemcheckbox', { name: '逐段对照' }).click()
+    await expect(reader.locator('.original-text').first()).toHaveText(blocks[0].source)
+    await paragraphs.nth(2).click()
+    await expect(reader.locator('.pdf-block.focused')).toContainText(blocks[2].translation)
+    await page.mouse.move(45, 35)
+    await expect(line).not.toHaveClass(/linked-passage/)
+    await expect(reader.locator('.linked-passage').first()).toContainText('We use')
+    await page.screenshot({ path: info.outputPath('parallel.png'), animations: 'disabled' })
+    await reader.locator('.block-tools').first().getByRole('button', { name: /摘录/ }).click()
+    const quote = '> [PDF p. 1] Synthetic cluster study\n合成星团研究'
+    if (scope === 'private') {
+      await expect(page.getByPlaceholder('写下想法…')).toHaveValue(new RegExp('Synthetic cluster study\\n合成星团研究'))
+      await expect(reader.locator('.translation')).toBeHidden()
+    } else {
+      await expect.poll(() => saved).toContain(quote)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect(reader.locator('.paper-ipdf-root')).toBeHidden()
+      await reader.getByRole('button', { name: '译文下一页' }).click()
+      await expect(reader.locator('.translation-tools')).toContainText('2 / 2')
+      await expect(paragraphs.nth(1)).toHaveText(blocks[1].translation)
+      await expect(page.getByText('已摘录到个人笔记', { exact: true })).toBeHidden({ timeout: 12000 })
+      await page.screenshot({ path: info.outputPath('mobile.png') })
+      await reader.getByRole('button', { name: '返回详情' }).click()
+      await page.getByRole('button', { name: /^阅读 PDF/ }).first().click()
+      await expect(reader.locator('.translation-tools')).toContainText('2 / 2')
+      await expect(paragraphs.nth(1)).toHaveText(blocks[1].translation)
+    }
+  })
+}

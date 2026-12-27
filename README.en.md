@@ -13,13 +13,13 @@ Firmament, developed in the AstroAgent repository, brings catalog search, image 
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
-This documentation tracks v2.8.7. See the [release acceptance record](docs/test-records/v2.8.7/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
+This documentation tracks v2.8.8. See the [release acceptance record](docs/test-records/v2.8.8/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
 
 ## Screenshots
 
 Responsive light and dark themes and interactive astronomical visuals. See the [homepage visual credits](docs/HOME_VISUAL_ASSETS.md) for source and reconstruction information.
 
-The homepage and paper list show v2.8.0, the personal and shared library lists show v2.8.6, and the workbench, guides and public-paper detail show the v2.8.7 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
+The homepage and paper list show v2.8.0, the personal and shared library lists show v2.8.6, and the guides and public-paper detail show the v2.8.7 candidate. The workbench and side-by-side PDF translation screenshots show the v2.8.8 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
 
 ### Public homepage
 
@@ -29,9 +29,9 @@ Find an overview of the platform, research examples, and the workbench sign-in.
 
 ### Query workbench
 
-Start with a sample catalog, target, or literature query and organize conversations in your personal workspace or a research project.
+Start with a sample catalog, target, or literature query and organize conversations in your personal workspace or a research project. Supported models offer a per-conversation reasoning effort; new chats inherit the most recent choice.
 
-![Query workbench with new starter prompts](docs/assets/screenshots/v2.8.7/workbench.png)
+![Query workbench with new starter prompts](docs/assets/screenshots/v2.8.8/workbench.png)
 
 ![Bilingual guide directory](docs/test-records/v2.8.7/guides/guide-directory-dark-en.png)
 
@@ -44,6 +44,10 @@ Organize private PDF, EPUB, DOCX, TXT, Markdown, TeX, and HTML files and read th
 ![Shared library with catalog filters and administrator publishing entry](docs/assets/screenshots/v2.8.6/library.jpg)
 
 ![Public literature details with full text and the tools panel](docs/test-records/v2.8.7/library-detail/detail-emerald-1440.png)
+
+The PDF readers in both libraries support selection, page and full-document translation, optional synchronized scrolling, and account-isolated translation progress.
+
+![PDF reader with bilingual comparison (v2.8.8)](docs/test-records/v2.8.8/pdf-translation/20261227T124414Z/public-light.png)
 
 ### LaTeX collaboration
 

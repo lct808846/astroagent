@@ -116,7 +116,34 @@ def _epub(raw):
         }
 
 
-def _pdf(raw, page=None):
+def _translation_page(page):
+    """Collect baselines inside the parser sandbox. Never lose text to a bad transform."""
+    lines = []
+    hard_break = False
+
+    def collect(text, cm, tm, font, font_size):
+        nonlocal hard_break
+        x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+        y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+        size = abs(font_size * cm[3])
+        for part in text.splitlines(keepends=True):
+            if part.strip():
+                if hard_break or not lines or abs(y - lines[-1][1]) > 0.6 * max(size, lines[-1][2]):
+                    lines.append([x, y, size, part.strip()])
+                else:
+                    lines[-1][3] += part.rstrip("\r\n")
+            elif lines and part.isspace():
+                lines[-1][3] += " "
+            hard_break = part.endswith(("\n", "\r"))
+
+    text = page.extract_text(visitor_text=collect)
+    joined = "".join(line[3] for line in lines)
+    if "".join(joined.split()) != "".join(text.split()) or len({line[1] for line in lines}) < 2:
+        lines = []
+    return text, lines
+
+
+def _pdf(raw, page=None, layout=False):
     from pypdf import PdfReader
 
     if not raw.rstrip().endswith(b"%%EOF"):
@@ -126,6 +153,9 @@ def _pdf(raw, page=None):
         raise ValueError
     if page is not None:
         count = len(reader.pages)
+        if layout and 1 <= page <= count:
+            text, lines = _translation_page(reader.pages[page - 1])
+            return {"pages": count, "text": text, "lines": lines}
         return {
             "pages": count,
             "text": reader.pages[page - 1].extract_text() if 1 <= page <= count else None,
@@ -314,7 +344,7 @@ if __name__ == "__main__":
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024**2, 512 * 1024**2))
     data = sys.stdin.buffer.read(100 * 1024**2 + 1)
     result = (
-        _pdf(data, int(sys.argv[2]))
+        _pdf(data, int(sys.argv[2]), sys.argv[1] == "pdf-layout")
         if len(sys.argv) == 3
         else _document(data, sys.argv[1] if len(sys.argv) > 1 else "")
     )

@@ -3381,6 +3381,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/translations/{scope}/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Translate Pdf */
+        post: operations["translate_pdf_api_v1_library_translations__scope___file_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/literature/export": {
         parameters: {
             query?: never;
@@ -7029,6 +7046,8 @@ export interface components {
             model?: string | null;
             /** Parent Run Id */
             parent_run_id?: string | null;
+            /** Reasoning Effort */
+            reasoning_effort?: ("auto" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max") | null;
             /** Resource Refs */
             resource_refs?: components["schemas"]["ResourceRef"][];
             /**
@@ -9436,12 +9455,19 @@ export interface components {
         };
         /** ChatModelOption */
         ChatModelOption: {
+            /**
+             * Icon
+             * @default generic
+             */
+            icon: string;
             /** Id */
             id: string;
             /** Label */
             label: string;
             /** Provider */
             provider?: string | null;
+            /** Reasoning Efforts */
+            reasoning_efforts?: ("auto" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
             /**
              * Scope
              * @default shared
@@ -15599,6 +15625,83 @@ export interface components {
              */
             username: string;
         };
+        /** PdfParagraph */
+        PdfParagraph: {
+            /** Source */
+            source: string;
+            /**
+             * Translation
+             * @default
+             */
+            translation: string;
+        };
+        /** PdfProgress */
+        PdfProgress: {
+            /**
+             * Failed
+             * @default []
+             */
+            failed: number[];
+            /** First */
+            first: number;
+            /** Last */
+            last: number;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Remaining */
+            remaining: number[];
+            /**
+             * Skipped
+             * @default []
+             */
+            skipped: number[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "pausing" | "paused" | "complete";
+        };
+        /** PdfTranslationRequest */
+        PdfTranslationRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "status" | "selection" | "start" | "pause" | "resume" | "retry" | "prioritize";
+            /** First */
+            first?: number | null;
+            /** Last */
+            last?: number | null;
+            /** Page */
+            page: number;
+            /**
+             * Target
+             * @enum {string}
+             */
+            target: "zh" | "en";
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
+        /** PdfTranslationResponse */
+        PdfTranslationResponse: {
+            /** Blocks */
+            blocks: components["schemas"]["PdfParagraph"][];
+            /** Cached */
+            cached: boolean;
+            /** Empty */
+            empty: boolean;
+            job: components["schemas"]["PdfProgress"] | null;
+            /** Model */
+            model: string;
+            /** Page */
+            page: number;
+        };
         /** PeTarResult */
         PeTarResult: {
             /** Astroagent Version */
@@ -18030,6 +18133,8 @@ export interface components {
             message: string;
             /** Model */
             model?: string | null;
+            /** Reasoning Effort */
+            reasoning_effort?: ("auto" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max") | null;
             /** Resource Refs */
             resource_refs?: components["schemas"]["ResourceRef"][];
             /**
@@ -29168,6 +29273,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    translate_pdf_api_v1_library_translations__scope___file_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: "private" | "public" | "submission" | "project";
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfTranslationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfTranslationResponse"];
                 };
             };
             /** @description Validation Error */

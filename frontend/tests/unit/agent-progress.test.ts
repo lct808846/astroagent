@@ -91,7 +91,7 @@ it('shows generated paths in the timeline without inline download links', () => 
   run.steps = [{
     id: 'generated-step', action: 'sandbox_execute', status: 'completed',
     title: '运行代码', target: 'python', current_attempt: 1, attempts: [],
-    result_summary: '生成 2 个产物',
+    result_summary: 'Exit 0 · 生成 2 个产物',
   }] as unknown as AgentRunSnapshot['steps']
   run.artifacts = [
     { id: 'preview', step_id: 'generated-step', path: 'figures/plot.png', title: 'plot.png',
@@ -103,10 +103,44 @@ it('shows generated paths in the timeline without inline download links', () => 
   try {
     const rows = wrapper.findAll('.work-output-row')
     expect(rows).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('Exit 0')
+    expect(wrapper.text()).not.toContain('生成 2 个产物')
+    expect(wrapper.get('.work-step-row').text()).toContain('运行了代码')
     expect(rows[0]?.text()).toContain('figures/plot.png')
     expect(rows[0]?.find('a').exists()).toBe(false)
     expect(rows[1]?.text()).toContain('仅记录')
     expect(wrapper.findAll('.work-output-dl')).toHaveLength(0)
+  } finally { wrapper.unmount() }
+})
+
+it('shows that a busy sandbox is waiting rather than failing its running code step', () => {
+  const run = snapshot([])
+  run.steps = [{
+    id: 'queued-code', action: 'sandbox_execute', status: 'running',
+    title: '运行代码', target: 'python', current_attempt: 1, attempts: [],
+  }] as unknown as AgentRunSnapshot['steps']
+  const wrapper = mount(AgentRunTimeline, {
+    props: { run, defaultOpen: true, statusLabel: '等待空闲沙箱，随后自动执行' },
+    global: { stubs: ['RouterLink'] },
+  })
+  try {
+    expect(wrapper.get('.work-step-label').text()).toContain('等待空闲沙箱')
+    expect(wrapper.find('.work-step.is-failed').exists()).toBe(false)
+  } finally { wrapper.unmount() }
+})
+
+it('retains the public failure status on code execution errors', () => {
+  const run = snapshot([])
+  run.steps = [{
+    id: 'failed-code', action: 'sandbox_execute', status: 'failed',
+    title: '运行代码', target: 'python', current_attempt: 1, attempts: [],
+    result_summary: 'Exit 1 · private diagnostic', error_code: 'execution_failed',
+  }] as unknown as AgentRunSnapshot['steps']
+  const wrapper = mount(AgentRunTimeline, { props: { run, defaultOpen: true }, global: { stubs: ['RouterLink'] } })
+  try {
+    expect(wrapper.get('.work-step-row').text()).toContain('失败')
+    expect(wrapper.get('.work-step-brief').text()).toContain('操作未完成')
+    expect(wrapper.text()).not.toContain('private diagnostic')
   } finally { wrapper.unmount() }
 })
 

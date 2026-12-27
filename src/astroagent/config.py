@@ -8,7 +8,12 @@ from typing import Literal
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from astroagent.model_schemas import ChatModelOption
+from astroagent.model_schemas import (
+    ChatModelOption,
+    ReasoningEffort,
+    model_brand_icon,
+    reasoning_efforts,
+)
 
 
 class Settings(BaseSettings):
@@ -26,6 +31,7 @@ class Settings(BaseSettings):
     )
     deepseek_base_url: AnyHttpUrl = AnyHttpUrl("https://api.deepseek.com")
     chat_models: list[ChatModelOption] = Field(default_factory=list, max_length=16)
+    reasoning_effort: ReasoningEffort | None = Field(default=None, exclude=True)
     llm_thinking_parameter: Literal["thinking", "enable_thinking", "none"] = "thinking"
     # Legacy setting controls connect/write/pool waits, not model thinking time.
     llm_timeout_seconds: float = Field(default=60, gt=0, le=300)
@@ -51,8 +57,19 @@ class Settings(BaseSettings):
 
     @property
     def available_models(self):
-        return self.chat_models or [
+        models = self.chat_models or [
             ChatModelOption(id=self.deepseek_model, label=self.deepseek_model)
+        ]
+        return [
+            m.model_copy(
+                update={
+                    "icon": model_brand_icon(m.id),
+                    "reasoning_efforts": reasoning_efforts(
+                        self.model_protocol, m.id, str(self.deepseek_base_url)
+                    ),
+                }
+            )
+            for m in models
         ]
 
     def for_model(self, model_id=None, *, user_id=None):
@@ -70,7 +87,33 @@ class Settings(BaseSettings):
             raise ServiceError(422, "model_not_enabled", "所选模型未启用，请刷新模型列表。")
         return self.model_copy(update={"deepseek_model": selected, "selected_model_id": selected})
 
+    def with_reasoning_effort(self, effort: ReasoningEffort | None):
+        if effort is None:
+            return self
+        from astroagent.errors import ServiceError
+
+        supported = reasoning_efforts(
+            self.model_protocol, self.deepseek_model, str(self.deepseek_base_url)
+        )
+        if effort not in supported:
+            raise ServiceError(
+                422, "reasoning_effort_not_supported", "当前模型不支持所选思考强度。"
+            )
+        return self.model_copy(update={"reasoning_effort": effort})
+
     def non_thinking_body(self):
+        if self.reasoning_effort is not None:
+            if self.reasoning_effort == "auto":
+                return {}
+            from urllib.parse import urlsplit
+
+            host = urlsplit(str(self.deepseek_base_url)).hostname or ""
+            toggle = (
+                {"thinking": {"type": "enabled"}}
+                if host == "api.deepseek.com"
+                else {"enable_thinking": True}
+            )
+            return {**toggle, "reasoning_effort": self.reasoning_effort}
         if self.llm_thinking_parameter == "enable_thinking":
             return {"enable_thinking": False}
         if self.llm_thinking_parameter == "thinking":

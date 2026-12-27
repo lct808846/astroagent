@@ -511,6 +511,12 @@ def _serialize_run_messages(msgs: list) -> list[dict]:
                     "type": "ai",
                     "content": m.content if isinstance(m.content, str) else "",
                     "tool_calls": list(m.tool_calls or ()),
+                    # Provider-only continuation fields, never included in the public answer.
+                    "protocol_state": {
+                        key: m.additional_kwargs[key]
+                        for key in ("reasoning_content", "protocol_blocks")
+                        if key in m.additional_kwargs
+                    },
                 }
             )
         elif isinstance(m, ToolMessage):
@@ -580,6 +586,12 @@ def _deserialize_run_messages(items: list[dict]) -> list:
                 AIMessage(
                     content=str(item.get("content") or ""),
                     tool_calls=list(item.get("tool_calls") or ()),
+                    additional_kwargs={
+                        key: item["protocol_state"][key]
+                        for key in ("reasoning_content", "protocol_blocks")
+                        if isinstance(item.get("protocol_state"), dict)
+                        and key in item["protocol_state"]
+                    },
                 )
             )
         elif kind == "tool":

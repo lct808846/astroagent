@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import PdfReaderIcon from '../components/PdfReaderIcon.vue'
 import LibraryPdfReader from '../components/LibraryPdfReader.vue'
 import MarkdownAnswer from '../components/MarkdownAnswer'
 import { useLibraryPdf } from '../utils/useLibraryPdf'
+import { pdfQuote, type Passage } from '../utils/usePdfTranslation'
 import { useLiteratureExcerpt } from '../utils/useLiteratureExcerpt'
 import LibraryUpload from '../components/LibraryUpload.vue'
 import LibraryOverview from '../components/LibraryOverview.vue'
@@ -211,11 +213,10 @@ async function editNote() {
   noteInput.value?.scrollIntoView({ block: 'nearest' })
 }
 
-async function addExcerpt() {
-  if (!excerpt.value || saving.value) return
-  const { text, page } = excerpt.value
-  const prefix = page ? '> [PDF p. ' + page + '] ' : '> '
-  const updated = draftNote.value + (draftNote.value ? '\n\n' : '') + prefix + text + '\n'
+async function addExcerpt(passage?: Passage) {
+  if ((!passage && !excerpt.value) || saving.value) return
+  const quote = passage ? pdfQuote(passage) : '> ' + excerpt.value!.text + '\n'
+  const updated = draftNote.value + (draftNote.value ? '\n\n' : '') + quote
   if (updated.length > 4000) {
     saveError.value = bi('笔记最多 4000 字，请缩短摘录', 'Shorten the excerpt to fit the 4,000-character limit')
     return
@@ -945,9 +946,9 @@ onBeforeUnmount(() => {
 
         <Teleport to="body">
           <button
-            v-if="excerpt && excerptAnchor" type="button" class="button-primary lit-add-excerpt"
+            v-if="!pdf && excerpt && excerptAnchor" type="button" class="button-primary lit-add-excerpt"
             :class="{ 'is-above': excerptAnchor.above }" :style="{ '--excerpt-x': excerptAnchor.x + 'px', '--excerpt-y': excerptAnchor.y + 'px' }"
-            :disabled="saving" @mousedown.prevent @click="addExcerpt"
+            :disabled="saving" @mousedown.prevent @click="addExcerpt()"
           >
             {{ bi('摘录到笔记', 'Add to notes') }}
           </button>
@@ -984,10 +985,11 @@ onBeforeUnmount(() => {
           <article v-else class="lit-detail-content" :class="{ 'with-notes': pdf && pdfNotes, 'notes-motion': pdf && pdfNotesMotion }">
             <LibraryPdfReader
               v-if="pdf" ref="pdfReader" :key="pdf.id" :pdf="pdf" :title="activeItem.title || activeItem.bibcode"
-              @close="returnToDetails" @page="rememberPage"
+              :note-label="bi('摘录到笔记', 'Add to notes')" :notes-open="pdfNotes"
+              @close="returnToDetails" @page="rememberPage" @quote="addExcerpt" @translating="pdfNotes = false"
             >
               <button type="button" :aria-expanded="pdfNotes" aria-controls="lit-inspector" @click="togglePdfNotes">
-                {{ pdfNotes ? bi('收起笔记', 'Hide notes') : bi('笔记', 'Notes') }}
+                <PdfReaderIcon name="note" />{{ pdfNotes ? bi('收起笔记', 'Hide notes') : bi('笔记', 'Notes') }}
               </button>
             </LibraryPdfReader>
 

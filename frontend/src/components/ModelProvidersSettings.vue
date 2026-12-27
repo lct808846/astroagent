@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelBrandIcon from './ModelBrandIcon.vue'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { registerSlidingTrack } from '../utils/motionEngine'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -299,7 +300,7 @@ onMounted(() => { void load() })
           <summary>{{ bi(`已选模型清单（${provider.models.length}）`, `Selected Models (${provider.models.length})`) }}</summary>
           <div v-for="model in provider.models" :key="model.id" class="settings-row">
             <div>
-              <h4>{{ model.label }}</h4>
+              <h4 class="provider-model-label"><ModelBrandIcon :icon="model.icon" />{{ model.label }}</h4>
               <p v-if="model.id !== model.label || formatModelPrice(model)">{{ [model.id !== model.label ? model.id : '', formatModelPrice(model)].filter(Boolean).join(' · ') }}</p>
             </div>
             <div v-if="model.selection_id === catalog.default_model" class="provider-model-default-actions">
@@ -421,3 +422,7 @@ onMounted(() => { void load() })
     </dialog>
   </div>
 </template>
+
+<style scoped>
+.provider-model-label { display: flex; align-items: center; gap: 7px; }
+</style>

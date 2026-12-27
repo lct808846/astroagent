@@ -16,6 +16,7 @@ import WorkbenchStarterHeading from '../components/WorkbenchStarterHeading.vue'
 import WorkbenchStarters from '../components/WorkbenchStarters.vue'
 import InteractionHints from '../components/InteractionHints.vue'
 import ModelSelector from '../components/ModelSelector.vue'
+import UiSelect from '../components/UiSelect.vue'
 import ModelChangeNotice from '../components/ModelChangeNotice.vue'
 import ConversationErrorNotice from '../components/ConversationErrorNotice.vue'
 import AttachmentButton from '../components/AttachmentButton.vue'
@@ -32,7 +33,7 @@ import type { ProjectTab } from '../components/ProjectSections.vue'
 import { defineAsyncComponent, onMounted, onBeforeUnmount, provide, ref, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkbench } from '../stores/workbench'
-import { useModels } from '../stores/models'
+import { isReasoningEffort, useModels, type ReasoningEffort } from '../stores/models'
 import { useAttachments } from '../stores/attachments'
 import { useProjects } from '../stores/projects'
 import { identityUser } from '../identity-state'
@@ -533,6 +534,30 @@ watch(() => store.panel, panel => {
   if (panel === 'results') resultsMounted.value = true
 }, { immediate: true })
 const currentModel = computed(() => models.modelFor(modelScope.value, conversationReady.value ? store.turns.at(-1)?.model : undefined))
+const reasoningOptions = computed(() => {
+  const labels: Record<ReasoningEffort, string> = {
+    auto: bi('自动', 'Auto'), minimal: bi('极低', 'Minimal'), low: bi('低', 'Low'),
+    medium: bi('中', 'Medium'), high: bi('高', 'High'),
+    xhigh: bi('超高', 'Extra high'), max: bi('最高', 'Max'),
+  }
+  return (models.options.find(item => item.id === currentModel.value)?.reasoning_efforts ?? [])
+    .map(value => ({ value, label: labels[value] }))
+})
+const currentReasoning = computed<ReasoningEffort | undefined>(() => {
+  // Restore existing conversations from their actual run settings, not another chat's draft default.
+  const latest = conversationId.value && conversationReady.value
+    ? agentRuns.runsForConversation(conversationId.value)
+      .map(run => run.snapshot)
+      .filter(run => run.frozen_settings.some(setting => setting.key === 'reasoning_effort' && isReasoningEffort(setting.requested)))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+    : undefined
+  const previous = latest?.frozen_settings.find(setting => setting.key === 'reasoning_effort')?.requested
+  return models.reasoningFor(modelScope.value, currentModel.value, isReasoningEffort(previous) ? previous : undefined)
+})
+function selectReasoning(value: ReasoningEffort) {
+  models.selectReasoning(modelScope.value, currentModel.value, value)
+}
+
 const activeLiveRun = computed(() => {
   if (!conversationId.value || !conversationReady.value) return null
   return agentRuns.activeRunForConversation(conversationId.value)
@@ -866,6 +891,7 @@ async function queueNextMessage() {
         expected_revision: store.current?.revision,
         mode: 'agent',
         model: currentModel.value || undefined,
+        reasoning_effort: currentReasoning.value,
         tool_mode: toolMode.value || undefined,
         knowledge_scope: 'auto',
         response_preferences: '',
@@ -1697,6 +1723,7 @@ function clearCitationPreview() {
 async function submit(submission: Submission, fromComposer: boolean) {
   const sourceScope = modelScope.value
   const selectedModel = currentModel.value
+  const selectedReasoning = currentReasoning.value
   sending.value = true
   failedSubmission.value = null
   try {
@@ -1729,6 +1756,7 @@ async function submit(submission: Submission, fromComposer: boolean) {
         persistStoredDrafts(textDrafts.value)
       }
       models.select(id, selectedModel)
+      models.rememberReasoning(id, selectedReasoning)
       attachments.move(sourceScope, id)
       await router.push(`/conversations/${id}`)
       if (conversationId.value === id) draftProjectId.value = ''
@@ -1741,6 +1769,7 @@ async function submit(submission: Submission, fromComposer: boolean) {
     if (route.path !== destination || store.current?.id !== id) return
     if (fromComposer) clearSubmittedDraft(id)
     models.select(id, selectedModel)
+    models.rememberReasoning(id, selectedReasoning)
     if (preferences.rememberModel === 'on' && !submission.projectId) models.select('draft', selectedModel)
     try {
       await agentRuns.startRun(
@@ -1752,6 +1781,7 @@ async function submit(submission: Submission, fromComposer: boolean) {
           mode: 'agent',
           attachments: submission.files,
           model: selectedModel || undefined,
+          reasoning_effort: selectedReasoning,
           tool_mode: submission.toolMode || undefined,
           knowledge_scope: submission.extra?.knowledge_scope ?? 'auto',
           knowledge_document_ids: submission.extra?.knowledge_document_ids,
@@ -2512,6 +2542,16 @@ onBeforeUnmount(() => {
               :disabled="sending || processingHere || store.creating || store.loading || !!store.disconnectedRequest"
               :searchable="false"
               @update:model-value="selectModel"
+            />
+            <UiSelect
+              v-if="reasoningOptions.length"
+              :model-value="currentReasoning"
+              :options="reasoningOptions"
+              :aria-label="bi('思考强度', 'Reasoning effort')"
+              :menu-title="bi('思考强度', 'Reasoning effort')"
+              variant="pill"
+              :disabled="sending || processingHere || store.creating || store.loading || !!store.disconnectedRequest"
+              @update:model-value="selectReasoning"
             />
           </div>
           <AttachmentButton

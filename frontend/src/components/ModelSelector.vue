@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } fro
 import { useRoute } from 'vue-router'
 import { useI18n } from '../stores/locale'
 import { useModels } from '../stores/models'
+import ModelBrandIcon from './ModelBrandIcon.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -175,6 +176,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="model-selector">
     <button ref="trigger" class="model-selector-trigger" type="button" :disabled="locked" aria-haspopup="menu" :aria-expanded="open" :aria-controls="listId" :aria-label="bi(`回答模型：${currentLabel}`, `Model: ${currentLabel}`)" :data-tooltip="open ? '' : bi('选择回答模型，当前会话的历史上下文继续保留', 'Select answering model; current chat context is preserved')" @click="open ? close(true) : show()" @keydown="triggerKey">
+      <ModelBrandIcon v-if="modelValue" :icon="models.options.find(item => item.id === modelValue)?.icon" />
       <span class="model-selector-name">{{ currentLabel }}</span>
       <svg class="model-selector-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5" /></svg>
     </button>
@@ -182,7 +184,7 @@ onBeforeUnmount(() => {
       <Transition name="model-picker">
         <div v-if="open" :id="listId" ref="popup" class="model-picker" :role="choicesOpen ? 'dialog' : 'menu'" :aria-label="choicesOpen ? bi('选择回答模型', 'Select model') : bi('模型设置', 'Model settings')" popover="manual" :data-placement="placement" :style="{ left: `${left}px`, top: `${top}px`, '--model-menu-room': `${maxHeight}px` }" @focusout="blur">
           <button v-if="!choicesOpen" ref="menuRow" class="model-picker-row" type="button" role="menuitem" aria-haspopup="dialog" aria-expanded="false" :aria-controls="`${listId}-choices`" data-tooltip="" @click="showChoices()" @keydown="menuKey">
-            <span>{{ bi('模型', 'Model') }}</span><span class="model-picker-current">{{ currentLabel }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+            <span>{{ bi('模型', 'Model') }}</span><span class="model-picker-current"><ModelBrandIcon :icon="models.options.find(item => item.id === modelValue)?.icon" /><span class="model-picker-current-name">{{ currentLabel }}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </button>
           <div v-if="choicesOpen" class="model-picker-catalog">
             <input v-if="searchable" ref="searchInput" v-model="query" class="model-picker-search" type="search" :placeholder="bi('搜索模型…', 'Search models…')" :aria-label="bi('搜索模型', 'Search models')" autocomplete="off" spellcheck="false" @keydown="searchKey">
@@ -193,6 +195,7 @@ onBeforeUnmount(() => {
                   <span v-if="group.personal" class="model-picker-scope-tag">{{ bi('个人', 'Personal') }}</span>
                 </div>
                 <button v-for="model in group.items" :key="model.id" class="model-picker-option" type="button" role="option" tabindex="-1" :aria-selected="model.id === modelValue" data-tooltip="" @focus="active = filtered.findIndex(item => item.id === model.id)" @click="choose(model.id)">
+                  <ModelBrandIcon :icon="model.icon" />
                   <span class="model-picker-label">{{ models.labelFor(model.id) }}</span>
                   <svg v-if="model.id === modelValue" class="model-picker-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
                 </button>

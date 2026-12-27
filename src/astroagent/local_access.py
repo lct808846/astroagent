@@ -297,6 +297,7 @@ class LocalAccess:
                     scope["path"],
                 )
                 is not None
+                or scope["path"] == "/api/v1/literature/zotero/connection"
                 or re.fullmatch(
                     r"/api/v1/literature/(?:items|files|library-links)/[0-9a-fA-F-]{36}",
                     scope["path"],

@@ -1742,14 +1742,34 @@ if FMT in ("pdf", "both"):
     # exponent and sign legible both on the page and in extracted plain text.
     powers = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉₊₋", "0123456789+-0123456789+-")
 
+    font_path = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
+    primary_font = TTFont("WQY", font_path, subfontIndex=0)
+    pdfmetrics.registerFont(primary_font)
+    # The CJK font does not cover all scientific glyphs (e.g. ≲, ≳, ϖ, −).
+    # Use the already bundled TrueType mathematical fallback, keeping code
+    # points intact rather than changing their scientific meaning.
+    fallback_path = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    if not fallback_path.is_file():
+        import matplotlib
+        fallback_path = Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"
+    fallback_font = TTFont("ScientificFallback", str(fallback_path))
+    pdfmetrics.registerFont(fallback_font)
+    primary_chars = primary_font.face.charToGlyph
+    fallback_chars = fallback_font.face.charToGlyph
+
     def pdf_text(value):
         value = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+", lambda m: "^" + m[0].translate(powers), str(value))
         value = re.sub(r"[₀₁₂₃₄₅₆₇₈₉₊₋]+", lambda m: "_" + m[0].translate(powers), value)
-        # Escape untrusted content before recognizing the one supported inline style.
-        return re.sub(r"\*\*([^*\r\n]+)\*\*", r"<b>\1</b>", escape(str(value)))
-
-    font_path = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
-    pdfmetrics.registerFont(TTFont("WQY", font_path, subfontIndex=0))
+        # Escape untrusted content before introducing the supported markup.
+        parts = []
+        for char in value:
+            if char.isspace() or primary_chars.get(ord(char)):
+                parts.append(escape(char))
+            elif fallback_chars.get(ord(char)):
+                parts.append('<font name="ScientificFallback">' + escape(char) + '</font>')
+            else:
+                raise ValueError(f"PDF font missing Unicode glyph U+{ord(char):04X}")
+        return re.sub(r"\*\*([^*\r\n]+)\*\*", r"<b>\1</b>", "".join(parts))
 
     pdf_path = Path("/output") / f"{STEM}.pdf"
     single_page = SPEC.get("single_page_pdf") is True
@@ -1847,8 +1867,10 @@ if FMT in ("pdf", "both"):
     pdf_reader = PdfReader(str(pdf_path))
     pages = len(pdf_reader.pages)
     if any("\x00" in page.extract_text() for page in pdf_reader.pages):
+        pdf_path.unlink(missing_ok=True)
         raise ValueError("PDF contains unsupported glyphs")
     if not pages:
+        pdf_path.unlink(missing_ok=True)
         raise ValueError("PDF has no pages")
     if single_page and pages != 1:
         # Do not publish an incorrect intermediate PDF; the model can revise

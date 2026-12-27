@@ -6,6 +6,8 @@ import '../literature-rail.css'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { request } from '../api'
+import { literatureApi } from '../api/literature'
+import { pdfQuote, type Passage } from '../utils/usePdfTranslation'
 import { emptyFilters, management, personal, root, useBookLabels, type Edition, type Listing, type Submission } from '../api/library'
 import { identityUser } from '../identity-state'
 import { useI18n } from '../stores/locale'
@@ -158,13 +160,51 @@ async function withdraw(entry: Submission) {
   } catch (e) { error.value = (e as Error).message }
   finally { busy.value = false }
 }
+const pendingQuote = ref<Passage>()
+const matchDialog = ref<HTMLDialogElement>()
+watch(pdf, () => { pendingQuote.value = undefined; matchDialog.value?.close() })
+
+async function saveQuote(passage: Passage) {
+  const entry = detail.value
+  if (busy.value || !entry || !('files' in entry)) return
+  const quote = pdfQuote(passage)
+  const current = pdf.value
+  busy.value = true
+  try {
+    if (quote.length > 4000) throw new Error(bi('摘录过长，请缩短选区', 'Shorten the selection'))
+    if (!entry.item_id) {
+      const result = await linkRecord(entry)
+      if (pdf.value !== current || entry !== detail.value) return
+      if (!result.item_id) {
+        candidates.value = result.candidates ?? []
+        pendingQuote.value = passage
+        matchDialog.value?.showModal()
+        return
+      }
+      entry.item_id = result.item_id
+    }
+    const item = await literatureApi.detail(entry.item_id)
+    if (pdf.value !== current || entry !== detail.value) return
+    const note = (item.note ? item.note + '\n\n' : '') + quote
+    if (note.length > 4000) throw new Error(bi('个人笔记最多 4000 字，请缩短摘录', 'Shorten the excerpt to fit the 4,000-character limit'))
+    await literatureApi.update(entry.item_id, { expected_revision: item.revision, note })
+    if (pdf.value === current) notice.value = bi('已摘录到个人笔记', 'Added to personal notes')
+  } catch (e) {
+    if (pdf.value === current) error.value = (e as Error).message
+  } finally { busy.value = false }
+}
+
+function linkRecord(entry: Edition) {
+  return request<{ item_id?: string; candidates?: Candidate[] }>(personal + '/library-links', 'POST', {
+    edition_id: entry.id, item_id: selection.value && selection.value !== 'new' ? selection.value : null,
+    separate: selection.value === 'new',
+  })
+}
+
 async function collect(entry: Edition) {
   busy.value = true
   try {
-    const result = await request<{ item_id?: string; candidates?: Candidate[] }>(personal + '/library-links', 'POST', {
-      edition_id: entry.id, item_id: selection.value && selection.value !== 'new' ? selection.value : null,
-      separate: selection.value === 'new',
-    })
+    const result = await linkRecord(entry)
     if (detail.value?.id !== entry.id) return
     candidates.value = result.candidates ?? []
     if (result.item_id) {
@@ -294,8 +334,18 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
       </header>
       <LibraryPdfReader
         v-if="pdf && detail" :key="pdf.id" :title="detail.book.title" :pdf="pdf"
-        @close="closePdf" @page="rememberPage"
+        :note-label="'files' in detail ? detail.item_id ? bi('摘录到个人笔记', 'Add to notes') : bi('收藏并摘录', 'Save & quote') : undefined"
+        @close="closePdf" @page="rememberPage" @quote="saveQuote"
       />
+      <dialog ref="matchDialog" class="catalog-modal-dialog" :aria-label="bi('关联个人书目', 'Match personal record')">
+        <div class="catalog-modal-header">
+          <UiSelect
+            v-model="selection" :placeholder="bi('发现同名书目，请选择', 'Choose a possible match')" :aria-label="bi('关联个人书目', 'Match personal record')"
+            :options="[{ value: 'new', label: bi('另存为新书目', 'Create new record') }, ...candidates.map(c => ({ value: c.id, label: c.title + ' · ' + c.bibcode }))]" />
+          <button type="button" @click="matchDialog?.close()">{{ bi('取消', 'Cancel') }}</button>
+          <button type="button" :disabled="!selection || busy" @click="matchDialog?.close(); pendingQuote && saveQuote(pendingQuote)">{{ bi('摘录到个人笔记', 'Add to notes') }}</button>
+        </div>
+      </dialog>
       <div v-show="!pdf" class="library-detail-body" :class="{ 'has-record': !!detail }">
       <div v-if="detail" :key="detail.id" class="library-record-layout" :class="{ 'is-edition': 'files' in detail, 'has-tools': !('files' in detail) && detail.status !== 'removed' && detail.status !== 'published' && (mode === 'mine' || (mode === 'review' && admin && detail.status === 'pending')) }">
         <article class="reading-sheet library-record-main">

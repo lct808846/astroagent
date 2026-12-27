@@ -126,7 +126,7 @@ it('renders mobile account actions as plain navigation without a browser popover
     expect(wrapper.emitted('open-drawer-page')).toHaveLength(1)
     expect(wrapper.find('[popover]').exists()).toBe(false)
     await wrapper.setProps({ mode: 'drawer-page' })
-    expect(wrapper.get('[role="navigation"]').findAll('router-link-stub')).toHaveLength(4)
+    expect(wrapper.get('[role="navigation"]').findAll('router-link-stub').map(link => link.attributes('to'))).toEqual(['/', '/profile', '/feedback', '/settings'])
     expect(wrapper.find('[popover]').exists()).toBe(false)
     expect(wrapper.find('.sidebar-user-card').exists()).toBe(false)
   } finally {

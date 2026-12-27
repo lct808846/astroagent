@@ -382,7 +382,10 @@ const liveLabels = computed<Record<string, string>>(() => ({
 }))
 
 function stepPublicSummary(step: AgentStep): string {
-  return step.status === 'failed' ? publicFailureLabel(step.error_code, step.action, bi) : (step.result_summary || '')
+  if (step.status === 'failed') return publicFailureLabel(step.error_code, step.action, bi)
+  // Code execution and its generated file rows already explain the successful result.
+  if (step.status === 'completed' && ['sandbox_execute', 'sandbox_run_notebook'].includes(step.action)) return ''
+  return step.result_summary || ''
 }
 
 function stepLabel(step: AgentStep): string {
@@ -678,7 +681,7 @@ function latestAttempt(step: AgentStep) {
                       </svg>
                     </span>
 
-                    <span class="work-step-label">{{ stepLabel(stepById[sid]!) }}</span>
+                    <span class="work-step-label">{{ runningStep?.id === sid && progressLabel === '等待空闲沙箱，随后自动执行' ? bi('等待空闲沙箱，随后自动执行', 'Waiting for sandbox; will run automatically') : stepLabel(stepById[sid]!) }}</span>
                     <code v-if="stepTarget(stepById[sid]!) && isCodeTarget(stepById[sid]!)" class="work-path-chip" :title="stepTarget(stepById[sid]!)">{{ stepTarget(stepById[sid]!) }}</code>
                     <span v-else-if="stepTarget(stepById[sid]!)" class="work-step-target" :title="stepTarget(stepById[sid]!)">{{ stepTarget(stepById[sid]!) }}</span>
                     <span

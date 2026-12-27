@@ -30,10 +30,10 @@ def get_agent() -> AstroAgent:
     return get_agent_for_model()
 
 
-def get_agent_for_model(model_id=None) -> AstroAgent:
+def get_agent_for_model(model_id=None, *, reasoning_effort=None) -> AstroAgent:
     try:
         local = LocalSettings()
-        settings = Settings().for_model(model_id)
+        settings = Settings().for_model(model_id).with_reasoning_effort(reasoning_effort)
     except ValidationError as exc:
         raise ServiceError(503, "invalid_configuration", "服务配置无效，请检查环境变量。") from exc
     if effective_astronomy_transport(local) == "mcp":

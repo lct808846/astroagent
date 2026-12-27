@@ -423,3 +423,46 @@ def test_import_author_caps_keep_manual_limit_and_report_oversized_ads_metadata(
             ads_service=_StubAdsService({paper.bibcode.casefold(): paper}),
         )
     assert error.value.error.code == "literature_ads_author_limit"
+
+
+def test_zotero_disconnect_bodyless_request(monkeypatch):
+    """Exercise the browser's exact bodyless DELETE through LocalAccess and the real route."""
+    from astroagent.local_access import LocalAccess
+
+    service = _build_service()
+    service.store.upsert_zotero_connection(
+        zotero_user_id="12345",
+        encrypted_api_key="synthetic-encrypted-key",
+        key_hint="****test",
+        read_only_verified=True,
+    )
+    app = FastAPI()
+    app.include_router(literature_api.router)
+    app.dependency_overrides[literature_api.get_literature] = lambda: service
+    monkeypatch.setattr(
+        LocalAccess,
+        "_settings",
+        lambda self: SimpleNamespace(
+            allowed_hosts=["testserver"],
+            allowed_origins=["https://testserver"],
+            deployment_mode="local",
+        ),
+    )
+    app.add_middleware(LocalAccess)
+
+    path = "/api/v1/literature/zotero/connection"
+    status_path = "/api/v1/literature/zotero/status"
+    with TestClient(app) as client:
+        assert client.get(status_path).json()["connected"] is True
+        for headers, content in [
+            ({"Content-Encoding": "gzip"}, b""),
+            ({}, b"unexpected body"),
+            ({"Content-Type": "text/plain"}, b""),
+        ]:
+            response = client.request("DELETE", path, headers=headers, content=content)
+            assert response.status_code == 415
+            assert client.get(status_path).json()["connected"] is True
+        assert client.delete(path).status_code == 204
+        assert client.get(status_path).json()["connected"] is False
+        assert service.store.get_zotero_connection() is None
+        assert client.delete(path).status_code == 204

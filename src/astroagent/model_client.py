@@ -103,14 +103,53 @@ def model_http_timeout(settings):
     return httpx.Timeout(settings.llm_timeout_seconds, read=settings.llm_read_timeout_seconds)
 
 
+class ReasoningChatOpenAI(ChatOpenAI):
+    """Keep provider reasoning fields solely for protocol-correct tool continuations.
+
+    The base SDK discards reasoning_content in Chat Completions. Never place it
+    in the visible message content or progress events.
+    """
+
+    def _create_chat_result(self, response, generation_info=None):
+        result = super()._create_chat_result(response, generation_info)
+        data = response if isinstance(response, dict) else response.model_dump(warnings=False)
+        for generation, choice in zip(result.generations, data.get("choices", []), strict=True):
+            value = choice.get("message", {}).get("reasoning_content")
+            if isinstance(value, str):
+                generation.message.additional_kwargs["reasoning_content"] = value
+        return result
+
+    def _convert_chunk_to_generation_chunk(self, chunk, default_chunk_class, base_generation_info):
+        generation = super()._convert_chunk_to_generation_chunk(
+            chunk, default_chunk_class, base_generation_info
+        )
+        choices = chunk.get("choices") or chunk.get("chunk", {}).get("choices") or []
+        if generation is not None and choices:
+            value = (choices[0].get("delta") or {}).get("reasoning_content")
+            if isinstance(value, str):
+                generation.message.additional_kwargs["reasoning_content"] = value
+        return generation
+
+    def _get_request_payload(self, input_, *, stop=None, **kwargs):
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        messages = self._convert_input(input_).to_messages()
+        for message, wire in zip(messages, payload.get("messages", []), strict=True):
+            if isinstance(message, AIMessage) and message.tool_calls:
+                value = message.additional_kwargs.get("reasoning_content")
+                if isinstance(value, str):
+                    wire["reasoning_content"] = value
+        return payload
+
+
 def chat_model(settings, *, tools=None, max_tokens=1500, json_mode=False, parallel=True):
     if settings.model_protocol != "openai_chat":
         return ProtocolModel(settings, tools or [], max_tokens, json_mode, parallel)
-    model = ChatOpenAI(
+    model_class = ReasoningChatOpenAI if settings.reasoning_effort is not None else ChatOpenAI
+    model = model_class(
         model=settings.deepseek_model,
         api_key=settings.deepseek_api_key.get_secret_value(),
         base_url=str(settings.deepseek_base_url),
-        temperature=0,
+        temperature=None if settings.reasoning_effort is not None else 0,
         # The SDK may use httpx or httpx2. A hashable four-operation tuple is
         # accepted by both, including LangChain's cached client constructor.
         timeout=(
@@ -686,6 +725,8 @@ class ProtocolModel:
         }
         if self.max_tokens is not None:
             body["max_output_tokens"] = self.max_tokens
+        if self.settings.reasoning_effort not in (None, "auto"):
+            body["reasoning"] = {"effort": self.settings.reasoning_effort}
         if self.tools:
             body.update(
                 tools=[{"type": "function", **tool, "strict": False} for tool in self.tools],
@@ -746,6 +787,9 @@ class ProtocolModel:
             "messages": items,
             "max_tokens": self.max_tokens,
         }
+        if self.settings.reasoning_effort not in (None, "auto"):
+            body["thinking"] = {"type": "adaptive"}
+            body["output_config"] = {"effort": self.settings.reasoning_effort}
         if self.tools:
             body["tools"] = [
                 {
@@ -826,6 +870,10 @@ class ProtocolModel:
                     ]
                 }
             ]
+        if self.settings.reasoning_effort not in (None, "auto"):
+            body["generationConfig"]["thinkingConfig"] = {
+                "thinkingLevel": self.settings.reasoning_effort.upper()
+            }
         if self.max_tokens is not None:
             body["generationConfig"]["maxOutputTokens"] = self.max_tokens
         if self.json_mode:
