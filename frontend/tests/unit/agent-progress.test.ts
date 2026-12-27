@@ -109,3 +109,20 @@ it('shows generated paths in the timeline without inline download links', () => 
     expect(wrapper.findAll('.work-output-dl')).toHaveLength(0)
   } finally { wrapper.unmount() }
 })
+
+it('isolates concurrent streams and drops replayed deltas after reconnect', async () => {
+  const store = useAgentRuns()
+  const a = snapshot([])
+  const b = { ...snapshot([]), id: 'another', conversation_id: 'second' }
+  store.upsertSnapshot(a)
+  store.upsertSnapshot(b)
+  const first = { ...event(1, 'message.delta', { text: '甲' }), run_id: a.id }
+  store.applyEvent(a.id, first)
+  store.applyEvent(b.id, first)
+  store.applyEvent(b.id, { ...first, run_id: b.id, payload: { text: '乙' } })
+  store.upsertSnapshot(snapshot([first]))
+  store.applyEvent(a.id, first)
+  await new Promise(resolve => setTimeout(resolve, 40))
+  expect(store.runsById[a.id]?.draftAnswer).toBe('甲')
+  expect(store.runsById[b.id]?.draftAnswer).toBe('乙')
+})

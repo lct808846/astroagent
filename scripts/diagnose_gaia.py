@@ -38,13 +38,16 @@ def stage(name):
                 result["http_status"] = response.status_code
             result["note"] = "Capabilities status is not a successful scientific query"
         else:
-            from astroagent.gaia import GAIA_ENDPOINT, GaiaService
+            from astroagent.gaia import GaiaService
             from astroagent.schemas import GaiaQuery
 
-            query = GaiaQuery(mode="source_id", source_id="5853498713190525696")
+            query = GaiaQuery(mode="source_id", release="DR4", source_id="65225851555715328")
             value = GaiaService(timeout=15).query(query)
             result.update(
-                endpoint=GAIA_ENDPOINT,
+                endpoint=value.endpoint,
+                adql=value.adql,
+                table=value.table,
+                rows=value.returned_count if value.status != "error" else None,
                 query=query.model_dump(mode="json"),
                 query_status=value.status,
                 error_code=value.error.code if value.error else None,

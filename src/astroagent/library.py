@@ -284,7 +284,7 @@ def parse_document(file):
     return parse_document_bytes(file.file.read(MAX_BYTES + 1), file.filename or "Untitled")
 
 
-def parse_document_bytes(raw: bytes, filename: str):
+def read_document_text(raw: bytes, filename: str):
     if not raw or len(raw) > MAX_BYTES:
         raise ServiceError(413, "library_size", "文件须在 100 MiB 以内且不能为空。")
     if not _PARSERS.acquire(blocking=False):
@@ -310,6 +310,11 @@ def parse_document_bytes(raw: bytes, filename: str):
         raise ServiceError(422, "library_invalid", "无法解析文档，请核对文件格式和内容。") from exc
     finally:
         _PARSERS.release()
+    return parsed
+
+
+def parse_document_bytes(raw: bytes, filename: str):
+    parsed = read_document_text(raw, filename)
     title = parsed["title"].strip() or Path(filename).stem.strip() or "Untitled"
     identifier = parsed["identifier"].strip()[:256]
     subjects, kind, evidence = classify(

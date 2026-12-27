@@ -11,6 +11,7 @@ class ModelUsageSummary(BaseModel):
     provider: str | None = None
     model: str | None = None
     input_tokens: int | None = Field(default=None, ge=0)
+    cached_input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     total_tokens: int | None = Field(default=None, ge=0)
     usage_source: Literal["reported", "unknown"] = "unknown"

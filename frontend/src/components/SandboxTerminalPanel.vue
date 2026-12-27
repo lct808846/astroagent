@@ -21,6 +21,7 @@ const props = defineProps<{
   handoffNonce?: number
 }>()
 
+const emit = defineEmits<{ executed: [] }>()
 const { bi } = useI18n()
 
 const capabilities = ref<SandboxCapabilitiesResponse | null>(null)
@@ -75,9 +76,6 @@ async function loadState() {
   try {
     const list = await sandboxApi.listRuns(props.scopeKind, props.scopeId)
     runs.value = list
-    if (!activeRun.value && list.length) {
-      activeRun.value = list[0]!
-    }
   } catch {
     runs.value = []
   }
@@ -102,6 +100,7 @@ async function runCode() {
     })
     runs.value = [res, ...runs.value.filter(r => r.exec_id !== res.exec_id)]
     activeRun.value = res
+    emit('executed')
     parentExecId.value = undefined
     toast.value = res.exit_code === 0
       ? bi(`沙箱执行完成（退出码 0，${res.wall_ms} ms）`, `Completed (exit 0, ${res.wall_ms} ms)`)
@@ -186,7 +185,8 @@ watch(
     <SuccessToast v-model:message="toast" />
 
     <!-- Environment Capabilities Strip -->
-    <section v-if="capabilities" class="sb-caps">
+    <details v-if="capabilities" class="sb-caps">
+      <summary>{{ bi('运行环境', 'Runtime environment') }}</summary>
       <div class="sb-cap-list">
         <span
           v-for="env in capabilities.environments"
@@ -200,7 +200,7 @@ watch(
           <small v-if="env.available && env.version">{{ env.version.split(' ')[0] }}</small>
         </span>
       </div>
-    </section>
+    </details>
 
     <!-- Code Runner -->
     <section class="sb-composer">
@@ -236,11 +236,7 @@ watch(
     </section>
 
     <!-- Active Run Terminal Output -->
-    <section class="sb-output">
-      <p v-if="!activeRun" class="ui-empty-inline">
-        {{ bi('尚无隔离沙箱运行记录。上方提交代码后，将在此展示命令、工作目录、退出码、资源占用与可检索日志。', 'No sandbox runs yet. Execute code above to inspect command metadata, logs, and outputs.') }}
-      </p>
-      <template v-else>
+    <section v-if="activeRun" class="sb-output">
         <header class="sb-run-meta">
           <span class="sb-exit-badge" :class="{ ok: activeRun.exit_code === 0, fail: activeRun.exit_code !== 0 }">
             exit {{ activeRun.exit_code }}
@@ -287,12 +283,11 @@ watch(
             </li>
           </ul>
         </div>
-      </template>
     </section>
 
     <!-- Run History -->
-    <section v-if="runs.length > 1" class="sb-history">
-      <h4>{{ bi('最近执行记录', 'Recent Runs') }} ({{ runs.length }})</h4>
+    <details v-if="runs.length" class="sb-history">
+      <summary>{{ bi('执行记录', 'Run history') }} ({{ runs.length }})</summary>
       <div class="sb-history-list">
         <button
           v-for="item in runs"
@@ -309,7 +304,7 @@ watch(
           <small>{{ item.wall_ms }} ms · {{ item.outputs.length }} {{ bi('产物', 'files') }}</small>
         </button>
       </div>
-    </section>
+    </details>
   </div>
 </template>
 
@@ -493,7 +488,7 @@ watch(
   word-break: break-word;
 }
 .sb-artifacts h4,
-.sb-history h4 {
+.sb-history summary {
   margin: 0 0 6px;
   font-size: 12.5px;
   color: var(--muted);

@@ -196,10 +196,11 @@ test('new chat stays available during an agent run and background results remain
   const recent = page.getByRole('button', { name: '最近', exact: true })
   if (await recent.getAttribute('aria-expanded') === 'false') await recent.click()
   const originalId = new URL(original).pathname.split('/').pop()!
-  const originalRow = page.locator('.conversation-row').filter({ has: page.locator('.conversation-item') })
-  // Select the originating row by its preserved title (the submitted question or generated title).
-  const bundle = await (await page.request.get('/api/v1/conversations/' + originalId + '/bundle')).json()
-  await originalRow.filter({ hasText: bundle.conversation.title }).locator('.conversation-item').click()
+  // Titles may repeat when several background tasks have the same goal.
+  const originalRow = page.locator('.conversation-row').filter({
+    has: page.locator('input[value="' + originalId + '"]'),
+  })
+  await originalRow.locator('.conversation-item').click()
   await expect(page).toHaveURL(original)
   await expect(page.getByText(firstQuestion, { exact: true })).toBeVisible()
   await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()

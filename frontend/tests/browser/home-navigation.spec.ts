@@ -128,3 +128,46 @@ test('slow JPEG decoding never exposes a white poster surface on home or login',
     }
   }
 })
+
+
+test('real homepage video keeps presented media visible across native six-second loops', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ reducedMotion: false })))
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  const hero = page.locator('.ds-hero-motion')
+  await expect(hero).toBeAttached()
+  test.skip(!await hero.evaluate((v: HTMLVideoElement) => Boolean(v.canPlayType('video/mp4; codecs="avc1.42E01E"'))), 'Browser cannot decode H.264')
+  await expect(hero).toHaveClass(/is-ready/)
+  const observed = await hero.evaluate(async (video: HTMLVideoElement) => {
+    let waiting = 0, wraps = 0, hidden = false, previous = video.currentTime
+    const onWait = () => { waiting++ }
+    video.addEventListener('waiting', onWait)
+    const observer = new MutationObserver(() => { if (!video.classList.contains('is-ready')) hidden = true })
+    observer.observe(video, { attributes: true, attributeFilter: ['class'] })
+    await new Promise<void>(resolve => {
+      const started = performance.now()
+      const timer = window.setInterval(() => {
+        if (previous - video.currentTime > 1) wraps++
+        previous = video.currentTime
+        if (wraps >= 2 || performance.now() - started > 15000) { window.clearInterval(timer); resolve() }
+      }, 20)
+    })
+    observer.disconnect(); video.removeEventListener('waiting', onWait)
+    return { waiting, wraps, hidden, duration: video.duration }
+  })
+  expect(observed.duration).toBeCloseTo(6, 1)
+  expect(observed.wraps).toBeGreaterThanOrEqual(2)
+  expect(observed.hidden).toBe(false)
+  // Also explicitly cover transient waiting on the shared motion component.
+  const scene = page.locator('.home-motion-visual').filter({ has: page.locator('img[src$="/discovery-motion-poster.jpg"]') })
+  await scene.scrollIntoViewIfNeeded()
+  const shared = scene.locator('video')
+  await expect(shared).toHaveClass(/is-ready/)
+  await shared.dispatchEvent('waiting')
+  await expect(shared).toHaveClass(/is-ready/)
+  // On an actual fatal failure, the poster must come back.
+  await shared.dispatchEvent('error')
+  await expect(shared).not.toHaveClass(/is-ready/)
+  await expect(scene.locator('img')).toBeVisible()
+})

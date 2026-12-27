@@ -321,7 +321,7 @@ def build_step_finished_events(
             sources = [{"label": page_title[:48], "url": page_url}]
     if new_results:
         res = new_results[-1]
-        if getattr(res, "error", None) is not None:
+        if getattr(res, "error", None) is not None and res.status != "not_found":
             failed = True
             error_code = res.error.code
             error_message = res.error.message
@@ -355,6 +355,15 @@ def build_step_finished_events(
             elif res.status == "not_found":
                 result_summary = "SIMBAD 未匹配到该天体"
 
+        if res.status == "error":
+            result_count = None
+            truncated = None
+            result_summary = error_message or "查询失败，未取得数据。"
+            sources = []
+        elif res.status == "not_found" and isinstance(res, GaiaQueryResult):
+            result_summary = f"{res.release} 查询完成，无匹配记录"
+            failed = False
+            error_message = error_code = None
     if new_plots:
         plot = new_plots[-1]
         engine = getattr(plot, "engine", "python")
@@ -425,6 +434,8 @@ def build_step_finished_events(
             else "已复用本轮失败记录，未重复请求该来源"
         )
 
+    if msg_payload.get("reused_from_checkpoint"):
+        result_summary = "已沿用中断前完成的结果"
     if not result_summary and msg_payload:
         if isinstance(msg_payload.get("summary"), str) and msg_payload["summary"].strip():
             result_summary = msg_payload["summary"].strip()[:160]

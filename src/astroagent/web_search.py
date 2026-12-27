@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from typing import Any, Literal
-from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 import defusedxml.ElementTree as DefusedET
 import requests
@@ -47,8 +47,8 @@ _NEWS_QUERY_RE = re.compile(
     re.I,
 )
 _ASTRO_QUERY_RE = re.compile(
-    r"(?:天文|宇宙|星系|黑洞|望远镜|行星|恒星|太阳|月球|火星|航天|深空|中子星|超新星|引力波|星团|彗星|小行星|日球层|"
-    r"(?<![A-Za-z])(?:astronomy|astrophysics|space|telescope|nasa|esa|jwst|webb|roman|hubble|chandra|gaia|euclid|exoplanet|galaxy|black\s+hole|comet|asteroid|bepicolombo|solar|lunar|mars)(?![A-Za-z]))",
+    r"(?:天文|宇宙|星系|黑洞|望远镜|行星|恒星|太阳|月球|火星|航天|太空|火箭|卫星|深空|中子星|超新星|引力波|星团|彗星|小行星|日球层|"
+    r"(?<![A-Za-z])(?:astronomy|astrophysics|space|spaceflight|spacex|rocket|satellite|telescope|nasa|esa|jwst|webb|roman|hubble|chandra|gaia|euclid|exoplanet|galaxy|black\s+hole|comet|asteroid|bepicolombo|solar|lunar|mars)(?![A-Za-z]))",
     re.I,
 )
 _BROAD_ASTRO_NEWS_RE = re.compile(
@@ -179,6 +179,80 @@ _ASTRO_PUBLISHERS = frozenset(
         "cnes.fr",
     }
 )
+
+
+_RELIABLE_MEDIA = {
+    "reuters.com",
+    "apnews.com",
+    "bbc.com",
+    "xinhua.cn",
+    "news.cn",
+    "spaceflightnow.com",
+    "nature.com",
+    "science.org",
+    "spacenews.com",
+    "space.com",
+}
+_PRIMARY = _ASTRO_PUBLISHERS | {
+    "cnsa.gov.cn",
+    "cmse.gov.cn",
+    "cas.cn",
+    "isro.gov.in",
+    "arxiv.org",
+    "doi.org",
+    "spacex.com",
+}
+_FLIGHT = re.compile(
+    r"航天|飞船|空间站|探测器|卫星|发射|火箭|载人|深空|登月|神舟|天舟|天宫|嫦娥|"
+    r"rocket|space(?:x|craft|flight| station|walk)|launch|astronaut|satellite|"
+    r"artemis|orbiter|lander|starship|lunar mission",
+    re.I,
+)
+
+
+def _url_key(url):
+    parts = urlsplit(url)
+    query = tuple(
+        (key, val)
+        for key, val in parse_qsl(parts.query, keep_blank_values=True)
+        if not key.lower().startswith("utm_") and key.lower() not in {"fbclid", "gclid"}
+    )
+    return (parts.netloc.lower(), parts.path.rstrip("/"), query)
+
+
+def _source_rank(row, query, freshness):
+    url = str(row.get("url") or "")
+    host = _hostname_of(url)
+    aggregate = host == "news.google.com"
+    if aggregate:
+        host = str(row.get("domain") or host).lower()
+    text = f"{row.get('title', '')} {row.get('snippet', '')}"
+    flight = bool(_FLIGHT.search(query)) and bool(_FLIGHT.search(text))
+    trust = (
+        2
+        if any(_matches_domain(host, d) for d in _PRIMARY)
+        else int(any(_matches_domain(host, d) for d in _RELIABLE_MEDIA))
+    )
+    published = _publication_date(str(row.get("published_at") or "")) or ""
+    recent = 0
+    if freshness != "any" and published:
+        age = (datetime.now(UTC).date() - datetime.fromisoformat(published).date()).days
+        recent = 1 if 0 <= age <= {"day": 1, "week": 7, "month": 31, "year": 366}[freshness] else -1
+    return (recent, flight, trust, not aggregate, published if freshness != "any" else "")
+
+
+def _search_error(exc):
+    if isinstance(exc, requests.Timeout):
+        return "连接超时"
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "HTTPS 证书或连接异常"
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, requests.ConnectionError):
+        return "无法连接"
+    if isinstance(exc, (DefusedET.ParseError, ValueError)):
+        return "响应格式无效"
+    return "来源不可用"
 
 
 def _matches_domain(host: str, domain: str) -> bool:
@@ -443,7 +517,7 @@ class WebSearchService:
                 )
                 provider = "tavily"
             except Exception as exc:
-                errors.append(f"tavily:{type(exc).__name__}")
+                errors.append(f"tavily:{_search_error(exc)}")
 
         if not items and brave_key:
             try:
@@ -455,7 +529,7 @@ class WebSearchService:
                 )
                 provider = "brave"
             except Exception as exc:
-                errors.append(f"brave:{type(exc).__name__}")
+                errors.append(f"brave:{_search_error(exc)}")
 
         if not items and searxng_url:
             try:
@@ -467,7 +541,7 @@ class WebSearchService:
                 )
                 provider = "searxng"
             except Exception as exc:
-                errors.append(f"searxng:{type(exc).__name__}")
+                errors.append(f"searxng:{_search_error(exc)}")
 
         if not items:
             try:
@@ -479,7 +553,7 @@ class WebSearchService:
                     freshness=query_obj.freshness,
                 )
             except Exception as exc:
-                errors.append(f"web_rss:{type(exc).__name__}")
+                errors.append(f"web_rss:{_search_error(exc)}")
 
         if not items and errors:
             return (
@@ -488,21 +562,21 @@ class WebSearchService:
                     "code": "web_search_unavailable",
                     "query": effective_query,
                     "provider": provider,
-                    "message": (
-                        "当前搜索来源暂时无法返回有效结果，请换一个来源或关键词；已有检索结果仍可使用。"
-                    ),
+                    "message": ("检索失败（" + "、".join(errors) + "）。请换用其他可靠来源。"),
                     "retrieved_at": retrieved_at,
                 },
                 [],
             )
 
         deduped: list[dict[str, Any]] = []
-        seen_urls: set[str] = set()
+        seen_urls: set[tuple] = set()
         seen_titles: set[str] = set()
         sources: list[Source] = []
-        for raw_item in items:
+        for raw_item in sorted(
+            items, key=lambda row: _source_rank(row, raw_query, query_obj.freshness), reverse=True
+        ):
             url = str(raw_item.get("url") or "").strip()
-            if not url or not url.startswith(("http://", "https://")) or url in seen_urls:
+            if not url or not url.startswith(("http://", "https://")):
                 continue
             title = _INLINE_SPACE_RE.sub(" ", str(raw_item.get("title") or "")).strip()[:220]
             snippet = _INLINE_SPACE_RE.sub(" ", str(raw_item.get("snippet") or "")).strip()[:320]
@@ -519,18 +593,44 @@ class WebSearchService:
             )
             if _blocked_web_result(url, title, snippet, host):
                 continue
+            if _url_key(url) in seen_urls:
+                continue
+            if astro_query and (
+                any(
+                    _matches_domain(host, d)
+                    for d in (
+                        "tiktok.com",
+                        "tiktokshop.com",
+                        "shopify.com",
+                        "temu.com",
+                        "amazon.com",
+                    )
+                )
+                or re.search(
+                    r"tiktok\s*(?:shop|商城)|购物车|add to cart", f"{title} {snippet}", re.I
+                )
+            ):
+                continue
+            if (
+                astro_query
+                and _FLIGHT.search(raw_query)
+                and not _FLIGHT.search(f"{title} {snippet}")
+            ):
+                continue
             if domain and (is_aggregated or not _matches_domain(actual_host, domain)):
                 continue
             if astro_query and not (
                 any(_matches_domain(host, d) for d in _ASTRO_PUBLISHERS)
+                or _FLIGHT.search(f"{title} {snippet}")
                 or _ASTRO_RELEVANCE_RE.search(f"{title} {snippet}")
                 or _ASTRO_QUERY_RE.search(f"{title} {snippet}")
             ):
                 continue
-            norm_t = title.lower()[:60]
+            publisher = str(raw_item.get("publisher") or "").strip()
+            norm_t = re.sub(r"[\W_]+", "", title.removesuffix(" - " + publisher).casefold())
             if norm_t and norm_t in seen_titles:
                 continue
-            seen_urls.add(url)
+            seen_urls.add(_url_key(url))
             if norm_t:
                 seen_titles.add(norm_t)
             publisher = str(raw_item.get("publisher") or "").strip()
@@ -546,8 +646,9 @@ class WebSearchService:
             }
             if publisher:
                 entry["publisher"] = publisher
-            if raw_item.get("published_at"):
-                entry["published_at"] = str(raw_item["published_at"])[:64]
+            published = _publication_date(str(raw_item.get("published_at") or ""))
+            if published:
+                entry["published_at"] = published
             deduped.append(entry)
             sources.append(
                 Source(
@@ -698,6 +799,8 @@ class WebSearchService:
             truncated = len(cleaned) > query_obj.max_chars
             text = cleaned[: query_obj.max_chars]
 
+        if not text.strip():
+            return failed("web_fetch_empty", "目标网页未返回可读取的正文。")
         if _blocked_web_result(current_url, title, text[:500]):
             current_url = ""
             return failed("web_fetch_blocked", "网页未通过可用来源筛选。")
@@ -854,6 +957,10 @@ class WebSearchService:
             for batch in pool.map(_fetch_one, _ASTRO_OFFICIAL_FEEDS):
                 collected.extend(batch)
 
+        if _FLIGHT.search(query):
+            collected = [
+                it for it in collected if _FLIGHT.search(it["title"] + " " + it["snippet"])
+            ]
         if tokens:
             matched = [
                 it
@@ -960,7 +1067,9 @@ class WebSearchService:
                 if has_cjk:
                     tasks["gnews_en"] = pool.submit(
                         self._search_google_news_rss,
-                        "astronomy space telescope discovery",
+                        "spaceflight rocket launch"
+                        if _FLIGHT.search(raw_query)
+                        else "astronomy space telescope discovery",
                         lang="en",
                         freshness=freshness if freshness != "any" else "week",
                         limit=4,
@@ -989,6 +1098,11 @@ class WebSearchService:
                     merged.append(gn_en[i])
             if merged:
                 return merged, "astro_news_feeds+google_news"
+
+            # The broad query already tried News, so switch retrieval methods.
+            return self._search_bing_rss(
+                effective_query, max_results=max_results, freshness=freshness
+            ), "bing_web"
 
         # 3. General news / product releases / recent events -> parallel Google News (zh +
         # en when mixed)
@@ -1075,11 +1189,14 @@ class WebSearchService:
                 lang="zh" if has_cjk else "en",
                 limit=3,
             )
+            failures = []
             for target_list, fut in ((gn_ref, f_gn), (bing_items, f_bing), (wiki_items, f_wiki)):
                 try:
                     target_list.extend(fut.result())
-                except Exception:
-                    pass
+                except Exception as exc:
+                    failures.append(exc)
+            if len(failures) == 3:
+                raise failures[0]
 
         version_tokens = re.findall(r"\b\d+\.\d+(?:\.\d+)?\b", raw_query)
         clean_bing: list[dict[str, Any]] = []

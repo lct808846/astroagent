@@ -13815,6 +13815,8 @@ export interface components {
         };
         /** ModelUsageSummary */
         ModelUsageSummary: {
+            /** Cached Input Tokens */
+            cached_input_tokens?: number | null;
             /**
              * Cost Status
              * @default unknown
@@ -16823,6 +16825,8 @@ export interface components {
              * @enum {string}
              */
             language: "python" | "jupyter" | "r" | "c" | "cpp" | "fortran";
+            /** Mounted Inputs */
+            mounted_inputs?: string[];
             /** Outputs */
             outputs?: components["schemas"]["SandboxOutputFile"][];
             /**
@@ -45133,6 +45137,7 @@ export interface operations {
         parameters: {
             query?: {
                 download?: boolean;
+                preview_text?: boolean;
             };
             header?: never;
             path: {

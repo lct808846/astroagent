@@ -169,7 +169,7 @@ def _legacy_span_to_step(span, ordinal: int) -> AgentStep:
     }
     step_kind: AgentStepKind = kind_map.get(span.kind, "tool")
     summary_parts: list[str] = []
-    if span.result_count is not None:
+    if span.result_count is not None and span.status in ("ok", "not_found", "partial"):
         summary_parts.append(f"返回 {span.result_count} 条")
     if span.truncated:
         summary_parts.append("已截断")
@@ -1783,11 +1783,27 @@ class AgentRunStore:
         cp_id = str(uuid4())
         with self.repository.connection() as db, self.repository.transaction(db):
             row = db.execute(
-                "SELECT last_seq, constraint_version, plan_version FROM agent_runs WHERE id=?",
+                "SELECT last_seq, constraint_version, plan_version, record "
+                "FROM agent_runs WHERE id=? FOR UPDATE",
                 (run_id,),
             ).fetchone()
             if not row:
                 raise ServiceError(404, "run_not_found", "找不到该运行记录。")
+            if "round_index" in data:
+                rec = _loads(row["record"], {})
+                budget = dict(rec.get("budget") or {})
+                budget.update(
+                    max_rounds=0,
+                    max_tool_calls=0,
+                    rounds_used=data["round_index"],
+                    tool_calls_used=data.get("tool_calls_used", 0),
+                    retries_used=data.get("retries_used", 0),
+                )
+                rec["budget"] = budget
+                db.execute(
+                    "UPDATE agent_runs SET record=?, updated_at=? WHERE id=?",
+                    (_dumps(rec), now, run_id),
+                )
             db.execute(
                 """
                 INSERT INTO agent_checkpoints (
@@ -2016,10 +2032,11 @@ class AgentRunStore:
         bounded = max(1, min(100, int(limit)))
         with self.repository.connection() as db:
             rows = db.execute(
-                "SELECT id FROM agent_runs WHERE conversation_id=? ORDER BY created_at ASC LIMIT ?",
+                "SELECT id FROM agent_runs WHERE conversation_id=? "
+                "ORDER BY created_at DESC, id DESC LIMIT ?",
                 (conversation_id, bounded),
             ).fetchall()
-            return [self._read_snapshot(db, row["id"]) for row in rows]
+            return [self._read_snapshot(db, row["id"]) for row in reversed(rows)]
 
     def list_events_after(
         self, run_id: str, after_seq: int = 0, limit: int = 500

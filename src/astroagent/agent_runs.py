@@ -491,6 +491,14 @@ class AgentRunService:
             except Exception:
                 return None
 
+        def artifact_exists(aid):
+            try:
+                return bool(self.store.get_artifact_content(run_id, aid)[0])
+            except ServiceError as exc:
+                if exc.status_code == 404:
+                    return False
+                raise
+
         hooks = AgentRunHooks(
             run_id=run_id,
             conversation_id=conversation_id,
@@ -503,9 +511,7 @@ class AgentRunService:
             request_approval_fn=request_approval,
             consume_approval_fn=consume_approval,
             explicit_plan_mode=wants_plan_mode(snapshot.goal),
-            on_budget_fn=lambda r, c, rt: self.store.update_budget(
-                run_id, rounds_used=r, tool_calls_used=c, retries_used=rt
-            ),
+            # Round budget and replay state are committed in the same transaction.
             on_checkpoint_fn=lambda data: self.store.save_checkpoint(
                 run_id,
                 data={
@@ -517,6 +523,7 @@ class AgentRunService:
             last_resume_state=initial_resume_state,
             workspace_executor=workspace_executor,
             sandbox_executor=sandbox_executor,
+            artifact_exists_fn=artifact_exists,
             schedule_executor=schedule_executor,
             stage_dataset_fn=stage_dataset_fn,
         )
@@ -546,7 +553,9 @@ class AgentRunService:
             deltas = AgentDeltaBuffer(
                 lambda text: self.store.append_event(
                     run_id, event_type="message.delta", payload={"text": text}
-                )
+                ),
+                interval=0.12,
+                batch_chars=256,
             )
             active_step_ids: dict[str, int] = {}
             step_actions: dict[str, str] = {}
@@ -780,7 +789,8 @@ class AgentRunService:
                 elif kind == "status":
                     label = str(ev.get("label") or "")
                     phase = str(ev.get("phase") or "")
-                    if label and phase in ("thinking", "tool", "skill"):
+                    # step.started already persisted the tool and its actual target.
+                    if label and phase in ("thinking", "skill"):
                         flush_delta()
                         self.store.append_event(
                             run_id,
@@ -1160,7 +1170,11 @@ class AgentRunService:
         def respond():
             try:
                 try:
-                    answer = supplement_reply(snapshot, text, auth_store, principal)
+                    reply_context = active_run_hooks.set(hooks)
+                    try:
+                        answer = supplement_reply(snapshot, text, auth_store, principal)
+                    finally:
+                        active_run_hooks.reset(reply_context)
                 except Exception:
                     answer = FALLBACK_REPLY
                 if not reply_ready.is_set() and (hooks is None or not hooks.stop_event.is_set()):

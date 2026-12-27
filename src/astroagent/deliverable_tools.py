@@ -10,6 +10,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from astroagent.errors import ServiceError
 from astroagent.sandbox_schemas import SandboxExecuteRequest
 
 SYSTEM_AUTHOR = "苍穹数智系统"
@@ -644,7 +645,7 @@ def add_textbox(slide, left, top, width, height, text, size=16, color=None, bold
     p.line_spacing = 1.2
     eff_pt = fit_pt(text, width, height, size, min_pt=min_pt) if auto_fit else size
     r = p.add_run()
-    r.text = str(text or "")
+    r.text = _BOLD_SPAN_RE.sub(r"\1", str(text or ""))
     apply_run_font(r, eff_pt, color or T["body_fg"], bold=bold)
     return tb
 
@@ -1724,7 +1725,13 @@ if FMT in ("pdf", "both"):
     from xml.sax.saxutils import escape
     import re
 
+    # WQY lacks several scientific superscripts and subscripts. Keep the
+    # exponent and sign legible both on the page and in extracted plain text.
+    powers = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉₊₋", "0123456789+-0123456789+-")
+
     def pdf_text(value):
+        value = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]+", lambda m: "^" + m[0].translate(powers), str(value))
+        value = re.sub(r"[₀₁₂₃₄₅₆₇₈₉₊₋]+", lambda m: "_" + m[0].translate(powers), value)
         # Escape untrusted content before recognizing the one supported inline style.
         return re.sub(r"\*\*([^*\r\n]+)\*\*", r"<b>\1</b>", escape(str(value)))
 
@@ -1741,18 +1748,18 @@ if FMT in ("pdf", "both"):
     st_bullet = ParagraphStyle("BulletZH", fontName="WQY", fontSize=10.0, leading=15, leftIndent=14, textColor=colors.HexColor("#1E293B"), spaceAfter=4)
     st_cap = ParagraphStyle("CapZH", fontName="WQY", fontSize=8.8, leading=12, textColor=colors.HexColor("#64748B"), spaceAfter=8)
 
-    story = [Paragraph(escape(SPEC["title"]), st_title)]
+    story = [Paragraph(pdf_text(SPEC["title"]), st_title)]
     if SPEC.get("subtitle"):
-        story.append(Paragraph(escape(SPEC["subtitle"]), st_sub))
+        story.append(Paragraph(pdf_text(SPEC["subtitle"]), st_sub))
     meta_line = " · ".join(p for p in [SPEC.get("author"), SPEC.get("date_label")] if p)
     if meta_line:
-        story.append(Paragraph(escape(meta_line), st_cap))
+        story.append(Paragraph(pdf_text(meta_line), st_cap))
     if SPEC.get("abstract"):
         story.append(Paragraph("<b>摘要：</b>" + pdf_text(SPEC["abstract"]), st_body))
     story.append(Spacer(1, 6))
 
     for sec_spec in SPEC.get("sections", []):
-        story.append(Paragraph(escape(sec_spec["heading"]), st_h1))
+        story.append(Paragraph(pdf_text(sec_spec["heading"]), st_h1))
         for para in sec_spec.get("paragraphs", []):
             story.append(Paragraph(pdf_text(para), st_body))
         for b in sec_spec.get("bullets", []):
@@ -1764,7 +1771,7 @@ if FMT in ("pdf", "both"):
         if sec_spec.get("table"):
             t_spec = sec_spec["table"]
             data = [t_spec.get("headers", [])] + list(t_spec.get("rows", []))
-            wrapped = [[Paragraph(escape(str(cell)), st_cap if r_i > 0 else ParagraphStyle("TH", parent=st_cap, textColor=colors.white)) for cell in row] for r_i, row in enumerate(data)]
+            wrapped = [[Paragraph(pdf_text(str(cell)), st_cap if r_i > 0 else ParagraphStyle("TH", parent=st_cap, textColor=colors.white)) for cell in row] for r_i, row in enumerate(data)]
             t_obj = Table(wrapped, repeatRows=1)
             t_obj.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
@@ -1786,12 +1793,12 @@ if FMT in ("pdf", "both"):
                 max_w = draw_h * (iw / max(1, ih))
             story.append(RLImage(str(img), width=max_w, height=draw_h))
             if sec_spec.get("caption"):
-                story.append(Paragraph(escape(sec_spec["caption"]), st_cap))
+                story.append(Paragraph(pdf_text(sec_spec["caption"]), st_cap))
 
     if SPEC.get("references"):
         story.append(Paragraph("参考文献与来源", st_h1))
         for idx_r, ref in enumerate(SPEC["references"], start=1):
-            story.append(Paragraph(escape(f"[{idx_r}] {ref}"), st_cap))
+            story.append(Paragraph(pdf_text(f"[{idx_r}] {ref}"), st_cap))
 
     def draw_brand(canvas, document):
         _, page_h = document.pagesize
@@ -1806,7 +1813,14 @@ if FMT in ("pdf", "both"):
         doc_pdf.build(story, onFirstPage=draw_brand, onLaterPages=draw_brand)
     else:
         doc_pdf.build(story)
-    created.append({"filename": pdf_path.name, "size_bytes": pdf_path.stat().st_size})
+    from pypdf import PdfReader
+    pdf_reader = PdfReader(str(pdf_path))
+    pages = len(pdf_reader.pages)
+    if any("\x00" in page.extract_text() for page in pdf_reader.pages):
+        raise ValueError("PDF contains unsupported glyphs")
+    if not pages:
+        raise ValueError("PDF has no pages")
+    created.append({"filename": pdf_path.name, "size_bytes": pdf_path.stat().st_size,"pages":pages})
 
 print(json.dumps({"verified": True, "files": created}, ensure_ascii=False))
 """
@@ -1995,24 +2009,26 @@ def _run_sandbox_generator(
     """Stage JSON spec into workspace, run deterministic generator in isolated sandbox, return artifact links."""
     ws = getattr(sandbox_service.service, "workspace", None)
     staged_inputs = list(dict.fromkeys([p for p in input_paths if p]))
+    if len(staged_inputs) >= 20:
+        raise ServiceError(422, "sandbox_input_count", "交付物最多可同时引用 19 个输入文件。")
     if ws is not None:
         ws.write_file(
             scope_kind,
             scope_id,
-            path=f"scripts/{spec_filename}",
+            path=f"scripts/{run_id}/{spec_filename}",
             content=json.dumps(spec_payload, ensure_ascii=False, indent=2),
             summary=f"结构化交付物生成配置（{spec_filename}）",
             author_kind="agent",
             run_id=run_id,
             step_id=step_id,
         )
-        staged_inputs.append(f"scripts/{spec_filename}")
+        staged_inputs.append(f"scripts/{run_id}/{spec_filename}")
 
     req = SandboxExecuteRequest(
         language="python",
         code=script_code.strip(),
         entry_path=entry_path,
-        input_paths=staged_inputs[:20],
+        input_paths=staged_inputs,
         save_outputs=True,
         run_id=run_id,
         step_id=step_id,
@@ -2090,6 +2106,14 @@ def execute_deliverable_tool(
             entry_path=f"scripts/build_{Path(safe_name).stem}.py",
             input_paths=img_paths,
         )
+        if parsed.format in ("pdf", "both") and result["status"] == "success":
+            try:
+                info = json.loads(result["stdout"].strip().splitlines()[-1])
+                result["pdf_pages"] = next(
+                    item["pages"] for item in info["files"] if "pages" in item
+                )
+            except (ValueError, KeyError, IndexError, StopIteration, TypeError):
+                result.update(status="error", message="未能验证生成的 PDF 页数。")
         result["deliverable_type"] = "document"
         result["format"] = parsed.format
         result["filename"] = safe_name

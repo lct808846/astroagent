@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { artifactKind, deckPreview, latestArtifacts, primaryArtifact } from '../canvas-artifacts'
 import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
@@ -17,6 +18,7 @@ import type { AnalysisDataset, ArtifactInfo, ChatAttachment, Manifest, PlotSpec,
 import type { ArtifactPreviewItem } from './ArtifactFileViewer.vue'
 import MarkdownAnswer from './MarkdownAnswer'
 import SaveToProjectDialog from './SaveToProjectDialog.vue'
+import RunFilePreview from './RunFilePreview.vue'
 import StatusNotice from './StatusNotice.vue'
 import SuccessToast from './SuccessToast.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
@@ -30,7 +32,7 @@ const TableResultPanel = defineAsyncComponent(() => import('./TableResultPanel.v
 const WorkspaceFileTree = defineAsyncComponent(() => import('./WorkspaceFileTree.vue'))
 const SandboxTerminalPanel = defineAsyncComponent(() => import('./SandboxTerminalPanel.vue'))
 
-export type ResultViewKey = 'overview' | 'plan' | 'run' | 'diff' | 'workspace' | 'terminal' | 'compute' | 'plot' | 'tables' | 'gaia' | 'vizier' | 'ads' | 'simbad' | 'files' | 'export'
+export type ResultViewKey = 'overview' | 'sources' | 'plan' | 'run' | 'diff' | 'workspace' | 'terminal' | 'compute' | 'plot' | 'tables' | 'gaia' | 'vizier' | 'ads' | 'simbad' | 'files' | 'export'
 
 interface ScopedComputeEntry {
   key: string
@@ -98,6 +100,7 @@ const props = withDefaults(defineProps<{
   plotFiles?: string[]
   tableDatasetId?: string
   tableRunId?: string
+  maximized?: boolean
   resizable?: boolean
 }>(), {
   visible: true,
@@ -122,6 +125,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
+  'update:maximized': [value: boolean]
   close: []
   'resize-start': [event: PointerEvent]
   'resize-step': [delta: number]
@@ -187,7 +191,7 @@ function onExportDialogClick(event: MouseEvent) {
 
 const isStandaloneSnapshot = computed(() => Boolean(props.artifactPath || props.disableExport))
 const conversationTurns = computed<Turn[]>(() => {
-  if (props.turns !== undefined) return props.turns
+  if (props.turns !== undefined) return props.turns.filter(t => !props.conversationId || t.conversation_id === props.conversationId)
   return props.turn ? [props.turn] : []
 })
 
@@ -533,7 +537,9 @@ const conversationQueryEntries = computed<ScopedQueryEntry[]>(() => {
         turnId: t.turn_id,
         kind: 'gaia',
         title: bi(`Gaia 星表查询 (${res.gaia_results.length})`, `Gaia Query (${res.gaia_results.length})`),
-        subtitle: bi(`${totalRows} 行测量数据 · 表格与统计`, `${totalRows} rows · table & statistics`),
+        subtitle: res.gaia_results.every(g => g.status === 'error')
+          ? bi('未取得数据', 'Query failed')
+          : bi(`${totalRows} 行测量数据 · 表格与统计`, `${totalRows} rows · table & statistics`),
       })
     }
     if (res.vizier_results?.length) {
@@ -625,7 +631,8 @@ const turnDataTabs = computed<Array<{ key: ResultViewKey; label: string; count?:
 })
 
 const conversationAgentRuns = computed(() =>
-  props.conversationId ? agentRunsStore.runsForConversation(props.conversationId).map(item => item.snapshot) : [],
+  props.conversationId && !isStandaloneSnapshot.value
+    ? agentRunsStore.runsForConversation(props.conversationId).map(item => item.snapshot) : [],
 )
 
 const effectiveComputeProjectId = computed(() => activeComputeProjectId.value || props.projectId || ACCOUNT_SCOPE)
@@ -674,20 +681,19 @@ const sandboxHandoffNonce = ref(0)
 const spotlightDocFile = ref<WorkspaceFileItem | null>(null)
 const spotlightDocContent = ref('')
 const selectedSpotlightKey = ref('')
+const previewError = ref('')
 const figureBlobUrls = ref<Record<string, string>>({})
 const lightboxDialog = ref<HTMLDialogElement | null>(null)
 const lightboxItem = ref<{ title: string; subtitle: string; imageUrl: string; downloadUrl: string; pdfUrl?: string } | null>(null)
 
 let wsSyncSeq = 0
 let docSyncSeq = 0
-const loadedBlobKeys = new Set<string>()
 
 function revokeAllFigureBlobs() {
   for (const url of Object.values(figureBlobUrls.value)) {
     URL.revokeObjectURL(url)
   }
   figureBlobUrls.value = {}
-  loadedBlobKeys.clear()
 }
 
 onBeforeUnmount(() => {
@@ -703,67 +709,53 @@ interface CanvasFigureItem {
   previewUrl?: string
   downloadUrl?: string
   pdfUrl?: string
-  pptxUrl?: string
-  pptxName?: string
   plotEntry?: ScopedPlotEntry
   quickFileId?: string
 }
 
-const sandboxRunArtifacts = computed(() => {
-  const byPath = new Map<string, { runId: string; artifact: (typeof conversationAgentRuns.value)[number]['artifacts'][number] }>()
-  for (const run of conversationAgentRuns.value) {
-    for (const art of run.artifacts || []) {
-      const key = art.path || art.id
-      byPath.set(key, { runId: run.id, artifact: art })
+const sandboxRunArtifacts = computed(() =>
+  latestArtifacts(conversationAgentRuns.value.flatMap(run => run.artifacts || [])).reverse(),
+)
+const previewSheets = computed(() => {
+  const sheets = new Map<string, string>()
+  const ids = new Set<string>()
+  for (const deck of sandboxRunArtifacts.value) {
+    const sheet = deckPreview(deck, sandboxRunArtifacts.value)
+    if (deck.preview_url && sheet?.preview_url) {
+      sheets.set(deck.id, sheet.preview_url)
+      ids.add(sheet.id)
     }
   }
-  return [...byPath.values()].reverse()
+  return { sheets, ids }
 })
 
 const canvasFigures = computed<CanvasFigureItem[]>(() => {
   const list: CanvasFigureItem[] = []
   const pdfByStem = new Map<string, string>()
-  const pptxByStem = new Map<string, { url: string; name: string }>()
 
-  for (const { artifact: art } of sandboxRunArtifacts.value) {
+  for (const art of sandboxRunArtifacts.value) {
     const rawName = (art.path || art.title || '').split('/').pop() || ''
-    const lower = rawName.toLowerCase()
+    const lower = `${art.run_id}:${art.step_id || ''}:${rawName.toLowerCase()}`
     if (lower.endsWith('.pdf') && art.preview_url) {
       pdfByStem.set(lower.replace(/\.pdf$/, ''), art.preview_url)
-    } else if (lower.endsWith('.pptx') && art.preview_url) {
-      pptxByStem.set(lower.replace(/\.pptx$/, ''), { url: art.preview_url, name: rawName })
     }
   }
 
-  for (const { artifact: art } of sandboxRunArtifacts.value) {
+  for (const art of sandboxRunArtifacts.value) {
     const rawName = (art.path || art.title || '').split('/').pop() || ''
-    const lower = rawName.toLowerCase()
-    const isImage = art.mime_type?.startsWith('image/')
-      || lower.endsWith('.png')
-      || lower.endsWith('.svg')
-      || lower.endsWith('.jpg')
-      || lower.endsWith('.jpeg')
-      || lower.endsWith('.webp')
-    if (!isImage || !art.preview_url) continue
+    const lower = `${art.run_id}:${art.step_id || ''}:${rawName.toLowerCase()}`
+    if (artifactKind(art) !== 'sandbox-fig' || !art.preview_url || previewSheets.value.ids.has(art.id)) continue
     const stem = lower.replace(/\.(png|svg|jpe?g|webp)$/, '')
-    const pptStem = stem.endsWith('_preview') ? stem.slice(0, -8) : stem
-    const matchedPptx = pptxByStem.get(pptStem)
     list.push({
       key: `sandbox-fig:${art.id}`,
       kind: 'sandbox_image',
-      title: matchedPptx
-        ? bi(`${matchedPptx.name} · 页面总览`, `${matchedPptx.name} · Slide Preview`)
-        : (art.title || rawName || bi('沙箱图件', 'Sandbox Figure')),
-      subtitle: matchedPptx
-        ? bi('PowerPoint 演示文稿视觉总览 · 点击下载 .pptx', 'Presentation visual overview · Download .pptx')
-        : (art.path || bi('Python 隔离沙箱输出', 'Sandbox output')),
+      title: art.title || rawName || bi('图件', 'Figure'),
+      subtitle: art.path || '',
       path: art.path,
       previewUrl: art.preview_url,
       downloadUrl: art.source_ref?.type === 'catalog_plot' && art.source_ref.allow_download !== 'true'
         ? undefined : `${art.preview_url}?download=1`,
       pdfUrl: pdfByStem.get(stem) ? `${pdfByStem.get(stem)}?download=1` : undefined,
-      pptxUrl: matchedPptx ? `${matchedPptx.url}?download=1` : undefined,
-      pptxName: matchedPptx?.name,
     })
   }
 
@@ -792,43 +784,8 @@ const canvasFigures = computed<CanvasFigureItem[]>(() => {
   return list
 })
 
-const canvasDeliverableArtifacts = computed(() =>
-  sandboxRunArtifacts.value.filter(({ artifact: art }) => {
-    const lower = (art.path || art.title || '').toLowerCase()
-    return Boolean(art.preview_url) && (
-      lower.endsWith('.pptx')
-      || lower.endsWith('.docx')
-      || lower.endsWith('.xlsx')
-      || lower.endsWith('.pdf')
-      || lower.endsWith('.zip')
-      || art.mime_type === 'application/pdf'
-    )
-  }),
-)
-
-const canvasHtmlArtifacts = computed(() =>
-  sandboxRunArtifacts.value.filter(({ artifact: art }) => {
-    const lower = (art.path || art.title || '').toLowerCase()
-    return Boolean(art.preview_url) && (lower.endsWith('.html') || lower.endsWith('.htm'))
-  }),
-)
-
-function deliverableMeta(art: (typeof conversationAgentRuns.value)[number]['artifacts'][number]): { tag: string; cls: string; desc: string } {
-  const lower = (art.path || art.title || '').toLowerCase()
-  if (lower.endsWith('.pptx')) {
-    return { tag: 'PPTX', cls: 'is-pptx', desc: bi('PowerPoint 演示文稿 · 点击下载', 'PowerPoint deck · Download') }
-  }
-  if (lower.endsWith('.docx')) {
-    return { tag: 'DOCX', cls: 'is-docx', desc: bi('Word 正式文档 · 点击下载', 'Word document · Download') }
-  }
-  if (lower.endsWith('.xlsx')) {
-    return { tag: 'XLSX', cls: 'is-xlsx', desc: bi('Excel 数据工作簿 · 点击下载', 'Excel workbook · Download') }
-  }
-  if (lower.endsWith('.zip')) {
-    return { tag: 'ZIP', cls: 'is-file', desc: bi('归档文件 · 点击下载', 'Archive · Download') }
-  }
-  return { tag: 'PDF', cls: 'is-pdf', desc: bi('PDF 报告 / 矢量图件 · 点击下载', 'PDF document · Download') }
-}
+const canvasDeliverableArtifacts = computed(() => sandboxRunArtifacts.value.filter(art => artifactKind(art) === 'file'))
+const canvasHtmlArtifacts = computed(() => sandboxRunArtifacts.value.filter(art => artifactKind(art) === 'html'))
 
 const primaryMarkdownFile = computed<WorkspaceFileItem | null>(() => {
   const mds = workspaceFiles.value.filter(f => /\.(md|markdown)$/i.test(f.path))
@@ -844,7 +801,9 @@ const primaryMarkdownFile = computed<WorkspaceFileItem | null>(() => {
 
 interface SpotlightCandidate {
   key: string
-  kind: 'figure' | 'plot' | 'markdown' | 'html'
+  kind: 'figure' | 'plot' | 'markdown' | 'html' | 'file'
+  sheetUrl?: string
+  fileUrl?: string
   label: string
   badge: string
   figure?: CanvasFigureItem
@@ -862,7 +821,7 @@ const spotlightCandidates = computed<SpotlightCandidate[]>(() => {
         key: fig.key,
         kind: 'figure',
         label: fig.title,
-        badge: fig.pptxUrl ? 'PPTX' : (fig.title.toLowerCase().endsWith('.svg') ? 'SVG' : 'PNG'),
+        badge: fig.title.split('.').pop()?.toUpperCase() || 'IMG',
         figure: fig,
       })
     } else if (fig.kind === 'plot_run') {
@@ -875,7 +834,18 @@ const spotlightCandidates = computed<SpotlightCandidate[]>(() => {
       })
     }
   }
-  for (const { artifact: htmlArt } of canvasHtmlArtifacts.value) {
+  for (const art of canvasDeliverableArtifacts.value) {
+    if (!art.preview_url) continue
+    items.push({
+      key: `file:${art.id}`,
+      kind: 'file',
+      label: art.path.split('/').pop() || art.title,
+      sheetUrl: previewSheets.value.sheets.get(art.id),
+      badge: art.mime_type === 'application/pdf' ? 'PDF' : (art.path || art.title).split('.').pop()!.toUpperCase(),
+      fileUrl: art.preview_url,
+    })
+  }
+  for (const htmlArt of canvasHtmlArtifacts.value) {
     if (!htmlArt.preview_url) continue
     items.push({
       key: `html:${htmlArt.id}`,
@@ -904,9 +874,12 @@ const activeSpotlight = computed<SpotlightCandidate | null>(() => {
   if (!spotlightCandidates.value.length) return null
   if (selectedSpotlightKey.value) {
     const match = spotlightCandidates.value.find(c => c.key === selectedSpotlightKey.value)
-    if (match) return match
+    return match || null
   }
-  return spotlightCandidates.value[0] || null
+  const latest = [...conversationAgentRuns.value].reverse().find(r => r.artifacts.some(artifactKind))
+  const primary = latest && primaryArtifact(latest.artifacts)
+  return spotlightCandidates.value.find(c => c.key === `${primary && artifactKind(primary)}:${primary?.id}`)
+    || spotlightCandidates.value[0] || null
 })
 
 interface ProvenanceChip {
@@ -1013,63 +986,75 @@ const provenanceChips = computed<ProvenanceChip[]>(() => {
   return chips
 })
 
-const hasEvidenceItems = computed(() =>
-  conversationQueryEntries.value.length > 0
-  || conversationTableEntries.value.length > 0
-  || conversationDatasets.value.length > 0
-  || conversationComputeEntries.value.some(c => Boolean(c.taskId)),
-)
+const sourceLinks = computed(() => {
+  const links = new Map<string, string>()
+  for (const turn of [...conversationTurns.value].reverse()) {
+    for (const source of turn.response?.sources || []) {
+      const url = safeLink(source.url)
+      if (!url || links.has(url)) continue
+      const title = (source as { title?: string }).title?.trim()
+      links.set(url, title || source.name || url)
+    }
+  }
+  return links
+})
+
+const fileGroups = computed(() => {
+  const items = spotlightCandidates.value.filter(c => c.kind !== 'markdown')
+  const data = (item: SpotlightCandidate) => ['CSV', 'TSV', 'XLSX'].includes(item.badge)
+  return [
+    { title: bi('交付文件', 'Deliverables'), items: items.filter(c => !c.figure && !data(c)) },
+    { title: bi('数据表', 'Data tables'), items: items.filter(data) },
+    { title: bi('图片与图表', 'Images and figures'), items: items.filter(c => c.figure) },
+  ].filter(group => group.items.length)
+})
+const fileCount = computed(() => workspaceFiles.value.length + conversationUploads.value.length
+  + fileGroups.value.reduce((total, group) => total + group.items.length, 0))
+const previewChoices = computed(() => {
+  const items = spotlightCandidates.value
+  return items.some(c => c.badge === 'PPTX')
+    ? items.filter(c => !c.figure || c.key === activeSpotlight.value?.key) : items
+})
 
 const isEvidenceView = computed(() =>
   ['gaia', 'vizier', 'ads', 'simbad', 'tables', 'compute', 'export'].includes(view.value),
 )
 
-const activeDockKey = computed<'canvas' | 'workspace' | 'evidence' | 'terminal'>(() => {
-  if (view.value === 'workspace') return 'workspace'
-  if (view.value === 'terminal') return 'terminal'
-  if (isEvidenceView.value) return 'evidence'
-  return 'canvas'
+const activeDockKey = computed(() => {
+  if (view.value === 'workspace' || view.value === 'terminal') return 'workspace'
+  if (view.value === 'sources' || view.value === 'ads') return 'sources'
+  return 'overview'
 })
+const showCanvasDock = computed(() => !isStandaloneSnapshot.value && !props.projectScopedBrowse)
+const dockTabs = computed(() => [
+  { key: 'overview', label: bi('预览', 'Preview'), count: 0 },
+  { key: 'workspace', label: bi('文件', 'Files'), count: fileCount.value },
+  { key: 'sources', label: bi('来源', 'Sources'), count: 0 },
+] as const)
+const workspaceExpanded = ref(false)
+watch(workspaceExpanded, (open, previous) => {
+  if (!open && previous && view.value === 'workspace') void syncCanvasWorkspace()
+})
+defineExpose({ editing: computed(() => view.value === 'terminal' || (view.value === 'workspace' && workspaceExpanded.value)) })
+const bodyElement = ref<HTMLElement>()
+watch([view, selectedSpotlightKey], () => { if (bodyElement.value) bodyElement.value.scrollTop = 0 }, { flush: 'post' })
 
-const showCanvasDock = computed(() =>
-  !isStandaloneSnapshot.value
-  && !props.projectScopedBrowse
-  && Boolean(workspaceScope.value || hasAnyConversationItems.value || hasEvidenceItems.value),
-)
-
-function openEvidenceDefault() {
-  if (conversationQueryEntries.value.length) {
-    openQueryEntry(conversationQueryEntries.value[0]!)
-    return
-  }
-  if (conversationTableEntries.value.length) {
-    openTableEntry(conversationTableEntries.value[0]!)
-    return
-  }
-  if (conversationDatasets.value.length) {
-    const ds = conversationDatasets.value[0]!
-    void openTablesView(ds.project_id ?? ACCOUNT_SCOPE, ds.id)
-    return
-  }
-  const comp = conversationComputeEntries.value.find(c => c.taskId)
-  if (comp) {
-    openComputeEntry(comp)
-  }
-}
-
-function selectDockTab(tab: 'canvas' | 'workspace' | 'evidence' | 'terminal') {
-  if (tab === 'canvas') {
+function selectDockTab(tab: 'overview' | 'workspace' | 'sources') {
+  if (tab === 'overview') {
+    if (activeDockKey.value === 'overview' && isEvidenceView.value) return
+    if (!activeSpotlight.value && conversationQueryEntries.value.length) {
+      const entry = conversationQueryEntries.value.find(q => q.kind !== 'ads')
+      if (entry) return openQueryEntry(entry)
+    }
     backToOverview()
-  } else if (tab === 'workspace') {
-    view.value = 'workspace'
-  } else if (tab === 'terminal') {
-    view.value = 'terminal'
-  } else if (tab === 'evidence') {
-    if (!isEvidenceView.value) openEvidenceDefault()
+  } else {
+    workspaceExpanded.value = false
+    view.value = tab
   }
 }
 
 function openWorkspaceFileInCanvas(file: WorkspaceFileItem) {
+  workspaceExpanded.value = true
   selectedWorkspaceFileId.value = file.id
   selectedWorkspacePath.value = file.path
   view.value = 'workspace'
@@ -1134,11 +1119,12 @@ async function triggerAuthenticatedDownload(url: string, filename?: string) {
     a.click()
     URL.revokeObjectURL(blobUrl)
   } catch {
-    error.value = bi('产物下载失败，请稍后重试。', 'Failed to download artifact.')
+    previewError.value = bi('产物下载失败，请稍后重试。', 'Failed to download artifact.')
   }
 }
 
 async function syncCanvasWorkspace() {
+  const seq = ++wsSyncSeq
   if (!props.visible || !workspaceScope.value) {
     if (!workspaceScope.value) {
       workspaceFiles.value = []
@@ -1147,7 +1133,6 @@ async function syncCanvasWorkspace() {
     }
     return
   }
-  const seq = ++wsSyncSeq
   try {
     const res = await workspaceApi.tree(workspaceScope.value.kind, workspaceScope.value.id)
     if (seq !== wsSyncSeq) return
@@ -1160,20 +1145,25 @@ async function syncCanvasWorkspace() {
 
 const runActivityFingerprint = computed(() =>
   conversationAgentRuns.value
-    .map(r => `${r.id}:${r.state}:${r.artifacts.length}:${r.steps.length}`)
+    .map(r => `${r.id}:${r.state}:${r.artifacts.length}`)
     .join('|'),
 )
 
 watch(
-  [workspaceScope, () => props.visible, () => props.focusNonce, () => props.pending, runActivityFingerprint],
-  () => {
+  [workspaceScope, () => props.visible, runActivityFingerprint],
+  ([scope], [prev]) => {
+    if (scope?.id !== prev?.id || scope?.kind !== prev?.kind) {
+      workspaceFiles.value = []
+      workspaceExpanded.value = false
+      spotlightDocContent.value = ''
+    }
     void syncCanvasWorkspace()
   },
   { immediate: true },
 )
 
 watch(
-  [primaryMarkdownFile, workspaceScope, () => props.visible],
+  [primaryMarkdownFile, workspaceScope, () => props.visible && view.value === 'overview' && activeSpotlight.value?.kind === 'markdown'],
   async ([doc, scope, vis]) => {
     const seq = ++docSyncSeq
     if (!vis || !doc || !scope) {
@@ -1200,22 +1190,22 @@ watch(
 )
 
 watch(
-  [canvasFigures, () => props.visible],
-  async ([figs, vis]) => {
-    if (!vis) return
-    for (const fig of figs) {
-      if (!fig.previewUrl || loadedBlobKeys.has(fig.key)) continue
-      loadedBlobKeys.add(fig.key)
-      try {
-        const targetUrl = fig.previewUrl.startsWith('http') ? fig.previewUrl : apiUrl(fig.previewUrl)
-        const res = await sessionFetch(targetUrl)
-        if (!res.ok) continue
-        const blob = await res.blob()
-        const objUrl = URL.createObjectURL(blob)
-        figureBlobUrls.value = { ...figureBlobUrls.value, [fig.key]: objUrl }
-      } catch {
-        loadedBlobKeys.delete(fig.key)
-      }
+  () => props.visible && view.value === 'overview' ? activeSpotlight.value?.figure : undefined,
+  async (fig, _, onCleanup) => {
+    if (!fig?.previewUrl || figureBlobUrls.value[fig.key]) return
+    previewError.value = ''
+    const controller = new AbortController()
+    const { signal } = controller
+    onCleanup(() => controller.abort())
+    try {
+      const targetUrl = fig.previewUrl.startsWith('http') ? fig.previewUrl : apiUrl(fig.previewUrl)
+      const res = await sessionFetch(targetUrl, { signal })
+      if (!res.ok) throw new Error(String(res.status))
+      const blob = await res.blob()
+      if (signal.aborted) return
+      figureBlobUrls.value[fig.key] = URL.createObjectURL(blob)
+    } catch {
+      if (!signal.aborted) previewError.value = bi('无法加载图片', 'Cannot load image')
     }
   },
   { immediate: true },
@@ -1239,7 +1229,7 @@ const hasAnyConversationItems = computed(() =>
 const canShowBackToOverview = computed(() =>
   !isStandaloneSnapshot.value
   && !props.projectScopedBrowse
-  && !['overview', 'workspace', 'terminal'].includes(view.value)
+  && !['overview', 'workspace', 'terminal', 'sources'].includes(view.value)
   && !isEvidenceView.value,
 )
 
@@ -1329,8 +1319,7 @@ const dynamicHeading = computed(() => {
   if (view.value === 'plan') return bi('任务计划与约束', 'Research Plan & Constraints')
   if (view.value === 'run') return bi('执行记录详情', 'Run Details')
   if (view.value === 'diff') return bi('文件与脚本差异', 'File & Script Diff')
-  if (view.value === 'workspace') return bi('科研画布 · 工作区', 'Research Canvas · Files')
-  if (view.value === 'terminal') return bi('科研画布 · 沙箱', 'Research Canvas · Sandbox')
+  if (view.value === 'terminal') return bi('运行脚本', 'Run script')
   if (view.value === 'compute') return props.projectScopedBrowse ? bi('空间 N 体模拟记录', 'Space N-Body Runs') : bi('N 体模拟结果', 'N-Body Simulation')
   if (view.value === 'plot') return activePlotTitle.value || props.plotTitle || bi('科研绘图画布', 'Scientific Plot')
   if (view.value === 'tables') return props.projectScopedBrowse ? bi('空间数据表与分析', 'Space Tables & Analysis') : bi('数据表与分析', 'Tables & Analysis')
@@ -1554,8 +1543,8 @@ function canShowTurnView(targetView: ResultViewKey, turn: Turn | null | undefine
 }
 
 function applySavedView(cid: string, saved: SavedResultViewState): 'applied' | 'waiting_turn' | 'fallback' {
-  if (saved.view === 'overview') {
-    view.value = 'overview'
+  if (saved.view === 'overview' || saved.view === 'sources') {
+    view.value = saved.view
     return 'applied'
   }
   if (saved.view === 'plan' || saved.view === 'run' || saved.view === 'diff') {
@@ -1566,7 +1555,7 @@ function applySavedView(cid: string, saved: SavedResultViewState): 'applied' | '
     return 'applied'
   }
   if (saved.view === 'workspace' || saved.view === 'terminal') {
-    view.value = saved.view
+    view.value = 'workspace'
     return 'applied'
   }
   if (saved.view === 'tables') {
@@ -1664,12 +1653,8 @@ function syncDefaultView() {
   if (props.focusKind === 'canvas') {
     view.value = 'overview'
     if (props.focusArtifactId) {
-      const target = spotlightCandidates.value.find(c =>
-        c.key === props.focusArtifactId
-        || c.key === `sandbox-fig:${props.focusArtifactId}`
-        || c.key === `html:${props.focusArtifactId}`,
-      )
-      if (target) selectedSpotlightKey.value = target.key
+      const id = props.focusArtifactId
+      selectedSpotlightKey.value = id.includes(':') ? id : `file:${id}`
     }
     return
   }
@@ -1681,7 +1666,8 @@ function syncDefaultView() {
     return
   }
   if (props.focusKind === 'workspace' || props.focusKind === 'terminal') {
-    view.value = props.focusKind
+    workspaceExpanded.value = true
+    view.value = 'workspace'
     return
   }
   if (props.focusKind === 'compute' && (props.projectScopedBrowse || props.computeTaskId || executedComputeTaskIds.value.length)) {
@@ -1742,6 +1728,11 @@ function syncDefaultView() {
     if (response.value?.literature_results?.length) { view.value = 'ads'; return }
     if (response.value?.results?.length) { view.value = 'simbad'; return }
   }
+  if (props.turn && conversationAgentRuns.value.some(r => r.turn_id === props.turn?.turn_id && primaryArtifact(r.artifacts))) {
+    selectedSpotlightKey.value = ''
+    view.value = 'overview'
+    return
+  }
   if (hasTurnDataTabs.value) {
     const families: ResultViewKey[] = []
     if (response.value?.gaia_results?.length) families.push('gaia')
@@ -1784,12 +1775,16 @@ watch(
     activeAgentStepId.value = ''
     activeAgentArtifactId.value = ''
     selectedSpotlightKey.value = ''
+    previewError.value = ''
+    lightboxDialog.value?.close()
+    lightboxItem.value = null
+    sandboxHandoffCode.value = sandboxHandoffPath.value = sandboxHandoffLanguage.value = undefined
     selectedWorkspaceFileId.value = ''
     selectedWorkspacePath.value = ''
     revokeAllFigureBlobs()
 
     const cid = persistScopeId.value
-    if (cid && props.focusKind === 'compute' && props.computeTaskId) {
+    if (cid && ((props.focusKind === 'compute' && props.computeTaskId) || (props.focusKind === 'canvas' && props.focusArtifactId))) {
       syncDefaultView()
       hydratedConversationId = cid
       if (props.turn?.conversation_id === cid) lastAppliedTurnCid = cid
@@ -1836,6 +1831,10 @@ watch(
   ([scope], [previousScope]) => {
     // The scope watcher already restored the view if both changed together.
     if (scope !== previousScope) return
+    if (!pendingOverviewTarget && !pendingTurnRestoreCid && (
+      props.maximized || view.value === 'terminal' || (view.value === 'workspace' && workspaceExpanded.value)
+      || !hasTurnDataTabs.value
+    )) return
     resetArtifact()
     index.value = 0
     page.value = 0
@@ -1967,9 +1966,9 @@ async function save() {
 </script>
 
 <template>
-  <aside class="results-panel research-canvas-panel" :aria-label="bi('科研画布', 'Research Canvas')">
+  <aside class="results-panel research-canvas-panel" :class="{ 'canvas-maximized': maximized }" :aria-label="bi('科研画布', 'Research Canvas')">
     <div
-      v-if="resizable"
+      v-if="resizable && !maximized"
       class="workbench-resizer workbench-resizer-right"
       role="separator"
       aria-orientation="vertical"
@@ -1997,61 +1996,36 @@ async function save() {
       </div>
       <div class="results-header-actions">
         <span v-if="historical && view !== 'overview'" class="tag">{{ bi('历史', 'Historical') }}</span>
+        <button
+          v-if="showCanvasDock && resizable" type="button" class="result-icon-action canvas-maximize"
+          :aria-label="maximized ? bi('还原画布', 'Restore canvas') : bi('最大化画布', 'Maximize canvas')"
+          :title="maximized ? bi('还原画布', 'Restore canvas') : bi('最大化画布', 'Maximize canvas')"
+          @click="emit('update:maximized', !maximized)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path :d="maximized ? 'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5' : 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5'" />
+          </svg>
+        </button>
         <button v-if="dismissible" type="button" class="result-icon-action result-close" :aria-label="bi('收起科研画布', 'Close Research Canvas')" :title="bi('收起科研画布', 'Close Research Canvas')" @click="emit('close')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
     </header>
 
-    <!-- Top Magnetic Segmented Dock: Canvas | Files | Evidence | Sandbox -->
     <nav v-if="showCanvasDock" class="canvas-dock-wrap" :aria-label="bi('科研画布视图切换', 'Research Canvas sections')">
       <div class="ui-segmented canvas-dock" role="tablist">
         <button
-          type="button"
-          role="tab"
-          :aria-selected="activeDockKey === 'canvas'"
-          :class="{ active: activeDockKey === 'canvas' }"
-          @click="selectDockTab('canvas')"
-        >
-          <span>{{ bi('画布', 'Canvas') }}</span>
-        </button>
-        <button
-          v-if="workspaceScope"
-          type="button"
-          role="tab"
-          :aria-selected="activeDockKey === 'workspace'"
-          :class="{ active: activeDockKey === 'workspace' }"
-          @click="selectDockTab('workspace')"
-        >
-          <span>{{ bi('文件', 'Files') }}</span>
-          <em v-if="workspaceFiles.length" class="canvas-dock-count">{{ workspaceFiles.length }}</em>
-        </button>
-        <button
-          v-if="hasEvidenceItems"
-          type="button"
-          role="tab"
-          :aria-selected="activeDockKey === 'evidence'"
-          :class="{ active: activeDockKey === 'evidence' }"
-          @click="selectDockTab('evidence')"
-        >
-          <span>{{ bi('证据', 'Evidence') }}</span>
-          <em v-if="provenanceChips.length" class="canvas-dock-count">{{ provenanceChips.length }}</em>
-        </button>
-        <button
-          v-if="workspaceScope"
-          type="button"
-          role="tab"
-          :aria-selected="activeDockKey === 'terminal'"
-          :class="{ active: activeDockKey === 'terminal' }"
-          @click="selectDockTab('terminal')"
-        >
-          <span>{{ bi('沙箱', 'Sandbox') }}</span>
+          v-for="tab in dockTabs" :key="tab.key" type="button" role="tab"
+          :aria-selected="activeDockKey === tab.key" :class="{ active: activeDockKey === tab.key }"
+          @click="selectDockTab(tab.key)">
+          <span>{{ tab.label }}</span>
+          <em v-if="tab.count" class="canvas-dock-count">{{ tab.count }}</em>
         </button>
       </div>
     </nav>
 
-    <div class="workspace-pane-body results-body canvas-body">
+    <div ref="bodyElement" class="workspace-pane-body results-body canvas-body">
       <SuccessToast v-model:message="directPlotToast" />
+      <StatusNotice v-if="previewError" :message="previewError" @dismiss="previewError = ''" />
       <SaveToProjectDialog ref="saveDialog" />
       <StatusNotice
         v-if="activeDirectPlotError"
@@ -2120,27 +2094,26 @@ async function save() {
               </svg>
             </div>
             <h3>{{ pending ? bi('正在生成研究产物…', 'Generating Research Artifacts…') : bi('科研画布', 'Research Canvas') }}</h3>
-            <p class="canvas-empty-sub">
-              {{
-                pending
-                  ? bi('图表、报告、脚本与星表将随执行进度实时呈现。', 'Figures, reports, scripts, and catalogs stream here live.')
-                  : bi('发送科研问题或拖入数据文件，产物将自动汇聚于此。', 'Ask a research question or drop data files to populate the canvas.')
-              }}
-            </p>
-            <div class="canvas-cap-grid" aria-hidden="true">
-              <span class="canvas-cap-item"><i class="cap-dot is-plot" />{{ bi('科学图表与报告预览', 'Figures & reports') }}</span>
-              <span class="canvas-cap-item"><i class="cap-dot is-file" />{{ bi('版本化脚本与差异', 'Versioned workspace') }}</span>
-              <span class="canvas-cap-item"><i class="cap-dot is-gaia" />{{ bi('星表与文献溯源', 'Catalogs & papers') }}</span>
-              <span class="canvas-cap-item"><i class="cap-dot is-compute" />{{ bi('无网计算沙箱', 'Isolated sandbox') }}</span>
-            </div>
+            <p class="canvas-empty-sub">{{ bi('暂无可预览的文件或图表', 'No files or figures to preview yet') }}</p>
           </slot>
         </div>
 
         <div v-else class="canvas-stage">
           <!-- 1. HERO SPOTLIGHT STAGE (Instant Figure / Report Preview) -->
           <section v-if="activeSpotlight" class="canvas-spotlight">
-            <!-- Figure Image Spotlight -->
-            <template v-if="activeSpotlight.kind === 'figure' && activeSpotlight.figure">
+            <template v-if="activeSpotlight.kind === 'file' && activeSpotlight.fileUrl">
+              <header class="spotlight-doc-head">
+                <div class="spotlight-meta">
+                  <strong>{{ activeSpotlight.label }}</strong>
+                  <small v-if="activeSpotlight.badge === 'DOCX'">{{ bi('文字预览', 'Text preview') }}</small>
+                </div>
+                <button type="button" class="spotlight-btn is-accent" @click="triggerAuthenticatedDownload(activeSpotlight.fileUrl + '?download=1', activeSpotlight.label)">
+                  {{ bi('下载原件', 'Download original') }}
+                </button>
+              </header>
+              <RunFilePreview v-if="visible" :key="activeSpotlight.key" :url="activeSpotlight.fileUrl" :format="activeSpotlight.badge" :sheet-url="activeSpotlight.sheetUrl" />
+            </template>
+            <template v-else-if="activeSpotlight.kind === 'figure' && activeSpotlight.figure">
               <div class="spotlight-media-frame" @click="openFigureLightbox(activeSpotlight.figure)">
                 <img
                   v-if="figureBlobUrls[activeSpotlight.figure.key]"
@@ -2149,7 +2122,7 @@ async function save() {
                   class="spotlight-img"
                 >
                 <div v-else class="spotlight-media-placeholder">
-                  <span>{{ bi('正在加载图像…', 'Loading figure…') }}</span>
+                  <span>{{ previewError ? bi('预览不可用', 'Preview unavailable') : bi('正在加载图像…', 'Loading figure…') }}</span>
                 </div>
                 <span class="spotlight-zoom-hint" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
@@ -2162,20 +2135,12 @@ async function save() {
                 </div>
                 <div class="spotlight-actions">
                   <button
-                    v-if="activeSpotlight.figure.pptxUrl"
-                    type="button"
-                    class="spotlight-btn is-accent"
-                    @click="triggerAuthenticatedDownload(activeSpotlight.figure.pptxUrl!, activeSpotlight.figure.pptxName || 'presentation.pptx')"
-                  >
-{{ bi('下载 PPTX', 'Download PPTX') }}
-</button>
-                  <button
                     v-if="activeSpotlight.figure.downloadUrl"
                     type="button"
                     class="spotlight-btn"
                     @click="triggerAuthenticatedDownload(activeSpotlight.figure.downloadUrl!, activeSpotlight.figure.title)"
                   >
-{{ activeSpotlight.figure.pptxUrl ? bi('预览图', 'PNG') : bi('下载', 'Download') }}
+{{ bi('下载', 'Download') }}
 </button>
                   <button
                     v-if="activeSpotlight.figure.pdfUrl"
@@ -2187,8 +2152,7 @@ PDF
 </button>
                   <button
                     type="button"
-                    class="spotlight-btn"
-                    :class="{ 'is-accent': !activeSpotlight.figure.pptxUrl }"
+                    class="spotlight-btn is-accent"
                     @click="openFigureLightbox(activeSpotlight.figure)"
                   >
 {{ bi('放大', 'Zoom') }}
@@ -2258,9 +2222,9 @@ PDF
             </template>
 
             <!-- Multi-Spotlight Switcher Pills -->
-            <div v-if="spotlightCandidates.length > 1" class="spotlight-switcher" role="tablist" :aria-label="bi('切换焦点产物', 'Switch spotlight item')">
+            <div v-if="previewChoices.length > 1" class="spotlight-switcher" role="tablist" :aria-label="bi('切换焦点产物', 'Switch spotlight item')">
               <button
-                v-for="cand in spotlightCandidates"
+                v-for="cand in previewChoices"
                 :key="cand.key"
                 type="button"
                 role="tab"
@@ -2275,67 +2239,16 @@ PDF
             </div>
           </section>
 
-          <!-- 2. ASTRONOMY PROVENANCE STRIP (Unique AstroAgent Observatory Context) -->
-          <section v-if="provenanceChips.length" class="canvas-section">
-            <header class="canvas-section-head">
-              <span>{{ bi('观测与文献溯源', 'Astronomical Provenance') }}</span>
-            </header>
-            <div class="canvas-prov-grid">
-              <button
-                v-for="chip in provenanceChips"
-                :key="chip.key"
-                type="button"
-                class="canvas-prov-pill"
-                :class="`is-${chip.tone}`"
-                @click="chip.action()"
-              >
-                <span class="canvas-prov-badge">{{ chip.badge }}</span>
-                <span class="canvas-prov-label">{{ chip.label }}</span>
-              </button>
-            </div>
-          </section>
-
-          <!-- 3. GENERATED DELIVERABLES & WORKSPACE FILES (PPTX, DOCX, XLSX, PDF, Scripts, Datasets) -->
-          <section v-if="canvasDeliverableArtifacts.length || workspaceFiles.length" class="canvas-section">
-            <header class="canvas-section-head">
-              <span>{{ bi('交付文档与工作区文件', 'Deliverables & Workspace Files') }}</span>
-              <em>{{ canvasDeliverableArtifacts.length + workspaceFiles.length }}</em>
-            </header>
-            <div class="overview-list">
-              <button
-                v-for="{ artifact: delivArt } in canvasDeliverableArtifacts"
-                :key="`deliv:${delivArt.id}`"
-                type="button"
-                class="overview-row"
-                @click="triggerAuthenticatedDownload(`${delivArt.preview_url}?download=1`, delivArt.title || delivArt.path.split('/').pop() || 'deliverable')"
-              >
-                <span class="overview-row-badge" :class="deliverableMeta(delivArt).cls">
-                  {{ deliverableMeta(delivArt).tag }}
-                </span>
-                <span class="overview-row-copy">
-                  <strong>{{ delivArt.title || delivArt.path }}</strong>
-                  <small>{{ formatBytesShort(delivArt.size_bytes) }} · {{ deliverableMeta(delivArt).desc }}</small>
-                </span>
-                <span class="overview-row-arrow" aria-hidden="true">↓</span>
-              </button>
-              <button
-                v-for="file in workspaceFiles"
-                :key="file.id"
-                type="button"
-                class="overview-row"
-                @click="openWorkspaceFileInCanvas(file)"
-              >
-                <span class="overview-row-badge" :class="workspaceFileBadge(file.path).cls">
-                  {{ workspaceFileBadge(file.path).tag }}
-                </span>
-                <span class="overview-row-copy">
-                  <strong>{{ file.path }}</strong>
-                  <small>v{{ file.current_version }} · {{ formatBytesShort(file.size_bytes) }}{{ file.author_kind === 'agent' ? ' · Agent' : '' }}</small>
-                </span>
-                <span class="overview-row-arrow" aria-hidden="true">›</span>
-              </button>
-            </div>
-          </section>
+          <p v-if="!activeSpotlight && !conversationQueryEntries.length && fileCount" class="ui-empty-inline">
+            <button type="button" class="spotlight-btn" @click="selectDockTab('workspace')">{{ bi('查看文件', 'View files') }}</button>
+          </p>
+          <div v-if="!activeSpotlight && provenanceChips.length" class="canvas-prov-grid">
+            <button
+              v-for="chip in provenanceChips" :key="chip.key" type="button" class="canvas-prov-pill"
+              :class="`is-${chip.tone}`" @click="chip.action()">
+              {{ chip.badge }} · {{ chip.label }}
+            </button>
+          </div>
 
           <!-- 4. PLOTS, SIMULATIONS & TABLE RUNS -->
           <section
@@ -2404,33 +2317,7 @@ PDF
               </button>
             </div>
           </section>
-
-          <!-- 5. USER UPLOADS -->
-          <section v-if="conversationUploads.length" class="canvas-section">
-            <header class="canvas-section-head">
-              <span>{{ bi('上传的附件', 'Uploaded Attachments') }}</span>
-              <em>{{ conversationUploads.length }}</em>
-            </header>
-            <div class="overview-list">
-              <button
-                v-for="file in conversationUploads"
-                :key="file.id"
-                type="button"
-                class="overview-row"
-                @click="openFile(file.id, 'uploads')"
-              >
-                <span class="overview-row-badge" :class="fileKindTag(file) === 'PDF' ? 'is-pdf' : fileKindTag(file) === 'IMG' ? 'is-image' : 'is-file'">
-                  {{ fileKindTag(file) }}
-                </span>
-                <span class="overview-row-copy">
-                  <strong>{{ file.name }}</strong>
-                  <small>{{ file.subtitle }}</small>
-                </span>
-                <span class="overview-row-arrow" aria-hidden="true">›</span>
-              </button>
-            </div>
-          </section>
-        </div>
+</div>
       </template>
 
       <!-- V2.7 PLAN, RUN DETAIL & FILE DIFF VIEWS -->
@@ -2458,8 +2345,88 @@ PDF
         />
       </section>
 
-      <section v-else-if="view === 'workspace' && workspaceScope" class="source-section">
+      <section v-else-if="view === 'sources'" class="canvas-stage">
+        <div v-if="conversationQueryEntries.length" class="overview-list">
+          <button v-for="q in conversationQueryEntries" :key="q.key" class="overview-row" type="button" @click="openQueryEntry(q)">
+            <span class="overview-row-badge" :class="`is-${q.kind}`">{{ q.kind.toUpperCase() }}</span>
+            <span class="overview-row-copy"><strong>{{ q.title }}</strong><small>{{ q.subtitle }}</small></span>
+            <span aria-hidden="true">›</span>
+          </button>
+        </div>
+        <div v-if="sourceLinks.size" class="overview-list">
+          <a v-for="[url, title] in sourceLinks" :key="url" class="overview-row" :href="url" target="_blank" rel="noopener noreferrer">
+            <span class="overview-row-copy"><strong>{{ title }}</strong><small>{{ url }}</small></span>
+            <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <p v-if="!conversationQueryEntries.length && !sourceLinks.size" class="ui-empty-inline">{{ bi('本会话暂无引用来源', 'No sources in this conversation') }}</p>
+      </section>
+
+      <section v-else-if="view === 'workspace'" class="canvas-stage">
+        <template v-if="!workspaceExpanded">
+          <section v-for="group in fileGroups" :key="group.title" class="canvas-section">
+            <header class="canvas-section-head"><span>{{ group.title }}</span><em>{{ group.items.length }}</em></header>
+            <div class="overview-list">
+              <button v-for="item in group.items" :key="item.key" class="overview-row" type="button" @click="selectedSpotlightKey = item.key; backToOverview()">
+                <span class="overview-row-badge" :class="workspaceFileBadge(item.label).cls">{{ item.badge }}</span>
+                <span class="overview-row-copy"><strong>{{ item.label }}</strong></span>
+                <span class="overview-row-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </section>
+          <section v-if="conversationUploads.length" class="canvas-section">
+            <header class="canvas-section-head">
+              <span>{{ bi('上传的附件', 'Uploaded Attachments') }}</span>
+              <em>{{ conversationUploads.length }}</em>
+            </header>
+            <div class="overview-list">
+              <button
+                v-for="file in conversationUploads"
+                :key="file.id"
+                type="button"
+                class="overview-row"
+                @click="openFile(file.id, 'uploads')"
+              >
+                <span class="overview-row-badge" :class="fileKindTag(file) === 'PDF' ? 'is-pdf' : fileKindTag(file) === 'IMG' ? 'is-image' : 'is-file'">
+                  {{ fileKindTag(file) }}
+                </span>
+                <span class="overview-row-copy">
+                  <strong>{{ file.name }}</strong>
+                  <small>{{ file.subtitle }}</small>
+                </span>
+                <span class="overview-row-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </section>
+          <details v-if="workspaceFiles.length" class="workspace-files">
+            <summary class="canvas-section-head">{{ bi('脚本与工作区文件', 'Scripts and workspace files') }} · {{ workspaceFiles.length }}</summary>
+            <div class="overview-list">
+              <button
+                v-for="file in workspaceFiles"
+                :key="file.id"
+                type="button"
+                class="overview-row"
+                @click="openWorkspaceFileInCanvas(file)"
+              >
+                <span class="overview-row-badge" :class="workspaceFileBadge(file.path).cls">
+                  {{ workspaceFileBadge(file.path).tag }}
+                </span>
+                <span class="overview-row-copy">
+                  <strong>{{ file.path }}</strong>
+                  <small>v{{ file.current_version }} · {{ formatBytesShort(file.size_bytes) }}{{ file.author_kind === 'agent' ? ' · Agent' : '' }}</small>
+                </span>
+                <span class="overview-row-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </details>
+          <p v-if="!fileCount" class="ui-empty-inline">{{ bi('暂无文件', 'No files yet') }}</p>
+        </template>
+        <button v-if="workspaceScope" type="button" class="spotlight-btn" @click="workspaceExpanded = !workspaceExpanded">
+          {{ workspaceExpanded ? bi('返回文件列表', 'Back to files') : bi('管理工作区文件', 'Manage workspace files') }}
+        </button>
         <WorkspaceFileTree
+          v-if="workspaceExpanded && workspaceScope"
+          :key="`${workspaceScope.kind}:${workspaceScope.id}`"
           :scope-kind="workspaceScope.kind"
           :scope-id="workspaceScope.id"
           :initial-file-id="selectedWorkspaceFileId"
@@ -2470,13 +2437,16 @@ PDF
       </section>
 
       <section v-else-if="view === 'terminal' && workspaceScope" class="source-section">
+        <button type="button" class="spotlight-btn" @click="view = 'workspace'">{{ bi('返回文件', 'Back to files') }}</button>
         <SandboxTerminalPanel
+          :key="`${workspaceScope.kind}:${workspaceScope.id}:${sandboxHandoffNonce}`"
           :scope-kind="workspaceScope.kind"
           :scope-id="workspaceScope.id"
           :initial-language="sandboxHandoffLanguage"
           :initial-entry-path="sandboxHandoffPath"
           :initial-code="sandboxHandoffCode"
           :handoff-nonce="sandboxHandoffNonce"
+          @executed="syncCanvasWorkspace"
         />
       </section>
 
@@ -2584,8 +2554,7 @@ PDF
               </span>
               <div class="result-advisory-copy">
                 <p>{{ gaia.error.message }}</p>
-                <code class="result-advisory-code">{{ gaia.error.code }}</code>
-              </div>
+</div>
             </div>
             <p v-if="!querySucceeded" class="catalog-status-note" role="status">
               {{ bi('本次未取得可用数据，不能据此判断视场中没有天体；交付数量与截断状态不适用，可核对条件后重试。', 'No usable data returned; do not infer empty field. Counts and truncation do not apply.') }}
@@ -4812,4 +4781,8 @@ PDF
     min-height: 36px;
   }
 }
+
+.canvas-stage summary { cursor: pointer; }
+.canvas-stage a.overview-row { text-decoration: none; }
+.canvas-maximized .canvas-stage { width: min(100%, 1200px); margin-inline: auto; }
 </style>

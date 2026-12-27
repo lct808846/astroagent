@@ -263,6 +263,13 @@ function hideHeroMedia() {
   heroMediaReady.value = false
 }
 
+function waitForHeroMedia() {
+  // Native loop playback briefly enters waiting as it seeks to frame zero.
+  // Keep the previously presented picture instead of revealing the poster again.
+  // Initial buffering still keeps the video hidden until a real frame arrives.
+  if (!heroMediaReady.value) cancelHeroFrame()
+}
+
 function revealHeroMedia() {
   const video = heroMedia.value
   if (!video || motionRestricted.value || heroMediaReady.value) return
@@ -964,7 +971,7 @@ onBeforeUnmount(() => {
             disablepictureinpicture
             aria-hidden="true"
             @playing="revealHeroMedia"
-            @waiting="hideHeroMedia"
+            @waiting="waitForHeroMedia"
             @emptied="hideHeroMedia"
             @error="hideHeroMedia"
           />

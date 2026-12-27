@@ -1528,6 +1528,11 @@ html:root :is(.literature-workspace, .shared-library) .reading-sheet {
   backdrop-filter: none;
   overflow-wrap: anywhere;
 }
+html:root :is(.literature-workspace, .shared-library) .reading-sheet.library-overview:not(.lit-start-overview) {
+  width: 100%;
+  max-width: none;
+}
+html:root .shared-library .library-record-main.reading-sheet { width: 100%; max-width: none; }
 html:root :is(.literature-workspace, .shared-library) .reading-sheet:not(.library-overview) {
   padding: clamp(16px, 3vw, 40px);
 }

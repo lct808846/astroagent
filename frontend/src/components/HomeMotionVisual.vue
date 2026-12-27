@@ -52,6 +52,12 @@ function hideMedia() {
   ready.value = false
 }
 
+function waitForMedia() {
+  // Once a frame has been presented, waiting (including a native loop seek)
+  // is temporary; don't flash the static poster. Emptied/error still reset it.
+  if (!ready.value) cancelPendingFrame()
+}
+
 function revealMedia() {
   const video = media.value
   if (!video || restricted.value || ready.value) return
@@ -65,7 +71,7 @@ function revealMedia() {
     }
   }
   // The playback event alone does not mean the compositor has a video frame.
-  // Keep the still artwork visible, including during buffering and source changes.
+  // Keep the still artwork visible until initial playback or a new source presents a frame.
   if (typeof video.requestVideoFrameCallback === 'function') {
     frameVideo = video
     frameRequest = video.requestVideoFrameCallback(presented)
@@ -207,7 +213,7 @@ onBeforeUnmount(() => {
       disablepictureinpicture
       aria-hidden="true"
       @playing="revealMedia"
-      @waiting="hideMedia"
+      @waiting="waitForMedia"
       @emptied="hideMedia"
       @error="hideMedia"
     />

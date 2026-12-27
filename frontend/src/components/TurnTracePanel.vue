@@ -123,9 +123,10 @@ function triggerJump(span: RunSpan) {
 
 const tokenSummaryText = computed(() => {
   const usage = props.trace?.usage
-  if (!usage) return bi('用量未报告', 'Usage N/A')
-  if (usage.total_tokens != null) {
-    return `${usage.total_tokens.toLocaleString(intlLocale.value)} tokens`
+  if (usage?.usage_source !== 'reported') return bi('用量未报告', 'Usage N/A')
+  const total = usage.total_tokens ?? (usage.input_tokens != null && usage.output_tokens != null ? usage.input_tokens + usage.output_tokens : null)
+  if (total != null) {
+    return `${total.toLocaleString(intlLocale.value)} tokens`
   }
   if (usage.input_tokens != null || usage.output_tokens != null) {
     return `${bi('入', 'In')} ${usage.input_tokens ?? '?'} / ${bi('出', 'Out')} ${usage.output_tokens ?? '?'}`
@@ -187,6 +188,12 @@ function degradedReasonLabel(code: string) {
   return labels[code] || code
 }
 
+const partialReason = computed(() => {
+  if (props.trace?.status !== 'partial') return ''
+  const failed = traceSpans.value.find(span => span.status === 'error' && span.error_category)
+  const source = failed?.name.match(/SIMBAD|Gaia|VizieR|ADS/i)?.[0]
+  return [source, categoryLabel(failed?.error_category)].filter(Boolean).join(' ')
+})
 const hasErrorSpan = computed(() =>
   Boolean(props.trace?.status === 'error' || traceSpans.value.some(span => span.status === 'error')),
 )
@@ -202,37 +209,10 @@ const hasErrorSpan = computed(() =>
           <span class="turn-trace-inline-meta">
             <span class="turn-trace-mono">{{ formatDuration(trace.duration_ms) }}</span>
             <span class="turn-trace-sep" aria-hidden="true">·</span>
-            <span>{{ traceSpans.length }} {{ bi('阶段', 'spans') }}</span>
-            <template v-if="displaySkillTitle">
-              <span class="turn-trace-sep" aria-hidden="true">·</span>
-              <span class="turn-trace-transport is-mcp">
-                {{ displaySkillTitle }}<template v-if="trace.skill_version && !(trace.skill_titles && trace.skill_titles.length > 1)"> v{{ trace.skill_version }}</template>
-              </span>
-            </template>
-            <template v-if="trace.astronomy_transport">
-              <span class="turn-trace-sep" aria-hidden="true">·</span>
-              <span class="turn-trace-transport" :class="{ 'is-mcp': trace.astronomy_transport === 'mcp' }">
-                {{ transportLabel(trace.astronomy_transport) }}
-              </span>
-            </template>
-            <template v-if="hasMemoryActivity && memoryCtx">
-              <span class="turn-trace-sep" aria-hidden="true">·</span>
-              <span class="turn-trace-transport">
-                <template v-if="memoryCtx.memory_count">{{ bi('记忆', 'Mem') }} {{ memoryCtx.memory_count }}</template>
-                <template v-if="memoryCtx.memory_count && (memoryCtx.history_count || memoryCtx.summary_covered_count)"> / </template>
-                <template v-if="memoryCtx.history_count">{{ bi('历史', 'Hist') }} {{ memoryCtx.history_count }}</template>
-                <template v-if="memoryCtx.history_count && memoryCtx.summary_covered_count"> / </template>
-                <template v-if="memoryCtx.summary_covered_count">{{ bi('摘要', 'Sum') }} {{ memoryCtx.summary_covered_count }}</template>
-                <template v-if="!memoryCtx.memory_count && !memoryCtx.history_count && !memoryCtx.summary_covered_count">{{ bi('记忆降级', 'Mem fallback') }}</template>
-              </span>
-            </template>
-            <template v-if="trace.usage?.usage_source === 'reported'">
-              <span class="turn-trace-sep" aria-hidden="true">·</span>
-              <span class="turn-trace-mono">{{ tokenSummaryText }}</span>
-            </template>
+            <span class="turn-trace-mono">{{ tokenSummaryText }}</span>
           </span>
           <span v-if="trace.status !== 'ok'" class="ui-pill" :class="statusClass(trace.status)">
-            {{ statusLabel(trace.status) }}
+            {{ statusLabel(trace.status) }}<template v-if="partialReason"> · {{ partialReason }}</template>
           </span>
         </template>
         <span v-else class="small muted">{{ bi('追踪记录已过期或不可用', 'Trace expired or unavailable') }}</span>
@@ -245,6 +225,8 @@ const hasErrorSpan = computed(() =>
 
     <div v-if="trace" class="turn-trace-body">
       <div class="turn-trace-overview">
+        <span>{{ traceSpans.length }} {{ bi('阶段', 'spans') }}</span>
+        <span v-if="trace.astronomy_transport">{{ transportLabel(trace.astronomy_transport) }}</span>
         <span>{{ bi('追踪编号', 'Trace ID') }} <code>{{ trace.trace_id.slice(0, 8) }}</code></span>
         <span v-if="trace.skill_id || displaySkillTitle">
           {{ bi('技能', 'Skill') }} <b>{{ displaySkillTitle || trace.skill_id }}</b>
@@ -256,7 +238,8 @@ const hasErrorSpan = computed(() =>
         <span>
           {{ bi('Token 用量：', 'Tokens: ') }}
           <template v-if="trace.usage?.usage_source === 'reported'">
-            {{ bi('输入', 'In') }} <b>{{ trace.usage?.input_tokens ?? bi('未知', '?') }}</b> · {{ bi('输出', 'Out') }} <b>{{ trace.usage?.output_tokens ?? bi('未知', '?') }}</b> · {{ bi('总计', 'Total') }} <b>{{ trace.usage?.total_tokens ?? bi('未知', '?') }}</b>
+            {{ bi('输入', 'In') }} <b>{{ trace.usage?.input_tokens ?? bi('未知', '?') }}</b> · {{ bi('输出', 'Out') }} <b>{{ trace.usage?.output_tokens ?? bi('未知', '?') }}</b> · {{ bi('总计', 'Total') }} <b>{{ tokenSummaryText }}</b>
+            <template v-if="trace.usage.cached_input_tokens != null"> · {{ bi('输入中已缓存', 'Cached input') }} <b>{{ trace.usage.cached_input_tokens.toLocaleString(intlLocale) }}</b></template>
           </template>
           <template v-else>{{ bi('模型接口未报告 Token 用量', 'Not reported by provider') }}</template>
         </span>

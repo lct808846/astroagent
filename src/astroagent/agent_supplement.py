@@ -8,8 +8,10 @@ from contextvars import copy_context
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from astroagent.agent_runtime_hooks import active_run_hooks
 from astroagent.config import Settings
 from astroagent.model_client import chat_model, invoke_model
+from astroagent.trace_runtime import TraceRecorder, extract_message_usage
 from astroagent.usage import account_usage
 
 REPLY_WAIT_SECONDS = 8.0
@@ -60,7 +62,28 @@ def _reply_from_model(snapshot, text: str, auth_store, principal) -> str:
     )
     with account_usage(auth_store, principal) if auth_store is not None else nullcontext():
         model = chat_model(bounded, max_tokens=320, parallel=False)
+        hooks = active_run_hooks.get()
+        if hooks is not None:
+            trace = TraceRecorder(conversation_id=hooks.conversation_id, turn_id=hooks.run_id)
+            sid, start, mono = trace.start_span(kind="model", name="回应补充")
         result = invoke_model(model, [SystemMessage(content=system), HumanMessage(content=context)])
+        if hooks is not None:
+            usage = extract_message_usage(
+                result, provider=bounded.model_protocol, model=bounded.deepseek_model
+            )
+            span = trace.record_span(
+                span_id=sid,
+                started_at=start,
+                started_mono=mono,
+                kind="model",
+                name="回应补充",
+                status="ok",
+                usage=usage,
+                model=usage.model,
+                provider=usage.provider,
+                transport="internal",
+            )
+            hooks.add_reply_span(span.model_dump(mode="json", exclude_none=True))
     body = result.content
     if isinstance(body, str) and body.strip() and not result.tool_calls:
         return body.strip()[:600]

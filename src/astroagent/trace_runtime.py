@@ -130,6 +130,7 @@ def estimate_usage_cost(
     input_tokens: int | None,
     output_tokens: int | None,
     total_tokens: int | None,
+    cached_input_tokens: int | None = None,
     pricing_candidates: list[str] | None = None,
     pricing_override: dict | None = None,
     configured_pricing: dict[str, dict] | None = None,
@@ -143,6 +144,7 @@ def estimate_usage_cost(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         total_tokens=total_tokens,
+        cached_input_tokens=cached_input_tokens,
         usage_source="reported" if has_reported else "unknown",
     )
     if not has_reported or input_tokens is None or output_tokens is None:
@@ -219,9 +221,22 @@ def extract_message_usage(
     resp_model = meta.get("model_name") or meta.get("model")
     if isinstance(resp_model, str) and resp_model and resp_model not in candidates:
         candidates.append(resp_model)
+    cached = None
+    for raw in (usage, meta.get("token_usage"), meta.get("usage")):
+        if not isinstance(raw, dict):
+            continue
+        values = [raw.get("prompt_cache_hit_tokens"), raw.get("cache_read_input_tokens")]
+        for key in ("input_token_details", "input_tokens_details", "prompt_tokens_details"):
+            details = raw.get(key)
+            if isinstance(details, dict):
+                values.extend((details.get("cache_read"), details.get("cached_tokens")))
+        for val in values:
+            if type(val) is int and in_val is not None and 0 <= val <= in_val:
+                cached = max(cached or 0, val)
     return estimate_usage_cost(
         provider=provider,
         model=model,
+        cached_input_tokens=cached,
         input_tokens=in_val,
         output_tokens=out_val,
         total_tokens=tot_val,
@@ -261,6 +276,7 @@ def enrich_trace_cost(
         input_tokens=usage.input_tokens,
         output_tokens=usage.output_tokens,
         total_tokens=usage.total_tokens,
+        cached_input_tokens=usage.cached_input_tokens,
         pricing_candidates=candidates,
         configured_pricing=configured_pricing,
     )
@@ -425,8 +441,22 @@ class TraceRecorder:
         self.spans.append(span)
         return span
 
+    def restore_model_spans(self, records):
+        """Merge usage-bearing calls from earlier attempts or a parallel acknowledgment."""
+        seen = {span.span_id for span in self.spans}
+        for raw in records:
+            try:
+                span = RunSpan.model_validate(raw)
+            except ValueError:
+                continue
+            if span.kind == "model" and span.usage and span.span_id not in seen:
+                self.spans.append(span.model_copy(update={"parent_span_id": self.root_span_id}))
+                seen.add(span.span_id)
+
     def _aggregate_usage(self) -> ModelUsageSummary | None:
-        model_spans = [s for s in self.spans if s.kind == "model" and s.usage is not None]
+        model_spans = list(
+            {s.span_id: s for s in self.spans if s.kind == "model" and s.usage is not None}.values()
+        )
         if not model_spans:
             return None
         provider = next(
@@ -444,8 +474,11 @@ class TraceRecorder:
         return estimate_usage_cost(
             provider=provider,
             model=model,
-            input_tokens=in_total,
-            output_tokens=out_total,
+            input_tokens=in_total if all(u.input_tokens is not None for u in reported) else None,
+            output_tokens=out_total if all(u.output_tokens is not None for u in reported) else None,
+            cached_input_tokens=sum(u.cached_input_tokens or 0 for u in reported)
+            if all(u.cached_input_tokens is not None for u in reported)
+            else None,
             total_tokens=tot_total,
             pricing_candidates=self.pricing_candidates,
             pricing_override=self.pricing_override,

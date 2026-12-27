@@ -55,6 +55,7 @@ class SandboxExecuteResponse(BaseModel):
     language: SandboxLanguage
     command: str = ""
     cwd: str = "/output"
+    mounted_inputs: list[str] = Field(default_factory=list)
     exit_code: int
     wall_ms: int = Field(default=0, ge=0)
     peak_rss_kb: int = Field(default=0, ge=0)

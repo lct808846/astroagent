@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
@@ -198,95 +199,103 @@ class SandboxService:
         ws = getattr(self.service, "workspace", None)
         input_files: dict[str, str] = {}
 
-        # Attach requested workspace files (by file_id or relative path) AND binary run
-        # artifacts read-only into /input.
-        if (
-            ws is not None or (req.run_id and getattr(self.service, "runs", None) is not None)
-        ) and (req.input_file_ids or req.input_paths):
-            resolved_ids: list[str] = list(req.input_file_ids)
-            unmatched_paths: list[str] = []
-            if ws is not None and req.input_paths:
-                from astroagent.workspace_files import normalize_workspace_path
+        paths = list(req.input_paths)
+        ids = list(req.input_file_ids)
+        store = getattr(getattr(self.service, "runs", None), "store", None)
+        by_id, by_path = {}, {}
+        # Only the artifacts from this run are eligible, even in a shared project.
+        if req.run_id and store is not None and (paths or ids or "/input/" in req.code):
+            snap = store.get_run(req.run_id)
+            owner = snap.project_id if scope_kind == "project" else snap.conversation_id
+            if owner != scope_id:
+                raise ServiceError(404, "run_not_found", "当前工作区没有该运行。")
+            for art in snap.artifacts:
+                if not art.preview_url or (art.source_ref or {}).get("type") == "catalog_plot":
+                    continue
+                by_id[art.id] = art
+                if art.path:
+                    by_path[art.path] = art
+            # Literal references only. Never mount unrelated files or infer
+            # access to project documents from code supplied by the model.
+            for name in re.findall(r"""["']/input/([A-Za-z0-9._-]{1,120})["']""", req.code):
+                if any(Path(path).name == name for path in by_path) and not any(
+                    Path(path).name == name for path in paths
+                ):
+                    paths.append("/input/" + name)
 
-                tree = ws.list_tree(scope_kind, scope_id)
-                by_path = {f.path: f.id for f in tree.files}
-                for raw_path in req.input_paths:
-                    try:
-                        norm = normalize_workspace_path(str(raw_path))
-                    except ServiceError:
-                        continue
-                    fid_match = by_path.get(norm)
-                    if fid_match:
-                        if fid_match not in resolved_ids:
-                            resolved_ids.append(fid_match)
-                    else:
-                        unmatched_paths.append(norm)
-            elif req.input_paths:
-                unmatched_paths.extend(
-                    str(p).strip().lstrip("/") for p in req.input_paths if str(p).strip()
+        total = 0
+
+        def mount(path, raw):
+            nonlocal total
+            name = Path(path).name
+            if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", name) or ".." in name or name == ".":
+                raise ServiceError(
+                    422,
+                    "sandbox_input_name",
+                    f"无法挂载 {name}，请使用字母、数字、点、短横线或下划线命名。",
                 )
+            encoded = base64.b64encode(raw).decode("ascii")
+            if name in input_files:
+                if input_files[name] != encoded:
+                    raise ServiceError(409, "sandbox_input_conflict", f"不同输入文件同名：{name}。")
+                return
+            total += len(raw)
+            if len(raw) > 2 * 1024**2 or total > 4 * 1024**2 or len(input_files) >= 20:
+                raise ServiceError(
+                    413,
+                    "sandbox_inputs_too_large",
+                    f"{name} 超出沙箱输入限制（单个 2 MiB、合计 4 MiB、最多 20 个）。",
+                )
+            input_files[name] = encoded
 
-            def _safe_input_name(raw_name: str, fallback_idx: int) -> str:
-                import re as _re
+        def mount_artifact(art):
+            raw, _, _ = store.get_artifact_content(req.run_id, art.id)
+            if art.sha256 and hashlib.sha256(raw).hexdigest() != art.sha256:
+                raise ServiceError(409, "sandbox_input_changed", "运行产物内容与记录不一致。")
+            mount(art.path or art.title, raw)
 
-                cleaned = _re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name).strip("._-")
-                if not cleaned or cleaned in (".", ".."):
-                    cleaned = f"input_{fallback_idx}.dat"
-                return cleaned[:120]
+        if paths:
+            from astroagent.workspace_files import normalize_workspace_path
 
-            total_in_bytes = 0
-            if ws is not None:
-                for idx_f, fid in enumerate(resolved_ids):
-                    try:
-                        detail = ws.get_file(scope_kind, scope_id, fid, full_text=True)
-                        if not detail.binary:
-                            raw_bytes = detail.content.encode("utf-8")
-                            if (
-                                len(raw_bytes) <= 2 * 1024 * 1024
-                                and total_in_bytes + len(raw_bytes) <= 4 * 1024 * 1024
-                            ):
-                                safe_name = _safe_input_name(Path(detail.file.path).name, idx_f)
-                                input_files[safe_name] = base64.b64encode(raw_bytes).decode("ascii")
-                                total_in_bytes += len(raw_bytes)
-                    except ServiceError:
-                        continue
-
-            # Resolve binary figures/artifacts (e.g., PNG charts generated earlier in the
-            # run) into /input/.
-            if unmatched_paths and req.run_id and getattr(self.service, "runs", None) is not None:
-                try:
-                    snap = self.service.runs.store.get_run(req.run_id)
-                    arts_by_path: dict[str, Any] = {}
-                    arts_by_name: dict[str, Any] = {}
-                    for art in snap.artifacts:
-                        if art.path:
-                            arts_by_path[art.path.lstrip("/")] = art
-                            arts_by_name[Path(art.path).name] = art
-                        if art.title:
-                            arts_by_name[art.title] = art
-                    for idx_u, want in enumerate(unmatched_paths):
-                        art = arts_by_path.get(want) or arts_by_name.get(Path(want).name)
-                        if art is None:
-                            continue
-                        content_hit = self.service.runs.store.get_artifact_content(
-                            req.run_id, art.id
+            workspace = (
+                {f.path: f.id for f in ws.list_tree(scope_kind, scope_id).files} if ws else {}
+            )
+            for requested in dict.fromkeys(paths):
+                path = normalize_workspace_path(
+                    requested.removeprefix("/input/").removeprefix("/output/")
+                )
+                art = by_path.get(path)
+                if art is None and "/" not in path:
+                    matches = [a for key, a in by_path.items() if Path(key).name == path]
+                    if len(matches) > 1:
+                        raise ServiceError(
+                            409,
+                            "sandbox_input_ambiguous",
+                            f"存在同名产物 {path}，请使用完整路径或产物 ID。",
                         )
-                        if not content_hit:
-                            continue
-                        raw_bytes, _, _ = content_hit
-                        if (
-                            raw_bytes
-                            and len(raw_bytes) <= 2 * 1024 * 1024
-                            and total_in_bytes + len(raw_bytes) <= 4 * 1024 * 1024
-                        ):
-                            safe_name = _safe_input_name(
-                                Path(art.path or art.title or want).name, idx_u + 100
-                            )
-                            if safe_name and safe_name not in input_files:
-                                input_files[safe_name] = base64.b64encode(raw_bytes).decode("ascii")
-                                total_in_bytes += len(raw_bytes)
-                except Exception:
-                    pass
+                    art = next(iter(matches), None)
+                if art:
+                    mount_artifact(art)
+                elif path in workspace:
+                    ids.append(workspace[path])
+                else:
+                    raise ServiceError(
+                        404,
+                        "sandbox_input_missing",
+                        f"未找到输入文件 {path}，请核对上一步 outputs 中的路径或 ID。",
+                    )
+        for fid in dict.fromkeys(ids):
+            if fid in by_id:
+                mount_artifact(by_id[fid])
+                continue
+            if ws is None:
+                raise ServiceError(404, "sandbox_input_missing", "找不到输入文件。")
+            detail = ws.get_file(scope_kind, scope_id, fid, full_text=True)
+            if detail.binary:
+                raise ServiceError(
+                    422, "sandbox_binary_input", "二进制输入请使用本次运行产物的路径或 ID。"
+                )
+            mount(detail.file.path, detail.content.encode("utf-8"))
 
         code_text = req.code
         loaded_from_workspace = False
@@ -481,6 +490,7 @@ class SandboxService:
             language=req.language,
             command=str(status.get("command") or req.language),
             cwd="/output",
+            mounted_inputs=[f"/input/{name}" for name in input_files],
             exit_code=int(status.get("exit_code", 1)),
             wall_ms=int(status.get("wall_ms") or 0),
             peak_rss_kb=int(status.get("peak_rss_kb") or 0),
@@ -533,22 +543,25 @@ class SandboxService:
                 step_id=step_id,
             )
             res = self.execute(scope_kind, scope_id, req)
-            mounted_inputs: list[str] = []
-            ws = getattr(self.service, "workspace", None)
-            if ws is not None and (req.input_file_ids or req.input_paths):
-                for raw_path in req.input_paths:
-                    name_part = Path(str(raw_path)).name
-                    if name_part and f"/input/{name_part}" not in mounted_inputs:
-                        mounted_inputs.append(f"/input/{name_part}")
             return {
                 "status": "success" if res.exit_code == 0 else "error",
                 "exec_id": res.exec_id,
                 "exit_code": res.exit_code,
                 "wall_ms": res.wall_ms,
-                "mounted_inputs": mounted_inputs,
+                "mounted_inputs": res.mounted_inputs,
                 "stdout": res.stdout[:12000],
                 "stderr": res.stderr[:8000],
-                "outputs": [o.model_dump(mode="json") for o in res.outputs],
+                "outputs": [
+                    {
+                        **o.model_dump(mode="json"),
+                        **(
+                            {"next_input": f"/input/{Path(o.path).name}"}
+                            if o.workspace_file_id
+                            else {}
+                        ),
+                    }
+                    for o in res.outputs
+                ],
                 "versions": res.versions,
             }
         if tool_name in ("create_presentation", "create_document", "create_spreadsheet"):

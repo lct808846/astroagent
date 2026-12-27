@@ -205,7 +205,7 @@ function downloadFileContent() {
 }
 
 function launchInSandbox() {
-  if (!detail.value || !runnableLanguage.value) return
+  if (!detail.value || !runnableLanguage.value || detail.value.truncated || editMode.value) return
   emit('run-in-sandbox', {
     language: runnableLanguage.value,
     entryPath: detail.value.file.path,
@@ -422,6 +422,8 @@ watch(searchQuery, q => {
 watch(
   () => `${props.scopeKind}:${props.scopeId}`,
   () => {
+    fileToken++
+    editMode.value = false
     selectedFileId.value = ''
     detail.value = null
     activeFolder.value = ''
@@ -448,7 +450,7 @@ watch(
 watch(
   () => props.refreshKey,
   (next, prev) => {
-    if (next !== undefined && prev !== undefined && next !== prev) {
+    if (!editMode.value && next !== undefined && prev !== undefined && next !== prev) {
       void loadTree(true)
     }
   },
@@ -603,7 +605,7 @@ function formatSize(bytes: number): string {
                 {{ bi('下载', 'Download') }}
               </button>
               <button
-                v-if="runnableLanguage && !detail.binary"
+                v-if="runnableLanguage && !detail.binary && !detail.truncated && !editMode"
                 type="button"
                 class="ws-btn is-accent"
                 @click="launchInSandbox"

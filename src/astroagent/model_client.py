@@ -249,8 +249,16 @@ def invoke_model(model, messages, on_delta=None, on_tool_start=None):
         return model.invoke_streaming(messages, on_delta, on_tool_start=on_tool_start)
     if hasattr(model, "stream"):
         combined = None
+        last_usage = None
         tool_started = False
         for chunk in model.stream(messages):
+            # OpenAI-compatible endpoints report cumulative snapshots. Adding
+            # chunks via LangChain also sums usage, including duplicate finals.
+            usage = getattr(chunk, "usage_metadata", None)
+            if usage and any(
+                usage.get(k) for k in ("input_tokens", "output_tokens", "total_tokens")
+            ):
+                last_usage = usage
             combined = chunk if combined is None else combined + chunk
             if not tool_started and on_tool_start is not None:
                 tcc = getattr(chunk, "tool_call_chunks", None) or getattr(chunk, "tool_calls", None)
@@ -275,7 +283,7 @@ def invoke_model(model, messages, on_delta=None, on_tool_start=None):
             invalid_tool_calls=list(getattr(combined, "invalid_tool_calls", None) or ()),
             additional_kwargs=dict(getattr(combined, "additional_kwargs", None) or {}),
             response_metadata=dict(getattr(combined, "response_metadata", None) or {}),
-            usage_metadata=getattr(combined, "usage_metadata", None),
+            usage_metadata=last_usage or getattr(combined, "usage_metadata", None),
             id=getattr(combined, "id", None),
         )
     response = model.invoke(messages)
@@ -630,6 +638,8 @@ class ProtocolModel:
                     )
         normalized = {
             "input_tokens": usage.get("promptTokenCount", 0),
+            "cache_read_input_tokens": usage.get("cachedContentTokenCount"),
+            "total_tokens": usage.get("totalTokenCount"),
             "output_tokens": usage.get("candidatesTokenCount", 0)
             + usage.get("thoughtsTokenCount", 0),
         }
@@ -841,6 +851,8 @@ class ProtocolModel:
         usage = data.get("usageMetadata", {})
         normalized = {
             "input_tokens": usage.get("promptTokenCount", 0),
+            "cache_read_input_tokens": usage.get("cachedContentTokenCount"),
+            "total_tokens": usage.get("totalTokenCount"),
             "output_tokens": usage.get("candidatesTokenCount", 0)
             + usage.get("thoughtsTokenCount", 0),
         }
@@ -878,17 +890,23 @@ class ProtocolModel:
         if len(calls) > 32:
             raise ValueError("Too many tool calls")
         input_tokens, output_tokens = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+        cached = usage.get("cache_read_input_tokens")
+        if self.settings.model_protocol == "anthropic":
+            # Anthropic reports uncached tokens separately from reads/writes.
+            input_tokens += (cached or 0) + (usage.get("cache_creation_input_tokens") or 0)
         return AIMessage(
             content="\n".join(texts),
             tool_calls=calls,
             additional_kwargs={"protocol_blocks": blocks},
             response_metadata={
                 "model_name": model or self.settings.deepseek_model,
+                "token_usage": usage,
                 "finish_reason": "tool_calls" if calls else "stop",
             },
             usage_metadata={
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
-                "total_tokens": input_tokens + output_tokens,
+                "total_tokens": usage.get("total_tokens") or input_tokens + output_tokens,
+                "input_token_details": {"cache_read": cached} if cached is not None else {},
             },
         )

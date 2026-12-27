@@ -387,3 +387,20 @@
 /* Conversation navigation restores the saved layout without replaying drawer motion. */
 .conversation-layout.workbench[data-results-restoring="true"],
 .conversation-layout.workbench[data-results-restoring="true"] > .results-panel { transition: none; }
+
+/* Expand within the workbench, keeping its header and saved column widths. */
+.conversation-layout.workbench[data-results-open="true"] > .results-panel.canvas-maximized {
+  grid-column: 1 / -1 !important;
+  grid-row: 1 / -1 !important;
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  height: 100% !important;
+  margin: 0 !important;
+  transform: none !important;
+  z-index: 12;
+}
+.conversation-layout:has(> .canvas-maximized) > :is(.chat-panel, #conversation-history) {
+  visibility: hidden;
+}

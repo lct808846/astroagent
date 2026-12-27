@@ -1,5 +1,6 @@
 """Resource-limited document worker. Only plain text leaves this process."""
 
+import csv
 import io
 import json
 import re
@@ -142,10 +143,113 @@ def _pdf(raw):
     }
 
 
+def _table_preview(data, fmt):
+    """Read raw values only, never evaluate formulas or resolve external links."""
+    sheets = []
+    truncated = False
+
+    def append_sheet(name, rows):
+        nonlocal truncated
+        sample = []
+        for row in rows:
+            if len(sample) >= 401:
+                truncated = True
+                break
+            if len(row) > 64:
+                truncated = True
+            sample.append(row[:64])
+        sheets.append({"name": name, "rows": sample})
+
+    if fmt in {"csv", "tsv"}:
+        stream = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig", newline="")
+        append_sheet(fmt.upper(), csv.reader(stream, delimiter="," if fmt == "csv" else "\t"))
+    else:
+        with ZipFile(io.BytesIO(data)) as archive:
+            if len(archive.infolist()) > 4096:
+                raise ValueError
+
+            def read(name):
+                info = archive.getinfo(_path(name))
+                if info.file_size > 16 * 1024**2:
+                    raise ValueError
+                return xml.fromstring(archive.read(info))
+
+            def strings(node):
+                return "".join(t.text or "" for t in node.iterfind(".//{*}t"))
+
+            shared = []
+            if "xl/sharedStrings.xml" in archive.namelist():
+                shared = [strings(si) for si in read("xl/sharedStrings.xml").findall("{*}si")]
+
+            def rows(root):
+                for row in root.iterfind("{*}sheetData/{*}row"):
+                    values = []
+                    for cell in row.findall("{*}c"):
+                        match = re.fullmatch(r"([A-Z]{1,3})[0-9]+", cell.attrib.get("r", ""))
+                        col = len(values) + 1
+                        if match:
+                            col = 0
+                            for letter in match[1]:
+                                col = 26 * col + ord(letter) - 64
+                        if col <= len(values):
+                            raise ValueError
+                        if col > 64:
+                            yield values + [""] * (65 - len(values))
+                            break
+                        values.extend([""] * (col - 1 - len(values)))
+                        value = cell.findtext("{*}v", "")
+                        formula = cell.findtext("{*}f")
+                        if formula:
+                            value = "=" + formula
+                        elif cell.get("t") == "s":
+                            if not value.isdecimal():
+                                raise ValueError
+                            value = shared[int(value)]
+                        elif cell.get("t") == "inlineStr":
+                            value = strings(cell)
+                        values.append(value)
+                    else:
+                        yield values
+
+            targets = {
+                rel.attrib["Id"]: rel.attrib["Target"]
+                for rel in read("xl/_rels/workbook.xml.rels")
+                if rel.get("TargetMode") != "External"
+            }
+            for sheet in read("xl/workbook.xml").iterfind("{*}sheets/{*}sheet"):
+                if sheet.get("state", "visible") != "visible":
+                    continue
+                if len(sheets) == 12:
+                    truncated = True
+                    break
+                rid = next(v for k, v in sheet.attrib.items() if k.endswith("}id"))
+                target = targets[rid].removeprefix("/xl/")
+                if not re.fullmatch(r"worksheets/[^/]+\.xml", target):
+                    raise ValueError
+                append_sheet(sheet.attrib["name"], rows(read("xl/" + target)))
+    if not sheets:
+        raise ValueError
+    sample = json.dumps({"sheets": sheets, "truncated": truncated}, ensure_ascii=False)
+    return {"format": fmt, "chapters": [{"title": "", "text": sample}]}
+
+
 def _document(data, fmt):
+    if fmt in {"csv", "tsv", "xlsx"}:
+        return _table_preview(data, fmt)
     if data.startswith(b"%PDF-"):
         return _pdf(data)
-    if fmt == "docx":
+    if fmt == "pptx":
+        with ZipFile(io.BytesIO(data)) as z:
+            slides = [
+                item
+                for item in z.infolist()
+                if re.fullmatch(r"ppt/slides/slide[0-9]+\.xml", item.filename)
+            ]
+            if not slides or len(slides) > 200 or sum(i.file_size for i in slides) > 16 * 1024**2:
+                raise ValueError
+            slides.sort(key=lambda i: int(PurePosixPath(i.filename).stem[5:]))
+            text = "\n\n".join(_text(xml.fromstring(z.read(item))) for item in slides)
+    elif fmt == "docx":
         with ZipFile(io.BytesIO(data)) as z:
             info = z.getinfo("word/document.xml")
             if len(z.infolist()) > 4096 or info.file_size > 16 * 1024**2:

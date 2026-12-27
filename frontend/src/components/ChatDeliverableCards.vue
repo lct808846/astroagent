@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { artifactKind, deckPreview, latestArtifacts, wantsSeparateFigures } from '../canvas-artifacts'
 import { apiUrl } from '../api'
 import { sessionFetch } from '../session-http'
 import { useI18n } from '../stores/locale'
@@ -10,6 +11,7 @@ import type { AgentRunArtifact } from '../types'
 const props = defineProps<{
   artifacts?: AgentRunArtifact[] | null
   runId?: string
+  goal?: string
 }>()
 
 const emit = defineEmits<{
@@ -19,7 +21,9 @@ const emit = defineEmits<{
 const { bi } = useI18n()
 
 const blobUrls = ref<Record<string, string>>({})
-const loadedKeys = new Set<string>()
+const loading = new Map<string, Promise<void>>()
+let selection = 0
+let generation = 0
 const downloadingId = ref('')
 const downloadedId = ref('')
 let downloadedTimer: number | null = null
@@ -34,36 +38,6 @@ const lightbox = ref<{
   downloadLabel: string
   canvasKey?: string
 } | null>(null)
-
-function isImageArtifact(art: AgentRunArtifact): boolean {
-  const lower = (art.path || art.title || '').toLowerCase()
-  return Boolean(
-    art.preview_url && (
-      art.mime_type?.startsWith('image/')
-      || lower.endsWith('.png')
-      || lower.endsWith('.svg')
-      || lower.endsWith('.jpg')
-      || lower.endsWith('.jpeg')
-      || lower.endsWith('.webp')
-    ),
-  )
-}
-
-function isPrimaryDeliverable(art: AgentRunArtifact): boolean {
-  const lower = (art.path || art.title || '').toLowerCase()
-  return Boolean(
-    art.preview_url && (
-      lower.endsWith('.pptx')
-      || lower.endsWith('.docx')
-      || lower.endsWith('.xlsx')
-      || lower.endsWith('.pdf')
-      || lower.endsWith('.html')
-      || lower.endsWith('.htm')
-      || lower.endsWith('.zip')
-      || art.mime_type === 'application/pdf'
-    ),
-  )
-}
 
 function basename(path: string, fallback = ''): string {
   return (path || '').split('/').pop() || fallback || 'artifact'
@@ -85,10 +59,6 @@ interface DeliverableCardItem {
   typeLabel: string
   sizeLabel: string
   downloadUrl: string
-  isHtml: boolean
-  isPptx: boolean
-  previewArtId: string
-  previewUrl: string
   canvasKey: string
 }
 
@@ -102,59 +72,27 @@ interface CompanionFigureItem {
   canvasKey: string
 }
 
-const dedupedArtifacts = computed<AgentRunArtifact[]>(() => {
-  const list = props.artifacts || []
-  if (!list.length) return []
-  const byPath = new Map<string, AgentRunArtifact>()
-  for (const art of list) {
-    const key = art.path || art.id
-    const prev = byPath.get(key)
-    if (!prev || (art.version || 0) >= (prev.version || 0)) {
-      byPath.set(key, art)
-    }
-  }
-  return [...byPath.values()]
-})
-
-const pairedPreviewIds = computed(() => {
-  const pptxStems = new Set<string>()
-  for (const art of dedupedArtifacts.value) {
-    const lower = basename(art.path, art.title).toLowerCase()
-    if (lower.endsWith('.pptx')) {
-      pptxStems.add(lower.slice(0, -5))
-    }
-  }
-  const paired = new Map<string, AgentRunArtifact>()
-  for (const art of dedupedArtifacts.value) {
-    if (!isImageArtifact(art)) continue
-    const lower = basename(art.path, art.title).toLowerCase()
-    const m = lower.match(/^(.+)_preview\.(png|jpe?g|webp)$/)
-    if (m && pptxStems.has(m[1]!)) {
-      paired.set(m[1]!, art)
-    }
-  }
-  return paired
-})
+const dedupedArtifacts = computed(() => latestArtifacts(props.artifacts || []))
 
 const deliverables = computed<DeliverableCardItem[]>(() => {
   const items: DeliverableCardItem[] = []
   for (const art of dedupedArtifacts.value) {
-    if (!isPrimaryDeliverable(art) || !art.preview_url) continue
+    const kind = artifactKind(art)
+    if ((kind !== 'html' && kind !== 'file') || !art.preview_url) continue
     const name = basename(art.path, art.title)
     const lower = name.toLowerCase()
     let tag: string
     let cls: string
     let typeLabel: string
-    let isHtml = false
-    let isPptx = false
-    let previewArt: AgentRunArtifact | undefined
 
     if (lower.endsWith('.pptx')) {
       tag = 'PPTX'
       cls = 'is-pptx'
       typeLabel = bi('PowerPoint 演示文稿', 'PowerPoint presentation')
-      isPptx = true
-      previewArt = pairedPreviewIds.value.get(lower.slice(0, -5))
+    } else if (/\.(csv|tsv)$/.test(lower)) {
+      tag = lower.slice(-3).toUpperCase()
+      cls = 'is-xlsx'
+      typeLabel = bi('数据表', 'Data table')
     } else if (lower.endsWith('.docx')) {
       tag = 'DOCX'
       cls = 'is-docx'
@@ -167,7 +105,6 @@ const deliverables = computed<DeliverableCardItem[]>(() => {
       tag = 'HTML'
       cls = 'is-html'
       typeLabel = bi('交互式网页可视化', 'Interactive HTML')
-      isHtml = true
     } else if (lower.endsWith('.zip')) {
       tag = 'ZIP'
       cls = 'is-file'
@@ -178,12 +115,6 @@ const deliverables = computed<DeliverableCardItem[]>(() => {
       typeLabel = bi('PDF 正式文档', 'PDF document')
     }
 
-    const canvasKey = isHtml
-      ? `html:${art.id}`
-      : previewArt
-        ? `sandbox-fig:${previewArt.id}`
-        : ''
-
     items.push({
       id: art.id,
       name,
@@ -193,21 +124,20 @@ const deliverables = computed<DeliverableCardItem[]>(() => {
       typeLabel,
       sizeLabel: formatBytes(art.size_bytes),
       downloadUrl: `${art.preview_url}?download=1`,
-      isHtml,
-      isPptx,
-      previewArtId: previewArt?.id || '',
-      previewUrl: previewArt?.preview_url || '',
-      canvasKey,
+      canvasKey: `${kind}:${art.id}`,
     })
   }
   return items
 })
 
 const standaloneFigures = computed<CompanionFigureItem[]>(() => {
-  const pairedIds = new Set([...pairedPreviewIds.value.values()].map(a => a.id))
+  const artifacts = dedupedArtifacts.value
+  const decks = artifacts.filter(a => a.preview_url && /\.pptx$/i.test(a.path || a.title))
+  if (decks.length && !wantsSeparateFigures(props.goal || '')) return []
+  const pairedIds = new Set(decks.map(deck => deckPreview(deck, artifacts)?.id))
   const list: CompanionFigureItem[] = []
   for (const art of dedupedArtifacts.value) {
-    if (!isImageArtifact(art) || !art.preview_url || pairedIds.has(art.id)) continue
+    if (artifactKind(art) !== 'sandbox-fig' || !art.preview_url || pairedIds.has(art.id)) continue
     const name = basename(art.path, art.title)
     list.push({
       id: art.id,
@@ -225,30 +155,44 @@ const standaloneFigures = computed<CompanionFigureItem[]>(() => {
 
 const hasAnyDeliverable = computed(() => deliverables.value.length > 0 || standaloneFigures.value.length > 0)
 
+function clearPreviews() {
+  selection++
+  generation++
+  if (lightboxDialog.value?.open) lightboxDialog.value.close()
+  lightbox.value = null
+  loading.clear()
+  for (const url of Object.values(blobUrls.value)) URL.revokeObjectURL(url)
+  blobUrls.value = {}
+}
+
+watch(() => props.runId, clearPreviews)
+
 async function ensureBlobLoaded(artId: string, url: string) {
-  if (!artId || !url || loadedKeys.has(artId)) return
-  loadedKeys.add(artId)
-  try {
-    const res = await sessionFetch(apiUrl(url))
-    if (!res.ok) {
-      loadedKeys.delete(artId)
-      return
+  if (!artId || !url || blobUrls.value[artId]) return
+  const pending = loading.get(artId)
+  if (pending) return pending
+  const scope = generation
+  const request = (async () => {
+    try {
+      const res = await sessionFetch(apiUrl(url))
+      if (!res.ok) return
+      const blob = await res.blob()
+      if (scope === generation) blobUrls.value[artId] = URL.createObjectURL(blob)
+    } catch {
+      // A failed thumbnail can still be opened in the file viewer.
+    } finally {
+      if (scope === generation) loading.delete(artId)
     }
-    const blob = await res.blob()
-    const objUrl = URL.createObjectURL(blob)
-    blobUrls.value = { ...blobUrls.value, [artId]: objUrl }
-  } catch {
-    loadedKeys.delete(artId)
-  }
+  })()
+  loading.set(artId, request)
+  return request
 }
 
 watch(
-  [deliverables, standaloneFigures],
-  ([cards, figs]) => {
-    if (!cards.length) {
-      for (const fig of figs.slice(0, 4)) {
-        void ensureBlobLoaded(fig.id, fig.previewUrl)
-      }
+  standaloneFigures,
+  figs => {
+    for (const fig of figs.slice(0, 4)) {
+      void ensureBlobLoaded(fig.id, fig.previewUrl)
     }
   },
   { immediate: true },
@@ -259,11 +203,7 @@ onBeforeUnmount(() => {
     window.clearTimeout(downloadedTimer)
     downloadedTimer = null
   }
-  for (const url of Object.values(blobUrls.value)) {
-    URL.revokeObjectURL(url)
-  }
-  blobUrls.value = {}
-  loadedKeys.clear()
+  clearPreviews()
 })
 
 async function downloadFile(id: string, url: string, filename: string) {
@@ -292,35 +232,17 @@ async function downloadFile(id: string, url: string, filename: string) {
   }
 }
 
-async function openDeliverableLightbox(card: DeliverableCardItem) {
-  if (!card.previewArtId || !card.previewUrl) {
-    emit('open-canvas', { runId: props.runId || '', artifactId: card.id, spotlightKey: card.canvasKey })
-    return
-  }
-  if (!blobUrls.value[card.previewArtId]) {
-    await ensureBlobLoaded(card.previewArtId, card.previewUrl)
-  }
-  const imgUrl = blobUrls.value[card.previewArtId]
-  if (!imgUrl) {
-    emit('open-canvas', { runId: props.runId || '', artifactId: card.id, spotlightKey: card.canvasKey })
-    return
-  }
-  lightbox.value = {
-    title: card.name,
-    subtitle: `${card.typeLabel}${card.sizeLabel ? ` · ${card.sizeLabel}` : ''}`,
-    imageUrl: imgUrl,
-    downloadUrl: card.downloadUrl,
-    downloadName: card.name,
-    downloadLabel: bi(`下载 ${card.tag}`, `Download ${card.tag}`),
-    canvasKey: card.canvasKey,
-  }
-  lightboxDialog.value?.showModal()
+function openDeliverable(card: DeliverableCardItem) {
+  selection++
+  emit('open-canvas', { runId: props.runId || '', artifactId: card.id, spotlightKey: card.canvasKey })
 }
 
 async function openFigureLightbox(fig: CompanionFigureItem) {
+  const selected = ++selection
   if (!blobUrls.value[fig.id]) {
     await ensureBlobLoaded(fig.id, fig.previewUrl)
   }
+  if (selected !== selection) return
   const imgUrl = blobUrls.value[fig.id]
   if (!imgUrl) {
     emit('open-canvas', { runId: props.runId || '', artifactId: fig.id, spotlightKey: fig.canvasKey })
@@ -363,8 +285,8 @@ function openCanvasFromLightbox() {
           <button
             type="button"
             class="chat-deliverable-meta"
-            :aria-label="card.previewArtId ? bi(`预览 ${card.name}`, `Preview ${card.name}`) : bi(`在科研画布中查看 ${card.name}`, `Open ${card.name} in Research Canvas`)"
-            @click="openDeliverableLightbox(card)"
+            :aria-label="bi(`在科研画布中查看 ${card.name}`, `Open ${card.name} in Research Canvas`)"
+            @click="openDeliverable(card)"
           >
             <span class="chat-deliverable-badge" :class="card.cls">{{ card.tag }}</span>
             <span class="chat-deliverable-copy">
@@ -393,7 +315,7 @@ function openCanvasFromLightbox() {
       </div>
     </div>
 
-    <div v-else-if="standaloneFigures.length" class="chat-figure-grid">
+    <div v-if="standaloneFigures.length" class="chat-figure-grid">
       <div
         v-for="fig in standaloneFigures.slice(0, 4)"
         :key="fig.id"
@@ -806,6 +728,7 @@ button.chat-deliverable-meta:hover .chat-deliverable-name {
   padding: 0;
   background: var(--surface-subtle);
   aspect-ratio: 16 / 10;
+  max-height: 260px;
   display: flex;
   align-items: center;
   justify-content: center;

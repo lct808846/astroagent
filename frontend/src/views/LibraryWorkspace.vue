@@ -65,6 +65,7 @@ function selectEntry(id: string) {
 }
 const items = ref<Entry[]>([])
 const detail = ref<Entry>()
+const detailLoading = ref(false)
 const { pdf, openPdf, rememberPage, closePdf } = useLibraryPdf(() => detail.value?.id)
 watch(mode, closePdf)
 const upload = ref<InstanceType<typeof LibraryUpload>>()
@@ -109,14 +110,17 @@ async function show(id: string) {
   detail.value = undefined
   candidates.value = []
   selection.value = ''
-  if (!id || mode.value !== 'catalog') return
+  detailLoading.value = !!id && mode.value === 'catalog'
+  if (!detailLoading.value) return
   try {
     const entry = await request<Edition>(root + '/editions/' + encodeURIComponent(id))
     if (seq === detailSeq) detail.value = entry
   } catch (e) { if (seq === detailSeq) error.value = (e as Error).message }
+  finally { if (seq === detailSeq) detailLoading.value = false }
 }
 function switchTo(next: typeof mode.value) {
   detailSeq++
+  detailLoading.value = false
   detail.value = undefined
   mode.value = next
   status.value = ''
@@ -236,7 +240,7 @@ class="workspace-panes shared-library" :data-detail="!!route.params.editionId ||
           <svg class="lit-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <input v-model.trim="q" type="search" maxlength="200" :placeholder="mode === 'catalog' ? bi('标题、作者或标识符', 'Title, author or identifier') : bi('标题、标识符或投稿日期', 'Title, identifier or submission date')" />
         </label>
-        <LibraryFilters v-if="mode === 'catalog'" v-model="filters" />
+        <LibraryFilters v-if="mode === 'catalog'" v-model="filters" compact />
         <UiSelect v-else v-model="status" :options="options(statuses, bi('全部状态', 'All statuses'))" :aria-label="bi('状态', 'Status')" />
       </div>
       <div class="lit-list-scroll" :aria-busy="loading">
@@ -251,14 +255,12 @@ class="workspace-panes shared-library" :data-detail="!!route.params.editionId ||
         </div>
         <div v-else class="library-rows">
           <button
-v-for="entry in items" :key="entry.id" class="library-row" :aria-pressed="entry.id === detail?.id"
+v-for="entry in items" :key="entry.id" class="library-row lit-index-row" :aria-pressed="entry.id === detail?.id"
             @click="selectEntry(entry.id)">
-            <strong>{{ entry.book.title }}</strong>
-            <small v-if="'status' in entry">{{ bi('投稿人', 'Contributor') }} · {{ contributor(entry) }}</small>
-            <small>{{ [entry.book.authors, entry.book.edition, entry.book.identifier].filter(Boolean).join(' · ') }}</small>
-            <span class="ui-pill-list">
-              <span v-if="'status' in entry" class="ui-pill">{{ statuses[entry.status] }} · {{ new Date(entry.submitted_at).toLocaleDateString(intlLocale) }}</span>
-              <span v-for="file in ('files' in entry ? entry.files : [entry])" :key="file.id" class="ui-pill ui-pill-accent">{{ file.format.toUpperCase() }}</span>
+            <span class="lit-index-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v5h4M9 12h7M9 16h7" /></svg></span>
+            <span class="lit-index-copy">
+              <strong class="lit-index-title">{{ entry.book.title }}</strong>
+              <span class="lit-index-meta">{{ 'status' in entry ? [contributor(entry), statuses[entry.status]].filter(Boolean).join(' · ') : [entry.book.authors, entry.files.map(file => file.format.toUpperCase()).join(' / ')].filter(Boolean).join(' · ') }}</span>
             </span>
           </button>
         </div>
@@ -280,72 +282,99 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
         <LiteratureSpaceNav current="public" />
         <button
           v-if="detail || overview || route.params.editionId"
-          class="library-mobile-back" type="button"
+          class="library-detail-back" :class="{ 'mobile-only': !detail && !route.params.editionId }" type="button"
           @click="overview = false; detail = undefined; route.params.editionId && router.push('/library')"
         >
-          {{ bi('返回列表', 'Back') }}
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>{{ bi('返回列表', 'Back') }}
         </button>
       </header>
       <LibraryPdfReader
         v-if="pdf && detail" :key="pdf.id" :title="detail.book.title" :pdf="pdf"
         @close="closePdf" @page="rememberPage"
       />
-      <div v-show="!pdf" class="library-detail-body">
-      <article v-if="detail" :key="detail.id" class="reading-sheet">
-        <button class="back" @click="mode === 'catalog' ? router.push('/library') : detail = undefined">{{ bi('返回列表', 'Back') }}</button>
-        <div class="ui-pill-list">
-          <span class="ui-pill ui-pill-accent">{{ kinds[detail.book.kind] || bi('待补充', 'Unclassified') }}</span>
-          <span v-for="key in detail.book.subjects" :key="key" class="ui-pill">{{ subjects[key] }}</span>
-        </div>
-        <h1 class="lit-paper-heading">{{ detail.book.title }}</h1>
-        <p class="lit-paper-authors">{{ detail.book.authors || bi('作者未提供', 'Author unavailable') }}</p>
-        <p class="muted">{{ [detail.book.edition, detail.book.identifier].filter(Boolean).join(' · ') }}</p>
-        <template v-if="'files' in detail">
-          <LibraryReader :files="detail.files" @open-pdf="openPdf" />
-          <small v-for="file in detail.files.filter(f => f.identifier && f.identifier !== detail?.book.identifier)" :key="file.id">{{ file.format.toUpperCase() }} · {{ file.identifier }}</small>
-          <RouterLink v-if="detail.item_id" :to="'/literature/' + detail.item_id">{{ bi('已加入 · 打开个人文献', 'Saved · Open personal record') }} →</RouterLink>
-          <template v-else>
-            <UiSelect
-v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书目，请选择', 'Choose a possible match')" :aria-label="bi('关联个人书目', 'Match personal record')"
-              :options="[{ value: 'new', label: bi('另存为新书目', 'Create new record') }, ...candidates.map(c => ({ value: c.id, label: c.title + ' · ' + c.bibcode }))]" />
-            <div class="library-collect-actions">
-              <button class="button-primary" :disabled="busy || (!!candidates.length && !selection)" @click="collect(detail)">{{ bi('加入个人文献库', 'Add to personal library') }}</button>
-              <button class="button-secondary" :disabled="busy || moving" @click="openMoveToProject()">{{ bi('移入科研项目', 'Move to project') }}</button>
-            </div>
-            <div v-if="moveTarget" class="library-move-row">
-              <UiSelect v-model="moveTarget" :options="moveProjects" :aria-label="bi('选择目标项目', 'Choose target project')" :placeholder="bi('选择目标项目', 'Choose target project')" />
-              <button class="button-primary" :disabled="moving" @click="moveToProject(detail)">{{ bi('确认移入', 'Confirm') }}</button>
-            </div>
+      <div v-show="!pdf" class="library-detail-body" :class="{ 'has-record': !!detail }">
+      <div v-if="detail" :key="detail.id" class="library-record-layout" :class="{ 'has-tools': 'files' in detail || (detail.status !== 'removed' && detail.status !== 'published' && (mode === 'mine' || (mode === 'review' && admin && detail.status === 'pending'))) }">
+        <article class="reading-sheet library-record-main">
+          <div class="library-record-kicker ui-pill-list">
+            <span class="ui-pill ui-pill-accent">{{ kinds[detail.book.kind] || bi('待补充', 'Unclassified') }}</span>
+            <span v-for="key in detail.book.subjects" :key="key" class="ui-pill">{{ subjects[key] }}</span>
+          </div>
+          <h1 class="lit-paper-heading">{{ detail.book.title }}</h1>
+          <p class="lit-paper-authors">{{ detail.book.authors || bi('作者未提供', 'Author unavailable') }}</p>
+          <dl v-if="detail.book.edition || detail.book.identifier" class="library-record-meta">
+            <template v-if="detail.book.edition"><dt>{{ bi('卷期 / 版本', 'Edition / issue') }}</dt><dd>{{ detail.book.edition }}</dd></template>
+            <template v-if="detail.book.identifier"><dt>{{ bi('标识符', 'Identifier') }}</dt><dd>{{ detail.book.identifier }}</dd></template>
+          </dl>
+          <template v-if="'files' in detail">
+            <section class="library-record-files">
+              <h2>{{ bi('文献原文', 'Full text') }}</h2>
+              <LibraryReader :files="detail.files" @open-pdf="openPdf" />
+              <small v-for="file in detail.files.filter(f => f.identifier && f.identifier !== detail?.book.identifier)" :key="file.id">{{ file.format.toUpperCase() }} · {{ file.identifier }}</small>
+            </section>
           </template>
-          <LibraryReview v-if="admin" :entry="detail" @changed="changed" />
-        </template>
-        <template v-else>
-          <span>{{ statuses[detail.status] }} · {{ bi('修订', 'Revision') }} {{ detail.revision }}</span>
-          <p>{{ bi('投稿人', 'Contributor') }} · {{ contributor(detail) }} · {{ new Date(detail.submitted_at).toLocaleString(intlLocale) }}</p>
-          <p v-if="detail.rights">{{ bi('传播授权依据', 'Distribution permission') }} · {{ detail.rights }}</p>
-          <p v-if="detail.reason">{{ bi('处理原因', 'Reason') }} · {{ detail.reason }}</p>
-          <small>{{ bi('分类依据', 'Classification') }} · {{ detail.vocabulary }} · {{ Object.values(detail.evidence ?? {}).join(' · ') }}</small>
-          <RouterLink v-if="detail.status === 'published'" :to="'/library/' + detail.edition_id">{{ bi('打开馆藏', 'Open edition') }} →</RouterLink>
-          <template v-else-if="detail.status !== 'removed'">
-            <LibraryReader :files="[detail]" scope="submission" @open-pdf="openPdf" />
+          <template v-else>
+            <section class="library-record-files library-submission-info">
+              <h2>{{ bi('投稿信息', 'Submission details') }}</h2>
+              <span class="ui-pill ui-pill-accent">{{ statuses[detail.status] }} · {{ bi('修订', 'Revision') }} {{ detail.revision }}</span>
+              <p>{{ bi('投稿人', 'Contributor') }} · {{ contributor(detail) }} · {{ new Date(detail.submitted_at).toLocaleString(intlLocale) }}</p>
+              <p v-if="detail.rights">{{ bi('传播授权依据', 'Distribution permission') }} · {{ detail.rights }}</p>
+              <p v-if="detail.reason">{{ bi('处理原因', 'Reason') }} · {{ detail.reason }}</p>
+              <small>{{ bi('分类依据', 'Classification') }} · {{ detail.vocabulary }} · {{ Object.values(detail.evidence ?? {}).join(' · ') }}</small>
+              <RouterLink v-if="detail.status === 'published'" :to="'/library/' + detail.edition_id">{{ bi('打开馆藏', 'Open edition') }} →</RouterLink>
+              <LibraryReader v-else-if="detail.status !== 'removed'" :files="[detail]" scope="submission" @open-pdf="openPdf" />
+            </section>
+          </template>
+        </article>
+        <aside v-if="'files' in detail" class="library-record-tools" :aria-label="bi('文献工具', 'Literature tools')">
+          <section class="library-tool-section">
+            <h2>{{ bi('收藏与项目', 'Collection & projects') }}</h2>
+            <RouterLink v-if="detail.item_id" class="library-saved-link" :to="'/literature/' + detail.item_id">{{ bi('已加入 · 打开个人文献', 'Saved · Open personal record') }} →</RouterLink>
+            <template v-else>
+              <UiSelect
+                v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书目，请选择', 'Choose a possible match')" :aria-label="bi('关联个人书目', 'Match personal record')"
+                :options="[{ value: 'new', label: bi('另存为新书目', 'Create new record') }, ...candidates.map(c => ({ value: c.id, label: c.title + ' · ' + c.bibcode }))]" />
+              <div class="library-collect-actions">
+                <button class="button-primary" :disabled="busy || (!!candidates.length && !selection)" @click="collect(detail)">{{ bi('加入个人文献库', 'Add to personal library') }}</button>
+                <button class="button-secondary" :disabled="busy || moving" @click="openMoveToProject()">{{ bi('移入科研项目', 'Move to project') }}</button>
+              </div>
+              <div v-if="moveTarget" class="library-move-row">
+                <UiSelect v-model="moveTarget" :options="moveProjects" :aria-label="bi('选择目标项目', 'Choose target project')" :placeholder="bi('选择目标项目', 'Choose target project')" />
+                <button class="button-primary" :disabled="moving" @click="moveToProject(detail)">{{ bi('确认移入', 'Confirm') }}</button>
+              </div>
+            </template>
+          </section>
+          <section v-if="admin" class="library-tool-section library-management-actions">
+            <h2>{{ bi('馆藏管理', 'Collection management') }}</h2>
+            <LibraryReview :entry="detail" @changed="changed" />
+          </section>
+        </aside>
+        <aside v-else-if="detail.status !== 'removed' && detail.status !== 'published' && (mode === 'mine' || (mode === 'review' && admin && detail.status === 'pending'))" class="library-record-tools" :aria-label="bi('投稿管理', 'Submission management')">
+          <section class="library-tool-section library-management-actions">
+            <h2>{{ bi('投稿管理', 'Submission management') }}</h2>
             <LibraryReview v-if="mode === 'review' && admin && detail.status === 'pending'" :entry="detail" @changed="changed" />
             <div v-if="mode === 'mine'" class="ui-pill-list">
               <button v-if="detail.status !== 'withdrawn'" :disabled="busy" @click="withdraw(detail)">{{ bi('撤回投稿', 'Withdraw') }}</button>
               <button @click="upload?.open(detail)">{{ bi('修改并重提', 'Revise and resubmit') }}</button>
             </div>
-          </template>
-        </template>
-      </article>
+          </section>
+        </aside>
+      </div>
+      <div v-else-if="route.params.editionId" class="library-detail-empty" role="status">
+        <span class="muted">{{ detailLoading ? bi('正在读取文献…', 'Loading document…') : bi('文献详情暂不可用', 'Document unavailable') }}</span>
+      </div>
       <template v-else>
         <button v-if="overview" class="back" @click="overview = false">{{ bi('返回列表', 'Back to list') }}</button>
         <LibraryOverview
           :title="heading" :loading="loading" :total="total"
+          :publication-label="bi('卷期 / 版本', 'Edition / issue')"
+          :date-label="mode === 'catalog' ? bi('标识符', 'Identifier') : bi('投稿日期', 'Submitted')"
+          :badge-label="mode === 'catalog' ? bi('原文', 'Full text') : bi('状态', 'Status')"
           :rows="items.map(entry => ({
-            id: entry.id, title: entry.book.title,
-            description: 'status' in entry
-              ? [bi('投稿人', 'Contributor') + ' · ' + contributor(entry), new Date(entry.submitted_at).toLocaleDateString(intlLocale), entry.book.authors].filter(Boolean).join(' · ')
-              : [entry.book.authors, entry.book.identifier].filter(Boolean).join(' · '),
-            badge: 'status' in entry ? statuses[entry.status] : entry.files.map(file => file.format.toUpperCase()).join(' / '),
+            id: entry.id, title: entry.book.title, authors: entry.book.authors,
+            publication: entry.book.edition || kinds[entry.book.kind],
+            date: 'status' in entry ? new Date(entry.submitted_at).toLocaleDateString(intlLocale) : entry.book.identifier,
+            description: 'status' in entry ? bi('投稿人', 'Contributor') + ' · ' + contributor(entry) : '',
+            badge: 'status' in entry ? statuses[entry.status] : [...new Set(entry.files.map(file => file.format.toUpperCase()))].join(' / '),
           }))" @open="selectEntry">
           <div v-if="mode !== 'catalog'" class="ui-pill-list">
             <button v-for="(label, key) in statuses" :key="key" :aria-pressed="status === key" @click="status = status === key ? '' : key">{{ label }}</button>
@@ -390,27 +419,52 @@ v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书�
 .shared-library[data-resizing] .library-sidebar-resizer::after { opacity: 1; height: 52px; background: var(--accent); }
 .lit-rail-segmented.is-admin { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .lit-rail-segmented button { min-width: 0; padding-inline: 5px; white-space: normal; }
-.library-rows, article, .library-row { display: grid; gap: var(--space-3); align-content: start; grid-template-columns: minmax(0, 1fr) }
-.library-collect-actions { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
-.library-move-row { display: flex; gap: var(--space-2); align-items: center; margin-top: var(--space-2); }
+.library-rows { display: grid; gap: var(--space-3); align-content: start; grid-template-columns: minmax(0, 1fr) }
+.library-collect-actions { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
+.library-move-row { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
 .library-move-row :deep(.ui-select) { flex: 1 1 auto; min-width: 0; }
-.library-row { text-align: start; white-space: normal; padding: var(--space-3); gap: var(--space-1); overflow-wrap: anywhere; }
-.library-row strong { font-size: var(--r2-label, 16px); }
-.library-row[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft) }
-.library-row small { color: var(--muted); font-size: 12px; }
+.library-rows { gap: 2px; }
+.library-row[aria-pressed=true] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .library-pagination { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
 .library-detail-header { justify-content: flex-start; }
-.library-mobile-back { display: none; }
+.library-detail-back { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; margin-inline-start: auto; }
+.library-detail-back svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.library-detail-back.mobile-only { display: none; }
 .library-detail-body { padding: var(--space-4); overflow: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; }
 .library-detail-empty { display: grid; justify-items: center; text-align: center; gap: 12px; margin: auto; color: var(--muted); }
 .library-detail-empty h3 { font-size: var(--r2-title, 21px); font-weight: 600; }
-article { max-width: 760px; width: 100%; margin-inline: auto; padding: var(--pane-padding); justify-items: start; overflow-wrap: anywhere; }
-article > * { max-width: 100%; }
-article .lit-paper-heading { margin: 0; font: 600 clamp(22px, 2vw, 30px)/1.35 var(--font-editorial, var(--font-ui)); }
-article .lit-paper-authors { margin: 0; line-height: 1.7; }
+/* Same reading sheet and compact tool inspector pattern as the personal library. */
+.library-detail { container: public-library / inline-size; }
+.library-record-layout { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; max-width: 920px; margin: 0; }
+.library-record-main { width: 100%; min-width: 0; margin: 0; padding: clamp(16px, 2vw, 26px); display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.library-record-main > * { min-width: 0; max-width: 100%; }
+.library-record-main .lit-paper-heading { margin: 0; font: 650 clamp(19px, 1.9vw, 23px)/1.38 var(--reading-font, var(--font-ui)); }
+.library-record-main .lit-paper-authors { margin: 0; color: var(--ink); line-height: 1.65; }
+.library-record-meta { display: grid; grid-template-columns: minmax(65px, auto) minmax(0, 1fr); gap: 8px 14px; margin: 2px 0; font-size: var(--r2-small); line-height: 1.65; }
+.library-record-meta dt { color: var(--muted); }
+.library-record-meta dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.library-record-files { display: grid; gap: var(--space-3); justify-items: start; border-top: 1px solid var(--line); padding-top: var(--space-4); margin-top: var(--space-1); min-width: 0; }
+.library-record-files :deep(.ui-pill-list) { max-width: 100%; }
+.library-record-files h2, .library-record-tools h2 { font-size: var(--r2-label); font-weight: 620; color: var(--ink); margin: 0; }
+.library-submission-info p { margin: 0; font-size: var(--r2-small); color: var(--ink); }
+.library-record-files small { color: var(--muted); }
+.library-record-tools { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--paper); color: var(--ink); overflow-wrap: anywhere; }
+.library-tool-section { padding: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.library-tool-section + .library-tool-section { border-top: 1px solid var(--line); }
+.library-tool-section :deep(button:not(dialog *)) { min-width: 0; max-width: 100%; font-size: var(--r2-small); white-space: normal; }
+.library-management-actions :deep(.ui-pill-list:not(dialog *)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.library-management-actions :deep(.ui-pill-list > .button-danger:not(dialog *)) { grid-column: 1 / -1; }
+.library-saved-link { color: var(--accent); font-size: var(--r2-small); }
+.library-rail :deep(.lit-library-filter-group) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.library-rail :deep(.lit-library-filter-group .ui-select), .library-rail :deep(.lit-library-filter-group .ui-select-trigger) { min-width: 0; width: 100%; }
+.library-rail :deep(.lit-library-filter-group .ui-select-trigger) { padding-inline: 8px; gap: 4px; justify-content: space-between; }
+@container public-library (min-width: 880px) {
+  .library-record-layout.has-tools { grid-template-columns: minmax(0, 1fr) clamp(235px, 25cqi, 300px); max-width: 1240px; }
+}
 .library-space-mobile { display: none; }
 .library-overview-button { margin: var(--space-2); }
-.library-row { border-radius: var(--radius-control); }
+.library-detail-body:not(.has-record) { padding: clamp(12px, 1.5vw, 20px); background: color-mix(in srgb, var(--paper) 58%, transparent); }
+@media (min-width: 981px) { .library-overview-button { display: none; } }
 @media (max-width: 980px) {
   .shared-library { grid-template-columns: minmax(0, 1fr); }
   .library-sidebar-resizer { display: none; }
@@ -427,8 +481,7 @@ article .lit-paper-authors { margin: 0; line-height: 1.7; }
     clip-path: inset(50%);
   }
   .lit-header-import-btn { margin-inline-start: auto; }
-  .library-mobile-back { display: inline-flex; flex: none; margin-inline-start: auto; }
-  article { padding: 0; }
+  .library-detail-back.mobile-only { display: inline-flex; }
 }
 @media (max-width: 680px) {
   .library-rail, .library-detail {

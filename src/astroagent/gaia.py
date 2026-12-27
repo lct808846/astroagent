@@ -154,6 +154,22 @@ def _validate_xml(body: bytes):
         if _tag(e) == "INFO" and e.get("name") == "QUERY_STATUS"
     ]
     if "ERROR" in statuses:
+        # Match only service-level reasons. Never expose an upstream XML body to the user.
+        for node in resource.iter():
+            if (
+                _tag(node) != "INFO"
+                or node.get("name") != "QUERY_STATUS"
+                or node.get("value") != "ERROR"
+            ):
+                continue
+            reason = (node.text or "").lower()
+            if any(
+                term in reason
+                for term in ("service unavailable", "under maintenance", "temporarily unavailable")
+            ):
+                raise requests.ConnectionError("TAP unavailable")
+            if "timed out" in reason or "timeout" in reason:
+                raise requests.Timeout("TAP timeout")
         raise TapQueryError("TAP query failed")
     if not statuses or statuses[0] != "OK" or any(s not in {"OK", "OVERFLOW"} for s in statuses):
         raise ValueError("Invalid TAP status")
@@ -374,6 +390,14 @@ class GaiaService:
             last_failure: GaiaQueryResult | None = None
             for idx, (endpoint, archive_url, allow_int_bool) in enumerate(endpoints):
                 has_fallback = idx + 1 < len(endpoints)
+                if idx:
+                    base.update(
+                        endpoint=endpoint,
+                        source=Source(name="Gaia", url=archive_url, retrieved_at=datetime.now(UTC)),
+                    )
+                    warnings.append(
+                        f"ESA Gaia 主站暂不可用，尝试同版本 Gaia@AIP {arguments.release} TAP。"
+                    )
                 try:
                     response = session.post(
                         endpoint,
@@ -450,16 +474,6 @@ class GaiaService:
                         allow_integer_boolean=allow_int_bool,
                     )
                     used_warnings = list(warnings)
-                    if idx > 0:
-                        used_warnings.append(
-                            "ESA Gaia 主站当前处于维护或暂不可用，"
-                            "本次结果已自动切换至官方合作伙伴镜像"
-                            f"（Gaia@AIP {arguments.release} TAP）。"
-                        )
-                        base["endpoint"] = endpoint
-                        base["source"] = Source(
-                            name="Gaia", url=archive_url, retrieved_at=datetime.now(UTC)
-                        )
                     if not sources:
                         return failure(
                             "gaia_not_found",

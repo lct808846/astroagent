@@ -26,6 +26,7 @@ const viewStorageKey = 'astroagent.conversations.results-view.v1'
 
 export type SavedResultViewKey =
   | 'overview'
+  | 'sources'
   | 'plan'
   | 'run'
   | 'diff'
@@ -64,6 +65,7 @@ export interface SavedResultViewState {
 
 const VALID_VIEWS = new Set<SavedResultViewKey>([
   'overview',
+  'sources',
   'plan',
   'run',
   'diff',

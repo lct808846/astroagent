@@ -552,6 +552,20 @@
   :root:not([data-motion='reduced']) .library-overview > .overview-list > li:nth-child(3) { animation-delay: 350ms; }
   :root:not([data-motion='reduced']) .library-overview > .overview-list > li:nth-child(n+4) { animation-delay: 395ms; }
 
+  /* Mount each public record independently, without replaying the left rail. */
+  :root:not([data-motion='reduced']) .shared-library .library-record-main {
+    animation: sf-emerge 560ms var(--sf-ease-emerge) 95ms backwards;
+  }
+  :root:not([data-motion='reduced']) .shared-library .library-record-files {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 195ms backwards;
+  }
+  :root:not([data-motion='reduced']) .shared-library .library-record-tools {
+    animation: sf-emerge 500ms var(--sf-ease-emerge) 195ms backwards;
+  }
+  :root:not([data-motion='reduced']) .shared-library .library-tool-section + .library-tool-section {
+    animation: sf-emerge 480ms var(--sf-ease-emerge) 255ms backwards;
+  }
+
   /* Literature monograph detail */
   :root:not([data-motion='reduced']) .lit-detail-content > section {
     animation: sf-emerge 560ms var(--sf-ease-emerge) 380ms backwards;

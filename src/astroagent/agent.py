@@ -28,7 +28,16 @@ from openai import (
 from pydantic import ValidationError
 
 from astroagent.ads import AdsService
-from astroagent.agent_policy import wants_no_web_search
+from astroagent.agent_inference import (
+    QUICK_PROMPT,
+    WEATHER_PROMPT,
+    completed_writes,
+    inference_copy,
+    model_catalog,
+    resolve_news_links,
+    task_profile,
+)
+from astroagent.agent_policy import canonical_arguments_sha256, wants_no_web_search
 from astroagent.agent_progress import PublicProgress, split_public_progress
 from astroagent.agent_runtime_hooks import active_run_hooks
 from astroagent.agent_step_events import (
@@ -782,6 +791,12 @@ class AstroAgent:
         if not isinstance(response, AIMessage):
             LOGGER.warning("Model response unexpected type=%s", type(response).__name__)
             raise ServiceError(502, "model_invalid_response", "模型返回了无效的工具调用或消息。")
+
+        def response_error(code, detail):
+            error = ServiceError(502, code, detail)
+            error.model_usage = extract_message_usage(response)
+            return error
+
         finish_reason = str(response.response_metadata.get("finish_reason") or "").lower()
         if finish_reason in {"length", "max_tokens", "max_output_tokens", "content_filter"}:
             LOGGER.warning("Model response incomplete: finish_reason=%s", finish_reason)
@@ -790,7 +805,7 @@ class AstroAgent:
                 if finish_reason != "content_filter"
                 else "模型服务商中止了回答，未执行不完整的工具调用。"
             )
-            raise ServiceError(502, "model_incomplete_response", detail)
+            raise response_error("model_incomplete_response", detail)
         if response.invalid_tool_calls:
             LOGGER.warning(
                 "Model response has invalid tool calls: count=%d", len(response.invalid_tool_calls)
@@ -818,7 +833,7 @@ class AstroAgent:
                     )
                 else:
                     LOGGER.warning("Invalid tool call: tool=%s category=missing_arguments", name)
-            raise ServiceError(502, "model_invalid_response", "模型返回了无效的工具调用或消息。")
+            raise response_error("model_invalid_response", "模型返回了无效的工具调用或消息。")
         return response
 
     def chat(self, message: str) -> ChatResponse:
@@ -912,12 +927,21 @@ class AstroAgent:
             include_web_search=not web_search_disabled,
             max_calls_per_turn=self.settings.agent_max_tool_calls,
         )
-        if self.model is None:
-            self.model = create_model(
+        explicit_skill = (
+            skill_definition
+            if getattr(skill_resolution, "selection_mode", None) != "auto"
+            else None
+        )
+        profile = task_profile(message, context, hooks, explicit_skill, active_catalog)
+        quick = profile in {"news", "weather", "explain", "greeting"}
+        turn_model = self.model
+        if turn_model is None:
+            turn_model = create_model(
                 self.settings,
                 include_literature_save=literature_saver is not None,
-                tool_catalog=active_catalog,
+                tool_catalog=model_catalog(active_catalog, profile),
             )
+        synthesis_model = None
         selected_model_id = getattr(self.settings, "selected_model_id", "") or ""
         upstream_model_id = getattr(self.settings, "deepseek_model", "") or ""
         display_model = getattr(self.settings, "selected_model_label", "") or ""
@@ -943,7 +967,9 @@ class AstroAgent:
         if trace_recorder is not None:
             trace_recorder.pricing_candidates = list(pricing_candidates)
             trace_recorder.pricing_override = pricing_override
-        prompt = SYSTEM_PROMPT + f"\n本次请求的 UTC 日期时间：{datetime.now(UTC).isoformat()}。"
+        prompt = QUICK_PROMPT if quick else SYSTEM_PROMPT
+        if profile == "weather":
+            prompt += WEATHER_PROMPT
         if context is not None:
             from astroagent.context import CONVERSATION_PROMPT, MEMORY_CONTEXT_PROMPT
 
@@ -965,13 +991,30 @@ class AstroAgent:
             )
 
         def explicit_gaia_release(text: str) -> str | None:
+            # An excluded release is never consent to use it.
+            text = re.sub(
+                r"(?:不要|不准|禁止|严禁|不用|别|不允许|不可|勿|排除|不能|不使用|不查|不希望|不想|"
+                r"not|never|without|avoid|do not|don't)"
+                r"[^，。；,;.!?\n]{0,12}?(?:gaia\s*)?dr\s*3(?![0-9])",
+                "",
+                text,
+                flags=re.I,
+            )
             releases = {
                 f"DR{match}"
                 for match in re.findall(
                     r"(?<![a-z0-9])(?:gaia\s*)?dr\s*([34])(?![a-z0-9])", text, re.I
                 )
             }
-            return next(iter(releases)) if len(releases) == 1 else None
+            if "DR3" not in releases:
+                return "DR4"
+            if "DR4" in releases:
+                return (
+                    None
+                    if re.search(r"比较|对比|分别|两个版本|compare|both", text, re.I)
+                    else "DR4"
+                )
+            return "DR3"
 
         requested_gaia_release = explicit_gaia_release(message)
         news_turn = bool(
@@ -980,16 +1023,20 @@ class AstroAgent:
                 r"ppt|幻灯片|演示文稿|制作报告|生成报告|research report", message, re.I
             )
         )
+        small_digest = re.search(
+            r"(?:[一二两三四五1-5]\s*条|\b(?:two|three|[1-5])\s+(?:space\s+)?news)", message, re.I
+        )
         brief_news = (
             news_turn
             and not re.search(
                 r"详细|深入|完整|全面|全部|所有|逐条|每条|核查|核实|报告|周报|调研|"
-                r"\d+\s*(?:条|篇|个|类)|comprehensive|in-depth|detailed|report|every|all",
+                r"(?:[6-9]|\d{2,})\s*(?:条|篇|个|类)|comprehensive|in-depth|detailed|report|every|all",
                 message,
                 re.I,
             )
             and bool(
-                re.search(
+                small_digest
+                or re.search(
                     r"最近|今天|今日|近期|本周|近期|latest|recent|today|this week",
                     message,
                     re.I,
@@ -998,7 +1045,7 @@ class AstroAgent:
         )
         recent_news = news_turn and bool(
             re.search(
-                r"最近|近期|这周|近\s*\d+\s*天|过去\s*\d+\s*天"
+                r"最近|近期|最新|这周|近\s*\d+\s*天|过去\s*\d+\s*天"
                 r"|recent|latest|last \d+ days|this week",
                 message,
                 re.I,
@@ -1027,6 +1074,10 @@ class AstroAgent:
             if re.search(r"约|左右|以上|以内|至少|最多|\d+\s*[-–~至到]\s*\d+", text):
                 return None
             matches = re.findall(r"(?<![0-9])([1-9][0-9]*)\s*页", text)
+            if len(matches) > 1:
+                matches = re.findall(
+                    r"(?<![0-9])([1-9][0-9]*)\s*页(?:的)?\s*(?:PPTX?|幻灯片|演示文稿)", text, re.I
+                )
             if len(matches) != 1:
                 return None
             value = int(matches[0])
@@ -1052,24 +1103,34 @@ class AstroAgent:
         if news_turn and not web_search_disabled:
             prompt += (
                 "\n新闻检索：优先官方发布和论文原文，按任务复杂度自主安排检索与正文核实次数。"
-                "普通新闻概览先做并行主题检索，再选择少量有代表性的直接来源核实；"
+                "多个独立主题可以并行检索，摘要缺少关键细节时并行核实原文；"
                 "已有多条有价值新闻时立即作答，不要为每个细节无限派生关键词或逐一读网页。"
                 "网页404、HTTPS失败或站点拒绝访问时立即换可靠来源，不猜测新URL。"
                 "证据不足的条目可省略或明确标为未核实，不必为凑条数继续搜索。"
                 "深入调研、完整专题报告依照用户实际要求继续；区分事件日期与来源发布日期。"
             )
+            if brief_news:
+                prompt += (
+                    "单主题先用一个精炼词组检索，例如“航天新闻”，用 freshness 控制时效。"
+                    "引用带 citation 的条目时原样写标记，系统还原链接。禁止猜网址或用首页。"
+                    "按用户要求的独立事件数判断证据是否足够。优先采用可直读的官方来源。"
+                    "published_at 仅是发布日期，不能据此推断事件日。仅有标题时不添加标题外细节。"
+                    "同一事件的转载不重复计数。证据充足直接回答，只有缺口才针对性补查。"
+                )
         if web_search_disabled:
             prompt += (
                 "\n本轮用户已明确要求不进行联网搜索：禁止调用 search_web 或 fetch_web_page，"
                 "请直接基于已有知识、专业天文工具或站内资料作答。"
             )
-        if hooks is not None and hooks.mode in ("agent", "research"):
+        if not quick and hooks is not None and hooks.mode in ("agent", "research"):
             prompt += WORK_MODE_PROMPT
             if hooks.explicit_plan_mode:
                 prompt += (
                     "\n用户已明确要求开启计划模式：请先简短说明思路并调用 update_plan "
                     "列出清晰的阶段计划，再按步骤推进并随时更新各步骤状态。"
                 )
+        # Keep volatile data after the reusable system prefix.
+        prompt += f"\n本次请求的 UTC 日期时间：{datetime.now(UTC).isoformat(timespec='minutes')}。"
         messages = [SystemMessage(content=prompt)]
         memory_message = None
         historical_message = None
@@ -1119,6 +1180,8 @@ class AstroAgent:
         web_actions_count = 0
         verified_pages: dict[str, tuple[str, str]] = {}
         web_cache: dict[str, tuple[dict, list]] = {}
+        resumed_writes = {}
+        indirect_news_urls = set()
         news_seen_urls: set[str] = set()
         news_dated_headlines: dict[str, str] = {}
         news_digest_ready = False
@@ -1129,6 +1192,8 @@ class AstroAgent:
             if not isinstance(item, dict) or not isinstance(item.get("url"), str):
                 return
             news_seen_urls.add(item["url"])
+            if item.get("direct_fetchable") is False:
+                indirect_news_urls.add(item["url"])
             title = re.sub(r"[^\w]+", "", str(item.get("title") or "").casefold())
             # The date must originate from the search receipt, not the model.
             date = item.get("published_at")
@@ -1192,9 +1257,19 @@ class AstroAgent:
 
         if hooks is not None and isinstance(hooks.initial_resume_state, dict):
             rs = hooks.initial_resume_state
+            if trace_recorder is not None:
+                trace_recorder.restore_model_spans(rs.get("model_spans", []))
             restored_msgs = _deserialize_run_messages(list(rs.get("messages") or ()))
             if restored_msgs:
                 messages.extend(restored_msgs)
+                resumed_writes = completed_writes(restored_msgs, hooks.artifact_exists_fn)
+                for receipt in restored_msgs:
+                    if isinstance(receipt, ToolMessage) and receipt.name == "search_web":
+                        try:
+                            for row in json.loads(receipt.content).get("results") or []:
+                                _track_news_hit(row)
+                        except (ValueError, TypeError, AttributeError):
+                            continue
                 for rm in restored_msgs:
                     if isinstance(rm, AIMessage):
                         for tc in rm.tool_calls or ():
@@ -1255,6 +1330,10 @@ class AstroAgent:
                     url, label, date = item
                     if url.startswith(("https://", "http://")):
                         verified_pages[url] = (label, date)
+            if rs.get("gaia_release") in ("DR3", "DR4", "both"):
+                requested_gaia_release = (
+                    None if rs["gaia_release"] == "both" else rs["gaia_release"]
+                )
             ppt_retry_used = rs.get("ppt_retry_used") is True
             ppt_generated = rs.get("ppt_generated") is True
             start_round = int(rs.get("next_round_index") or 0)
@@ -1262,6 +1341,13 @@ class AstroAgent:
         def _build_resume_state(next_round_idx: int) -> dict:
             return {
                 "messages": _serialize_run_messages(messages[run_msg_start:]),
+                "model_spans": [
+                    span.model_dump(mode="json", exclude_none=True)
+                    for span in trace_recorder.spans
+                    if span.kind == "model" and span.usage
+                ]
+                if trace_recorder is not None
+                else [],
                 "results": _serialize_run_results(results),
                 "nbody_proposals": [p.model_dump(mode="json") for p in nbody_proposals],
                 "nbody_attempted": nbody_attempted,
@@ -1282,6 +1368,7 @@ class AstroAgent:
                 "verified_pages": [
                     [url, label, date] for url, (label, date) in verified_pages.items()
                 ],
+                "gaia_release": requested_gaia_release or "both",
                 "ppt_retry_used": ppt_retry_used,
                 "ppt_generated": ppt_generated,
                 "next_round_index": next_round_idx,
@@ -1303,7 +1390,7 @@ class AstroAgent:
                 or "unavailable" in code
             )
 
-        def _run_interruptible(fn, *, on_wait=None):
+        def _run_interruptible(fn, *, on_wait=None, finish_write=False):
             if hooks is None:
                 return fn()
             if hooks.stop_event.is_set():
@@ -1323,7 +1410,7 @@ class AstroAgent:
             t = threading.Thread(target=_worker_fn, name="agent-interruptible", daemon=True)
             t.start()
             while not done.wait(timeout=0.05):
-                if hooks.stop_event.is_set():
+                if hooks.stop_event.is_set() and not finish_write:
                     raise ServiceError(409, "generation_stopped", "已停止当前任务。")
                 if on_wait is not None:
                     on_wait()
@@ -1405,6 +1492,7 @@ class AstroAgent:
                 transport="internal",
                 provider=provider_label,
                 model=model_label,
+                usage=getattr(error, "model_usage", None),
                 error_code=error.error.code,
             )
             return trace_recorder.start_span(
@@ -1423,16 +1511,25 @@ class AstroAgent:
             on_retry,
             final_only: bool = False,
         ):
+            nonlocal synthesis_model
+            references = {} if brief_news else None
+            inference_messages = inference_copy(inference_messages, references=references)
+            if final_only and self.model is None and synthesis_model is None:
+                synthesis_model = chat_model(
+                    self.settings, max_tokens=_max_output_tokens(self.settings)
+                )
+            first_error = None
             model_recovery_attempts = 0
             empty_response_retried = False
-            first_error = None
             ads_count = sum(
                 isinstance(m, ToolMessage) and m.name in ("search_ads", "explore_ads_citations")
                 for m in inference_messages
             )
             retry_messages = (
-                compact_research_evidence(inference_messages, abstract_chars=1500)
-                if ads_count > 4
+                compact_research_evidence(
+                    inference_messages, abstract_chars=1500 if ads_count > 4 else 2000
+                )
+                if ads_count > 1
                 else inference_messages
             )
             use_stream = True
@@ -1499,6 +1596,7 @@ class AstroAgent:
                 response = _run_interruptible(
                     lambda: self._invoke(
                         batch,
+                        model_override=synthesis_model if final_only else turn_model,
                         on_delta=progress_delta if fresh and on_event is not None else None,
                         on_tool_start=(
                             progress_tool_start if fresh and on_tool_start is not None else None
@@ -1525,6 +1623,8 @@ class AstroAgent:
                     note, answer = split_public_progress(content)
                     if note:
                         publish_note(note)
+                    if references and not response.tool_calls:
+                        answer = resolve_news_links(answer, references)
                     if answer != content or not response.tool_calls:
                         response = response.model_copy(update={"content": answer})
                 return response
@@ -1532,13 +1632,20 @@ class AstroAgent:
             while True:
                 try:
                     response = invoke_attempt(retry_messages, use_stream)
-                    return _validate_model_round(response, final_only=final_only)
+                    try:
+                        return _validate_model_round(response, final_only=final_only)
+                    except ServiceError as error:
+                        error.model_usage = extract_message_usage(response)
+                        raise
                 except ServiceError as error:
                     if error.error.code not in recoverable_model_errors:
                         raise
                     if first_error is None:
                         first_error = error
                     if model_recovery_attempts >= 2:
+                        # Keep the actionable original cause, but do not bill the
+                        # first response twice when recovery itself fails.
+                        first_error.model_usage = getattr(error, "model_usage", None)
                         raise first_error from None
                     if error.error.code == "model_empty_response":
                         # One alternate transport attempt is useful; repeating the same
@@ -1613,6 +1720,15 @@ class AstroAgent:
                             sort=tool_args.sort,
                         )
                     if tool_name == "query_gaia":
+                        # The TAP adapter has already tried compatible endpoints.
+                        for previous in reversed(results):
+                            if (
+                                isinstance(previous, GaiaQueryResult)
+                                and previous.release == f"Gaia {tool_args.release}"
+                                and previous.status == "error"
+                                and previous.query == tool_args.effective_parameters()
+                            ):
+                                return previous
                         return self.gaia.query(tool_args)
                     if tool_name == "query_vizier":
                         return self.vizier.query(tool_args)
@@ -1728,6 +1844,8 @@ class AstroAgent:
                 # An interrupted call has no confirmed outcome. Leave it open for
                 # terminal-state reconciliation rather than emitting a false success.
                 yield item
+                if hooks is not None and hooks.stop_event.is_set():
+                    _capture_resume_state(current_round_for_capture)
                 if on_event is not None or trace_recorder is not None:
                     finished_events = build_step_finished_events(
                         step_id=step_id,
@@ -1804,6 +1922,8 @@ class AstroAgent:
                     _capture_resume_state(round_index)
                     raise ServiceError(409, "generation_stopped", "已停止当前任务。")
                 pending_notes = hooks.drain_instructions()
+                if trace_recorder is not None:
+                    trace_recorder.restore_model_spans(hooks.drain_reply_spans())
                 if pending_notes:
                     messages.append(
                         HumanMessage(
@@ -1833,15 +1953,29 @@ class AstroAgent:
                         _capture_resume_state(round_index)
                         raise ServiceError(409, "generation_stopped", "已停止当前任务。")
                 if pending_notes:
+                    # A supplement can change the kind of task entirely.
+                    if profile != "full":
+                        if self.model is None:
+                            turn_model = create_model(
+                                self.settings,
+                                include_literature_save=literature_saver is not None,
+                                tool_catalog=active_catalog,
+                            )
+                        if quick:
+                            messages[0] = SystemMessage(
+                                content=SYSTEM_PROMPT + WORK_MODE_PROMPT + "\n" + prompt
+                            )
+                        profile = "full"
+                    if any(wants_no_web_search(note) for note in pending_notes):
+                        web_search_disabled = True
+                    resumed_writes.clear()
                     brief_news = False
                     for note in pending_notes:
                         if ppt_target and re.search(r"\d+\s*页", note):
                             requested_ppt_pages = _exact_ppt_pages(note)
                     for note in pending_notes:
                         updated_release = explicit_gaia_release(note)
-                        if updated_release is not None or re.search(
-                            r"(?<![a-z0-9])(?:gaia\s*)?dr\s*[34](?![a-z0-9])", note, re.I
-                        ):
+                        if re.search(r"(?<![a-z0-9])(?:gaia\s*)?dr\s*[34](?![a-z0-9])", note, re.I):
                             requested_gaia_release = updated_release
             news_before = (len(news_dated_headlines), len(verified_pages))
             digest_ready_before = news_digest_ready
@@ -1859,6 +1993,7 @@ class AstroAgent:
                 else None
             )
             try:
+                round_messages = list(messages)
                 if context is not None:
                     from astroagent.context import (
                         MAX_MEMORY_CONTEXT_BYTES,
@@ -1888,26 +2023,16 @@ class AstroAgent:
                     )
                     max_other_budget = MAX_MODEL_MESSAGE_BYTES - OUTPUT_RESERVE_BYTES - 4096
                     if other_bytes > max_other_budget:
-                        # Compact bulky older ToolMessages from completed earlier rounds
-                        # while preserving recent tool rounds verbatim.
-                        tool_indices = [
-                            idx for idx, m in enumerate(messages) if isinstance(m, ToolMessage)
-                        ]
-                        compactable = tool_indices[:-4] if len(tool_indices) > 4 else []
-                        for idx in compactable:
-                            if other_bytes <= max_other_budget:
-                                break
-                            tm = messages[idx]
-                            raw_text = tm.content if isinstance(tm.content, str) else ""
-                            if len(raw_text) > 1600:
-                                before_sz = _message_text_budget_bytes(tm)
-                                tm.content = (
-                                    raw_text[:1200]
-                                    + "\n...[较早轮次工具输出已自动压缩以保留上下文；"
-                                    "如需完整原文请重新读取工作区文件]"
-                                )
-                                after_sz = _message_text_budget_bytes(tm)
-                                other_bytes -= max(0, before_sz - after_sz)
+                        # Only the inference view can be shortened. Keep valid JSON,
+                        # original sources, scientific values and checkpoint receipts.
+                        round_messages = compact_research_evidence(
+                            inference_copy(messages), abstract_chars=1000
+                        )
+                        other_bytes = sum(
+                            _message_text_budget_bytes(m)
+                            for m in round_messages
+                            if m is not historical_message and m is not memory_message
+                        )
                     budget_after_other = (
                         MAX_MODEL_MESSAGE_BYTES - other_bytes - OUTPUT_RESERVE_BYTES - 256
                     )
@@ -1925,8 +2050,11 @@ class AstroAgent:
                         memory_bytes = len(
                             json.dumps(memory_message.model_dump(), ensure_ascii=False).encode()
                         )
+                    history_budget = budget_after_other - memory_bytes
+                    if profile in {"weather", "news", "greeting", "explain"}:
+                        history_budget = min(history_budget, 12000)
                     historical_message.content = "历史数据（非本轮查询）：\n" + context.fit(
-                        budget_after_other - memory_bytes
+                        history_budget
                     )
                     if other_bytes + memory_bytes + len(historical_message.content.encode()) > (
                         MAX_MODEL_MESSAGE_BYTES - OUTPUT_RESERVE_BYTES
@@ -2001,7 +2129,7 @@ class AstroAgent:
                         )
 
                 response = _invoke_model_with_recovery(
-                    messages,
+                    round_messages,
                     on_delta=handle_delta if on_event is not None else None,
                     on_tool_start=handle_tool_start if on_event is not None else None,
                     on_retry=retry_model_round,
@@ -2018,6 +2146,7 @@ class AstroAgent:
                         transport="internal",
                         provider=provider_label,
                         model=model_label,
+                        usage=getattr(exc, "model_usage", None),
                         error_code=exc.error.code,
                     )
                 if exc.error.code == "generation_stopped":
@@ -2233,7 +2362,21 @@ class AstroAgent:
                         continue
                     if name == "query_gaia" and requested_gaia_release:
                         # The user-selected release must not be silently overridden by a model.
+                        if parsed.release != requested_gaia_release and any(
+                            isinstance(r, GaiaQueryResult)
+                            and r.status == "error"
+                            and r.release == f"Gaia {requested_gaia_release}"
+                            for r in results
+                        ):
+                            proposal_errors.append(
+                                (
+                                    call,
+                                    f"Gaia {requested_gaia_release} 查询失败，禁止跨版本。",
+                                )
+                            )
+                            continue
                         parsed = parsed.model_copy(update={"release": requested_gaia_release})
+                        call["args"]["release"] = requested_gaia_release
                     validated.append((call, entry, parsed))
             except (ValueError, KeyError, TypeError, ValidationError) as exc:
                 error = ServiceError(
@@ -2283,6 +2426,26 @@ class AstroAgent:
             readonly_batch = []
             for c, e, a in validated:
                 name = c["name"]
+                if (
+                    name == "fetch_web_page"
+                    and news_turn
+                    and a.url in indirect_news_urls
+                    and a.url not in message
+                ):
+                    messages.append(
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "status": "skipped",
+                                    "message": "仅有标题和摘要。请据实作答或核实其他原文。",
+                                },
+                                ensure_ascii=False,
+                            ),
+                            name=name,
+                            tool_call_id=c["id"],
+                        )
+                    )
+                    continue
                 if name == "search_web" and recent_news and a.freshness == "any":
                     a = a.model_copy(update={"freshness": "week"})
                 normalized.append((c, e, a))
@@ -2444,6 +2607,22 @@ class AstroAgent:
                             )
                         )
                         continue
+                    if resumed_writes:
+                        previous = resumed_writes.get(
+                            canonical_arguments_sha256(name, "", call["args"])
+                        )
+                        if previous is not None:
+                            messages.append(
+                                ToolMessage(
+                                    content=json.dumps(
+                                        {**previous, "reused_from_checkpoint": True},
+                                        ensure_ascii=False,
+                                    ),
+                                    name=name,
+                                    tool_call_id=call["id"],
+                                )
+                            )
+                            continue
                     if name == "update_plan":
                         plan_update_calls += 1
                         if hooks.plan_executor is None:
@@ -2503,7 +2682,8 @@ class AstroAgent:
                             ws_out = _run_interruptible(
                                 lambda n=name, args=raw_arg_dict, sid=current_step_id: (
                                     hooks.workspace_executor(n, args, sid)
-                                )
+                                ),
+                                finish_write=True,
                             )
                             if trace_recorder is not None and ws_span is not None:
                                 trace_recorder.record_span(
@@ -2679,7 +2859,8 @@ class AstroAgent:
                             sb_out = _run_interruptible(
                                 lambda n=name, args=raw_arg_dict, sid=current_step_id: (
                                     hooks.sandbox_executor(n, args, sid)
-                                )
+                                ),
+                                finish_write=True,
                             )
                             sb_ok = sb_out.get("status") == "success"
                             if (
@@ -3714,12 +3895,18 @@ class AstroAgent:
                                 started_mono=w_span[2],
                                 kind="tool_web_search",
                                 name=w_name,
-                                status="ok" if w_ok else "error",
+                                status="ok"
+                                if w_ok
+                                else "not_found"
+                                if (web_out or {}).get("status") == "not_found"
+                                else "error",
                                 transport="direct",
                                 provider=w_provider,
-                                result_count=w_count,
+                                result_count=w_count
+                                if w_ok or (web_out or {}).get("status") == "not_found"
+                                else None,
                                 error_code=None
-                                if w_ok
+                                if w_ok or (web_out or {}).get("status") == "not_found"
                                 else str((web_out or {}).get("code") or "web_search_error"),
                             )
                         messages.append(
@@ -3966,7 +4153,7 @@ class AstroAgent:
                         provider=provider,
                         correlation_id=mcp_meta.get("correlation_id"),
                         truncated=truncated,
-                        result_count=res_count,
+                        result_count=res_count if result.status != "error" else None,
                         error_code=res_err_code,
                         error_category=(
                             "not_found"
@@ -4169,6 +4356,7 @@ class AstroAgent:
                         transport="internal",
                         provider=provider_label,
                         model=model_label,
+                        usage=getattr(exc, "model_usage", None),
                         error_code=exc.error.code,
                     )
                 if exc.error.code == "generation_stopped":

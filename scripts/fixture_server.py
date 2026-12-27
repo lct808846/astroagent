@@ -195,7 +195,14 @@ async def fixture_run_events(run_id: UUID, request: Request, after: int = 0):
 
 
 def compose(repository, settings):
+    from astroagent.workspace_schemas import WorkspaceTreeResponse
+
+    class FixtureWorkspace:
+        def list_tree(self, scope_kind, scope_id):
+            return WorkspaceTreeResponse(scope_kind=scope_kind, scope_id=scope_id)
+
     service = legacy_compose(repository, settings)
+    service.workspace = FixtureWorkspace()
     submitted = set()
 
     def submit_simulation(_project_id, turn_id, proposal):

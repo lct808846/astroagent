@@ -20799,6 +20799,18 @@
       },
       "ModelUsageSummary": {
         "properties": {
+          "cached_input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Input Tokens"
+          },
           "cost_status": {
             "default": "unknown",
             "enum": [
@@ -28314,6 +28326,13 @@
             "title": "Language",
             "type": "string"
           },
+          "mounted_inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mounted Inputs",
+            "type": "array"
+          },
           "outputs": {
             "items": {
               "$ref": "#/components/schemas/SandboxOutputFile"
@@ -33276,7 +33295,7 @@
   },
   "info": {
     "title": "AstroAgent",
-    "version": "2.8.5"
+    "version": "2.8.6"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -68613,6 +68632,16 @@
             "schema": {
               "default": false,
               "title": "Download",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "preview_text",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Preview Text",
               "type": "boolean"
             }
           }

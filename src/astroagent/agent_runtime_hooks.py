@@ -38,6 +38,7 @@ class AgentRunHooks:
     initial_resume_state: dict[str, Any] | None = None
     last_resume_state: dict[str, Any] | None = None
     workspace_executor: Callable[[str, dict[str, Any], str], dict[str, Any]] | None = None
+    artifact_exists_fn: Callable[[str], bool] | None = None
     sandbox_executor: Callable[[str, dict[str, Any], str], dict[str, Any]] | None = None
     schedule_executor: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None
     stage_dataset_fn: Callable[[str, str, str], dict[str, Any] | None] | None = None
@@ -47,6 +48,17 @@ class AgentRunHooks:
     _consecutive_errors: dict[tuple[str, str], int] = field(default_factory=dict)
     max_retries_per_step: int = 2
     retries_used: int = 0
+
+    _reply_spans: list[dict] = field(default_factory=list)
+
+    def add_reply_span(self, span: dict):
+        with self._lock:
+            self._reply_spans.append(span)
+
+    def drain_reply_spans(self) -> list[dict]:
+        with self._lock:
+            spans, self._reply_spans = self._reply_spans, []
+            return spans
 
     def add_instruction(self, text: str, reply_ready: threading.Event | None = None) -> None:
         clean = text.strip()

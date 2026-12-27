@@ -300,6 +300,7 @@ def get_run_artifact_content(
     artifact_id: UUID,
     service: Service,
     download: bool = Query(default=False),
+    preview_text: bool = False,
 ) -> Response:
     artifact = next(
         (
@@ -329,6 +330,17 @@ def get_run_artifact_content(
     raw, mime_type, filename = service.runs.store.get_artifact_content(
         str(run_id), str(artifact_id)
     )
+    if preview_text and not download:
+        from astroagent.library import read_document_text
+
+        if not filename.lower().endswith((".docx", ".pptx", ".xlsx", ".tsv", ".csv")):
+            raise ServiceError(422, "unsupported_preview", "该文件不支持文字预览。")
+        parsed = read_document_text(raw, filename)
+        return Response(
+            content="".join(part["text"] for part in parsed["chapters"]),
+            media_type="text/plain",
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        )
     disp_kind = "attachment" if download else "inline"
     ascii_name = filename.encode("ascii", "ignore").decode("ascii").replace('"', "_") or "artifact"
     headers = {
@@ -336,7 +348,7 @@ def get_run_artifact_content(
             f"{disp_kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
         ),
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": "private, max-age=3600",
+        "Cache-Control": "private, no-store",
     }
     if not download and mime_type.lower().startswith("text/html"):
         headers["Content-Security-Policy"] = "sandbox allow-scripts"

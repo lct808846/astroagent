@@ -57,7 +57,6 @@ export interface LiveRunState {
 let activeOwner = ''
 const controllers = new Map<string, AbortController>()
 const reconnectTimers = new Map<string, number>()
-const seenSeqByRun = new Map<string, Set<number>>()
 const pendingDeltaTimers = new Map<string, number>()
 const pendingDeltaBuffers = new Map<string, string>()
 
@@ -83,6 +82,10 @@ function stopRunStream(runId: string): void {
     window.clearTimeout(timer)
     reconnectTimers.delete(runId)
   }
+  clearQueuedText(runId)
+}
+
+function clearQueuedText(runId: string) {
   const raf = pendingDeltaTimers.get(runId)
   if (raf !== undefined) {
     cancelAnimationFrame(raf)
@@ -94,7 +97,7 @@ function stopRunStream(runId: string): void {
 function stopAllStreams(): void {
   for (const runId of [...controllers.keys()]) stopRunStream(runId)
   for (const runId of [...reconnectTimers.keys()]) stopRunStream(runId)
-  seenSeqByRun.clear()
+  for (const id of pendingDeltaTimers.keys()) clearQueuedText(id)
 }
 
 export function isTerminalRunState(state: AgentRunState | string | undefined): boolean {
@@ -276,7 +279,13 @@ export const useAgentRuns = defineStore('agentRuns', {
       this.ensureOwner()
       if (!identityUser.value) return
       try {
-        this.summaries = await runsApi.list({ limit: 80 })
+        const owner = activeOwner
+        const summaries = await runsApi.list({ limit: 80 })
+        if (owner !== activeOwner || identityUser.value?.id !== owner) return
+        this.summaries = summaries.map(item => {
+          const current = this.summaries.find(s => s.id === item.id)
+          return current && current.last_seq > item.last_seq ? current : item
+        })
       } catch {
         // Non-fatal background sync for sidebar badges.
       }
@@ -289,10 +298,6 @@ export const useAgentRuns = defineStore('agentRuns', {
       // Timeline hydration or the previous completion fetch may have started
       // before a resume. Never replace the newer run with an older snapshot.
       if (existing && incomingSeq < existing.lastSeq) return existing
-      const seen = seenSeqByRun.get(snapshot.id) || new Set<number>()
-      for (const ev of snapshot.events) seen.add(ev.seq)
-      seenSeqByRun.set(snapshot.id, seen)
-
       // Rebuild draft answer from delta events after last reset if still running.
       let draftAnswer = snapshot.answer_text || ''
       if (!draftAnswer && isActiveRunState(snapshot.state)) {
@@ -324,6 +329,9 @@ export const useAgentRuns = defineStore('agentRuns', {
         ev.seq > (existing?.lastSeq || 0)
         && (ev.type === 'message.reset' || (ev.type === 'run.state' && ev.payload?.resumed)),
       ) || (existing && !isActiveRunState(existing.snapshot.state) && isActiveRunState(snapshot.state))
+      // The authoritative replay already contains these deltas. A queued frame
+      // must not append them a second time to the replacement snapshot.
+      if (draftAnswer || draftReset || isTerminalRunState(snapshot.state)) clearQueuedText(snapshot.id)
       const next: LiveRunState = {
         snapshot,
         lastSeq,
@@ -382,10 +390,12 @@ export const useAgentRuns = defineStore('agentRuns', {
       onRunFinished?: (snapshot: AgentRunSnapshot) => void,
     ): Promise<void> {
       this.ensureOwner()
-      if (!conversationId) return
+      if (!conversationId || this.loadingConversation[conversationId]) return
+      const owner = activeOwner
       this.loadingConversation[conversationId] = true
       try {
         const data = await runsApi.timeline(conversationId)
+        if (owner !== activeOwner || data.conversation_id !== conversationId) return
         const ids: string[] = []
         for (const run of data.runs) {
           this.upsertSnapshot(run)
@@ -412,7 +422,7 @@ export const useAgentRuns = defineStore('agentRuns', {
       } catch {
         // Leave existing UI functional if timeline fetch fails transiently.
       } finally {
-        this.loadingConversation[conversationId] = false
+        if (owner === activeOwner) this.loadingConversation[conversationId] = false
       }
     },
 
@@ -569,12 +579,7 @@ export const useAgentRuns = defineStore('agentRuns', {
 
     applyEvent(runId: string, ev: AgentEvent, onRunFinished?: (snapshot: AgentRunSnapshot) => void): void {
       const live = this.runsById[runId]
-      if (!live) return
-      const seen = seenSeqByRun.get(runId) || new Set<number>()
-      if (seen.has(ev.seq)) return
-      seen.add(ev.seq)
-      seenSeqByRun.set(runId, seen)
-
+      if (!live || (ev.run_id && ev.run_id !== runId) || ev.seq <= live.lastSeq) return
       live.lastSeq = Math.max(live.lastSeq, ev.seq)
       live.snapshot.last_seq = live.lastSeq
       live.snapshot.updated_at = ev.created_at
@@ -727,6 +732,8 @@ export const useAgentRuns = defineStore('agentRuns', {
         live.statusLabel = `${title}${target ? ' · ' + target : ''}`
         if (existingStep) {
           existingStep.status = 'running'
+          existingStep.error_message = existingStep.error_code = null
+          existingStep.result_count = existingStep.result_summary = null
           existingStep.current_attempt = Number(p.attempt || ev.attempt || 1)
           existingStep.title = title
           existingStep.target = target
@@ -782,7 +789,7 @@ export const useAgentRuns = defineStore('agentRuns', {
           step.status = isFailed ? 'failed' : 'completed'
           step.duration_ms = typeof p.duration_ms === 'number' ? p.duration_ms : step.duration_ms
           step.result_summary = typeof p.result_summary === 'string' ? p.result_summary : step.result_summary
-          step.result_count = typeof p.result_count === 'number' ? p.result_count : step.result_count
+          step.result_count = isFailed ? null : typeof p.result_count === 'number' ? p.result_count : step.result_count
           step.truncated = typeof p.truncated === 'boolean' ? p.truncated : step.truncated
           step.diff_stats = (p.diff_stats as DiffStats | null) ?? step.diff_stats
           step.trace_span_id = typeof p.trace_span_id === 'string' ? p.trace_span_id : step.trace_span_id

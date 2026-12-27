@@ -70,8 +70,33 @@ it('uses one download action per file and opens the file through its name', asyn
     expect(row.attributes('aria-label')).toContain('notes.pdf')
     await row.trigger('click')
     expect(wrapper.emitted('open-canvas')?.[0]).toEqual([{
-      runId: 'run', artifactId: 'pdf', spotlightKey: '',
+      runId: 'run', artifactId: 'pdf', spotlightKey: 'file:pdf',
     }])
     expect(wrapper.findAll('.chat-deliverable-download')[1]!.attributes('aria-label')).toContain('talk.pptx')
+  } finally { wrapper.unmount() }
+})
+
+it('keeps deck assets out of chat and fetches only explicitly requested standalone figures', async () => {
+  const artifact = (name: string): AgentRunArtifact => ({
+    ...figure(true), id: name, path: 'results/' + name, title: name, source_ref: null,
+    mime_type: name.endsWith('.pptx') ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'image/png',
+  })
+  const artifacts = ['talk.pptx', 'talk_preview.png', 'cluster.png', 'formation.png', 'tidal.png'].map(artifact)
+  const wrapper = mount(ChatDeliverableCards, { props: { artifacts, runId: 'run', goal: '制作一份双星团形成的 PPT，配图说明' } })
+  try {
+    await flushPromises()
+    expect(wrapper.findAll('.chat-deliverable-card')).toHaveLength(1)
+    expect(wrapper.find('.chat-figure-grid').exists()).toBe(false)
+    expect(sessionFetch).not.toHaveBeenCalled()
+    await wrapper.get('.chat-deliverable-meta').trigger('click')
+    expect(wrapper.emitted('open-canvas')?.[0]).toEqual([{
+      runId: 'run', artifactId: 'talk.pptx', spotlightKey: 'file:talk.pptx',
+    }])
+    await wrapper.setProps({ goal: '制作PPT，同时单独提供原图' })
+    expect(wrapper.findAll('.chat-figure-card')).toHaveLength(3)
+    expect(sessionFetch).toHaveBeenCalledTimes(3)
+    expect(wrapper.text()).not.toContain('talk_preview.png')
+    await wrapper.setProps({ goal: '制作PPT，不要单独提供原图' })
+    expect(wrapper.find('.chat-figure-grid').exists()).toBe(false)
   } finally { wrapper.unmount() }
 })

@@ -69,6 +69,7 @@ import { isActiveRunState, useAgentRuns, type LiveRunState } from '../stores/age
 import { BRAND } from '../i18n/brand'
 import { useI18n } from '../stores/locale'
 import AgentRunTimeline from '../components/AgentRunTimeline.vue'
+import { artifactKind, primaryArtifact } from '../canvas-artifacts'
 import ChatDeliverableCards from '../components/ChatDeliverableCards.vue'
 import type { AgentRunSnapshot, ChatAttachment, ChatToolMode, KnowledgeCitation, LegacyTurnTimeline, LiteratureSaveReceipt, MemorySaveReceipt, Project, ResourceRef, SkillResolution, Snapshot, Turn } from '../types'
 
@@ -270,6 +271,8 @@ const effectiveProject = computed(() => {
   return null
 })
 const activeSpaceProjectId = computed(() => effectiveProject.value?.id || '')
+const canvasMaximized = ref(false)
+const resultPanel = ref<{ editing: boolean }>()
 const resultFocusKind = ref<'turn' | 'canvas' | 'plan' | 'run' | 'diff' | 'workspace' | 'terminal' | 'compute' | 'plot' | 'tables' | 'files' | 'gaia' | 'vizier' | 'ads' | 'simbad'>('turn')
 const resultFocusNonce = ref(0)
 const resultFocusFileId = ref('')
@@ -745,10 +748,19 @@ const conversationTitle = computed(() => route.name === 'project-resources' ? bi
   : bi('新会话', 'New Chat'))
 const showWelcome = computed(() => conversationReady.value && !store.loading && !unifiedTimeline.value.length && !visiblePending.value && !resumingRun.value
   && (!conversationId.value || !!store.current) && !store.error)
-const completedResults = computed(() => store.turns.filter(turn =>
-  turn.response && turn.execution_status === 'completed'
-  && (turn.response.results?.length || turn.response.literature_results?.length || turn.response.gaia_results?.length || turn.response.vizier_results?.length),
-))
+function turnArtifact(turn: Turn) {
+  const snapshot = agentRuns.runForTurn(turn.conversation_id, turn.turn_id, turn.client_request_id)?.snapshot
+  return snapshot && ['succeeded', 'partial'].includes(snapshot.state)
+    ? primaryArtifact(snapshot.artifacts) : undefined
+}
+
+const completedResults = computed(() => store.turns.filter(turn => {
+  const response = turn.response
+  return turnArtifact(turn) || (turn.execution_status === 'completed' && response && (
+    response.results?.length || response.literature_results?.length
+    || response.gaia_results?.length || response.vizier_results?.length
+  ))
+}))
 let knownResults = new Set<string>()
 let restoreFrame = 0, restoreRevision = 0
 const historyVisible = computed(() => compactLayout.value ? store.panel === 'history' : !sidebarCollapsed.value)
@@ -941,6 +953,13 @@ async function handleAgentRunFinished(snapshot: AgentRunSnapshot) {
 }
 
 function onWorkbenchKeydown(event: KeyboardEvent) {
+  if (canvasMaximized.value && event.key === 'Escape') {
+    if (!event.defaultPrevented && !document.querySelector('dialog[open], :popover-open')) {
+      event.preventDefault()
+      canvasMaximized.value = false
+    }
+    return
+  }
   const running = activeLiveRun.value || visiblePending.value
   if (running && !event.defaultPrevented && !event.repeat && !event.isComposing && !composing.value
     && !mobileOverlayOpen.value && !document.querySelector('dialog[open], :popover-open')
@@ -990,6 +1009,8 @@ function onWorkbenchKeydown(event: KeyboardEvent) {
   }
   event.preventDefault()
 }
+watch([conversationId, () => store.panel, () => route.path], () => { canvasMaximized.value = false })
+
 function rememberResults(open: boolean) {
   const id = route.params.id
   if (typeof id !== 'string') return
@@ -1308,9 +1329,21 @@ function revealResultsAutomatically() {
 }
 function revealNewResults() {
   if (restoringResults.value || !store.current || store.current.id !== route.params.id) return
-  const fresh = completedResults.value.some(turn => !knownResults.has(turn.turn_id))
+  const fresh = completedResults.value.filter(turn => !knownResults.has(turn.turn_id)).at(-1)
   for (const turn of completedResults.value) knownResults.add(turn.turn_id)
-  if (fresh && !compactLayout.value) revealResultsAutomatically()
+  if (!fresh || fresh.turn_id !== store.turns.at(-1)?.turn_id || compactLayout.value || inspectedSnapshot.value || canvasMaximized.value
+    || preferences.rightPanel === 'closed' || resultsPanelStates.get(store.current.id) === false
+    || (store.panel === 'results' && resultPanel.value?.editing)) return
+  const art = turnArtifact(fresh)
+  store.selectedTurnId = fresh.turn_id
+  if (art) {
+    openDeliverableCanvas({ runId: art.run_id, spotlightKey: `${artifactKind(art)}:${art.id}` })
+    return
+  }
+  resultFocusKind.value = 'turn'
+  resultFocusBatchIndex.value = null
+  resultFocusNonce.value++
+  revealResultsAutomatically()
 }
 watch(completedResults, revealNewResults)
 let appliedResultPath = ''
@@ -1788,7 +1821,6 @@ watch(() => route.params.id, async id => {
           ? resultsPanelStates.get(id) ?? (completedResults.value.length > 0)
           : preferences.rightPanel === 'open'
         store.panel = open ? 'results' : 'chat'
-        rememberResults(open)
       }
       knownResults = new Set(completedResults.value.map(turn => turn.turn_id))
     }
@@ -2057,7 +2089,7 @@ onBeforeUnmount(() => {
     <ConversationSidebar
       id="conversation-history"
       :active-project-id="overviewId || activeSpaceProjectId"
-      :inert="!historyVisible"
+      :inert="!historyVisible || canvasMaximized"
       :aria-hidden="!historyVisible"
       @create="create"
       @close="closeMobileHistory"
@@ -2067,7 +2099,7 @@ onBeforeUnmount(() => {
       @project-deleted="onProjectDeleted"
     />
     <div
-      v-if="!compactLayout && !sidebarCollapsed"
+      v-if="!compactLayout && !sidebarCollapsed && !canvasMaximized"
       class="workbench-resizer workbench-resizer-left"
       role="separator"
       aria-orientation="vertical"
@@ -2080,7 +2112,7 @@ onBeforeUnmount(() => {
       @keydown.right.prevent="stepResize('left', 20)"
       @keydown.home.prevent="resetResize('left')"
     />
-    <main class="chat-panel" :inert="mobileOverlayOpen" :aria-hidden="mobileOverlayOpen">
+    <main class="chat-panel" :inert="mobileOverlayOpen || canvasMaximized" :aria-hidden="mobileOverlayOpen">
       <header class="chat-heading">
         <button ref="historyToggle" type="button" class="chat-toolbar-button history-toggle" :aria-expanded="historyVisible" aria-controls="conversation-history" :aria-label="historyVisible ? bi('收起会话列表', 'Collapse sidebar') : bi('展开会话列表', 'Expand sidebar')" :title="historyVisible ? bi('收起会话列表', 'Collapse sidebar') : bi('展开会话列表', 'Expand sidebar')" @click="toggleHistory"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M9 4v16" /><path class="history-toggle-chevron" d="m16 10-2 2 2 2" /></svg></button>
         <h1 :title="profileMode ? bi('个人资料', 'Profile') : conversationTitle">{{ profileMode ? bi('个人资料', 'Profile') : conversationTitle }}</h1>
@@ -2218,6 +2250,7 @@ onBeforeUnmount(() => {
               <ChatDeliverableCards
                 v-if="entry.run?.snapshot.artifacts?.length && !entry.isActive"
                 :artifacts="entry.run.snapshot.artifacts"
+                :goal="[entry.userText, ...(entry.run.snapshot.constraints || [])].join('\n')"
                 :run-id="entry.run.snapshot.id"
                 @open-canvas="openDeliverableCanvas"
               />
@@ -2528,6 +2561,8 @@ onBeforeUnmount(() => {
     <ResultPanel
       v-if="resultsMounted"
       id="workbench-results"
+      ref="resultPanel"
+      v-model:maximized="canvasMaximized"
       :visible="!profileMode && store.panel === 'results'"
       :inert="profileMode || store.panel !== 'results'"
       :aria-hidden="profileMode || store.panel !== 'results'"

@@ -35,7 +35,7 @@ def status(request: Request):
     service = get_service(request)
     from astroagent.model_providers import ProviderRegistry
 
-    registry = ProviderRegistry(request.app.state.identity.store, model)
+    registry = ProviderRegistry(runtime(request).store, model)
     catalog = registry.catalog()
     resolved = registry.resolve(catalog.default_model) if catalog.configured else None
     value = {

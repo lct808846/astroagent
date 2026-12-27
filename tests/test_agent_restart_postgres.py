@@ -66,6 +66,13 @@ def test_existing_conversations_and_projects_remain_readable(manual_worker_clien
     store.append_event(
         finished.id, event_type="run.finished", state="succeeded", answer_text="Completed"
     )
+    # A bounded timeline must retain the newest completed output and return
+    # snapshots in chronological order for the workbench.
+    assert [r.id for r in store.list_conversation_runs(conversation_id, 1)] == [finished.id]
+    assert [r.id for r in store.list_conversation_runs(conversation_id, 2)] == [
+        active.id,
+        finished.id,
+    ]
     before = store.get_run(active.id)
     assert before.state == "running"
     client.identity.tenants.evict(str(user["id"]))

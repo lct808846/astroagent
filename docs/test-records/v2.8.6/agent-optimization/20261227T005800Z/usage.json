@@ -1,0 +1,411 @@
+{
+  "model": "deepseek-v4.1-flash-1017",
+  "cases": [
+    {
+      "case": "gaia",
+      "question": "查询 Gaia source_id 65225851555715328 的测量信息并估算距离。",
+      "before": {
+        "seconds": 8.72,
+        "first_s": 6.54,
+        "model_calls": 2,
+        "tools": [
+          [
+            "tool_gaia",
+            "ok"
+          ]
+        ],
+        "input_tokens": 59904,
+        "output_tokens": 659,
+        "total_tokens": 60563,
+        "model_tokens": [
+          29239,
+          31324
+        ]
+      },
+      "after": {
+        "seconds": 7.58,
+        "first_s": 5.49,
+        "model_calls": 2,
+        "tools": [
+          [
+            "tool_gaia",
+            "ok"
+          ]
+        ],
+        "input_tokens": 18432,
+        "cached_input_tokens": 14016,
+        "output_tokens": 563,
+        "total_tokens": 18995,
+        "model_tokens": [
+          8490,
+          10505
+        ]
+      }
+    },
+    {
+      "case": "news",
+      "question": "请查询最近两条航天新闻，注明日期和来源。",
+      "before": {
+        "seconds": 9.21,
+        "first_s": 1.4,
+        "model_calls": 2,
+        "tools": [
+          [
+            "tool_web_search",
+            "ok"
+          ],
+          [
+            "tool_web_search",
+            "ok"
+          ]
+        ],
+        "input_tokens": 61861,
+        "output_tokens": 1223,
+        "total_tokens": 63084,
+        "model_tokens": [
+          29457,
+          33627
+        ]
+      },
+      "after": {
+        "seconds": 3.82,
+        "first_s": 0.83,
+        "model_calls": 2,
+        "tools": [
+          [
+            "tool_web_search",
+            "ok"
+          ],
+          [
+            "tool_web_search",
+            "ok"
+          ]
+        ],
+        "input_tokens": 4128,
+        "cached_input_tokens": 1280,
+        "output_tokens": 377,
+        "total_tokens": 4505,
+        "model_tokens": [
+          1206,
+          3299
+        ]
+      }
+    },
+    {
+      "case": "qa",
+      "question": "请用一句话解释什么是光年。",
+      "before": {
+        "seconds": 1.91,
+        "first_s": 1.53,
+        "model_calls": 1,
+        "tools": [],
+        "input_tokens": 29148,
+        "output_tokens": 61,
+        "total_tokens": 29209,
+        "model_tokens": [
+          29209
+        ]
+      },
+      "after": {
+        "seconds": 1.44,
+        "first_s": 1.12,
+        "model_calls": 1,
+        "tools": [],
+        "input_tokens": 2334,
+        "cached_input_tokens": 64,
+        "output_tokens": 56,
+        "total_tokens": 2390,
+        "model_tokens": [
+          2390
+        ]
+      }
+    },
+    {
+      "case": "files",
+      "question": "请制作一份介绍太阳系的 3 页 PPT 和 1 页 PDF 科普摘要，面向中学生。",
+      "before": {
+        "seconds": 32.51,
+        "first_s": 2.94,
+        "model_calls": 3,
+        "tools": [
+          [
+            "tool_sandbox",
+            "ok"
+          ],
+          [
+            "tool_sandbox",
+            "ok"
+          ]
+        ],
+        "input_tokens": 61879,
+        "output_tokens": 3388,
+        "total_tokens": 65267,
+        "model_tokens": [
+          30332,
+          3136,
+          31799
+        ]
+      },
+      "after": {
+        "seconds": 20.81,
+        "first_s": 1.57,
+        "model_calls": 3,
+        "tools": [
+          [
+            "tool_sandbox",
+            "ok"
+          ],
+          [
+            "tool_sandbox",
+            "ok"
+          ]
+        ],
+        "input_tokens": 28288,
+        "cached_input_tokens": 18880,
+        "output_tokens": 1960,
+        "total_tokens": 30248,
+        "model_tokens": [
+          13639,
+          1782,
+          14827
+        ]
+      }
+    },
+    {
+      "case": "weather",
+      "question": "今天大理市天气怎么样？",
+      "before": {
+        "seconds": 13.2,
+        "first_s": 12.13,
+        "model_calls": 4,
+        "tools": [
+          [
+            "tool_web_search",
+            "ok"
+          ],
+          [
+            "tool_web_search",
+            "ok"
+          ],
+          [
+            "tool_web_search",
+            "ok"
+          ]
+        ],
+        "input_tokens": 121129,
+        "output_tokens": 516,
+        "total_tokens": 121645,
+        "model_tokens": [
+          29211,
+          29547,
+          30986,
+          31901
+        ]
+      },
+      "after": {
+        "seconds": 9.59,
+        "first_s": 0.8,
+        "model_calls": 3,
+        "tools": [
+          [
+            "tool_web_search",
+            "ok"
+          ],
+          [
+            "tool_web_search",
+            "ok"
+          ]
+        ],
+        "input_tokens": 4236,
+        "cached_input_tokens": 2240,
+        "output_tokens": 534,
+        "total_tokens": 4770,
+        "model_tokens": [
+          1031,
+          1405,
+          2334
+        ]
+      }
+    },
+    {
+      "case": "ads",
+      "question": "请用 ADS 查找 2 篇关于 Gaia DR3 的论文，列出题名与来源。",
+      "before": {
+        "seconds": 6.15,
+        "first_s": 4.4,
+        "model_calls": 2,
+        "tools": [
+          [
+            "tool_ads",
+            "ok"
+          ]
+        ],
+        "input_tokens": 59942,
+        "output_tokens": 553,
+        "total_tokens": 60495,
+        "model_tokens": [
+          29241,
+          31254
+        ]
+      },
+      "after": {
+        "seconds": 6.97,
+        "first_s": 5.42,
+        "model_calls": 2,
+        "tools": [
+          [
+            "tool_ads",
+            "ok"
+          ]
+        ],
+        "input_tokens": 15536,
+        "cached_input_tokens": 13056,
+        "output_tokens": 491,
+        "total_tokens": 16027,
+        "model_tokens": [
+          7513,
+          8514
+        ]
+      }
+    }
+  ],
+  "intermediate_news": [
+    {
+      "seconds": 11.24,
+      "first_s": 7.88,
+      "model_calls": 3,
+      "tools": [
+        [
+          "tool_web_search",
+          "ok"
+        ],
+        [
+          "tool_web_search",
+          "ok"
+        ],
+        [
+          "tool_web_search",
+          "ok"
+        ],
+        [
+          "tool_web_search",
+          "error"
+        ]
+      ],
+      "input_tokens": 13141,
+      "cached_input_tokens": 1344,
+      "output_tokens": 897,
+      "total_tokens": 14038,
+      "model_tokens": [
+        1160,
+        5862,
+        7016
+      ]
+    },
+    {
+      "seconds": 10.11,
+      "first_s": 0.94,
+      "model_calls": 3,
+      "tools": [
+        [
+          "tool_web_search",
+          "ok"
+        ],
+        [
+          "tool_web_search",
+          "ok"
+        ],
+        [
+          "tool_web_search",
+          "ok"
+        ],
+        [
+          "tool_web_search",
+          "ok"
+        ]
+      ],
+      "input_tokens": 13031,
+      "cached_input_tokens": 1152,
+      "output_tokens": 767,
+      "total_tokens": 13798,
+      "model_tokens": [
+        1187,
+        5739,
+        6872
+      ]
+    },
+    {
+      "seconds": 4.54,
+      "first_s": 0.84,
+      "model_calls": 2,
+      "tools": [
+        [
+          "tool_web_search",
+          "ok"
+        ],
+        [
+          "tool_web_search",
+          "ok"
+        ]
+      ],
+      "input_tokens": 6103,
+      "cached_input_tokens": 1088,
+      "output_tokens": 421,
+      "total_tokens": 6524,
+      "model_tokens": [
+        1182,
+        5342
+      ]
+    }
+  ],
+  "intermediate_files": [
+    {
+      "seconds": 22.77,
+      "first_s": 1.15,
+      "model_calls": 3,
+      "tools": [
+        [
+          "tool_sandbox",
+          "ok"
+        ],
+        [
+          "tool_sandbox",
+          "ok"
+        ]
+      ],
+      "input_tokens": 28501,
+      "cached_input_tokens": 17408,
+      "output_tokens": 2208,
+      "total_tokens": 30709,
+      "model_tokens": [
+        13826,
+        1824,
+        15059
+      ]
+    },
+    {
+      "seconds": 22.04,
+      "first_s": 1.36,
+      "model_calls": 3,
+      "tools": [
+        [
+          "tool_sandbox",
+          "ok"
+        ],
+        [
+          "tool_sandbox",
+          "ok"
+        ]
+      ],
+      "input_tokens": 28517,
+      "cached_input_tokens": 18944,
+      "output_tokens": 2152,
+      "total_tokens": 30669,
+      "model_tokens": [
+        13811,
+        1787,
+        15071
+      ]
+    }
+  ]
+}

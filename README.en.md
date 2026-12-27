@@ -13,7 +13,7 @@ Firmament, developed in the AstroAgent repository, brings catalog search, image 
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
-This documentation tracks the v2.8.4 release candidate. See the [release acceptance record](docs/test-records/v2.8.4/README.md) for verified tests and deployment boundaries. The college deployment must be verified separately. Historical screenshots do not show all changes in this version.
+This documentation tracks v2.8.6. See the [release acceptance record](docs/test-records/v2.8.6/README.md) for verified tests and deployment boundaries. The college deployment must be verified separately. Historical screenshots do not show all changes in this version.
 
 ## Screenshots
 

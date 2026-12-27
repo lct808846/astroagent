@@ -70,11 +70,11 @@ async function clientMeta(req) {
   }
   return meta
 }
-async function signedIn(req) {
+async function signedIn(req, fresh = false) {
   const meta = containerMode ? await clientMeta(req) : { address: '', country: '', region: '', city: '' }
   return new Promise(resolve => {
     const check = http.request(new URL('/api/v1/auth/session', backend), {
-      agent: backendAgent,
+      agent: fresh ? false : backendAgent,
       headers: {
         host: '127.0.0.1:8000',
         cookie: req.headers.cookie || '',
@@ -96,7 +96,15 @@ async function signedIn(req) {
       resolve({ status: reply.statusCode || 503, approvalStatus })
     })
     check.setTimeout(5000, () => check.destroy())
-    check.on('error', () => resolve({ status: 503, approvalStatus: 'approved' })); check.end()
+    check.on('error', error => {
+      // A pooled socket can expire between selection and the session GET.
+      if (!fresh && check.reusedSocket && error.code === 'ECONNRESET') {
+        resolve(signedIn(req, true))
+      } else {
+        resolve({ status: 503, approvalStatus: 'approved' })
+      }
+    })
+    check.end()
   })
 }
 if (containerMode && !/^[0-9a-f]{64}$/.test(proxyToken)) throw new Error('Proxy credential is missing')

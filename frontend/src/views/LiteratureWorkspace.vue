@@ -170,7 +170,7 @@ const isDirty = computed(() => {
 })
 
 const { pdf, openPdf, rememberPage, closePdf } = useLibraryPdf(routeItemId)
-const { excerpt, locate } = useLiteratureExcerpt(detailScroll)
+const { excerpt, anchor: excerptAnchor, locate } = useLiteratureExcerpt(detailScroll)
 const pdfReader = ref<InstanceType<typeof LibraryPdfReader>>()
 const pdfNotes = ref(false)
 const pdfNotesMotion = ref(false)
@@ -856,24 +856,16 @@ onBeforeUnmount(() => {
               />
               <button
                 type="button"
-                class="lit-row"
+                class="lit-row lit-index-row"
                 :class="{ active: activeItem?.id === item.id }"
                 :aria-current="activeItem?.id === item.id ? 'true' : undefined"
                 @click="selectionMode ? toggleItemSelected(item.id) : openItem(item.id)"
               >
-                <div class="lit-row-top">
-                  <span class="lit-row-year">{{ item.year || '年份未知' }}</span>
-                  <span class="lit-row-bib">{{ item.bibcode }}</span>
-                  <span v-if="item.citation_count != null" class="lit-row-cite">被引 {{ item.citation_count }}</span>
-                </div>
-                <strong class="lit-row-title">{{ item.title || '未提供标题' }}</strong>
-                <p class="lit-row-authors">
-                  {{ item.authors?.slice(0, 3).join('、') || '作者未提供' }}{{ (item.authors?.length || 0) > 3 ? ' 等' : '' }}
-                </p>
-                <div v-if="item.tags?.length" class="lit-row-tags">
-                  <span v-for="tag in item.tags.slice(0, 3)" :key="tag" class="lit-tag-mini"># {{ tag }}</span>
-                  <span v-if="item.tags.length > 3" class="lit-tag-mini">+{{ item.tags.length - 3 }}</span>
-                </div>
+                <span class="lit-index-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v5h4M9 12h7M9 16h7" /></svg></span>
+                <span class="lit-index-copy">
+                  <strong class="lit-index-title">{{ item.title || bi('未提供标题', 'Untitled') }}</strong>
+                  <span class="lit-index-meta">{{ [item.authors?.[0], item.year].filter(Boolean).join(' · ') || item.bibcode }}</span>
+                </span>
               </button>
             </li>
           </ul>
@@ -906,7 +898,7 @@ onBeforeUnmount(() => {
         <!-- Unified 56px Top Bar aligned 1:1 with left rail -->
         <header v-if="!pdf" class="lit-detail-bar">
           <LiteratureSpaceNav class="lit-detail-space" current="personal" />
-          <button type="button" class="lit-mobile-back" aria-label="返回文献列表" @click="backToList">
+          <button type="button" class="lit-mobile-back" :class="{ 'has-record': routeItemId }" aria-label="返回文献列表" @click="backToList">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
             <span>列表</span>
           </button>
@@ -951,12 +943,15 @@ onBeforeUnmount(() => {
           <button type="button" @click="editNote()">标签与笔记</button>
         </nav>
 
-        <button
-          v-if="excerpt" type="button" class="button-primary lit-add-excerpt"
-          :disabled="saving" @mousedown.prevent @click="addExcerpt"
-        >
-{{ bi('摘录到笔记', 'Add to notes') }}
-</button>
+        <Teleport to="body">
+          <button
+            v-if="excerpt && excerptAnchor" type="button" class="button-primary lit-add-excerpt"
+            :class="{ 'is-above': excerptAnchor.above }" :style="{ '--excerpt-x': excerptAnchor.x + 'px', '--excerpt-y': excerptAnchor.y + 'px' }"
+            :disabled="saving" @mousedown.prevent @click="addExcerpt"
+          >
+            {{ bi('摘录到笔记', 'Add to notes') }}
+          </button>
+        </Teleport>
         <div ref="detailScroll" class="lit-detail-scroll" :class="{ 'is-reading': pdf, 'has-record': activeItem }">
           <div v-if="detailLoading" class="lit-detail-state" role="status">
             <p class="small muted">正在读取文献详情</p>
@@ -972,16 +967,18 @@ onBeforeUnmount(() => {
             :class="{ 'lit-start-overview': isLibraryCompletelyEmpty }"
             :title="hasActiveFilter ? bi('检索结果', 'Results') : bi('个人文献总览', 'Personal collection')"
             :loading="listLoading" :total="listing.total ?? 0" personal
+            :selection-mode="selectionMode" :selected-ids="selectedIds"
+            :badge-label="bi('原文入口', 'Source link')"
             :rows="(listing.items ?? []).map(item => ({
-              id: item.id, title: item.title || item.bibcode, badge: String(item.year ?? '—'),
-              description: [item.authors?.slice(0, 3).join(', '), item.publication].filter(Boolean).join(' · '),
-            }))" @open="openItem">
+              id: item.id, title: item.title || item.bibcode,
+              authors: item.authors?.slice(0, 3).join(', ') || '',
+              publication: item.publication || (item.provider === 'ADS' ? 'ADS' : ''),
+              date: String(item.year ?? ''),
+              badge: item.arxiv_id ? 'arXiv' : item.doi_urls?.length ? 'DOI' : item.source?.url ? bi('来源', 'Link') : bi('书目', 'Record'),
+            }))" @open="openItem" @select="toggleItemSelected">
             <template v-if="isLibraryCompletelyEmpty" #empty>
               <LiteratureStart v-model="importIdentifier" @start="openImportDialog" />
             </template>
-            <div v-if="listing.available_tags?.length" class="ui-pill-list">
-              <button v-for="tag in listing.available_tags?.slice(0, 6)" :key="tag" @click="selectedTag = tag; fetchList(true)"># {{ tag }}</button>
-            </div>
           </LibraryOverview>
 
           <article v-else class="lit-detail-content" :class="{ 'with-notes': pdf && pdfNotes, 'notes-motion': pdf && pdfNotesMotion }">
@@ -1476,103 +1473,12 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 6px;
+  gap: 2px;
 }
 
-.lit-row {
-  position: relative;
-  width: 100%;
-  text-align: left;
-  padding: 11px 12px 11px 14px;
-  border-radius: 12px;
-  border: 1px solid transparent;
-  background: color-mix(in srgb, var(--surface-card) 56%, transparent);
-  box-shadow: none;
-  display: grid;
-  gap: 5px;
-  cursor: pointer;
-  transition: background 160ms var(--ease-out), border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
-}
-
-.lit-row:hover {
-  background: color-mix(in srgb, var(--surface-card) 84%, transparent);
-  border-color: var(--line);
-}
-
-.lit-row.active {
-  background: var(--surface-glass-card);
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--line-strong));
-  box-shadow:
-    inset 0 1px 0 var(--inset-highlight),
-    0 6px 18px -10px color-mix(in srgb, var(--accent) 38%, rgb(15 23 42 / 18%));
-}
-
-.lit-row-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-}
-
-.lit-row-year {
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  background: var(--badge-ads-bg);
-  color: var(--badge-ads-fg);
-  font-weight: 620;
-  flex-shrink: 0;
-}
-
-.lit-row-bib {
-  font-family: var(--font-mono);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.lit-row-cite {
-  margin-left: auto;
-  color: var(--muted);
-  flex-shrink: 0;
-}
-
-.lit-row-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.45;
-  color: var(--ink);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.lit-row-authors {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lit-row-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-top: 2px;
-}
-
-.lit-tag-mini {
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-tint);
-  color: var(--muted);
-}
+/* Shared compact navigation rows use the same hierarchy as the public library. */
+.lit-row { width: 100%; }
+.lit-row.active { background: var(--accent-soft); }
 
 .lit-pagination {
   padding: 10px 14px;
@@ -2221,10 +2127,7 @@ onBeforeUnmount(() => {
     padding: 8px 12px max(18px, env(safe-area-inset-bottom));
   }
 
-  .lit-row {
-    padding: 13px 14px;
-    border-radius: 13px;
-  }
+  .lit-row { min-height: 46px; padding: 6px 8px; }
 
   .lit-detail-bar {
     padding: 8px 12px;
@@ -2384,14 +2287,6 @@ onBeforeUnmount(() => {
     overscroll-behavior-y: contain;
   }
 
-  .lit-row-bib {
-    display: none;
-  }
-
-  .lit-row-title {
-    overflow-wrap: anywhere;
-    -webkit-line-clamp: 3;
-  }
 
   .lit-search-clear {
     right: 3px;
@@ -2569,12 +2464,12 @@ onBeforeUnmount(() => {
 .lit-item-wrap.is-selecting {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
 }
 
 .lit-row-checkbox {
-  margin: 14px 0 0 4px;
+  margin: 0 0 0 4px;
   width: 15px;
   height: 15px;
   accent-color: var(--accent);
@@ -2742,13 +2637,19 @@ onBeforeUnmount(() => {
   line-height: 1.65;
 }
 .lit-add-excerpt {
-  position: absolute;
-  bottom: var(--space-4);
-  left: 50%;
+  position: fixed;
+  top: var(--excerpt-y);
+  left: clamp(92px, var(--excerpt-x), calc(100vw - 92px));
   transform: translateX(-50%);
-  z-index: 5;
+  z-index: 150;
   box-shadow: var(--shadow-float);
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: var(--r2-small);
+  white-space: nowrap;
 }
+.lit-add-excerpt:is(:hover, :focus-visible) { transform: translateX(-50%); }
+.lit-add-excerpt.is-above, .lit-add-excerpt.is-above:is(:hover, :focus-visible) { transform: translate(-50%, -100%); }
 @container literature (min-width: 960px) {
   .lit-detail-content {
     max-width: calc(min(var(--reading-max-width, 880px), 920px) + var(--tools-width) + 16px);
@@ -2822,5 +2723,15 @@ onBeforeUnmount(() => {
   .lit-inspector :deep(button:not(dialog *)), .lit-subhead button, .lit-add-excerpt, .lit-tag-input-row input { min-height: 44px }
   .lit-inspector :deep(.lit-tag-chip button) { min-width: 44px }
   .lit-source-links a, .lit-source a { display: inline-flex; min-height: 44px; align-items: center }
+}
+/* Keep the overview dense and the existing reading layout untouched. */
+.lit-detail-scroll:not(.has-record) {
+  padding: clamp(12px, 1.5vw, 20px);
+  background: color-mix(in srgb, var(--paper) 58%, transparent);
+}
+@media (min-width: 981px) {
+  .lit-count-pill { display: none; }
+  .lit-mobile-back.has-record { display: inline-flex; align-items: center; gap: 3px; padding: 4px 9px; min-height: 32px; font-size: var(--r2-small); }
+  .lit-mobile-back.has-record svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
 }
 </style>
