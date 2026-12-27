@@ -162,21 +162,7 @@ export type AgentRunState =
   | 'failed'
 export type AgentStepKind = 'plan' | 'tool' | 'model' | 'file' | 'sandbox' | 'compute' | 'approval' | 'verify' | 'report'
 export type AgentStepStatus = 'pending' | 'running' | 'waiting_approval' | 'waiting_job' | 'completed' | 'failed' | 'skipped' | 'cancelled' | 'stale'
-export type AgentEventType =
-  | 'plan.updated'
-  | 'step.started'
-  | 'step.progress'
-  | 'step.completed'
-  | 'step.failed'
-  | 'approval.requested'
-  | 'approval.resolved'
-  | 'artifact.created'
-  | 'artifact.changed'
-  | 'message.note'
-  | 'message.delta'
-  | 'message.reset'
-  | 'run.state'
-  | 'run.finished'
+export type AgentEventType = components['schemas']['AgentEvent']['type']
 export type AgentControlAction = 'supplement' | 'revise' | 'resume' | 'cancel' | 'retry' | 'mark_read' | 'approve_plan'
 export type DiffStats = components['schemas']['DiffStats']
 export type AgentRunArtifact = components['schemas']['AgentRunArtifact']

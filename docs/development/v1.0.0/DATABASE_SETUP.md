@@ -34,7 +34,7 @@ PGPASSFILE=D:\PostgreSQL16-client\datagrip.pgpass
 
 关闭 pgAdmin 或 DataGrip 不会停止数据库。可在 Windows“服务”中管理 `postgresql-x64-16`；`scripts/postgres.ps1` 已改为优先管理标准版服务，防止误启旧实例。`-Action status` 查看状态，`-Action start` / `stop` 需管理员 PowerShell。
 
-切换备份位于 `.astroagent/postgres/backups/before-standard-install-20261101T092411Z.dump` 和 `.astroagent/postgres/backups/cutover-20261101T174101.dump`；安装清单位于被忽略的 `.astroagent/postgres-standard/installation.json`。卸载前应按 [维护操作稿](../../OPERATIONS_V1.0.md) 备份需要保留的数据。本次未迁移旧 SQLite、未写入合成业务样本、未启动 AstroAgent 或模型、未执行项目测试/构建/CI/发布。数据库安装与连接核验不替代完整项目验收。
+切换备份位于 `.astroagent/postgres/backups/before-standard-install-20261101T092411Z.dump` 和 `.astroagent/postgres/backups/cutover-20261101T174101.dump`；安装清单位于被忽略的 `.astroagent/postgres-standard/installation.json`。卸载前应按 [维护操作稿](../../archive/OPERATIONS_V1.0.md) 备份需要保留的数据。本次未迁移旧 SQLite、未写入合成业务样本、未启动 AstroAgent 或模型、未执行项目测试/构建/CI/发布。数据库安装与连接核验不替代完整项目验收。
 
 ---
 
@@ -85,6 +85,6 @@ powershell -File scripts/postgres.ps1 -Action status
 powershell -File scripts/postgres.ps1 -Action stop
 ```
 
-停止会断开此实例的客户端连接，但不删除数据。脚本只使用本项目固定的数据目录，不创建/重置数据库，不读取或显示密码。备份与恢复仍按 [维护操作稿](../../OPERATIONS_V1.0.md)；旧SQLite保留，未自动迁移。
+停止会断开此实例的客户端连接，但不删除数据。脚本只使用本项目固定的数据目录，不创建/重置数据库，不读取或显示密码。备份与恢复仍按 [维护操作稿](../../archive/OPERATIONS_V1.0.md)；旧SQLite保留，未自动迁移。
 
 本次未启动AstroAgent前后端、未下载/加载嵌入模型、未调用外部科研或回答服务，未执行完整API/并发/迁移/恢复/资源/科学验收。DataGrip连接成功与可见表结构不能替代这些项目验收。

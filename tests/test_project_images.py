@@ -16,7 +16,9 @@ def test_image_reference_roundtrip_and_summary(monkeypatch):
     }
     monkeypatch.setitem(app.dependency_overrides, catalogs._context, lambda: (None, {}))
     monkeypatch.setattr(
-        projects, "_image_rows", lambda ctx, ids: [dict(fixtures[k]) for k in ids if k in fixtures]
+        projects,
+        "_image_rows",
+        lambda ctx, ids, *, for_model=False: [dict(fixtures[k]) for k in ids if k in fixtures],
     )
     with TestClient(app) as client:
         created = client.post("/api/v1/projects", json={"name": "Image refs QA"})

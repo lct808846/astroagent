@@ -66,6 +66,7 @@ function selectEntry(id: string) {
 const items = ref<Entry[]>([])
 const detail = ref<Entry>()
 const detailLoading = ref(false)
+const recordIdentifierIsDoi = computed(() => /^(?:(?:https?:\/\/(?:dx\.)?doi\.org\/)|(?:doi:\s*))?10\.\d{4,9}\/\S+$/i.test(detail.value?.book.identifier.trim() || ''))
 const { pdf, openPdf, rememberPage, closePdf } = useLibraryPdf(() => detail.value?.id)
 watch(mode, closePdf)
 const upload = ref<InstanceType<typeof LibraryUpload>>()
@@ -110,6 +111,7 @@ async function show(id: string) {
   detail.value = undefined
   candidates.value = []
   selection.value = ''
+  moveTarget.value = ''
   detailLoading.value = !!id && mode.value === 'catalog'
   if (!detailLoading.value) return
   try {
@@ -177,8 +179,10 @@ const moveTarget = ref('')
 const moving = ref(false)
 const moveProjects = computed(() => projectsStore.customProjects.map(p => ({ value: p.id, label: p.name })))
 async function openMoveToProject() {
+  const entryId = detail.value?.id
   moveTarget.value = ''
   await projectsStore.load().catch(() => undefined)
+  if (detail.value?.id !== entryId) return
   if (!projectsStore.customProjects.length) {
     error.value = bi('暂无科研项目，请先在工作台创建项目。', 'No project yet. Create one in the workbench first.')
     return
@@ -293,22 +297,25 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
         @close="closePdf" @page="rememberPage"
       />
       <div v-show="!pdf" class="library-detail-body" :class="{ 'has-record': !!detail }">
-      <div v-if="detail" :key="detail.id" class="library-record-layout" :class="{ 'has-tools': 'files' in detail || (detail.status !== 'removed' && detail.status !== 'published' && (mode === 'mine' || (mode === 'review' && admin && detail.status === 'pending'))) }">
+      <div v-if="detail" :key="detail.id" class="library-record-layout" :class="{ 'is-edition': 'files' in detail, 'has-tools': !('files' in detail) && detail.status !== 'removed' && detail.status !== 'published' && (mode === 'mine' || (mode === 'review' && admin && detail.status === 'pending')) }">
         <article class="reading-sheet library-record-main">
-          <div class="library-record-kicker ui-pill-list">
-            <span class="ui-pill ui-pill-accent">{{ kinds[detail.book.kind] || bi('待补充', 'Unclassified') }}</span>
-            <span v-for="key in detail.book.subjects" :key="key" class="ui-pill">{{ subjects[key] }}</span>
+          <div class="library-record-header">
+            <div class="library-record-kicker ui-pill-list">
+              <span class="ui-pill ui-pill-accent">{{ kinds[detail.book.kind] || bi('待补充', 'Unclassified') }}</span>
+              <span v-for="key in detail.book.subjects" :key="key" class="ui-pill">{{ subjects[key] }}</span>
+            </div>
+            <LibraryReview v-if="admin && 'files' in detail" class="library-record-admin" :entry="detail" compact @changed="changed" />
           </div>
           <h1 class="lit-paper-heading">{{ detail.book.title }}</h1>
           <p class="lit-paper-authors">{{ detail.book.authors || bi('作者未提供', 'Author unavailable') }}</p>
           <dl v-if="detail.book.edition || detail.book.identifier" class="library-record-meta">
             <template v-if="detail.book.edition"><dt>{{ bi('卷期 / 版本', 'Edition / issue') }}</dt><dd>{{ detail.book.edition }}</dd></template>
-            <template v-if="detail.book.identifier"><dt>{{ bi('标识符', 'Identifier') }}</dt><dd>{{ detail.book.identifier }}</dd></template>
+            <template v-if="detail.book.identifier"><dt>{{ recordIdentifierIsDoi ? 'DOI' : bi('标识符', 'Identifier') }}</dt><dd>{{ detail.book.identifier }}</dd></template>
           </dl>
           <template v-if="'files' in detail">
             <section class="library-record-files">
               <h2>{{ bi('文献原文', 'Full text') }}</h2>
-              <LibraryReader :files="detail.files" @open-pdf="openPdf" />
+              <LibraryReader :files="detail.files" primary @open-pdf="openPdf" />
               <small v-for="file in detail.files.filter(f => f.identifier && f.identifier !== detail?.book.identifier)" :key="file.id">{{ file.format.toUpperCase() }} · {{ file.identifier }}</small>
             </section>
           </template>
@@ -324,9 +331,7 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
               <LibraryReader v-else-if="detail.status !== 'removed'" :files="[detail]" scope="submission" @open-pdf="openPdf" />
             </section>
           </template>
-        </article>
-        <aside v-if="'files' in detail" class="library-record-tools" :aria-label="bi('文献工具', 'Literature tools')">
-          <section class="library-tool-section">
+          <section v-if="'files' in detail" class="library-record-tools library-record-collection" :aria-label="bi('收藏与项目', 'Collection & projects')">
             <h2>{{ bi('收藏与项目', 'Collection & projects') }}</h2>
             <RouterLink v-if="detail.item_id" class="library-saved-link" :to="'/literature/' + detail.item_id">{{ bi('已加入 · 打开个人文献', 'Saved · Open personal record') }} →</RouterLink>
             <template v-else>
@@ -334,7 +339,7 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
                 v-if="candidates.length" v-model="selection" :placeholder="bi('发现同名书目，请选择', 'Choose a possible match')" :aria-label="bi('关联个人书目', 'Match personal record')"
                 :options="[{ value: 'new', label: bi('另存为新书目', 'Create new record') }, ...candidates.map(c => ({ value: c.id, label: c.title + ' · ' + c.bibcode }))]" />
               <div class="library-collect-actions">
-                <button class="button-primary" :disabled="busy || (!!candidates.length && !selection)" @click="collect(detail)">{{ bi('加入个人文献库', 'Add to personal library') }}</button>
+                <button class="button-secondary" :disabled="busy || (!!candidates.length && !selection)" @click="collect(detail)">{{ bi('加入个人文献库', 'Add to personal library') }}</button>
                 <button class="button-secondary" :disabled="busy || moving" @click="openMoveToProject()">{{ bi('移入科研项目', 'Move to project') }}</button>
               </div>
               <div v-if="moveTarget" class="library-move-row">
@@ -343,12 +348,8 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
               </div>
             </template>
           </section>
-          <section v-if="admin" class="library-tool-section library-management-actions">
-            <h2>{{ bi('馆藏管理', 'Collection management') }}</h2>
-            <LibraryReview :entry="detail" @changed="changed" />
-          </section>
-        </aside>
-        <aside v-else-if="detail.status !== 'removed' && detail.status !== 'published' && (mode === 'mine' || (mode === 'review' && admin && detail.status === 'pending'))" class="library-record-tools" :aria-label="bi('投稿管理', 'Submission management')">
+        </article>
+        <aside v-if="!('files' in detail) && detail.status !== 'removed' && detail.status !== 'published' && (mode === 'mine' || (mode === 'review' && admin && detail.status === 'pending'))" class="library-record-tools" :aria-label="bi('投稿管理', 'Submission management')">
           <section class="library-tool-section library-management-actions">
             <h2>{{ bi('投稿管理', 'Submission management') }}</h2>
             <LibraryReview v-if="mode === 'review' && admin && detail.status === 'pending'" :entry="detail" @changed="changed" />
@@ -433,12 +434,17 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
 .library-detail-body { padding: var(--space-4); overflow: auto; min-height: 0; flex: 1; display: flex; flex-direction: column; }
 .library-detail-empty { display: grid; justify-items: center; text-align: center; gap: 12px; margin: auto; color: var(--muted); }
 .library-detail-empty h3 { font-size: var(--r2-title, 21px); font-weight: 600; }
-/* Same reading sheet and compact tool inspector pattern as the personal library. */
+/* Published records share one centered reading sheet; submissions keep their review inspector. */
 .library-detail { container: public-library / inline-size; }
-.library-record-layout { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; max-width: 920px; margin: 0; }
+.library-record-layout { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; max-width: 1030px; margin-inline: auto; }
+.library-record-layout.is-edition { padding-block: clamp(4px, 1.5cqi, 24px); }
+.library-record-header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.library-record-kicker { min-width: 0; }
+.library-record-admin { flex: none; }
+.library-record-admin :deep(.file-more) { width: 36px; height: 36px; display: inline-flex; padding: 0; align-items: center; justify-content: center; border-radius: var(--radius-button); }
 .library-record-main { width: 100%; min-width: 0; margin: 0; padding: clamp(16px, 2vw, 26px); display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .library-record-main > * { min-width: 0; max-width: 100%; }
-.library-record-main .lit-paper-heading { margin: 0; font: 650 clamp(19px, 1.9vw, 23px)/1.38 var(--reading-font, var(--font-ui)); }
+.library-record-main .lit-paper-heading { margin: 0; font: 650 clamp(22px, 2.6cqi, 32px)/1.4 var(--reading-font, var(--font-ui)); }
 .library-record-main .lit-paper-authors { margin: 0; color: var(--ink); line-height: 1.65; }
 .library-record-meta { display: grid; grid-template-columns: minmax(65px, auto) minmax(0, 1fr); gap: 8px 14px; margin: 2px 0; font-size: var(--r2-small); line-height: 1.65; }
 .library-record-meta dt { color: var(--muted); }
@@ -449,6 +455,12 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
 .library-submission-info p { margin: 0; font-size: var(--r2-small); color: var(--ink); }
 .library-record-files small { color: var(--muted); }
 .library-record-tools { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--paper); color: var(--ink); overflow-wrap: anywhere; }
+.library-record-collection.library-record-tools { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-3); border: 0; border-top: 1px solid var(--line); border-radius: 0; padding-top: var(--space-4); margin-top: var(--space-1); }
+.library-record-collection .library-collect-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.library-record-collection .library-move-row { display: flex; flex-wrap: wrap; align-items: center; max-width: 620px; }
+.library-record-collection :deep(.ui-select) { max-width: 100%; min-width: 0; }
+.library-record-collection :deep(.ui-select-trigger) { max-width: 100%; }
+.library-record-collection button { min-width: 0; white-space: normal; }
 .library-tool-section { padding: var(--space-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 .library-tool-section + .library-tool-section { border-top: 1px solid var(--line); }
 .library-tool-section :deep(button:not(dialog *)) { min-width: 0; max-width: 100%; font-size: var(--r2-small); white-space: normal; }
@@ -484,6 +496,9 @@ class="workbench-resizer library-sidebar-resizer" role="separator" aria-orientat
   .library-detail-back.mobile-only { display: inline-flex; }
 }
 @media (max-width: 680px) {
+  .library-record-layout.is-edition { padding-block: 0; }
+  .library-record-admin :deep(.file-more) { width: 44px; height: 44px; }
+  .library-record-collection .library-collect-actions > *, .library-record-collection .library-move-row > * { flex: 1 1 auto; }
   .library-rail, .library-detail {
     border-radius: 0;
     border-inline: 0;

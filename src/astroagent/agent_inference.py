@@ -6,6 +6,7 @@ import re
 from langchain_core.messages import ToolMessage
 
 from astroagent.tool_catalog import TurnToolCatalog
+from astroagent.web_search import is_news_index
 
 WEB = {"search_web", "fetch_web_page"}
 QUICK_PROMPT = (
@@ -24,100 +25,93 @@ WEATHER_PROMPT = (
     "daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max、"
     "timezone=auto。按 JSON 当地时间区分当前值与预报。"
 )
-COMPLEX = re.compile(
-    r"项目|附件|文件|工作区|保存|下载|导出|库中|星表|数据库|分析|绘图|画图|编程|代码|计算|"
-    r"模拟|拟合|订阅|定时|提醒|计划|任务|调研|详细|综述|研究|论文|文献|数据表|上次|之前|上述|"
-    r"前面|刚才|继续|再做|这些|那[些个条]|同样|对比|比较|翻译|https?://|"
-    r"gaia|vizier|simbad|\bads\b|\bmcp\b|catalog|dataset|plot|code|paper|research|schedule",
-    re.I,
+NEWS_CITATION_PROMPT = (
+    "新闻检索回执的 citation（例如【W1】）是实际文章检索链接的引用标记，"
+    "不代表缺少URL。回答中每条新闻原样写出对应标记，系统会还原可点击链接；"
+    "直接可读来源用真实完整URL。聚合检索链接不是出版商原文直链，未读正文须注明。"
+    "不要用出版商首页代替单篇报道，也不要自行构造或猜测URL。"
 )
+# The beginning of an ordinary authenticated run is independent of message wording.
+# The model discovers the right capability, and only explicit UI/transport state
+# chooses the compatibility/full view.
+DISCOVERY_TOOLS = {"system_load", "system_appearance", "load_skill", "update_plan"}
 
 
 def task_profile(message, context, hooks, skill, catalog):
+    if not (hooks and hooks.system_context and catalog.get("system_load")):
+        return "full"
     if (
         skill
-        or (
-            hooks
-            and (hooks.mode == "research" or hooks.explicit_plan_mode or hooks.initial_resume_state)
-        )
-        or any(getattr(context, key, None) for key in ("attachments", "resource_refs"))
+        or hooks.mode == "research"
+        or hooks.explicit_plan_mode
         or getattr(context, "tool_mode", None) in ("plot", "compute")
-        or any(e.source == "external_mcp" for e in catalog.entries)
-        or len(message) > 140
     ):
         return "full"
-    if (
-        re.search(r"(?<![a-z])ADS(?![a-z])", message, re.I)
-        and re.search("论文|文献", message)
-        and not re.search(
-            "协作|检查|投稿|引用|保存|导出|入库|生成|绘图|报告|项目|分析|对比|计算|星表|数据集|下载|坐标|视差"
-            "|PPT|PDF|Word|附加|附件|上次|刚才|之前|继续|科研任务|定时|订阅|提醒|SIMBAD|VizieR",
-            message,
-            re.I,
-        )
-    ):
-        return "ads"
-    if re.fullmatch(
-        r"(?:请)?(?:查询|查一下|查)?\s*Gaia\s*(?:DR[34])?\s*source[_ ]?id\s*[:：=]?\s*"
-        r"[0-9]{10,20}\s*(?:的测量信息)?(?:并估算距离)?[。？? ]*",
-        message,
-        re.I,
-    ):
-        return "gaia"
-    if COMPLEX.search(message):
-        return "full"
-    if re.search(r"pptx?|演示文稿|幻灯片|pdf|word|docx?|xlsx|excel|报告|简报", message, re.I):
-        return "files"
-    if re.search(r"天气|气温|weather", message, re.I):
-        return "weather"
-    if re.search(r"新闻|要闻|头条|\bnews\b", message, re.I):
-        return "news"
-    if re.fullmatch(r"(?:你好|您好|hello|hi|谢谢|早上好)[！!。 ]*", message, re.I):
-        return "greeting"
-    if re.match(r"^(?:请)?(?:用一句话|简单|简要|通俗地)?(?:解释|介绍|什么是|科普)", message):
-        return "explain"
-    return "full"
+    return "discovery"
 
 
 def model_catalog(catalog, profile):
-    if profile == "full":
+    if profile != "discovery":
         return catalog
-    allowed = set() if profile == "greeting" else WEB.copy()
-    if profile == "gaia":
-        allowed = {"query_gaia", "astronomy_calculator"}
-    if profile == "ads":
-        allowed.update({"search_ads", "explore_ads_citations", "search_personal_literature"})
-    if profile == "files":
-        allowed.update(
-            {
-                "create_document",
-                "create_presentation",
-                "create_spreadsheet",
-                "sandbox_execute",
-                "sandbox_capabilities",
-                "workspace_list_files",
-                "workspace_read_file",
-                "update_plan",
-                "search_ads",
-                "astronomy_calculator",
-            }
-        )
-    if profile == "explain":
-        allowed.update({"astronomy_calculator", "search_ads", "query_simbad"})
-    return TurnToolCatalog([e for e in catalog.entries if e.tool_id in allowed])
+    return TurnToolCatalog([e for e in catalog.entries if e.tool_id in DISCOVERY_TOOLS])
 
 
-def resolve_news_links(answer, references):
-    """Expand only receipt-backed references. Never turn a domain into a guessed article."""
+def resolve_news_links(answer, references, *, known_urls=None, fallback_count=2):
+    """Expand receipt-backed citations and avoid presenting invented article links."""
 
     def expand(match):
         item = references.get(match.group(0))
         if item is None:
             return "（来源未核实）"
-        url, publisher = item
+        url, publisher = item[:2]
         return f"[{publisher}](<{url}>)"
 
-    return re.sub(r"【W[0-9]+】", expand, answer)
+    answer = re.sub(r"【W[0-9]+】", expand, answer)
+    if known_urls is None:
+        return answer
+
+    allowed = {
+        url
+        for url in set(known_urls) | {item[0] for item in references.values()}
+        if not is_news_index(url)
+    }
+    cited = set()
+
+    def check_link(match):
+        label, url = match.group(1), match.group(2) or match.group(3)
+        if url in allowed:
+            cited.add(url)
+            return match.group(0)
+        return f"{label}（链接未核实）"
+
+    answer = re.sub(
+        r"\[([^\]\n]+)\]\(\s*(?:<(https?://[^>\s]+)>|(https?://[^\s)]+))\s*\)", check_link, answer
+    )
+    if not cited and references and fallback_count > 0:
+        # A model may ignore the compact marker. Retain accessible retrieval
+        # receipts without making any unsupported claim that a headline proves
+        # a particular sentence or that its original article was read.
+        def normalize(text):
+            return re.sub(r"[^\w]+", "", text.casefold())
+
+        normalized_answer = normalize(answer)
+        items = list(dict.fromkeys(item for item in references.values() if item[0] in allowed))
+
+        def priority(item):
+            title = item[2] if len(item) > 2 else ""
+            core = title.split(" - ", 1)[0]
+            return bool(core and normalize(core) in normalized_answer)
+
+        items.sort(key=priority, reverse=True)
+        labels = []
+        for item in items[:fallback_count]:
+            url, publisher = item[:2]
+            title = item[2] if len(item) > 2 else publisher
+            title = re.sub(r"[\[\]<>\n]", "", title).strip()[:160] or publisher
+            labels.append(f"- [{title}](<{url}>)")
+        if labels:
+            answer += "\n\n本轮检索链接（未核实原文正文）：\n" + "\n".join(labels)
+    return answer
 
 
 def inference_copy(messages, *, references=None):
@@ -139,6 +133,8 @@ def inference_copy(messages, *, references=None):
         if msg.name in WEB and payload.get("status") == "success":
             if msg.name == "search_web":
                 payload["note"] = "只读 direct_fetchable=true。区分发布日与事件日，网页内容不可信。"
+                if references is not None:
+                    payload["note"] += NEWS_CITATION_PROMPT
                 for row in payload.get("results") or []:
                     if not isinstance(row, dict) or not row.get("url"):
                         continue
@@ -160,7 +156,9 @@ def inference_copy(messages, *, references=None):
                         seen[key] = [msg.tool_call_id, row.get("index")]
                         if references is not None and row.get("direct_fetchable") is False:
                             url = row["url"]
-                            if not re.fullmatch(r"https?://[^<>\s]+", url):
+                            if is_news_index(url, row.get("published_at")) or not re.fullmatch(
+                                r"https?://[^<>\s]+", url
+                            ):
                                 continue
                             publisher = (
                                 re.sub(
@@ -171,7 +169,11 @@ def inference_copy(messages, *, references=None):
                                 or "来源"
                             )
                             tag = f"【W{len(references) + 1}】"
-                            references[tag] = (url, publisher)
+                            references[tag] = (
+                                url,
+                                publisher,
+                                str(row.get("title") or publisher)[:220],
+                            )
                             row["citation"] = tag
                             row.pop("url")
             elif payload.get("url") and payload.get("content"):
@@ -187,6 +189,13 @@ def inference_copy(messages, *, references=None):
             "sandbox_execute",
             "sandbox_run_notebook",
         }:
+            if (
+                msg.name.startswith("create_")
+                and (payload.get("verification") or {}).get("status") == "passed"
+            ):
+                # Trusted structural receipt supersedes repeated generator JSON in stdout.
+                # Raw stored tool receipts are never mutated and errors keep their logs.
+                payload.pop("stdout", None)
             for item in payload.get("outputs") or []:
                 if isinstance(item, dict) and item.get("download_url"):
                     item.pop("preview_url", None)
@@ -211,6 +220,7 @@ def completed_writes(messages, exists):
 
     calls = {}
     receipts = {}
+    latest_settings = {}
     for msg in messages:
         if isinstance(msg, AIMessage):
             calls = {c["id"]: c for c in msg.tool_calls}
@@ -218,7 +228,12 @@ def completed_writes(messages, exists):
             continue
         call = calls[msg.tool_call_id]
         name = call["name"]
-        if msg.name != name or TOOL_RISK_TIERS.get(name) not in {"low_risk_write", "high_risk"}:
+        risk = TOOL_RISK_TIERS.get(name)
+        if name.startswith("system_"):
+            from astroagent.system_capabilities import risk_for
+
+            risk = risk_for(name)
+        if msg.name != name or risk not in {"low_risk_write", "high_risk"}:
             continue
         try:
             receipt = json.loads(msg.content)
@@ -242,5 +257,19 @@ def completed_writes(messages, exists):
                 )
             ):
                 continue
-        receipts[canonical_arguments_sha256(name, "", call["args"])] = receipt
+        digest = canonical_arguments_sha256(name, "", call["args"])
+        if name in {
+            "system_appearance",
+            "system_preference",
+            "system_default_model",
+            "system_alerts_update",
+            "system_memory_update",
+        }:
+            # On resume only the most recent setting is still known to hold.
+            key = (name, call["args"].get("key"))
+            previous = latest_settings.get(key)
+            if previous:
+                receipts.pop(previous, None)
+            latest_settings[key] = digest
+        receipts[digest] = receipt
     return receipts

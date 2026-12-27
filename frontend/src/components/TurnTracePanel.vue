@@ -152,6 +152,9 @@ const needsPricingConfig = computed(() => {
 })
 
 const traceSpans = computed(() => props.trace?.spans || [])
+const modelSpanCount = computed(() => new Set(traceSpans.value.filter(span => span.kind === 'model').map(span => span.span_id)).size)
+const reportedModelSpanCount = computed(() => new Set(traceSpans.value.filter(span => span.kind === 'model' && span.usage?.usage_source === 'reported').map(span => span.span_id)).size)
+const partialUsage = computed(() => reportedModelSpanCount.value < modelSpanCount.value)
 
 const memoryCtx = computed(() => props.trace?.memory_context || null)
 const hasMemoryActivity = computed(() => {
@@ -238,10 +241,14 @@ const hasErrorSpan = computed(() =>
         <span>
           {{ bi('Token 用量：', 'Tokens: ') }}
           <template v-if="trace.usage?.usage_source === 'reported'">
-            {{ bi('输入', 'In') }} <b>{{ trace.usage?.input_tokens ?? bi('未知', '?') }}</b> · {{ bi('输出', 'Out') }} <b>{{ trace.usage?.output_tokens ?? bi('未知', '?') }}</b> · {{ bi('总计', 'Total') }} <b>{{ tokenSummaryText }}</b>
+            {{ bi('输入', 'In') }} <b>{{ trace.usage?.input_tokens ?? bi('未知', '?') }}</b> · {{ bi('输出', 'Out') }} <b>{{ trace.usage?.output_tokens ?? bi('未知', '?') }}</b> · {{ bi('已报告合计', 'Reported total') }} <b>{{ tokenSummaryText }}</b>
             <template v-if="trace.usage.cached_input_tokens != null"> · {{ bi('输入中已缓存', 'Cached input') }} <b>{{ trace.usage.cached_input_tokens.toLocaleString(intlLocale) }}</b></template>
           </template>
           <template v-else>{{ bi('模型接口未报告 Token 用量', 'Not reported by provider') }}</template>
+        </span>
+        <span v-if="modelSpanCount">
+          {{ bi('模型用量回执', 'Model usage receipts') }} <b>{{ reportedModelSpanCount }}/{{ modelSpanCount }}</b>
+          <template v-if="partialUsage"> · {{ bi('部分调用未报告，实际用量可能更高', 'Some calls lack usage; actual total may be higher') }}</template>
         </span>
         <span>
           {{ bi('估算费用：', 'Est. Cost: ') }}<b>{{ costSummaryText }}</b>
@@ -321,7 +328,7 @@ const hasErrorSpan = computed(() =>
               Tokens {{ span.usage.total_tokens ?? `${span.usage.input_tokens ?? '?'}/${span.usage.output_tokens ?? '?'}` }}
             </span>
             <span v-if="span.error_code" class="turn-trace-err">
-              {{ categoryLabel(span.error_category) ? `${categoryLabel(span.error_category)} · ` : '' }}<code>{{ span.error_code }}</code>
+              {{ categoryLabel(span.error_category) || bi('操作未完成', 'Operation incomplete') }}
             </span>
             <button
               v-if="span.step_id"

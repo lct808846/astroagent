@@ -120,6 +120,21 @@ def applied_image_position(query: ImageSearch):
     return position
 
 
+def catalog_counts(db, entries):
+    """Count the exact published versions returned by the policy-filtered directory."""
+    ids = [item.id for item in entries if item.asset_type == "catalog"]
+    if not ids:
+        return {}
+    rows = db.execute(
+        "SELECT v.dataset_id,v.version,(v.metadata->>'row_count')::bigint AS n "
+        "FROM astronomy_catalog.versions v JOIN astronomy_catalog.datasets d "
+        "ON d.id=v.dataset_id AND d.latest_version=v.version WHERE d.id=ANY(%s::uuid[]) "
+        "AND NOT d.archived AND d.policy->>'allow_model_summary'='true'",
+        (ids,),
+    ).fetchall()
+    return {(row["dataset_id"], row["version"]): row["n"] for row in rows}
+
+
 def catalog_overview(db):
     rows = db.execute(
         """
@@ -333,6 +348,7 @@ class DatabaseAgent:
             dec_deg=cone.dec_deg if cone else None,
             radius_deg=cone.radius_deg if cone else None,
         )
+        counts = catalog_counts(db, directory.items)
         return {
             "status": "success",
             "total_assets": directory.total_items,
@@ -342,6 +358,7 @@ class DatabaseAgent:
                 {
                     **catalog_source(domain, entry, entry.latest_version),
                     "group": entry.group_name,
+                    "row_count": counts.get((entry.id, entry.latest_version)),
                     "asset_type": entry.asset_type,
                     "target_name": entry.target_name,
                     "band": entry.band,

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { publicFailureLabel } from '../utils/publicRunErrors'
+import { systemActionLabel } from '../utils/systemActionLabels'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from '../stores/locale'
 import { buildTimelineBlocks, isActiveRunState, useAgentRuns } from '../stores/agentRuns'
@@ -379,7 +381,13 @@ const liveLabels = computed<Record<string, string>>(() => ({
   sandbox_run_notebook: bi('正在运行 Notebook', 'Running notebook'),
 }))
 
+function stepPublicSummary(step: AgentStep): string {
+  return step.status === 'failed' ? publicFailureLabel(step.error_code, step.action, bi) : (step.result_summary || '')
+}
+
 function stepLabel(step: AgentStep): string {
+  const systemLabel = systemActionLabel(step.action)
+  if (systemLabel) return step.status === 'failed' ? systemLabel + bi('（失败）', ' (failed)') : systemLabel
   if (step.status === 'running') {
     return liveLabels.value[step.action] || step.title
   }
@@ -674,10 +682,10 @@ function latestAttempt(step: AgentStep) {
                     <code v-if="stepTarget(stepById[sid]!) && isCodeTarget(stepById[sid]!)" class="work-path-chip" :title="stepTarget(stepById[sid]!)">{{ stepTarget(stepById[sid]!) }}</code>
                     <span v-else-if="stepTarget(stepById[sid]!)" class="work-step-target" :title="stepTarget(stepById[sid]!)">{{ stepTarget(stepById[sid]!) }}</span>
                     <span
-                      v-if="stepById[sid]!.result_summary && stepById[sid]!.status !== 'running' && (!stepById[sid]!.action.startsWith('workspace_') || stepById[sid]!.status === 'failed')"
+                      v-if="stepPublicSummary(stepById[sid]!) && stepById[sid]!.status !== 'running' && (!stepById[sid]!.action.startsWith('workspace_') || stepById[sid]!.status === 'failed')"
                       class="work-step-brief"
-                      :title="stepById[sid]!.result_summary || ''"
-                    >· {{ stepById[sid]!.result_summary }}</span>
+                      :title="stepPublicSummary(stepById[sid]!)"
+                    >· {{ stepPublicSummary(stepById[sid]!) }}</span>
                   </span>
 
                   <span class="work-step-right">
@@ -737,35 +745,32 @@ function latestAttempt(step: AgentStep) {
                 <!-- Expandable Step Details -->
                 <div v-if="expandedSteps[sid]" class="work-step-detail">
                   <div class="work-detail-meta">
-                    <code class="work-code-tag">{{ stepById[sid]!.action }}</code>
+                    <code v-if="stepById[sid]!.status !== 'failed'" class="work-code-tag">{{ stepById[sid]!.action }}</code>
                     <span v-if="stepById[sid]!.current_attempt > 1" class="work-tag">
                       {{ bi(`第 ${stepById[sid]!.current_attempt} 次尝试`, `Attempt ${stepById[sid]!.current_attempt}`) }}
                     </span>
-                    <span v-if="stepById[sid]!.error_code" class="work-tag is-err">{{ stepById[sid]!.error_code }}</span>
                   </div>
-
-                  <p v-if="stepById[sid]!.error_message" class="work-error-text">{{ stepById[sid]!.error_message }}</p>
 
                   <div v-if="latestAttempt(stepById[sid]!)?.query_text" class="work-code-block">
                     <div class="work-code-label">{{ bi('查询语句 / 参数', 'Query / Parameters') }}</div>
                     <pre><code>{{ latestAttempt(stepById[sid]!)!.query_text }}</code></pre>
                   </div>
-                  <div v-else-if="formatArgsJson(stepById[sid]!)" class="work-code-block">
+                  <div v-else-if="stepById[sid]!.status !== 'failed' && formatArgsJson(stepById[sid]!)" class="work-code-block">
                     <div class="work-code-label">{{ bi('参数', 'Parameters') }}</div>
                     <pre><code>{{ formatArgsJson(stepById[sid]!) }}</code></pre>
                   </div>
 
-                  <div v-if="latestAttempt(stepById[sid]!)?.code_text" class="work-code-block">
+                  <div v-if="stepById[sid]!.status !== 'failed' && latestAttempt(stepById[sid]!)?.code_text" class="work-code-block">
                     <div class="work-code-label">{{ bi('脚本', 'Script') }}</div>
                     <pre><code>{{ latestAttempt(stepById[sid]!)!.code_text }}</code></pre>
                   </div>
 
-                  <div v-if="latestAttempt(stepById[sid]!)?.stdout_excerpt" class="work-code-block">
+                  <div v-if="stepById[sid]!.status !== 'failed' && latestAttempt(stepById[sid]!)?.stdout_excerpt" class="work-code-block">
                     <div class="work-code-label">{{ bi('输出', 'Stdout') }}</div>
                     <pre><code>{{ latestAttempt(stepById[sid]!)!.stdout_excerpt }}</code></pre>
                   </div>
 
-                  <div v-if="latestAttempt(stepById[sid]!)?.stderr_excerpt" class="work-code-block is-error">
+                  <div v-if="stepById[sid]!.status !== 'failed' && latestAttempt(stepById[sid]!)?.stderr_excerpt" class="work-code-block is-error">
                     <div class="work-code-label">{{ bi('错误输出', 'Stderr') }}</div>
                     <pre><code>{{ latestAttempt(stepById[sid]!)!.stderr_excerpt }}</code></pre>
                   </div>

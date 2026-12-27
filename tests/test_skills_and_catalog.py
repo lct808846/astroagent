@@ -139,10 +139,9 @@ def test_resolve_turn_skill_explicit_and_auto(skill_id, message):
         preferences=SkillPreferences(auto_match=True),
         available_tool_ids=all_tools,
     )
-    assert auto_skill is not None
-    assert auto_skill.id == skill_id
+    assert auto_skill is None
     assert auto_res.selection_mode == "auto"
-    assert auto_res.skill_id == skill_id
+    assert auto_res.skill_id is None
 
 
 def test_resolve_turn_skill_opt_out_disabled_ambiguous_and_unavailable():
@@ -163,8 +162,7 @@ def test_resolve_turn_skill_opt_out_disabled_ambiguous_and_unavailable():
         preferences=SkillPreferences(auto_match=False),
         available_tool_ids=all_tools,
     )
-    assert skill is not None
-    assert skill.id == "astronomy-literature-curation"
+    assert skill is None
     assert res.selection_mode == "auto"
 
     # Skill disabled by user
@@ -178,9 +176,14 @@ def test_resolve_turn_skill_opt_out_disabled_ambiguous_and_unavailable():
     assert res.selection_mode == "disabled"
     assert res.clarification_note
 
-    # Multi-domain intent loads all matched skills simultaneously instead of bailing out
+    # Multi-skill selection remains available when explicitly specified; unselected
+    # natural language is left to the model, without pre-scoring skills.
     skills, res = resolve_turn_skills(
         "请查 SIMBAD 中 M45 坐标和 Gaia DR4 视差，同时在 ADS 检索论文 bibcode 摘要并保存到文献库。",
+        requested_skill_ids=[
+            "celestial-identification-field-query",
+            "astronomy-literature-curation",
+        ],
         preferences=SkillPreferences(auto_match=True),
         available_tool_ids=all_tools,
     )
@@ -189,7 +192,7 @@ def test_resolve_turn_skill_opt_out_disabled_ambiguous_and_unavailable():
         "celestial-identification-field-query",
         "astronomy-literature-curation",
     }
-    assert res.selection_mode == "auto"
+    assert res.selection_mode == "explicit"
     assert set(res.skill_ids) == {
         "celestial-identification-field-query",
         "astronomy-literature-curation",
@@ -442,3 +445,67 @@ def test_literature_save_permit_recognizes_ranked_and_personal_phrasing():
         client_request_id="req-4",
     )
     assert discussion.authorized is False
+
+
+def test_skill_loader_model_enum_is_registered_filtered_and_compact():
+    catalog = build_turn_tool_catalog()
+    definitions = catalog.model_tool_definitions()
+    loader = next(t["function"] for t in definitions if t["function"]["name"] == "load_skill")
+    ids = loader["parameters"]["properties"]["skill_id"]["enum"]
+    assert ids == ["", *sorted(skill.id for skill in builtin_skills())]
+    assert "ppt" not in ids and "presentation-pptx" in ids
+    assert "instructions_markdown" not in str(loader)
+    assert "example_prompts" not in str(loader)
+    allowed = build_turn_tool_catalog(allowed_skill_ids=["presentation-pptx", "not-registered"])
+    assert allowed.get("load_skill").to_model_tool_definition()["function"]["parameters"][
+        "properties"
+    ]["skill_id"]["enum"] == ["", "presentation-pptx"]
+    assert build_turn_tool_catalog(allowed_skill_ids=[]).get(
+        "load_skill"
+    ).to_model_tool_definition()["function"]["parameters"]["properties"]["skill_id"]["enum"] == [""]
+    assert allowed.manifest_sha256 != catalog.manifest_sha256
+
+
+def test_model_selects_exact_skill_and_invalid_provider_output_returns_only_valid_ids():
+    import json
+
+    from langchain_core.messages import ToolMessage
+    from test_chat import ScriptedModel, StubSimbad
+
+    from astroagent.skill_schemas import SkillResolution
+
+    def load(id_value, call_id):
+        return AIMessage(
+            content="",
+            tool_calls=[{"name": "load_skill", "args": {"skill_id": id_value}, "id": call_id}],
+        )
+
+    catalog = build_turn_tool_catalog(allowed_skill_ids=["presentation-pptx", "document-docx-pdf"])
+    model = ScriptedModel(
+        load("ppt", "bad-id"),
+        load("presentation-pptx", "valid-id"),
+        AIMessage(content="已选择技能。"),
+    )
+    agent = AstroAgent(model, StubSimbad(), Settings(_env_file=None))
+    resolution = SkillResolution(selection_mode="auto")
+    response = agent.converse(
+        "请选择适合的演示文稿技能，不生成实际文稿。",
+        None,
+        skill_resolution=resolution,
+        tool_catalog=catalog,
+    )
+    first = next(
+        m for m in model.messages[1] if isinstance(m, ToolMessage) and m.tool_call_id == "bad-id"
+    )
+    failed = json.loads(first.content)
+    assert failed["code"] == "skill_not_found"
+    assert failed["available_skill_ids"] == ["document-docx-pdf", "presentation-pptx"]
+    assert "instructions_markdown" not in failed
+    second = next(
+        m for m in model.messages[2] if isinstance(m, ToolMessage) and m.tool_call_id == "valid-id"
+    )
+    loaded = json.loads(second.content)
+    assert loaded["status"] == "success" and loaded["id"] == "presentation-pptx"
+    assert loaded["instructions_markdown"]
+    assert response.skill_resolution.skill_ids == ["presentation-pptx"]
+    assert len(model.messages) == 3

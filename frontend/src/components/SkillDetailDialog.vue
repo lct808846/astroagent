@@ -100,17 +100,6 @@ function onDialogClose() {
   isOpen.value = false
 }
 
-function onBackdropClick(event: MouseEvent) {
-  const el = dialog.value
-  if (!el || event.target !== el) return
-  const rect = el.getBoundingClientRect()
-  const outside =
-    event.clientX < rect.left
-    || event.clientX > rect.right
-    || event.clientY < rect.top
-    || event.clientY > rect.bottom
-  if (outside) close()
-}
 
 async function toggleSkill(skillId: string, event: Event) {
   const checked = (event.target as HTMLInputElement).checked
@@ -151,7 +140,6 @@ defineExpose({ openSkill, openTools, openManage, close })
     class="project-dialog skill-modal-dialog"
     aria-labelledby="skill-modal-title"
     @close="onDialogClose"
-    @click="onBackdropClick"
   >
     <SuccessToast v-model:message="notice" />
     <StatusNotice

@@ -45,6 +45,21 @@ def test_filter_save_image_refs_retains_source_and_enforces_scope(identity_clien
     assert items[second]["can_download"] is False
     assert "sha256" not in items[first] and "locator" not in items[first]
     assert not items[first]["changed"]
+    # A project reference must not make an unreleased image available to the model.
+    from astroagent.image_service import project_images
+
+    with client.store.connect() as db:
+        db.execute(
+            "UPDATE astronomy_catalog.images SET data_rights='proprietary', release_date=NULL "
+            "WHERE id=%s",
+            (second,),
+        )
+        assert {row["id"] for row in project_images(db, [first, second])} == {first, second}
+        assert {row["id"] for row in project_images(db, [first, second], for_model=True)} == {first}
+        db.execute(
+            "UPDATE astronomy_catalog.images SET data_rights='public' WHERE id=%s",
+            (second,),
+        )
     assert post(client, path, {"ids": [first], "note": "QA private note"}).status_code == 200
     # Note changes must not silently re-baseline the original image hash.
     with client.store.connect() as db:

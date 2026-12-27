@@ -215,6 +215,35 @@ async function personalFixture(page: Page) {
 }
 
 for (const theme of ['emerald', 'obsidian'] as const) {
+  test(`personal literature compact toolbar has stable hover in ${theme}`, async ({ page }) => {
+    await page.addInitScript(selected => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: selected, reducedMotion: true })), theme)
+    await personalFixture(page)
+    await page.goto('/literature/' + paperId)
+    const actions = page.locator('.lit-detail-bar-actions button')
+    await expect(actions).toHaveCount(3)
+    await expect(actions.first()).toBeVisible()
+    const danger = actions.last()
+    const dangerColor = await danger.evaluate(el => getComputedStyle(el).color)
+    for (const action of await actions.all()) {
+      await page.mouse.move(50, 50)
+      await expect(action).toBeVisible()
+      const geometry = (await action.boundingBox())!
+      await action.hover()
+      await expect(action).toHaveCSS('box-shadow', 'none')
+      await expect(action).toHaveCSS('transform', 'none')
+      const hovered = (await action.boundingBox())!
+      expect(hovered.y).toBeCloseTo(geometry.y, 1)
+      expect(hovered.height).toBeCloseTo(geometry.height, 1)
+      expect(hovered.width).toBeCloseTo(geometry.width, 1)
+    }
+    await expect(danger).toHaveCSS('color', dangerColor)
+    await page.keyboard.press('Tab')
+    await actions.first().focus()
+    await expect(actions.first()).toHaveCSS('outline-offset', '-3px')
+  })
+}
+
+for (const theme of ['emerald', 'obsidian'] as const) {
   test(`space switch stays at the leading toolbar slot across all four desktop views (${theme})`, async ({ page }) => {
     await page.addInitScript(selected => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: selected, reducedMotion: true })), theme)
     await personalFixture(page)
@@ -401,10 +430,10 @@ test('compact library index, sortable metadata and multi-selection preserve navi
 })
 
 
-test('public detail has one desktop back control, aligned filters and responsive reading tools', async ({ page }) => {
+test('public detail has a centered reading sheet, aligned filters and compact management menu', async ({ page }) => {
   await fixture(page, true)
   await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: 'emerald', reducedMotion: true })))
-  await page.setViewportSize({ width: 1500, height: 900 })
+  await page.setViewportSize({ width: 2048, height: 1174 })
   await page.goto('/library/' + editionId)
   const rail = page.locator('.library-rail')
   const main = page.locator('.library-record-main')
@@ -416,22 +445,70 @@ test('public detail has one desktop back control, aligned filters and responsive
   expect(filters).toHaveLength(3)
   expect(filters[0].y).toBeCloseTo(filters[2].y, 0)
   expect(filters[0].width).toBeCloseTo(filters[2].width, 0)
-  const left = await main.boundingBox(), right = await tools.boundingBox()
-  expect(left && right && right.x >= left.x + left.width).toBeTruthy()
-  await expect(main.getByRole('button', { name: '在线阅读' })).toBeVisible()
-  await expect(tools.getByRole('button', { name: '加入个人文献库' })).toBeVisible()
-  await tools.getByRole('button', { name: '编辑书目' }).click()
+  const sheet = await main.boundingBox(), pane = await page.locator('.library-detail-body').boundingBox()
+  expect(sheet && pane && sheet.width >= 1000 && sheet.width <= 1040).toBeTruthy()
+  expect(sheet && pane && Math.abs(sheet.x + sheet.width / 2 - pane.x - pane.width / 2) < 16).toBeTruthy()
+  await expect(main.locator('.library-record-collection')).toBeVisible()
+  await expect(page.locator('aside.library-record-tools')).toHaveCount(0)
+  await expect(main.getByRole('button', { name: '在线阅读' })).toHaveClass(/button-primary/)
+  await expect(main.getByRole('button', { name: '下载 TXT' })).toHaveClass(/button-secondary/)
+  await expect(tools.getByRole('button', { name: '加入个人文献库' })).toHaveClass(/button-secondary/)
+  const management = main.getByRole('button', { name: '馆藏管理' })
+  await expect(management).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '编辑书目' })).toBeHidden()
+  await management.click()
+  const menu = page.getByRole('menu', { name: '馆藏管理' })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: '合并版本' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: '下架' })).toBeVisible()
+  await menu.getByRole('menuitem', { name: '编辑书目' }).click()
   await expect(page.getByRole('dialog', { name: '编辑书目' })).toBeVisible()
+  await expect(menu).toBeHidden()
   await page.getByRole('dialog', { name: '编辑书目' }).getByRole('button', { name: '取消', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '编辑书目' })).toBeHidden()
   await page.setViewportSize({ width: 390, height: 844 })
   const mobileMain = await main.boundingBox(), mobileTools = await tools.boundingBox()
-  expect(mobileMain && mobileTools && mobileTools.y >= mobileMain.y + mobileMain.height).toBeTruthy()
+  expect(mobileMain && mobileTools && mobileTools.x >= mobileMain.x && mobileTools.x + mobileTools.width <= mobileMain.x + mobileMain.width).toBeTruthy()
+  expect(await page.locator('.library-detail-body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+  await management.click()
+  await expect(menu.getByRole('menuitem', { name: '编辑书目' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
   await page.getByRole('button', { name: '返回列表', exact: true }).click()
   await expect(page).toHaveURL(/\/library$/)
   await expect(rail.locator('.library-overview-button')).toBeVisible()
 })
 
+
+test('public detail shows only supplied bibliography and no management for a non-admin', async ({ page }) => {
+  await fixture(page, false)
+  await page.route('**/api/v1/library/editions/' + editionId, route => route.fulfill({
+    json: { ...edition, book: { ...book, identifier: '10.1234/example', edition: '' } },
+  }))
+  await page.goto('/library/' + editionId)
+  const main = page.locator('.library-record-main')
+  await expect(main).toHaveCSS('background-color', 'rgb(9, 38, 56)')
+  await expect(main.locator('dt')).toHaveText('DOI')
+  await expect(main.locator('dd')).toHaveText('10.1234/example')
+  await expect(main.getByRole('heading', { name: '摘要', exact: true })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: '馆藏管理' })).toHaveCount(0)
+  await expect(main.getByRole('button', { name: '加入个人文献库' })).toBeVisible()
+})
+
+test('public multi-format record defaults to PDF without removing other reading choices', async ({ page }) => {
+  await fixture(page, false)
+  await page.route('**/api/v1/library/editions/' + editionId, route => route.fulfill({
+    json: { ...edition, files: [file, { ...file, id: editionId, format: 'pdf' }] },
+  }))
+  await page.goto('/library/' + editionId)
+  const main = page.locator('.library-record-main')
+  await expect(main.getByRole('button', { name: '阅读 PDF' })).toHaveClass(/button-primary/)
+  await expect(main.getByRole('button', { name: '下载 PDF' })).toBeVisible()
+  await main.getByRole('button', { name: '格式', exact: true }).click()
+  await page.getByRole('option', { name: /TXT/ }).click()
+  await expect(main.getByRole('button', { name: '在线阅读' })).toHaveClass(/button-primary/)
+  await expect(main.getByRole('button', { name: '下载 TXT' })).toBeVisible()
+})
 
 test('excerpt action follows selected passage and disappears on deselection', async ({ page }) => {
   await personalFixture(page)

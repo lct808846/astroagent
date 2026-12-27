@@ -54,9 +54,9 @@ _ASTRO_QUERY_RE = re.compile(
 _BROAD_ASTRO_NEWS_RE = re.compile(
     r"^(?:(?:最近|近期|今日|今天|本周|最新)\s*)?"
     r"(?:天文|航天|太空|宇宙|天文学|空间科学)(?:领域)?"
-    r"(?:新闻|动态|进展|发现|要闻)?(?:有哪些|有什么)?[？?。 ]*$"
+    r"(?:新闻|动态|进展|发现|要闻)?(?:\s+(?:发射|发现|进展))?(?:有哪些|有什么)?[？?。 ]*$"
     r"|^(?:latest |recent |today['’]s )?(?:astronomy|space|astrophysics)"
-    r"(?: news| updates| discoveries)?$",
+    r"(?: news| updates| discoveries)?(?: (?:discovery|discoveries|launch|updates))?$",
     re.I,
 )
 _DICT_QUERY_RE = re.compile(
@@ -218,6 +218,27 @@ def _url_key(url):
         if not key.lower().startswith("utm_") and key.lower() not in {"fbclid", "gclid"}
     )
     return (parts.netloc.lower(), parts.path.rstrip("/"), query)
+
+
+def is_news_index(url: str, published_at: str | None = None) -> bool:
+    """Reject obvious site/section landing pages as individual news evidence."""
+    path = urlsplit(url).path.strip("/").casefold()
+    if not path:
+        return True
+    leaf = path.rsplit("/", 1)[-1]
+    return not published_at and leaf in {
+        "news",
+        "news-releases",
+        "latest",
+        "astronomy",
+        "space",
+        "science",
+        "space-science",
+        "headlines",
+        "articles",
+        "home",
+        "index.html",
+    }
 
 
 def _source_rank(row, query, freshness):
@@ -592,6 +613,12 @@ class WebSearchService:
                 else actual_host
             )
             if _blocked_web_result(url, title, snippet, host):
+                continue
+            if (
+                not domain
+                and re.search(r"新闻|要闻|头条|\bnews\b", raw_query, re.I)
+                and is_news_index(url, _publication_date(str(raw_item.get("published_at") or "")))
+            ):
                 continue
             if _url_key(url) in seen_urls:
                 continue

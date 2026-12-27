@@ -47,3 +47,21 @@ it('respects the latest explicit request for standalone assets', () => {
   expect(wantsSeparateFigures('PPT 和原图\n只要 PPT')).toBe(false)
   expect(wantsSeparateFigures('PPT\nAlso send images separately')).toBe(true)
 })
+
+
+it('marks model usage as partial when a model call did not report tokens', () => {
+  const trace = {
+    trace_id: 'partial-usage', status: 'ok', duration_ms: 1000,
+    usage: { usage_source: 'reported', total_tokens: 120, input_tokens: 100, output_tokens: 20 },
+    spans: [
+      { span_id: 'a', kind: 'model', name: 'first', status: 'ok', usage: { usage_source: 'reported', total_tokens: 120 } },
+      { span_id: 'b', kind: 'model', name: 'retry', status: 'error', usage: { usage_source: 'unknown' } },
+      { span_id: 'c', kind: 'tool_web_search', name: 'search', status: 'ok' },
+    ],
+  } as unknown as RunTrace
+  const wrapper = mount(TurnTracePanel, { props: { trace }, global: { stubs: ['RouterLink'] } })
+  const detail = wrapper.get('.turn-trace-body').text()
+  expect(detail).toContain('1/2')
+  expect(detail).toMatch(/部分调用未报告|Some calls lack usage/)
+  expect(wrapper.get('summary').text()).toContain('120 tokens')
+})

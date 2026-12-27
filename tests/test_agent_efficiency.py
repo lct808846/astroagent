@@ -47,16 +47,44 @@ def test_cumulative_usage_and_retry_not_double_counted_on_resume():
     assert (usage.input_tokens, usage.cached_input_tokens, usage.total_tokens) == (200, 160, 224)
 
 
-def test_lightweight_catalog_keeps_complex_requests_and_authorizations():
-    catalog = build_turn_tool_catalog(include_agent_tools=True)
+def test_model_discovery_does_not_match_user_keywords():
+    from astroagent.system_capabilities import visible
 
-    def tools(text):
-        return model_catalog(catalog, task_profile(text, None, None, None, catalog)).tool_ids
-
-    assert set(tools("最近两条航天新闻")) == {"search_web", "fetch_web_page"}
-    assert "create_presentation" in tools("请制作 3 页 PPT 和 1 页 PDF")
-    assert tools("分析项目文件和天气数据") == catalog.tool_ids
-    assert not tools("你好")
+    catalog = build_turn_tool_catalog(include_agent_tools=True, system_admin=False)
+    hooks = NS(system_context=object(), mode="agent", explicit_plan_mode=False)
+    requests = (
+        "最近两条航天新闻",
+        "请制作 3 页 PPT 和 1 页 PDF",
+        "分析项目文件和天气数据",
+        "你好",
+        "查询 Gaia DR3 的三条源",
+        "把界面调暗一点",
+        "不要改设置，只解释颜色",
+    )
+    for request in requests:
+        profile = task_profile(request, None, hooks, None, catalog)
+        assert profile == "discovery"
+        assert set(model_catalog(catalog, profile).tool_ids) == {
+            "system_load",
+            "system_appearance",
+            "load_skill",
+            "update_plan",
+        }
+    assert visible(catalog, "discovery", ["web"]).get("search_web")
+    assert visible(catalog, "discovery", ["files"]).get("create_presentation")
+    assert visible(catalog, "discovery", ["astronomy"]).get("query_gaia")
+    assert not visible(catalog, "discovery", []).get("query_gaia")
+    assert not visible(catalog, "discovery", ["catalog_admin"]).get("system_catalog_group")
+    assert (
+        task_profile(
+            "你好",
+            None,
+            NS(system_context=object(), mode="research", explicit_plan_mode=False),
+            None,
+            catalog,
+        )
+        == "full"
+    )
 
 
 def test_receipt_view_preserves_original_and_deduplicates():
@@ -134,6 +162,92 @@ def test_failed_default_gaia_query_never_falls_back_to_dr3():
     assert [q.release for q in gaia.queries] == ["DR4"]
 
 
+def test_semantic_discovery_locks_gaia_selected_release():
+    from astroagent.agent_runtime_hooks import AgentRunHooks, active_run_hooks
+
+    gaia = StubGaia(found("error").model_copy(update={"release": "Gaia DR3"}))
+    model = ScriptedModel(
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": "system_load",
+                    "id": "scope",
+                    "args": {"groups": ["astronomy"], "gaia_release": "DR3"},
+                }
+            ],
+        ),
+        AIMessage(content="", tool_calls=[gaia_call(release="DR3")]),
+        AIMessage(content="", tool_calls=[gaia_call("different", release="DR4")]),
+        AIMessage(content="Gaia DR3 unavailable."),
+    )
+    hooks = AgentRunHooks(
+        "r",
+        "c",
+        None,
+        "agent",
+        "Use the third data release",
+        system_context=NS(user={"admin": False}, service=NS()),
+    )
+    token = active_run_hooks.set(hooks)
+    try:
+        agent = AstroAgent(model, StubSimbad(), Settings(_env_file=None), gaia=gaia)
+        agent.converse(
+            hooks.goal,
+            None,
+            tool_catalog=build_turn_tool_catalog(include_agent_tools=True, system_admin=False),
+        )
+    finally:
+        active_run_hooks.reset(token)
+    assert [q.release for q in gaia.queries] == ["DR3"]
+    assert hooks.last_resume_state["gaia_release"] == "DR3"
+    assert hooks.last_resume_state["gaia_locked"] is True
+
+
+def test_model_declared_offline_constraint_blocks_web_before_execution():
+    from astroagent.agent_runtime_hooks import AgentRunHooks, active_run_hooks
+
+    model = ScriptedModel(
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": "system_load",
+                    "id": "scope",
+                    "args": {"groups": ["web"], "web_search_allowed": False},
+                }
+            ],
+        ),
+        AIMessage(
+            content="",
+            tool_calls=[{"name": "search_web", "id": "blocked", "args": {"query": "example"}}],
+        ),
+        AIMessage(content="No web request was sent."),
+    )
+    hooks = AgentRunHooks(
+        "r",
+        "c",
+        None,
+        "agent",
+        "Answer from what you already know",
+        system_context=NS(user={"admin": False}, service=NS()),
+    )
+    token = active_run_hooks.set(hooks)
+    try:
+        agent = AstroAgent(model, StubSimbad(), Settings(_env_file=None))
+        agent.converse(
+            hooks.goal,
+            None,
+            tool_catalog=build_turn_tool_catalog(include_agent_tools=True, system_admin=False),
+        )
+    finally:
+        active_run_hooks.reset(token)
+    assert hooks.last_resume_state["semantic_no_web"] is True
+    receipt = model.messages[-1][-1]
+    assert isinstance(receipt, ToolMessage)
+    assert json.loads(receipt.content)["code"] == "web_search_disabled"
+
+
 def test_tap_maintenance_uses_same_adql_and_same_release(monkeypatch):
     import requests
 
@@ -191,3 +305,42 @@ def test_aggregated_headline_citation_uses_exact_feed_link():
     marker = json.loads(receipt.content)["results"][0]["citation"]
     assert resolve_news_links(marker, refs) == f"[nasa.gov](<{url}>)"
     assert "https:" not in resolve_news_links("【W3】", refs)
+
+
+def test_news_citation_marker_is_explicit_and_unverified_home_links_are_not_clickable():
+    from astroagent.agent_inference import resolve_news_links
+
+    url = "https://news.google.com/rss/articles/exact?lang=en"
+    raw = json.dumps(
+        {
+            "status": "success",
+            "results": [
+                {
+                    "index": 1,
+                    "url": url,
+                    "domain": "nasa.gov",
+                    "title": "Hubble telescope observation",
+                    "direct_fetchable": False,
+                },
+            ],
+        }
+    )
+    refs = {}
+    receipt = inference_copy(
+        [ToolMessage(content=raw, tool_call_id="c", name="search_web")], references=refs
+    )[0]
+    payload = json.loads(receipt.content)
+    assert "不代表缺少URL" in payload["note"]
+    assert payload["results"][0]["citation"] == "【W1】"
+    assert url not in receipt.content
+    result = resolve_news_links(
+        "Hubble telescope observation：[NASA](https://nasa.gov)",
+        refs,
+        known_urls={url},
+        fallback_count=1,
+    )
+    assert "[NASA](https://nasa.gov)" not in result
+    assert "链接未核实" in result and "未核实原文正文" in result
+    assert f"[Hubble telescope observation](<{url}>)" in result
+    valid = resolve_news_links("来源【W1】", refs, known_urls={url})
+    assert valid == f"来源[nasa.gov](<{url}>)"

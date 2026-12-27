@@ -116,7 +116,7 @@ def _epub(raw):
         }
 
 
-def _pdf(raw):
+def _pdf(raw, page=None):
     from pypdf import PdfReader
 
     if not raw.rstrip().endswith(b"%%EOF"):
@@ -124,6 +124,12 @@ def _pdf(raw):
     reader = PdfReader(io.BytesIO(raw), strict=True)
     if reader.is_encrypted or not 1 <= len(reader.pages) <= 5000:
         raise ValueError
+    if page is not None:
+        count = len(reader.pages)
+        return {
+            "pages": count,
+            "text": reader.pages[page - 1].extract_text() if 1 <= page <= count else None,
+        }
     meta = reader.metadata or {}
     samples = [str(meta.get(k) or "") for k in ("/Title", "/Keywords", "/Subject")]
     for index in range(min(4, len(reader.pages))):
@@ -307,7 +313,11 @@ if __name__ == "__main__":
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024**2, 512 * 1024**2))
     data = sys.stdin.buffer.read(100 * 1024**2 + 1)
-    result = _document(data, sys.argv[1] if len(sys.argv) > 1 else "")
+    result = (
+        _pdf(data, int(sys.argv[2]))
+        if len(sys.argv) == 3
+        else _document(data, sys.argv[1] if len(sys.argv) > 1 else "")
+    )
     output = json.dumps(result, ensure_ascii=False).encode()
     if len(output) > 12 * 1024**2 or b"\\u0000" in output:
         raise ValueError

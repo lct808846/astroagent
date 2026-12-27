@@ -2269,14 +2269,16 @@ class AgentRunStore:
         ).fetchall()
         # A long stream of draft tokens can fill the work log before the user
         # sends a follow-up. Keep the conversation intact on snapshot refresh.
-        if len(ev_rows) == MAX_SNAPSHOT_EVENTS and int(row["constraint_version"]) > 1:
+        if len(ev_rows) == MAX_SNAPSHOT_EVENTS and (
+            is_active_state or int(row["constraint_version"]) > 1
+        ):
             ev_rows.extend(
                 db.execute(
                     "SELECT run_id, seq, event_type, step_id, attempt, summary, "
                     "payload, created_at FROM agent_events WHERE run_id=? AND seq>? AND seq<=? "
-                    "AND event_type='message.note' "
+                    "AND (event_type='browser.request' OR (event_type='message.note' "
                     "AND (payload::jsonb->>'action' IN ('supplement', 'revise') "
-                    "OR payload::jsonb->>'kind'='supplement_reply') ORDER BY seq",
+                    "OR payload::jsonb->>'kind'='supplement_reply'))) ORDER BY seq",
                     (run_id, ev_rows[-1]["seq"], row["last_seq"]),
                 ).fetchall()
             )

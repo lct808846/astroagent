@@ -6296,6 +6296,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/browser-receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Browser Receipt */
+        post: operations["browser_receipt_api_v1_runs__run_id__browser_receipts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/controls": {
         parameters: {
             query?: never;
@@ -6808,7 +6825,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "plan.updated" | "step.started" | "step.progress" | "step.completed" | "step.failed" | "approval.requested" | "approval.resolved" | "artifact.created" | "artifact.changed" | "message.note" | "message.delta" | "message.reset" | "run.state" | "run.finished";
+            type: "browser.request" | "plan.updated" | "step.started" | "step.progress" | "step.completed" | "step.failed" | "approval.requested" | "approval.resolved" | "artifact.created" | "artifact.changed" | "message.note" | "message.delta" | "message.reset" | "run.state" | "run.finished";
         };
         /** AgentPlanSnapshot */
         AgentPlanSnapshot: {
@@ -7700,6 +7717,41 @@ export interface components {
             preview_rows?: (string | null)[][];
             run: components["schemas"]["AnalysisRunRecord"];
         };
+        /** Appearance */
+        Appearance: {
+            /** Ambientbg */
+            ambientBg?: boolean | null;
+            /** Astrobackdrop */
+            astroBackdrop?: boolean | null;
+            /** Astromotion */
+            astroMotion?: boolean | null;
+            /** Cornerstyle */
+            cornerStyle?: ("sharp" | "rounded" | "soft") | null;
+            /** Density */
+            density?: ("compact" | "comfortable" | "spacious") | null;
+            /** Fontscale */
+            fontScale?: ("sm" | "md" | "lg" | "xl") | null;
+            /** Glassblur */
+            glassBlur?: boolean | null;
+            /** Locale */
+            locale?: ("zh-CN" | "en") | null;
+            /** Readingfont */
+            readingFont?: ("sans" | "serif") | null;
+            /** Readingwidth */
+            readingWidth?: ("narrow" | "standard" | "wide") | null;
+            /**
+             * Reducedmotion
+             * @description 关闭动画时为 true
+             */
+            reducedMotion?: boolean | null;
+            /** Surfaceshadows */
+            surfaceShadows?: boolean | null;
+            /**
+             * Theme
+             * @description 深色 obsidian，浅色 emerald
+             */
+            theme?: ("obsidian" | "emerald") | null;
+        };
         /** ApplicationStatusLookupInput */
         ApplicationStatusLookupInput: {
             /** Email */
@@ -7981,6 +8033,23 @@ export interface components {
             subjects: string[];
             /** Title */
             title: string;
+        };
+        /** BrowserReceipt */
+        BrowserReceipt: {
+            /**
+             * Action Id
+             * Format: uuid
+             */
+            action_id: string;
+            appearance?: components["schemas"]["Appearance"] | null;
+            /** Choices */
+            choices?: string[] | null;
+            /** Ok */
+            ok: boolean;
+            /** Seq */
+            seq: number;
+            /** Value */
+            value?: string | null;
         };
         /** CatalogAssetUpdate */
         CatalogAssetUpdate: {
@@ -45155,6 +45224,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    browser_receipt_api_v1_runs__run_id__browser_receipts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowserReceipt"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
             /** @description Unauthorized */

@@ -145,6 +145,7 @@ export function resetAccountPreferences() {
   catch { saveFailed.value = true }
 }
 let queue = Promise.resolve()
+export function waitForPreferenceSync() { return queue }
 function sync(values?: Partial<Values>) {
   const owner = localStorage.getItem('astroagent.identity.owner')
   queue = queue.then(async () => {

@@ -318,7 +318,7 @@ onMounted(() => { void loadSummary() })
         <div class="settings-group-head">
           <div>
             <h2 id="profile-models-title">{{ bi('模型使用情况', 'Model Usage') }}</h2>
-            <p class="profile-section-sub">{{ bi('按外部模型与功能场景统计账号私域记录中的历史调用（不含本地轻量模型）', 'Private usage breakdown by remote model and workflow (excludes local helper models)') }}</p>
+            <p class="profile-section-sub">{{ bi('按模型和功能场景累计已记录用量，删除对话不会清零', 'Recorded cumulative usage by model and workflow; deleting chats does not reset it') }}</p>
           </div>
         </div>
 

@@ -21,6 +21,8 @@ test('production build: conversation, follow-up, complete table, preview, downlo
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
   await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
   const canvas = page.getByRole('complementary', { name: '科研画布' })
+  await expect(canvas.getByRole('tab', { name: '来源' })).toHaveAttribute('aria-selected', 'true')
+  await canvas.getByRole('button', { name: /Gaia 星表查询/ }).click()
   await expect(canvas.getByRole('heading', { name: 'Gaia DR4 观测证据' })).toBeVisible()
   await page.locator('summary').filter({ hasText: /查看完整交付表格\s*100 行/ }).click()
   await expect(page.getByRole('cell', { name: '5853498713190525696', exact: true })).toBeVisible()
@@ -73,6 +75,17 @@ test('IME composition, automatic literature lookup, plain text titles, rename an
   await input.dispatchEvent('compositionend')
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
   await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
+  const canvas = page.getByRole('complementary', { name: '科研画布' })
+  const sourceTab = canvas.getByRole('tab', { name: '来源' })
+  await expect(sourceTab).toHaveAttribute('aria-selected', 'true')
+  await expect(canvas.getByRole('button', { name: /NASA ADS 文献检索/ })).toBeVisible()
+  await canvas.getByRole('tab', { name: '预览' }).click()
+  await expect(canvas.locator('.canvas-prov-pill')).toHaveCount(0)
+  await expect(canvas.getByText('暂无生成文件或图表')).toBeVisible()
+  await canvas.getByRole('button', { name: '收起科研画布' }).click()
+  await page.getByRole('button', { name: '打开科研画布' }).click()
+  await expect(sourceTab).toHaveAttribute('aria-selected', 'true')
+  await canvas.getByRole('button', { name: /NASA ADS 文献检索/ }).click()
   await expect(page.getByRole('heading', { name: '<img src=x onerror="window.syntheticXss=true"> 合成论文标题' })).toBeVisible()
   expect(await page.evaluate(() => 'syntheticXss' in window)).toBe(false)
   const recentToggle = page.getByRole('button', { name: '最近', exact: true })
@@ -93,6 +106,54 @@ test('IME composition, automatic literature lookup, plain text titles, rename an
   await page.getByRole('button', { name: '确认删除' }).click(); await expect(page).toHaveURL(new URL('/workbench', page.url()).href)
 })
 
+test('structured ADS records suppress only duplicate citation links, retaining independent web sources', async ({ page, request }) => {
+  const created = await request.post('/api/v1/conversations', { data: { title: '来源去重验收' } })
+  expect(created.ok()).toBeTruthy()
+  const cid = (await created.json()).id
+  await page.goto('/conversations/' + cid)
+  await page.getByRole('textbox', { name: '输入问题或任务' }).fill('合成 ADS 文献')
+  await page.getByRole('button', { name: '发送问题', exact: true }).click()
+  await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
+  const url = '/api/v1/conversations/' + cid + '/bundle'
+  let recordUrl = ''
+  let searchUrl = ''
+  const independent = 'https://ui.adsabs.harvard.edu/abs/another-record/abstract'
+  const web = 'https://example.test/astronomy-report'
+  await page.route('**' + url + '*', async route => {
+    const response = await route.fetch()
+    const bundle = await response.json()
+    const res = bundle.turns.at(-1).response
+    const batch = res.literature_results[0]
+    recordUrl = new URL(batch.papers[0].source.url).href
+    searchUrl = new URL(batch.source.url).href
+    res.sources = [
+      ...res.sources,
+      { ...batch.papers[0].source, name: 'ADS duplicate record' },
+      { ...batch.source, name: 'ADS duplicate query' },
+      { ...batch.papers[0].source, url: independent, name: '独立 ADS 引用' },
+      { ...batch.source, url: web, name: '独立网页引用' },
+    ]
+    await route.fulfill({ json: bundle })
+  })
+  await page.reload()
+  const panel = page.getByRole('complementary', { name: '科研画布' })
+  const open = page.getByRole('button', { name: '打开科研画布' })
+  if (await open.isVisible()) await open.click()
+  await panel.getByRole('tab', { name: '来源' }).click()
+  await expect(panel.getByRole('button', { name: /NASA ADS 文献检索/ })).toBeVisible()
+  await expect(panel.getByRole('link', { name: /独立 ADS 引用/ })).toHaveAttribute('href', independent)
+  await expect(panel.getByRole('link', { name: /独立网页引用/ })).toHaveAttribute('href', web)
+  expect(recordUrl).toBeTruthy()
+  expect(searchUrl).toBeTruthy()
+  await expect(panel.locator('a.overview-row').filter({ hasText: 'ADS duplicate' })).toHaveCount(0)
+  const hrefs = await panel.locator('a.overview-row').evaluateAll(links => links.map(link => (link as HTMLAnchorElement).href))
+  expect(hrefs).not.toContain(recordUrl)
+  expect(hrefs).not.toContain(searchUrl)
+  await panel.getByRole('button', { name: /NASA ADS 文献检索/ }).click()
+  await expect(panel.getByRole('link', { name: /ADS 原始记录/ })).toHaveAttribute('href', recordUrl)
+  await expect(panel.getByRole('link', { name: /ADS 检索来源/ })).toHaveAttribute('href', searchUrl)
+})
+
 test('narrow viewport has usable panel navigation and no page overflow', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/workbench')
   await page.getByRole('button', { name: '展开会话列表' }).click(); await page.getByRole('button', { name: '新建会话', exact: true }).click()
@@ -100,6 +161,8 @@ test('narrow viewport has usable panel navigation and no page overflow', async (
   await page.getByRole('button', { name: '发送问题', exact: true }).click()
   await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: '打开科研画布' }).click()
+  await expect(page.getByRole('tab', { name: '来源' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: /Gaia 星表查询/ }).click()
   await expect(page.getByRole('heading', { name: 'Gaia DR4 观测证据' })).toBeVisible()
   await page.getByRole('button', { name: '收起科研画布' }).click()
   await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
@@ -207,3 +270,68 @@ test('new chat stays available during an agent run and background results remain
   await newChat.click()
   await expect(question).toHaveValue(secondDraft)
 })
+
+
+test('starter questions insert natural discovery prompts without an installed catalog or sending a request', async ({ page }) => {
+  await page.goto('/workbench')
+  await expect(page.locator('.starter-heading h2')).toBeVisible()
+  const catalogRequests: string[] = []
+  await page.route('**/api/v1/catalogs**', async route => {
+    catalogRequests.push(route.request().url())
+    await route.abort()
+  })
+  const question = page.getByRole('textbox', { name: '输入问题或任务' })
+  await expect(page.locator('.task-grid button')).toHaveCount(6)
+  await page.getByRole('button', { name: '星表检索', exact: true }).click()
+  await expect(question).toHaveValue(/天文数据库里有哪些星表/)
+  await page.getByRole('button', { name: '数据分析', exact: true }).click()
+  await expect(question).toHaveValue(/查看实际字段/)
+  await page.getByRole('button', { name: '查看更多示例', exact: true }).click()
+  await page.getByRole('button', { name: '星表交叉匹配', exact: true }).click()
+  await expect(question).toHaveValue(/如果没有合适星表/)
+  expect(catalogRequests).toEqual([])
+  await expect(page.locator('article.turn')).toHaveCount(0)
+})
+
+
+for (const viewport of [{ width: 2048, height: 1174 }, { width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`more examples reveal below without moving the opening layout (${viewport.width}×${viewport.height})`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.emulateMedia({ reducedMotion: viewport.width === 2048 ? 'no-preference' : 'reduce' })
+    await page.goto('/workbench')
+    const toggle = page.getByRole('button', { name: '查看更多示例', exact: true })
+    await expect(toggle).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await toggle.evaluate(async element => {
+      await Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => null)))
+    })
+    await toggle.scrollIntoViewIfNeeded()
+    const positions = async () => page.locator('.starter-heading, .composer, .task-grid, .more-toggle').evaluateAll(elements =>
+      elements.map(element => {
+        const r = element.getBoundingClientRect()
+        return [r.x, r.y, r.width, r.height]
+      }),
+    )
+    const before = await positions()
+    await toggle.click()
+    await expect(page.locator('#extra-prompts button')).toHaveCount(5)
+    await expect(page.locator('#extra-prompts')).toBeVisible()
+    const after = await positions()
+    expect(after.length).toBe(before.length)
+    after.forEach((r, i) => r.forEach((value, j) => expect(Math.abs(value - before[i][j]), `position element ${i}, dimension ${j}`).toBeLessThanOrEqual(1)))
+    await page.locator('#extra-prompts').evaluate(async element => {
+      await Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => null)))
+    })
+    const settled = await positions()
+    settled.forEach((r, i) => r.forEach((value, j) => expect(Math.abs(value - before[i][j])).toBeLessThanOrEqual(1)))
+    const extra = await page.locator('#extra-prompts').boundingBox()
+    const row = await page.locator('.more-toggle').boundingBox()
+    expect(extra!.y).toBeGreaterThanOrEqual(row!.y + row!.height - 1)
+    // The absolute reveal must not clip the last item on a phone.
+    await page.getByRole('button', { name: '星表交叉匹配', exact: true }).scrollIntoViewIfNeeded()
+    await expect(page.getByRole('button', { name: '星表交叉匹配', exact: true })).toBeInViewport()
+    await page.getByRole('button', { name: '收起示例', exact: true }).scrollIntoViewIfNeeded()
+    await page.getByRole('button', { name: '收起示例', exact: true }).click()
+    await expect(page.locator('#extra-prompts')).toBeHidden()
+  })
+}

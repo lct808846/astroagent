@@ -116,13 +116,7 @@ class SimbadService:
                     continue
                 timed_out = _is_timeout(exc)
                 if unreachable:
-                    message = (
-                        "SIMBAD 主站及两个官方镜像暂时不可用，不能据此判定天体不存在。"
-                        "本轮不要重复同一检索；如已知可靠 ICRS 坐标和半径"
-                        "或 Gaia DR4 source_id（明确 DR3 时则使用 DR3 编号），"
-                        "可独立查询对应版本的 Gaia 星表。"
-                        "否则请用户提供这些条件，稍后再试 SIMBAD。"
-                    )
+                    message = "SIMBAD 暂时不可用，未取得数据。"
                 else:
                     message = "SIMBAD 返回无效响应，无法获取真实数据，请稍后重试。"
                 return QueryResult(

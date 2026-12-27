@@ -390,3 +390,93 @@ def test_dated_digest_has_a_final_verification_opportunity_not_endless_search():
     assert result.answer == "有来源的科技新闻概览。"
     assert web.search.call_count == 2
     assert "已完成补充核实机会" in model.calls[-1][-1].content
+
+
+def test_two_verified_news_articles_are_enough_for_explicit_brief_request():
+    web = Mock()
+    urls = ["https://nasa.gov/mission", "https://esa.int/science"]
+    today = datetime.now(UTC).date().isoformat()
+    web.search.return_value = (
+        {
+            "status": "success",
+            "results": [
+                {"title": title, "url": url, "published_at": today}
+                for title, url in zip(
+                    ["Moon mission update", "New stellar observations"], urls, strict=True
+                )
+            ],
+        },
+        [],
+    )
+    web.fetch_page.side_effect = lambda args: (
+        {
+            "status": "success",
+            "url": args.url,
+            "published_at": today,
+            "title": "Moon mission update" if args.url == urls[0] else "New stellar observations",
+            "content": "Verified article with event details.",
+        },
+        [],
+    )
+    model = ScriptedModel(
+        turn(call("search_web", "s1", query="天文航天新闻")),
+        turn(*(call("fetch_web_page", f"f{i}", url=u) for i, u in enumerate(urls))),
+        AIMessage(content="两条新闻。"),
+    )
+    result = build(model, web).chat(
+        "请查找最近7天两条重要天文或航天新闻，给出具体日期、来源及链接，核实后简洁回答。"
+    )
+    assert result.answer == "两条新闻。"
+    assert web.search.call_count == 1
+    assert web.fetch_page.call_count == 2
+    assert "普通新闻概览已有多篇" in model.calls[-1][-1].content
+
+
+def test_duplicate_verified_headline_does_not_satisfy_two_news_request():
+    web = Mock()
+    urls = ["https://a.example.org/one", "https://b.example.org/copy"]
+    web.search.return_value = (
+        {
+            "status": "success",
+            "results": [{"title": "Same event", "url": u} for u in urls],
+        },
+        [],
+    )
+    web.fetch_page.side_effect = lambda args: (
+        {
+            "status": "success",
+            "url": args.url,
+            "title": "Same event",
+            "content": "Article on the same event.",
+        },
+        [],
+    )
+    model = ScriptedModel(
+        turn(call("search_web", "s1", query="新闻")),
+        turn(*(call("fetch_web_page", f"f{i}", url=u) for i, u in enumerate(urls))),
+        turn(call("search_web", "s2", query="独立事件")),
+        AIMessage(content="仅核实一个事件。"),
+    )
+    result = build(model, web).chat("最近两条新闻，核实后简洁回答。")
+    assert result.answer == "仅核实一个事件。"
+    assert web.search.call_count == 2
+
+
+def test_news_search_filters_home_and_section_pages_but_keeps_article():
+    receipt, _ = search_with(
+        [
+            {"title": "Astronomy Magazine", "url": "https://astronomy.com/"},
+            {
+                "title": "Astronomy - NASA",
+                "url": "https://www.nasa.gov/solar-system/skywatching/astronomy/",
+            },
+            {
+                "title": "New mission update",
+                "url": "https://www.nasa.gov/news-release/new-mission/",
+            },
+        ],
+        WebSearchQuery(query="astronomy news", freshness="week"),
+    )
+    assert [row["url"] for row in receipt["results"]] == [
+        "https://www.nasa.gov/news-release/new-mission/"
+    ]

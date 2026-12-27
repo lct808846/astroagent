@@ -145,8 +145,8 @@ def test_all_timeouts_keep_safe_error_and_mirror_provenance(monkeypatch):
     assert len(calls) == 3 and result.error.code == "simbad_timeout"
     assert result.status == "error" and result.data is None and result.error.retryable
     assert "private" not in result.model_dump_json()
-    assert "不能据此判定天体不存在" in result.error.message
-    assert "Gaia DR4 source_id" in result.error.message
+    assert result.error.message == "SIMBAD 暂时不可用，未取得数据。"
+    assert "source_id" not in result.error.message
     assert urlparse(result.source.url).hostname == SIMBAD_SERVERS[2]
 
 

@@ -284,7 +284,7 @@ def parse_document(file):
     return parse_document_bytes(file.file.read(MAX_BYTES + 1), file.filename or "Untitled")
 
 
-def read_document_text(raw: bytes, filename: str):
+def read_document_text(raw: bytes, filename: str, *, pdf_page: int | None = None):
     if not raw or len(raw) > MAX_BYTES:
         raise ServiceError(413, "library_size", "文件须在 100 MiB 以内且不能为空。")
     if not _PARSERS.acquire(blocking=False):
@@ -296,6 +296,7 @@ def read_document_text(raw: bytes, filename: str):
                 "-I",
                 str(Path(__file__).with_name("library_parser.py").resolve()),
                 Path(filename).suffix.lower().lstrip("."),
+                *([str(pdf_page)] if pdf_page is not None else []),
             ],
             input=raw,
             stdout=subprocess.PIPE,

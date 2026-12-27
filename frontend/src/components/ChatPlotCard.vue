@@ -479,7 +479,7 @@ onBeforeUnmount(() => {
 
     <SaveToProjectDialog ref="saveDialog" />
     <SuccessToast v-model:message="toastMessage" />
-    <dialog ref="zoomDialog" class="plot-zoom plot-lightbox" @click.self="closeDialogWithMotion(zoomDialog)">
+    <dialog ref="zoomDialog" class="plot-zoom plot-lightbox">
       <div class="plot-lightbox-head">
         <b>{{ proposal.title }}</b>
         <button type="button" class="dialog-close" :aria-label="bi('关闭大图预览', 'Close lightbox')" @click="closeDialogWithMotion(zoomDialog)">

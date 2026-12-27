@@ -1,3 +1,5 @@
+import { systemActionLabel } from '../utils/systemActionLabels'
+import { bindBrowserRun, handleBrowserAction, releaseBrowserRun } from './browserActions'
 import { defineStore } from 'pinia'
 import { runsApi } from '../api/runs'
 import { identityUser } from '../identity-state'
@@ -352,6 +354,10 @@ export const useAgentRuns = defineStore('agentRuns', {
         this.runIdsByConversation[snapshot.conversation_id] = [...list, snapshot.id]
       }
       this.syncSummaryFromSnapshot(snapshot)
+      if (isTerminalRunState(snapshot.state)) releaseBrowserRun(snapshot)
+      for (const ev of snapshot.events) {
+        if (ev.type === 'browser.request') void handleBrowserAction(snapshot, ev)
+      }
       return next
     },
 
@@ -433,7 +439,9 @@ export const useAgentRuns = defineStore('agentRuns', {
     ): Promise<AgentRunSnapshot> {
       this.ensureOwner()
       this.error = ''
+      const owner = identityUser.value?.id
       const snapshot = await runsApi.create(conversationId, body)
+      if (owner && owner === identityUser.value?.id && snapshot.client_request_id === body.client_request_id) bindBrowserRun(snapshot)
       const live = this.upsertSnapshot(snapshot)
       if (body.attachments?.length) live.attachments = body.attachments
       if (!isTerminalRunState(snapshot.state)) {
@@ -580,6 +588,7 @@ export const useAgentRuns = defineStore('agentRuns', {
     applyEvent(runId: string, ev: AgentEvent, onRunFinished?: (snapshot: AgentRunSnapshot) => void): void {
       const live = this.runsById[runId]
       if (!live || (ev.run_id && ev.run_id !== runId) || ev.seq <= live.lastSeq) return
+      if (ev.type === 'browser.request') void handleBrowserAction(live.snapshot, ev)
       live.lastSeq = Math.max(live.lastSeq, ev.seq)
       live.snapshot.last_seq = live.lastSeq
       live.snapshot.updated_at = ev.created_at
@@ -640,7 +649,7 @@ export const useAgentRuns = defineStore('agentRuns', {
       }
 
       if (ev.type === 'step.progress') {
-        live.statusLabel = String(ev.payload?.label || ev.summary || '')
+        live.statusLabel = systemActionLabel(String(ev.payload?.tool || '')) || String(ev.payload?.label || ev.summary || '')
         return
       }
 
@@ -728,7 +737,7 @@ export const useAgentRuns = defineStore('agentRuns', {
         const stepId = ev.step_id
         const existingStep = live.snapshot.steps.find(s => s.id === stepId)
         const target = String(p.target || '')
-        const title = String(p.title || ev.summary || p.action || '执行步骤')
+        const title = systemActionLabel(String(p.action || '')) || String(p.title || ev.summary || p.action || '执行步骤')
         live.statusLabel = `${title}${target ? ' · ' + target : ''}`
         if (existingStep) {
           existingStep.status = 'running'
@@ -874,6 +883,7 @@ export const useAgentRuns = defineStore('agentRuns', {
         if (typeof p.error_code === 'string') live.snapshot.error_code = p.error_code
         if (typeof p.error_message === 'string') live.snapshot.error_message = p.error_message
         live.snapshot.finished_at = ev.created_at
+        releaseBrowserRun(live.snapshot)
         live.snapshot.unread = finalState !== 'cancelled'
         live.connected = false
         live.reconnecting = false

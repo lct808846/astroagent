@@ -5,10 +5,11 @@ import { management, root, type Book, type Edition, type Listing, type Submissio
 import { useI18n } from '../stores/locale'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import BookFields from './BookFields.vue'
+import LibraryFileMenu from './LibraryFileMenu.vue'
 import UiSelect from './UiSelect.vue'
 import StatusNotice from './StatusNotice.vue'
 
-const props = defineProps<{ entry: Edition | Submission }>()
+const props = defineProps<{ entry: Edition | Submission; compact?: boolean }>()
 const emit = defineEmits<{ changed: [id?: string] }>()
 const { bi } = useI18n()
 type Action = 'publish' | 'return' | 'remove' | 'edit' | 'merge'
@@ -99,6 +100,12 @@ async function commit() {
       <button type="button" @click="open('return')">{{ labels.return }}</button>
       <button type="button" class="button-primary" @click="open('publish')">{{ labels.publish }}</button>
     </template>
+    <LibraryFileMenu v-else-if="compact" :label="bi('馆藏管理', 'Collection management')">
+      <button type="button" role="menuitem" @click="open('edit')">{{ labels.edit }}</button>
+      <button type="button" role="menuitem" @click="open('merge')">{{ labels.merge }}</button>
+      <hr />
+      <button type="button" role="menuitem" class="remove-file" @click="open('remove')">{{ labels.remove }}</button>
+    </LibraryFileMenu>
     <template v-else>
       <button type="button" @click="open('edit')">{{ labels.edit }}</button>
       <button type="button" @click="open('merge')">{{ labels.merge }}</button>

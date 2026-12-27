@@ -203,6 +203,7 @@ class DocumentSectionSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     heading: str = Field(min_length=1, max_length=160)
+    continuation: bool = False  # Internal layout: continue a section without repeating its heading.
     paragraphs: list[str] = Field(default_factory=list, max_length=16)
     bullets: list[str] = Field(default_factory=list, max_length=16)
     callout: str = Field(default="", max_length=600, description="高亮结论/提示框文本。")
@@ -226,6 +227,10 @@ class CreateDocumentMetadataInput(BrandedDeliverableInput):
     subtitle: str = Field(default="", max_length=280)
     author: str = Field(default=SYSTEM_AUTHOR, max_length=120)
     date_label: str = Field(default="", max_length=60)
+    single_page_pdf: bool = Field(
+        default=False,
+        description="仅用户明确要求单页 PDF（例如一页观测记录表）时为 true；默认自然分页。",
+    )
     figure_paths: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(
         default_factory=list,
         max_length=23,
@@ -1250,6 +1255,8 @@ prs.save(str(out_pptx))
 # Reload structural verification
 verify_prs = Presentation(str(out_pptx))
 verified_slide_count = len(verify_prs.slides)
+if verified_slide_count != total_slides:
+    raise ValueError("PPTX slide count does not match the requested slides")
 pptx_size_bytes = out_pptx.stat().st_size
 
 # Release python-pptx DOM & backdrop buffers before rendering lightweight contact-sheet preview
@@ -1646,10 +1653,11 @@ if FMT in ("docx", "both"):
         pa.add_run(SPEC["abstract"])
 
     for sec_spec in SPEC.get("sections", []):
-        h = doc.add_heading(sec_spec["heading"], level=1)
-        for run in h.runs:
-            run.font.name = "Microsoft YaHei"
-            run.font.color.rgb = RGBColor(30, 58, 138)
+        if not sec_spec.get("continuation"):
+            h = doc.add_heading(sec_spec["heading"], level=1)
+            for run in h.runs:
+                run.font.name = "Microsoft YaHei"
+                run.font.color.rgb = RGBColor(30, 58, 138)
         for para in sec_spec.get("paragraphs", []):
             p = doc.add_paragraph(para)
             p.paragraph_format.space_after = Pt(6)
@@ -1711,6 +1719,11 @@ if FMT in ("docx", "both"):
 
     docx_path = Path("/output") / f"{STEM}.docx"
     doc.save(str(docx_path))
+    # Reopen the generated package before advertising structural verification.
+    verified_doc = Document(str(docx_path))
+    if not any(p.text.strip() for p in verified_doc.paragraphs):
+        raise ValueError("DOCX contains no readable text")
+    del verified_doc
     created.append({"filename": docx_path.name, "size_bytes": docx_path.stat().st_size})
 
 if FMT in ("pdf", "both"):
@@ -1739,14 +1752,20 @@ if FMT in ("pdf", "both"):
     pdfmetrics.registerFont(TTFont("WQY", font_path, subfontIndex=0))
 
     pdf_path = Path("/output") / f"{STEM}.pdf"
-    doc_pdf = SimpleDocTemplate(str(pdf_path), pagesize=A4, leftMargin=2.1 * cm, rightMargin=2.1 * cm, topMargin=2.0 * cm, bottomMargin=2.0 * cm)
-
-    st_title = ParagraphStyle("TitleZH", fontName="WQY", fontSize=20, leading=26, textColor=colors.HexColor("#0F172A"), spaceAfter=6)
-    st_sub = ParagraphStyle("SubZH", fontName="WQY", fontSize=11.5, leading=16, textColor=colors.HexColor("#475569"), spaceAfter=10)
-    st_h1 = ParagraphStyle("H1ZH", fontName="WQY", fontSize=14, leading=20, textColor=colors.HexColor("#1E3A8A"), spaceBefore=14, spaceAfter=6)
-    st_body = ParagraphStyle("BodyZH", fontName="WQY", fontSize=10.2, leading=16, textColor=colors.HexColor("#1E293B"), spaceAfter=6)
-    st_bullet = ParagraphStyle("BulletZH", fontName="WQY", fontSize=10.0, leading=15, leftIndent=14, textColor=colors.HexColor("#1E293B"), spaceAfter=4)
-    st_cap = ParagraphStyle("CapZH", fontName="WQY", fontSize=8.8, leading=12, textColor=colors.HexColor("#64748B"), spaceAfter=8)
+    single_page = SPEC.get("single_page_pdf") is True
+    # One-page printable forms need a compact but still legible layout.
+    # Keep ordinary multi-page reports unchanged; never truncate body content.
+    doc_pdf = SimpleDocTemplate(str(pdf_path), pagesize=A4,
+        leftMargin=(1.5 if single_page else 2.1) * cm,
+        rightMargin=(1.5 if single_page else 2.1) * cm,
+        topMargin=(1.8 if single_page else 2.0) * cm,
+        bottomMargin=(1.4 if single_page else 2.0) * cm)
+    st_title = ParagraphStyle("TitleZH", fontName="WQY", fontSize=17 if single_page else 20, leading=21 if single_page else 26, textColor=colors.HexColor("#0F172A"), spaceAfter=4 if single_page else 6)
+    st_sub = ParagraphStyle("SubZH", fontName="WQY", fontSize=10.5 if single_page else 11.5, leading=13 if single_page else 16, textColor=colors.HexColor("#475569"), spaceAfter=5 if single_page else 10)
+    st_h1 = ParagraphStyle("H1ZH", fontName="WQY", fontSize=12 if single_page else 14, leading=15 if single_page else 20, textColor=colors.HexColor("#1E3A8A"), spaceBefore=6 if single_page else 14, spaceAfter=3 if single_page else 6)
+    st_body = ParagraphStyle("BodyZH", fontName="WQY", fontSize=10.2, leading=13 if single_page else 16, textColor=colors.HexColor("#1E293B"), spaceAfter=3 if single_page else 6)
+    st_bullet = ParagraphStyle("BulletZH", fontName="WQY", fontSize=10.0, leading=13 if single_page else 15, leftIndent=14, textColor=colors.HexColor("#1E293B"), spaceAfter=2 if single_page else 4)
+    st_cap = ParagraphStyle("CapZH", fontName="WQY", fontSize=9 if single_page else 8.8, leading=11 if single_page else 12, textColor=colors.HexColor("#64748B"), spaceAfter=2 if single_page else 8)
 
     story = [Paragraph(pdf_text(SPEC["title"]), st_title)]
     if SPEC.get("subtitle"):
@@ -1756,10 +1775,11 @@ if FMT in ("pdf", "both"):
         story.append(Paragraph(pdf_text(meta_line), st_cap))
     if SPEC.get("abstract"):
         story.append(Paragraph("<b>摘要：</b>" + pdf_text(SPEC["abstract"]), st_body))
-    story.append(Spacer(1, 6))
+    story.append(Spacer(1, 3 if single_page else 6))
 
     for sec_spec in SPEC.get("sections", []):
-        story.append(Paragraph(pdf_text(sec_spec["heading"]), st_h1))
+        if not sec_spec.get("continuation"):
+            story.append(Paragraph(pdf_text(sec_spec["heading"]), st_h1))
         for para in sec_spec.get("paragraphs", []):
             story.append(Paragraph(pdf_text(para), st_body))
         for b in sec_spec.get("bullets", []):
@@ -1772,24 +1792,34 @@ if FMT in ("pdf", "both"):
             t_spec = sec_spec["table"]
             data = [t_spec.get("headers", [])] + list(t_spec.get("rows", []))
             wrapped = [[Paragraph(pdf_text(str(cell)), st_cap if r_i > 0 else ParagraphStyle("TH", parent=st_cap, textColor=colors.white)) for cell in row] for r_i, row in enumerate(data)]
-            t_obj = Table(wrapped, repeatRows=1)
+            # Compact printable forms still require real handwriting space.
+            # Empty cells otherwise collapse to only the tiny table padding.
+            min_row_heights = [0] + [
+                24 if single_page and any(not str(cell).strip().strip("_＿-— ") for cell in row) else 0
+                for row in data[1:]
+            ]
+            t_obj = Table(wrapped, repeatRows=1, minRowHeights=min_row_heights)
             t_obj.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F1F5F9")]),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
-                ("PADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 2 if single_page else 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 2 if single_page else 3),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ]))
             story.append(t_obj)
-            story.append(Spacer(1, 8))
+            story.append(Spacer(1, 4 if single_page else 8))
         img = resolve_img(sec_spec.get("image_path"))
         if img:
             with PILImage.open(img) as pil_im:
                 iw, ih = pil_im.size
             max_w = 15.5 * cm
             draw_h = max_w * (ih / max(1, iw))
-            if draw_h > 10.5 * cm:
-                draw_h = 10.5 * cm
+            max_h = (7 if single_page else 10.5) * cm
+            if draw_h > max_h:
+                draw_h = max_h
                 max_w = draw_h * (iw / max(1, ih))
             story.append(RLImage(str(img), width=max_w, height=draw_h))
             if sec_spec.get("caption"):
@@ -1820,6 +1850,12 @@ if FMT in ("pdf", "both"):
         raise ValueError("PDF contains unsupported glyphs")
     if not pages:
         raise ValueError("PDF has no pages")
+    if single_page and pages != 1:
+        # Do not publish an incorrect intermediate PDF; the model can revise
+        # the layout or explicitly report that the requested content will not fit.
+        pdf_reader = None
+        pdf_path.unlink()
+        raise ValueError(f"Single-page PDF required; rendered {pages} pages. Use shorter wording and compact tables while preserving every required field, then retry.")
     created.append({"filename": pdf_path.name, "size_bytes": pdf_path.stat().st_size,"pages":pages})
 
 print(json.dumps({"verified": True, "files": created}, ensure_ascii=False))
@@ -1830,7 +1866,7 @@ import csv
 import json
 from pathlib import Path
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
@@ -1984,6 +2020,12 @@ if BRAND:
 
 out_path = Path("/output") / SPEC["filename"]
 wb.save(str(out_path))
+checked = load_workbook(str(out_path), read_only=True)
+try:
+    if not checked.sheetnames or checked.sheetnames != wb.sheetnames:
+        raise ValueError("XLSX sheet names do not match generated workbook")
+finally:
+    checked.close()
 print(json.dumps({
     "verified": True,
     "filename": out_path.name,
@@ -1991,6 +2033,100 @@ print(json.dumps({
     "size_bytes": out_path.stat().st_size,
 }, ensure_ascii=False))
 """
+
+
+def _checked_delivery_receipt(
+    result: dict[str, Any], stdout: str, expected: list[str], *, slide_count: int | None = None
+) -> dict[str, Any]:
+    """Match trusted generator proof to exact persisted artifacts, not preview images.
+
+    This is structural validation (reopen/count/extract), never a claim of visual
+    inspection. The optional PPT contact sheet is not required for delivery.
+    """
+    if result["status"] != "success":
+        return result
+    try:
+        info = json.loads(stdout.strip().splitlines()[-1])
+        if not isinstance(info, dict) or info.get("verified") is not True:
+            raise ValueError("missing generator verification")
+        entries = info.get("files") or [info]
+        if not isinstance(entries, list) or len(entries) != len(expected):
+            raise ValueError("missing file verification")
+        if not all(isinstance(entry, dict) for entry in entries):
+            raise ValueError("invalid file verification")
+        artifacts = []
+        for filename in expected:
+            entry = next(item for item in entries if item.get("filename") == filename)
+            output = next(
+                item
+                for item in result["outputs"]
+                if item.get("path") == f"results/{filename}"
+                and item.get("download_url")
+                and type(item.get("size_bytes")) is int
+                and item["size_bytes"] > 0
+            )
+            if (
+                type(entry.get("size_bytes")) is not int
+                or entry["size_bytes"] != output["size_bytes"]
+            ):
+                raise ValueError("artifact size mismatch")
+            artifact = {
+                "path": output["path"],
+                "size_bytes": output["size_bytes"],
+                "download_url": output["download_url"],
+                "artifact_id": output.get("artifact_id"),
+            }
+            suffix = Path(filename).suffix
+            if suffix == ".pdf":
+                if type(entry.get("pages")) is not int or entry["pages"] < 1:
+                    raise ValueError("invalid PDF page count")
+                artifact["pages"] = entry["pages"]
+                result["pdf_pages"] = entry["pages"]
+            elif suffix == ".pptx":
+                if type(info.get("slide_count")) is not int or info["slide_count"] != slide_count:
+                    raise ValueError("invalid slide count")
+                artifact["slides"] = info["slide_count"]
+            elif suffix == ".xlsx":
+                names = info.get("sheet_names")
+                if (
+                    not isinstance(names, list)
+                    or not names
+                    or not all(isinstance(n, str) for n in names)
+                ):
+                    raise ValueError("invalid worksheet names")
+                artifact["sheet_names"] = names
+            artifacts.append(artifact)
+    except (ValueError, TypeError, KeyError, IndexError, StopIteration):
+        result.pop("pdf_pages", None)
+        result.update(
+            status="error", message="交付物未通过结构或归档核验，请检查实际文件，不要声称已交付。"
+        )
+        return result
+
+    result["verification"] = {
+        "status": "passed",
+        "scope": "structural",
+        "artifacts": artifacts,
+        "guidance": (
+            "以上文件已真实生成、重新打开并核对归档大小及适用的页数/工作表数量，"
+            "可直接预览下载。不是逐页视觉验收；普通交付无需重复生成或另行调用 pdftoppm，"
+            "仅在用户明确需要或发现具体问题时进行针对性检查。"
+        ),
+    }
+    if slide_count is not None:
+        result["verification"]["preview_kind"] = "contact_sheet"
+        preview_path = f"figures/{Path(expected[0]).stem}_preview.png"
+        result["verification"]["preview_generated"] = bool(
+            info.get("preview_generated")
+            and any(
+                item.get("path") == preview_path
+                and item.get("size_bytes", 0) > 0
+                and item.get("download_url")
+                for item in result["outputs"]
+            )
+        )
+        result["verification"]["quality_warnings"] = info.get("quality_warnings") or []
+    return result
 
 
 def _run_sandbox_generator(
@@ -2005,6 +2141,8 @@ def _run_sandbox_generator(
     script_code: str,
     entry_path: str,
     input_paths: list[str],
+    expected_filenames: list[str],
+    expected_slide_count: int | None = None,
 ) -> dict[str, Any]:
     """Stage JSON spec into workspace, run deterministic generator in isolated sandbox, return artifact links."""
     ws = getattr(sandbox_service.service, "workspace", None)
@@ -2034,8 +2172,18 @@ def _run_sandbox_generator(
         step_id=step_id,
     )
     res = sandbox_service.execute(scope_kind, scope_id, req)
-    deliverables = [out_file.model_dump(mode="json") for out_file in res.outputs]
-    return {
+    deliverables = [
+        {
+            **out_file.model_dump(mode="json"),
+            **(
+                {"next_input": f"/input/{Path(out_file.path).name}"}
+                if out_file.workspace_file_id
+                else {}
+            ),
+        }
+        for out_file in res.outputs
+    ]
+    result = {
         "status": "success" if res.exit_code == 0 else "error",
         "exec_id": res.exec_id,
         "exit_code": res.exit_code,
@@ -2044,6 +2192,10 @@ def _run_sandbox_generator(
         "stderr": res.stderr[:4000],
         "outputs": deliverables,
     }
+    # Parse the original stdout, not the display-truncated console excerpt.
+    return _checked_delivery_receipt(
+        result, res.stdout, expected_filenames, slide_count=expected_slide_count
+    )
 
 
 def execute_deliverable_tool(
@@ -2077,6 +2229,8 @@ def execute_deliverable_tool(
             script_code=_PPTX_SCRIPT_TEMPLATE,
             entry_path=f"scripts/build_{Path(safe_name).stem}.py",
             input_paths=img_paths,
+            expected_filenames=[safe_name],
+            expected_slide_count=len(parsed.slides),
         )
         result["deliverable_type"] = "presentation"
         result["filename"] = safe_name
@@ -2105,15 +2259,12 @@ def execute_deliverable_tool(
             script_code=_DOCX_PDF_SCRIPT_TEMPLATE,
             entry_path=f"scripts/build_{Path(safe_name).stem}.py",
             input_paths=img_paths,
+            expected_filenames=(
+                [safe_name, f"{Path(safe_name).stem}.pdf"]
+                if parsed.format == "both"
+                else [safe_name]
+            ),
         )
-        if parsed.format in ("pdf", "both") and result["status"] == "success":
-            try:
-                info = json.loads(result["stdout"].strip().splitlines()[-1])
-                result["pdf_pages"] = next(
-                    item["pages"] for item in info["files"] if "pages" in item
-                )
-            except (ValueError, KeyError, IndexError, StopIteration, TypeError):
-                result.update(status="error", message="未能验证生成的 PDF 页数。")
         result["deliverable_type"] = "document"
         result["format"] = parsed.format
         result["filename"] = safe_name
@@ -2136,6 +2287,7 @@ def execute_deliverable_tool(
             script_code=_XLSX_SCRIPT_TEMPLATE,
             entry_path=f"scripts/build_{Path(safe_name).stem}.py",
             input_paths=list(parsed.import_csv_paths),
+            expected_filenames=[safe_name],
         )
         result["deliverable_type"] = "spreadsheet"
         result["filename"] = safe_name

@@ -15,7 +15,7 @@ from astroagent.catalog_schemas import (
     CatalogWorkbenchCard,
 )
 from astroagent.catalog_service import read_selection, resolve_query
-from astroagent.database_agent import DatabaseAgent
+from astroagent.database_agent import DatabaseAgent, catalog_counts
 from astroagent.database_schemas import DATABASE_TOOL_NAMES
 from astroagent.errors import ServiceError
 
@@ -46,6 +46,7 @@ class CatalogAgent:
                     model_only=True,
                 )
                 shown = directory.items[:20]
+                counts = catalog_counts(db, shown)
                 column_map: dict = {}
                 if shown:
                     pairs = [(item.id, item.latest_version) for item in shown]
@@ -82,6 +83,7 @@ class CatalogAgent:
                         "icrs_ra": item.icrs_ra,
                         "icrs_dec": item.icrs_dec,
                         "radius_deg": item.radius_deg,
+                        "row_count": counts.get((item.id, item.latest_version)),
                         "columns": column_map.get(item.id, []),
                     }
                     for item in shown

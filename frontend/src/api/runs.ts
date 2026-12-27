@@ -1,3 +1,4 @@
+import type { components } from '../types/generated'
 import { ApiError, apiUrl, assertApiConfiguration, request } from './index'
 import { sessionFetch } from '../session-http'
 import type {
@@ -22,6 +23,10 @@ export interface RunStreamHandlers {
 export const runsApi = {
   create(conversationId: string, body: AgentRunCreateRequest): Promise<AgentRunSnapshot> {
     return request<AgentRunSnapshot>(`/api/v1/conversations/${conversationId}/runs`, 'POST', body)
+  },
+
+  browserReceipt(runId: string, body: components['schemas']['BrowserReceipt']) {
+    return request<{ accepted: boolean }>(`/api/v1/runs/${runId}/browser-receipts`, 'POST', body)
   },
 
   timeline(conversationId: string): Promise<ConversationTimelineResponse> {
@@ -100,6 +105,7 @@ export const runsApi = {
     const decoder = new TextDecoder()
     let buffer = ''
 
+    let ended = false
     const dispatchBlock = (block: string) => {
       let eventName = ''
       const dataLines: string[] = []
@@ -119,6 +125,7 @@ export const runsApi = {
         return
       }
       if (eventName === 'sync') {
+        ended ||= Boolean(parsed.terminal)
         handlers.onSync?.({
           run_id: String(parsed.run_id || runId),
           last_seq: Number(parsed.last_seq || 0),
@@ -128,10 +135,12 @@ export const runsApi = {
         return
       }
       if (eventName === 'resync_required') {
+        ended = true
         handlers.onResyncRequired?.()
         return
       }
       if (typeof parsed.seq === 'number' && typeof parsed.type === 'string') {
+        ended ||= parsed.type === 'run.finished'
         handlers.onEvent(parsed as unknown as AgentEvent)
       }
     }
@@ -151,6 +160,8 @@ export const runsApi = {
         if (done) break
       }
       if (buffer.trim()) dispatchBlock(buffer)
+      // A proxy may close an unfinished SSE response with a clean EOF.
+      if (!ended && !signal?.aborted) throw new Error('Incomplete run stream')
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       throw new ApiError('connection_lost', '事件流已断开，正在重连同步。')

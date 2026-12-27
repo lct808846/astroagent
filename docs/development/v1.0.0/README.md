@@ -16,7 +16,7 @@
 | 迁移与备份 | 只读schema5备份→独立空PG库、逐表摘要、pg_dump/pg_restore新库恢复、旧格式1–4与格式5 |
 | 验收材料 | 显式隔离PG/pgvector的合成集成源文件、后续CI任务定义、Gaia分层诊断脚本、独立评估计划 |
 
-项目格式5新增rag.json保存问答与请求记录，不包含待确认预览、向量或模型文件。旧包仍可导入，新ID及imported_unverified规则保持；有RAG历史时拒绝旧格式导出。新数据库与归档的实施冻结见 [接口数据契约](../../API_DATA_V1.0.md)，运行步骤见 [操作稿](../../OPERATIONS_V1.0.md)。
+项目格式5新增rag.json保存问答与请求记录，不包含待确认预览、向量或模型文件。旧包仍可导入，新ID及imported_unverified规则保持；有RAG历史时拒绝旧格式导出。新数据库与归档的实施冻结见 [接口数据契约](../../archive/API_DATA_V1.0.md)，运行步骤见 [操作稿](../../archive/OPERATIONS_V1.0.md)。
 
 ## 执行边界
 

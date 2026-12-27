@@ -339,10 +339,9 @@ def test_memory_assisted_skill_matching_and_no_tool_auth_bypass():
         available_tool_ids=available,
         memory_hint=memory_hint,
     )
-    assert skill is not None
-    assert skill.id == "astronomy-literature-curation"
+    assert skill is None
     assert resolution.selection_mode == "auto"
-    assert "记忆协同" in (resolution.matched_reason or "")
+    assert resolution.skill_id is None
 
     # Unrelated greeting must NOT load any skill despite memory_hint.
     skill_none, res_none = resolve_turn_skill(
@@ -351,7 +350,7 @@ def test_memory_assisted_skill_matching_and_no_tool_auth_bypass():
         memory_hint=memory_hint,
     )
     assert skill_none is None
-    assert res_none.selection_mode == "none"
+    assert res_none.selection_mode == "auto"
 
     # Stored memory text cannot authorize save_literature when current message only asks to search.
     permit = analyze_save_permit(

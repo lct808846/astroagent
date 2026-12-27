@@ -12,7 +12,7 @@
 | 来源核对 | 复用知识库文件/位置校验；同一只读事务缓存避免重复读取/散列相同文件，不跨请求缓存有效性 |
 | 归档 | `link_archives.py` 与格式4：固定七成员、两端/请求/软引用验证、ID重映射、完整/元数据边界 |
 | Vue | `ProjectOverview.vue`及快照/流程/知识库入口，会话精确轮次跳转、确认上下文、分页与失效核对 |
-| 维护 | `manage_data.py`：只显式备份或全新目录恢复；[操作稿](../../OPERATIONS_V0.9.md)与[候选兼容契约](../../V1_CANDIDATE_CONTRACT.md) |
+| 维护 | `manage_data.py`：只显式备份或全新目录恢复；[操作稿](../../archive/OPERATIONS_V0.9.md)与[候选兼容契约](../../archive/V1_CANDIDATE_CONTRACT.md) |
 | 后续验收材料 | `verify_v09.py --run`与[固定场景](integration_cases.json)，合成进程内集成；真实文献评估及平台实测仍待安排 |
 
 ## 本轮执行边界

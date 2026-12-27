@@ -61,7 +61,7 @@ watch(() => [props.url, props.format], async (_, __, onCleanup) => {
 <template>
   <StatusNotice v-if="error" :message="error" />
   <p v-else-if="loading" class="ui-empty-inline" role="status">{{ bi('正在加载预览…', 'Loading preview…') }}</p>
-  <PdfPreview v-else-if="pdf && PdfPreview" class="run-pdf" :file="pdf" standalone />
+  <PdfPreview v-else-if="pdf && PdfPreview" class="run-pdf" :file="pdf" standalone chain-scroll />
   <CanvasTable v-else-if="table" :sample="table" />
   <DeckPreview v-else-if="text && format === 'PPTX'" :text="text" :sheet-url="sheetUrl" />
   <div v-else-if="text" class="run-text">{{ text }}</div>

@@ -1,6 +1,6 @@
 # Siderfolio / Firmament V2.7 实施记录（M1–M5）
 
-- **参考方案**：[PROJECT_PLAN_V2.7.md](../../PROJECT_PLAN_V2.7.md)
+- **参考方案**：[PROJECT_PLAN_V2.7.md](../../archive/PROJECT_PLAN_V2.7.md)
 - **约束基线**：单 Agent 决策核心（不含多 Agent / Subagent / 角色委派）；完整保留历史 `/turns`、`/turns/stream` 与历史 `RunTrace` 兼容性；不覆盖已有工作区修改。
 - **本机开发环境**：Windows Docker Desktop `astroagent-dev`（`http://127.0.0.1:5173`），独立库 `astroagent_dev`。
 

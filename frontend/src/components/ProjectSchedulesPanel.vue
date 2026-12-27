@@ -417,7 +417,7 @@ watch(() => props.projectId, () => { void loadSchedules() }, { immediate: true }
     </div>
 
     <!-- Create Schedule Dialog -->
-    <dialog ref="createDialog" class="sch-dialog" @click="e => { if (e.target === createDialog) closeCreateDialog() }">
+    <dialog ref="createDialog" class="sch-dialog">
       <form class="sch-dialog-form" @submit.prevent="createSchedule">
         <h3>{{ bi('新建长期定时研究任务', 'New Research Schedule') }}</h3>
         <label class="sch-field">

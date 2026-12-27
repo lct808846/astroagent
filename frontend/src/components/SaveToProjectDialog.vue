@@ -107,7 +107,6 @@ defineExpose({ open, close })
     class="project-dialog save-project-dialog"
     :aria-label="heading"
     @cancel="busy && $event.preventDefault()"
-    @click.self="close"
   >
     <div class="dialog-header">
       <div class="dialog-header-copy">

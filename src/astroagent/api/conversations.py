@@ -29,6 +29,7 @@ from astroagent.conversation_schemas import (
 )
 from astroagent.errors import ServiceError
 from astroagent.model_providers import configured_pricing_snapshot
+from astroagent.public_run_errors import public_turn
 from astroagent.schemas import ErrorResponse
 from astroagent.tool_schemas import ExternalMcpConfirmationRecord, ExternalMcpConfirmRequest
 from astroagent.trace_runtime import enrich_trace_cost
@@ -101,7 +102,7 @@ def bundle(
     if result.get("etag"):
         response.headers["ETag"] = result["etag"]
         response.headers["Cache-Control"] = "private, no-cache"
-    return result
+    return {**result, "turns": [public_turn(turn) for turn in result["turns"]]}
 
 
 @router.post("/{conversation_id}/archive", response_model=ArchivedConversation)
@@ -172,7 +173,7 @@ def submit(
         turn, response.status_code = service.submit(
             str(conversation_id), request, _agent_factory(request.model)
         )
-        return turn
+        return public_turn(turn)
     finally:
         paper_request_runner.reset(token)
 
@@ -250,7 +251,7 @@ async def submit_stream(
                 "done",
                 {
                     "status_code": status_code,
-                    "turn": turn.model_dump(mode="json"),
+                    "turn": public_turn(turn).model_dump(mode="json"),
                 },
             )
         except ServiceError as exc:
@@ -350,7 +351,7 @@ async def submit_stream(
 
 @router.get("/{conversation_id}/turns/{turn_id}", response_model=Turn)
 def read_turn(conversation_id: UUID, turn_id: UUID, service: Service):
-    return service.turn_enriched(str(conversation_id), str(turn_id))
+    return public_turn(service.turn_enriched(str(conversation_id), str(turn_id)))
 
 
 @router.get("/{conversation_id}/turns/{turn_id}/trace", response_model=RunTrace)

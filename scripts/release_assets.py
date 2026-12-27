@@ -857,6 +857,15 @@ def deploy_ssh(version, sha, repository, registry_user):
         # Refuse a bound account or unexpected schema before closing task admission.
         retire_authenticator = version == "v2.8.5" and authenticator_legacy_state(compose)
         gate_stack.enter_context(deployment_admission(compose))
+        if version == "v2.8.7":
+            # Tenant-local usage ledgers initialize and backfill on first access.
+            # Verify a full private database backup before new code can run.
+            backup_library_database(
+                [*compose, "exec", "-T", "postgres"],
+                sha,
+                Path.home() / ".astroagent-release-backups",
+                "v2.8.7-usage-ledger",
+            )
         if retire_authenticator:
             if authenticator_legacy_state(compose):
                 backup_library_database(

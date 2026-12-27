@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from astroagent.agent_policy import (
     ParsedConstraint,
@@ -16,6 +16,9 @@ from astroagent.agent_policy import (
     extract_constraints,
 )
 from astroagent.agent_schemas import AgentBudgetSummary, AgentMode
+
+if TYPE_CHECKING:
+    from astroagent.system_capabilities import Context
 
 
 @dataclass
@@ -37,6 +40,7 @@ class AgentRunHooks:
     on_checkpoint_fn: Callable[[dict[str, Any]], None] | None = None
     initial_resume_state: dict[str, Any] | None = None
     last_resume_state: dict[str, Any] | None = None
+    system_context: Context | None = None
     workspace_executor: Callable[[str, dict[str, Any], str], dict[str, Any]] | None = None
     artifact_exists_fn: Callable[[str], bool] | None = None
     sandbox_executor: Callable[[str, dict[str, Any], str], dict[str, Any]] | None = None

@@ -19,7 +19,7 @@ from astroagent.mcp_client import McpAdsAdapter
 from astroagent.model_providers import configured_pricing_snapshot
 from astroagent.skill_schemas import SkillPreferences
 from astroagent.skill_store import merge_confirmations_into_turn
-from astroagent.skills import resolve_turn_skills, resolve_workbench_tool_selection
+from astroagent.skills import builtin_skills, resolve_workbench_tool_selection
 from astroagent.tool_catalog import build_turn_tool_catalog
 from astroagent.tool_schemas import (
     ExternalMcpConfirmationRecord,
@@ -291,7 +291,7 @@ class ConversationService:
                 f"{value['updated_at']}:{total_turns}:{latest_meta[0]}:{latest_meta[1]}:"
                 f"{sum(len(v) for v in receipts_map.values())}:{len(traces_map)}:"
                 f"{sum(len(v) for v in external_map.values())}:"
-                f"{limit}:{before_ordinal}:{around_turn_id}"
+                f"{limit}:{before_ordinal}:{around_turn_id}:public-query-error-v1"
             )
             etag = f'W/"{hashlib.sha256(etag_seed.encode("utf-8")).hexdigest()[:24]}"'
             if if_none_match and if_none_match.strip() == etag:
@@ -763,6 +763,11 @@ class ConversationService:
                 include_shared_catalogs=self.catalog_agent is not None,
                 include_paper_collab=self.paper_agent is not None,
                 include_agent_tools=include_agent_tools,
+                system_admin=(
+                    bool(run_hooks.system_context.user.get("admin"))
+                    if run_hooks and run_hooks.system_context
+                    else None
+                ),
                 include_web_search=include_web_search,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
@@ -774,22 +779,6 @@ class ConversationService:
                 available_tool_ids=set(base_catalog.tool_ids),
             )
             explicit_skill_selection = skill_resolution.selection_mode == "explicit"
-            if (
-                run_hooks is not None
-                and not explicit_skill_selection
-                and skill_resolution.selection_mode != "disabled"
-                and skill_prefs.auto_match
-            ):
-                auto_defs, auto_res = resolve_turn_skills(
-                    request.message,
-                    preferences=skill_prefs,
-                    available_tool_ids=set(base_catalog.tool_ids),
-                    tool_mode=getattr(request, "tool_mode", None),
-                    has_attachments=bool(request.attachments),
-                )
-                if auto_defs:
-                    skill_defs = auto_defs[:2]
-                    skill_resolution = auto_res
             recorder.memory_context = context.memory_trace
             skill_allowed_tools = (
                 list(
@@ -812,11 +801,25 @@ class ConversationService:
                 include_shared_catalogs=self.catalog_agent is not None,
                 include_paper_collab=self.paper_agent is not None,
                 include_agent_tools=include_agent_tools,
+                system_admin=(
+                    bool(run_hooks.system_context.user.get("admin"))
+                    if run_hooks and run_hooks.system_context
+                    else None
+                ),
                 include_web_search=include_web_search,
                 max_calls_per_turn=max_tool_calls,
                 external_entries=external_entries,
                 external_max_calls_per_turn=0,
                 skill_allowed_tools=skill_allowed_tools,
+                allowed_skill_ids=(
+                    []
+                    if skill_resolution.selection_mode == "disabled"
+                    else [
+                        skill.id
+                        for skill in builtin_skills()
+                        if skill.id not in skill_prefs.disabled_skill_ids
+                    ]
+                ),
             )
             skill_resolution.available_tool_ids = turn_catalog.tool_ids
             skill_resolution.tool_manifest_sha256 = turn_catalog.manifest_sha256

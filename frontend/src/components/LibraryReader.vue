@@ -9,10 +9,11 @@ import UiSelect from './UiSelect.vue'
 import StatusNotice from './StatusNotice.vue'
 
 const emit = defineEmits<{ openPdf: [id: string, file: Blob] }>()
-const props = withDefaults(defineProps<{ files: LibraryFile[]; scope?: 'public' | 'private' | 'submission' }>(), { scope: 'public' })
+const props = withDefaults(defineProps<{ files: LibraryFile[]; scope?: 'public' | 'private' | 'submission'; primary?: boolean }>(), { scope: 'public' })
 const { bi, intlLocale } = useI18n()
 const selected = ref('')
-const file = computed(() => props.files.find(f => f.id === selected.value) ?? props.files[0])
+const file = computed(() => props.files.find(f => f.id === selected.value)
+  ?? (props.primary ? props.files.find(f => f.format === 'pdf') : undefined) ?? props.files[0])
 function fileSize(bytes: number) {
   const unit = bytes >= 1048576 ? 'MiB' : 'KiB'
   const size = bytes / (unit === 'MiB' ? 1048576 : 1024)
@@ -83,8 +84,8 @@ async function read(download = false, index = 0) {
     <slot name="controls" :read="read" :loading="loading" :size="fileSize(file.size)">
       <UiSelect v-if="files.length > 1" :model-value="file.id" :options="choices" :aria-label="bi('格式', 'Format')" @change="selected = $event" />
       <span v-else class="ui-pill ui-pill-neutral">{{ choices[0].label }}</span>
-      <button type="button" :disabled="loading" @click="read()">{{ file.format === 'pdf' ? bi('阅读 PDF', 'Read PDF') : bi('在线阅读', 'Read online') }}</button>
-      <button type="button" :disabled="loading" @click="read(true)">{{ bi('下载', 'Download') }} {{ file.format.toUpperCase() }}</button>
+      <button type="button" :class="{ 'button-primary': primary }" :disabled="loading" @click="read()">{{ file.format === 'pdf' ? bi('阅读 PDF', 'Read PDF') : bi('在线阅读', 'Read online') }}</button>
+      <button type="button" :class="{ 'button-secondary': primary }" :disabled="loading" @click="read(true)">{{ bi('下载', 'Download') }} {{ file.format.toUpperCase() }}</button>
     </slot>
     <StatusNotice v-model:message="error" />
     <dialog v-if="file.format !== 'pdf'" ref="dialog" class="catalog-modal-dialog is-xl" :aria-label="bi('在线阅读', 'Reader')" @close="clear">

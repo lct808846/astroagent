@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { publicFailureLabel } from '../utils/publicRunErrors'
+import { systemActionLabel } from '../utils/systemActionLabels'
 import { computed, ref, watch } from 'vue'
 import { runsApi } from '../api/runs'
 import { useAgentRuns } from '../stores/agentRuns'
@@ -333,7 +335,7 @@ watch(
           </span>
         </div>
         <p class="run-goal-text">{{ activeRun.goal }}</p>
-        <p v-if="activeRun.error_message" class="run-error-inline">{{ activeRun.error_message }}</p>
+        <p v-if="activeRun.error_message" class="run-error-inline">{{ publicFailureLabel(activeRun.error_code, '', bi) }}</p>
       </section>
 
       <section class="ui-card run-section-card">
@@ -357,17 +359,17 @@ watch(
             class="run-step-box"
           >
             <div class="run-step-box-head">
-              <strong>{{ step.title }}</strong>
+              <strong>{{ systemActionLabel(step.action) || step.title }}</strong>
               <span v-if="step.target" class="run-step-box-target">{{ step.target }}</span>
               <span class="ui-pill ui-pill-neutral">{{ formatDuration(step.duration_ms) }}</span>
             </div>
-            <p v-if="step.result_summary" class="run-step-box-summary">{{ step.result_summary }}</p>
+            <p v-if="step.status === 'failed' || step.result_summary" class="run-step-box-summary">{{ step.status === 'failed' ? publicFailureLabel(step.error_code, step.action, bi) : step.result_summary }}</p>
             <div v-if="step.attempts?.length" class="run-attempts-list">
               <div v-for="att in step.attempts" :key="att.id" class="run-attempt-row">
                 <span class="ui-pill ui-pill-mono">#{{ att.attempt }}</span>
                 <span class="ui-pill ui-pill-neutral">{{ att.status }}</span>
                 <span class="muted small">{{ formatTime(att.started_at) }}</span>
-                <span v-if="att.retry_reason" class="muted small">{{ att.retry_reason }}</span>
+                <span v-if="att.retry_reason" class="muted small">{{ bi('正在重试', 'Retrying') }}</span>
               </div>
             </div>
           </div>

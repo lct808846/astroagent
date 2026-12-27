@@ -20,4 +20,4 @@
 
 历史V0.7及更早测试证据保持原样，没有创建或改名复制成本版通过报告。[机器可读状态](development.json)中的执行列表均为空；后续安排见 [待验收清单](ACCEPTANCE.md)。
 
-依赖依据：[pypdf 6.21.4](https://pypi.org/project/pypdf/6.21.4/)、[python-multipart](https://pypi.org/project/python-multipart/)、[SQLite FTS5](https://www.sqlite.org/fts5.html)。支持范围和限制见 [开发契约](../../PROJECT_PLAN_V0.8.md) 与 [开发版说明](../../releases/v0.8.0.md)。
+依赖依据：[pypdf 6.21.4](https://pypi.org/project/pypdf/6.21.4/)、[python-multipart](https://pypi.org/project/python-multipart/)、[SQLite FTS5](https://www.sqlite.org/fts5.html)。支持范围和限制见 [开发契约](../../archive/PROJECT_PLAN_V0.8.md) 与 [开发版说明](../../releases/v0.8.0.md)。

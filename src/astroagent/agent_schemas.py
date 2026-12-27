@@ -51,6 +51,7 @@ AgentStepStatus = Literal[
     "stale",
 ]
 AgentEventType = Literal[
+    "browser.request",
     "plan.updated",
     "step.started",
     "step.progress",

@@ -174,3 +174,140 @@ def test_profile_summary_counts_private_assets_and_known_model_usage(identity_cl
     assert isolated.json()["total_model_calls"] == 0
     assert isolated.json()["workspace"]["conversations_count"] == 0
     assert "synthetic-chat" not in isolated.text
+
+
+def _usage_turn(db, cid, ordinal, *, state="completed", total=10, turn_id=None):
+    tid = turn_id or str(uuid4())
+    record = {
+        "turn_id": tid,
+        "model": "synthetic-usage",
+        "execution_status": state,
+        "received_at": "2026-12-27T00:00:00Z",
+        "model_usage": {"input_tokens": total - 1, "output_tokens": 1, "total_tokens": total},
+        "response": {"results": [{}], "literature_results": [{}], "gaia_results": [{}]},
+    }
+    db.execute(
+        "INSERT INTO turns(id,conversation_id,ordinal,request_id,request_hash,"
+        "state,record,size_bytes,reserved_bytes) VALUES (?,?,?,?,?,?,?,?,?)",
+        (tid, cid, ordinal, str(uuid4()), "synthetic", state, json.dumps(record), 0, 0),
+    )
+    return tid
+
+
+def test_cumulative_usage_survives_chat_project_and_trace_deletion(identity_client):
+    client = identity_client
+    account(client)
+    cid = post(client, "conversations", {"title": "Synthetic deletion"}).json()["id"]
+    pid = post(client, "projects", {"name": "Synthetic project"}).json()["id"]
+    user = client.store.authenticate(client.cookies.get("astroagent_session"))
+    service = client.identity.tenants.for_user(user)
+    with service.repository.connection() as db, service.repository.transaction(db):
+        tid = _usage_turn(db, cid, 1, total=40)
+        # Plot/RAG are independent numeric receipts even when their project is deleted.
+        plan = {
+            "state": "completed",
+            "request": {"model_id": "synthetic-plot"},
+            "model_usage": {"input_tokens": 7, "output_tokens": 3},
+        }
+        db.execute(
+            "INSERT INTO plot_operations(id,project_id,kind,state,record) VALUES(?,?,?,?,?)",
+            (str(uuid4()), pid, "plan", "completed", json.dumps(plan)),
+        )
+        rag = {"state": "completed", "model": "synthetic-rag", "model_usage": {"total_tokens": 9}}
+        db.execute(
+            "INSERT INTO rag_answers(id,project_id,request_id,request"
+            "_hash,state,record,reserved_bytes) VALUES(?,?,?,?,?,?,?)",
+            (str(uuid4()), pid, str(uuid4()), "synthetic", "completed", json.dumps(rag), 0),
+        )
+        assert db.execute("SELECT count(*) FROM usage_ledger").fetchone()[0] == 3
+        # Re-saving an unchanged terminal record is idempotent.
+        db.execute("UPDATE turns SET record=record WHERE id=?", (tid,))
+    before = client.get("/api/v1/profile/summary").json()
+    assert before["total_model_calls"] == 3
+    assert before["known_total_tokens"] == 59
+    assert before["workspace"]["gaia_queries"] == 1
+    assert client.delete(f"/api/v1/conversations/{cid}", headers=headers(client)).status_code == 204
+    with service.repository.connection() as db, service.repository.transaction(db):
+        db.execute("DELETE FROM projects WHERE id=?", (pid,))
+        assert db.execute("SELECT count(*) FROM turns").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM plot_operations").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM rag_answers").fetchone()[0] == 0
+        assert db.execute("SELECT count(*) FROM usage_ledger").fetchone()[0] == 3
+    after = client.get("/api/v1/profile/summary").json()
+    assert after["total_model_calls"] == before["total_model_calls"]
+    assert after["known_total_tokens"] == before["known_total_tokens"]
+    assert after["models"] == before["models"]
+    for field in ("simbad_queries", "ads_queries", "gaia_queries"):
+        assert after["workspace"][field] == before["workspace"][field] == 1
+    assert after["workspace"]["conversations_count"] == 0
+    assert after["workspace"]["projects_count"] == 0
+    assert after["workspace"]["used_bytes"] < before["workspace"]["used_bytes"]
+    # Refresh doesn't add counters; a second account can't read the first account's usage.
+    assert client.get("/api/v1/profile/summary").json()["known_total_tokens"] == 59
+    other = client.fresh()
+    other.store = client.store
+    account(other, "usage-other@example.org")
+    assert other.get("/api/v1/profile/summary").json()["total_model_calls"] == 0
+
+
+def test_usage_backfill_and_same_logical_run_resume(identity_client):
+    from astroagent.usage_ledger import initialize
+
+    client = identity_client
+    account(client)
+    cid = post(client, "conversations", {"title": "Synthetic resume"}).json()["id"]
+    user = client.store.authenticate(client.cookies.get("astroagent_session"))
+    service = client.identity.tenants.for_user(user)
+    with service.repository.connection() as db, service.repository.transaction(db):
+        # Emulate a pre-upgrade tenant with one existing terminal record.
+        for table in ("turns", "plot_operations", "rag_answers"):
+            db.execute(f"DROP TRIGGER capture_usage_write ON {table}")
+            db.execute(f"DROP TRIGGER capture_usage_delete ON {table}")
+        db.execute("DROP TABLE usage_ledger_meta")
+        db.execute("DROP TABLE usage_ledger")
+        old_tid = _usage_turn(db, cid, 1, total=10)
+        # Older completed turns may have usage only in their retained trace.
+        row = db.execute("SELECT record FROM turns WHERE id=?", (old_tid,)).fetchone()
+        legacy = json.loads(row[0])
+        legacy.pop("model_usage")
+        db.execute("UPDATE turns SET record=? WHERE id=?", (json.dumps(legacy), old_tid))
+        trace = {
+            "usage": {
+                "usage_source": "reported",
+                "input_tokens": 9,
+                "output_tokens": 1,
+                "total_tokens": 10,
+            }
+        }
+        db.execute(
+            "INSERT INTO run_traces(turn_id,conversation_id,trace_id,created_at,record) "
+            "VALUES(?,?,?,?,?)",
+            (old_tid, cid, str(uuid4()), "2026-12-27T00:00:00Z", json.dumps(trace)),
+        )
+    initialize(service.repository)
+    initialize(service.repository)
+    assert client.get("/api/v1/profile/summary").json()["known_total_tokens"] == 10
+    with service.repository.connection() as db, service.repository.transaction(db):
+        db.execute("DELETE FROM run_traces WHERE turn_id=?", (old_tid,))
+    assert client.get("/api/v1/profile/summary").json()["known_total_tokens"] == 10
+    rid = str(uuid4())
+    with service.repository.connection() as db, service.repository.transaction(db):
+        now = "2026-12-27T01:00:00Z"
+        db.execute(
+            "INSERT INTO agent_runs(id,conversation_id,client_request_id,mode,autonomy_"
+            "level,state,goal,record,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (rid, cid, str(uuid4()), "agent", "standard", "paused", "synthetic", "{}", now, now),
+        )
+        db.execute("SELECT set_config('astroagent.usage_run_id',?,true)", (rid,))
+        stopped = _usage_turn(db, cid, 2, state="failed", total=20)
+        db.execute("UPDATE agent_runs SET turn_id=? WHERE id=?", (stopped, rid))
+    before = client.get("/api/v1/profile/summary").json()
+    assert before["known_total_tokens"] == 30 and before["total_model_calls"] == 2
+    with service.repository.connection() as db, service.repository.transaction(db):
+        db.execute("DELETE FROM turns WHERE id=?", (stopped,))
+        db.execute("SELECT set_config('astroagent.usage_run_id',?,true)", (rid,))
+        resumed = _usage_turn(db, cid, 2, total=27)
+        db.execute("UPDATE agent_runs SET turn_id=? WHERE id=?", (resumed, rid))
+    after = client.get("/api/v1/profile/summary").json()
+    assert after["known_total_tokens"] == 37  # 10 legacy + 27 cumulative resumed, not 20+27
+    assert after["total_model_calls"] == 2

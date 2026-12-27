@@ -20,8 +20,9 @@ from astroagent.plot_sandbox import ROOTLESS_BOUNDARY, Sandbox
 
 def test_socket_only_mounted_in_unpublished_internal_broker():
     root = Path(__file__).resolve().parents[1]
-    base = yaml.safe_load((root / "compose.yaml").read_text(encoding="utf-8"))
-    overlay = yaml.safe_load((root / "compose.plotting.yaml").read_text(encoding="utf-8"))
+    legacy = root / "containers" / "legacy"
+    base = yaml.safe_load((legacy / "compose.yaml").read_text(encoding="utf-8"))
+    overlay = yaml.safe_load((legacy / "compose.plotting.yaml").read_text(encoding="utf-8"))
     broker = overlay["services"]["plot-executor"]
     assert "ports" not in broker and broker["networks"] == ["execution"]
     assert overlay["networks"]["execution"]["internal"] is True

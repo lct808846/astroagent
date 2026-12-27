@@ -1045,7 +1045,7 @@ onBeforeUnmount(() => {
 
     <!-- Fullscreen / Enlarged View Dialog -->
     <Teleport to="body">
-      <dialog ref="lightboxDialog" class="project-dialog explore-lightbox" aria-label="放大查看科研图形" @cancel.prevent="closeLightbox" @click.self="closeLightbox">
+      <dialog ref="lightboxDialog" class="project-dialog explore-lightbox" aria-label="放大查看科研图形" @cancel.prevent="closeLightbox">
         <div class="dialog-header">
           <div class="dialog-header-copy">
             <h2>{{ dataset.name }} · {{ effectiveMode }}</h2>

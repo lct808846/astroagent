@@ -5,86 +5,107 @@ import { useI18n } from '../stores/locale'
 const { modules, progress, replay, load } = useGuides()
 const { bi } = useI18n()
 const query = ref('')
-const visible = computed(() => modules.value.filter(item =>
-  (item.title + ' ' + item.intro).toLowerCase().includes(query.value.trim().toLowerCase())))
+const visible = computed(() => {
+  const term = query.value.trim().toLocaleLowerCase()
+  return modules.value.filter(item => [item.title, item.intro, ...item.steps.map(step => step.text + ' ' + (step.hint || ''))]
+    .join(' ').toLocaleLowerCase().includes(term))
+})
+const groups = computed(() => [
+  { key: 'start', label: bi('开始科研', 'Getting started') },
+  { key: 'data', label: bi('数据与分析', 'Data & analysis') },
+  { key: 'writing', label: bi('阅读与写作', 'Reading & writing') },
+].map(group => ({ ...group, items: visible.value.filter(item => item.group === group.key) })).filter(group => group.items.length))
 onMounted(load)
 
-function status(key: string) {
-  return progress[key] === 'completed' ? bi('已读', 'Read') : progress[key] === 'skipped' ? bi('已跳过', 'Skipped') : bi('未读', 'Unread')
-}
-
 const icons: Record<string, string[]> = {
-  agent: ['M12 3a7 7 0 1 0 0 14 3 3 0 0 0 3-3c0-.4-.15-.77-.4-1.05-.25-.28-.4-.65-.4-1.05A1.5 1.5 0 0 1 15.6 10.4H17a5 5 0 0 0 5-5c0-4.42-3.58-7.9-10-7.9Z', 'M8 9h.01M11.5 6h.01M14.5 6h.01M17 9h.01'],
+  agent: ['M12 2v4M12 18v4M2 12h4M18 12h4', 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12Z', 'm9 12 2 2 4-4'],
+  canvas: ['M3 5h18v14H3zM13 5v14M6 9h4M6 12h4M6 15h3', 'm15 15 2-4 2 2'],
   catalogs: ['M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'],
-  library: ['M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z', 'M6 8h10M6 11h10M6 14h6'],
+  library: ['M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z', 'M6 8h.01M12 8h.01M18 8h.01'],
   literature: ['M5 4h11a2 2 0 0 1 2 2v14l-3-2-3 2-3-2-3 2-1-1V4z', 'M8 8h7M8 11h7'],
   papers: ['M6 3h9l3 3v15H6z', 'M14 3v4h4', 'M9 12h6M9 15h6'],
   images: ['M3 5h18v14H3z', 'M5 15l4-4 3 3 4-5 3 3', 'M9 8h.01'],
-  projects: ['M3 5h6v6H3zM3 13h6v6H3zM11 5h10M11 9h6M11 13h10M11 17h6'],
+  extensions: ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 13v8M13 17h8'],
+  projects: ['M3 7V5h6l2 2h10v12H3z', 'M7 11h10M7 15h6'],
 }
-function figure(figure: string) {
-  return icons[figure] ?? icons.agent!
+function figure(name: string) {
+  return icons[name] ?? icons.agent!
 }
 </script>
 
 <template>
   <section class="guide-directory">
-    <input v-model="query" type="search" :aria-label="bi('搜索指引', 'Find a guide')" :placeholder="bi('搜索模块或功能', 'Search modules and features')" class="guide-search" />
-    <div v-for="item in visible" :key="item.key" class="guide-card">
-      <div class="guide-card-figure" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path v-for="(d, i) in figure(item.figure)" :key="i" :d="d" />
-        </svg>
+    <label class="guide-search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
+      <input v-model="query" type="search" :aria-label="bi('搜索指引', 'Find a guide')" :placeholder="bi('搜索功能，例如 PDF、星表或项目', 'Search features, e.g. PDF, catalogs or projects')" class="guide-search" />
+    </label>
+    <section v-for="group in groups" :key="group.key" class="guide-group" :aria-label="group.label">
+      <h3 class="guide-group-heading">{{ group.label }}</h3>
+      <div class="guide-grid">
+        <article v-for="item in group.items" :key="item.key" class="guide-card">
+          <header class="guide-card-head">
+            <span class="guide-card-figure" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path v-for="(d, i) in figure(item.figure)" :key="i" :d="d" />
+              </svg>
+            </span>
+            <h4>{{ item.title }}</h4>
+            <span v-if="progress[item.key] === 'completed'" class="guide-completed" :title="bi('已完成导览', 'Tour completed')" :aria-label="bi('已完成导览', 'Tour completed')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg>
+            </span>
+          </header>
+          <p class="guide-card-intro">{{ item.intro }}</p>
+          <div class="guide-card-actions">
+            <button type="button" class="button-secondary guide-start" @click="replay(item.key)">
+              {{ bi('开始导览', 'Start tour') }}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
+            </button>
+          </div>
+        </article>
       </div>
-      <div class="guide-card-body">
-        <div class="guide-card-head">
-          <h3>{{ item.title }}</h3>
-          <span class="ui-pill" :class="progress[item.key] === 'completed' ? 'ui-pill-success' : 'ui-pill-neutral'">{{ status(item.key) }}</span>
-        </div>
-        <p class="guide-card-intro">{{ item.intro }}</p>
-        <ol class="guide-card-steps">
-          <li v-for="(step, index) in item.steps" :key="index">{{ step.text }}</li>
-        </ol>
-        <div class="guide-card-actions">
-          <button type="button" class="button-primary" @click="replay(item.key)">{{ bi('重播界面巡游', 'Replay tour') }}</button>
-        </div>
-      </div>
-    </div>
+    </section>
     <p v-if="!visible.length" class="ui-empty-inline">{{ bi('没有匹配的指引', 'No matching guides') }}</p>
   </section>
 </template>
 
 <style scoped>
-.guide-directory { display: grid; gap: var(--space-4); }
-.guide-search { width: 100%; }
+.guide-directory { display: grid; gap: var(--space-5); container-type: inline-size; }
+.guide-search-wrap { display: flex; align-items: center; gap: var(--space-2); position: relative; }
+.guide-search-wrap > svg { position: absolute; inset-inline-start: 14px; width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.guide-search { width: 100%; padding-inline-start: 42px; }
+.guide-group { min-width: 0; display: grid; gap: var(--space-3); }
+.guide-group-heading { margin: 0; color: var(--muted); font-size: var(--r2-label); font-weight: 600; }
+.guide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); align-items: stretch; }
 .guide-card {
-  display: grid;
-  grid-template-columns: 120px 1fr;
-  gap: var(--space-4);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   padding: var(--space-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface-card);
+  transition: border-color 180ms ease;
 }
-.guide-card-figure {
-  display: grid;
-  place-items: center;
-  align-self: start;
-  aspect-ratio: 1;
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-  color: var(--accent);
-  padding: var(--space-3);
+.guide-card:hover, .guide-card:focus-within { border-color: var(--line-strong); }
+.guide-card-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.guide-card-head h4 { margin: 0; font-size: var(--r2-body); line-height: 1.3; font-weight: 650; min-width: 0; }
+.guide-card-figure { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--radius-control); background: var(--accent-soft); color: var(--accent); }
+.guide-card-figure svg { width: 23px; height: 23px; }
+.guide-completed { color: var(--success); display: inline-flex; margin-inline-start: auto; flex: none; }
+.guide-completed svg { width: 20px; height: 20px; }
+.guide-card-intro { color: var(--muted); font-size: var(--r2-label); line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+.guide-card-actions { margin-top: auto; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.guide-start svg { width: 15px; height: 15px; flex: none; }
+.guide-start { display: inline-flex; align-items: center; gap: 7px; font-size: var(--r2-small); white-space: nowrap; min-height: 34px; padding: 6px 12px; }
+@container (max-width: 800px) {
+  .guide-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.guide-card-figure svg { width: 100%; height: 100%; }
-.guide-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
-.guide-card-head h3 { margin: 0; font-size: var(--r2-title); }
-.guide-card-intro { color: var(--muted); margin: var(--space-2) 0; }
-.guide-card-steps { margin: 0 0 var(--space-3); padding-inline-start: var(--space-5); color: var(--muted); display: grid; gap: var(--space-1); }
-.guide-card-steps li { padding: 0; }
-.guide-card-actions { display: flex; justify-content: flex-end; }
-@media (max-width: 640px) {
-  .guide-card { grid-template-columns: 1fr; }
-  .guide-card-figure { width: 72px; }
+@container (max-width: 560px) {
+  .guide-grid { grid-template-columns: minmax(0, 1fr); }
 }
+@media (prefers-reduced-motion: reduce) {
+  .guide-card { transition: none; }
+}
+:global([data-motion="reduced"]) .guide-card { transition: none; }
 </style>

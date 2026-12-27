@@ -81,11 +81,11 @@ const sections = computed(() => [
   { id: 'plotting', group: 'app', label: bi('绘图与可视化', 'Visualization'), description: bi('数据表直接绘图的默认参数', 'Defaults for direct plots from tables.'), keywords: '数据表直接绘图的默认参数 Defaults for direct plots from tables.', icon: 'M3 3v18h18M6 16l5-7 5 3 5-8' },
   { id: 'citations', group: 'app', label: bi('文献与引用', 'Literature'), description: bi('个人文献库导入、引用导出与分页', 'Library imports and pagination.'), keywords: '个人文献库导入与分页 Library imports and pagination.', icon: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' },
   { id: 'privacy', group: 'app', label: bi('隐私与授权', 'Privacy'), description: bi('项目知识库检索、剪贴板图片与第三方服务。', 'Project retrieval, clipboard images, and third-party services.'), keywords: '项目知识库检索与剪贴板图片 Zotero 第三方服务 集成 连接 Project retrieval and clipboard images. third-party integrations', icon: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3' },
-  { id: 'guides', group: 'app', label: bi('操作指引和功能导览', 'Guides & tours'), description: bi('按模块查看或重播操作步骤。', 'View or replay a module walkthrough.'), keywords: '教程 导览 上手 智能体 天文数据库 图书馆 文献库 论文 图像 项目 guides tutorials library catalogs images papers projects agent', icon: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' },
+  { id: 'guides', group: 'app', label: bi('操作指引和功能导览', 'Guides & tours'), description: bi('按功能查找指引，随时开始导览。', 'Find a guide and start a tour whenever you need.'), keywords: '教程 导览 上手 智能体 科研画布 天文数据库 扩展数据库 图书馆 文献库 论文 图像 项目 guides tutorials canvas extensions library catalogs images papers projects agent', icon: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14' },
   { id: 'labs', group: 'app', label: bi('实验性功能', 'Experimental features'), description: bi('试用新的数据阅读方式。', 'Preview new ways to read data.'), keywords: '数据表 高亮 实验 preview', icon: 'M9 3h6M10 3v7L4 20h16l-6-10V3M8 14h8' },
-  { id: 'about', group: 'app', label: bi(`关于${BRAND.productName}`, 'About'), description: bi('学院归属与品牌信息', 'Institute and branding.'), keywords: '学院归属与品牌信息 Institute and branding.', icon: 'M12 11v6M12 7v1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0' },
+  { id: 'about', group: 'app', label: bi(`关于${BRAND.productName}`, 'About'), description: bi('研究院归属与品牌信息', 'Institute and branding.'), keywords: '研究院归属与品牌信息 Institute and branding.', icon: 'M12 11v6M12 7v1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0' },
   { id: 'account', group: 'account', label: bi('账户', 'Account'), description: bi('查看并管理个人资料、账户安全、登录方式与已登录设备。', 'Manage your profile, account security, sign-in, and active devices.'), keywords: '账户 账号 安全 登录 密码 会话 设备 详情 用户名 邮箱 角色 资料 account security password sessions devices username email role', icon: 'M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM5.5 19.2a7 7 0 0 1 13 0M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z' },
-  { id: 'language', group: 'app', label: bi('语言', 'Language'), description: bi('切换中英文界面语言。', 'Choose your interface language.'), keywords: '语言 language 中文 English 英文 切换 学院 大理大学 天信院 项目信息 关于 brand institute', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' },
+  { id: 'language', group: 'app', label: bi('语言', 'Language'), description: bi('切换中英文界面语言。', 'Choose your interface language.'), keywords: '语言 language 中文 English 英文 切换 研究院 大理大学 天信院 项目信息 关于 brand institute', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' },
   { id: 'appearance', group: 'app', label: bi('外观与主题', 'Appearance & Themes'), description: bi('自定义配色主题、天文动态背景、界面密度、字号、排版与视觉性能开关。', 'Customize themes, celestial backdrop, density, font size, and visual effects.'), keywords: '外观 主题 配色 暗黑 暗夜 深色 浅色 白色 天文 背景 星空 轨道 动态 圆角 密度 字体 字号 排版 毛玻璃 模糊 阴影 光影 性能 省电 流畅 动效 appearance theme dark light', icon: 'M12 3a9 9 0 1 0 0 18 1.5 1.5 0 0 0 1.5-1.5c0-.4-.15-.77-.4-1.05-.25-.28-.4-.65-.4-1.05a1.5 1.5 0 0 1 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-7.9-9-7.9ZM7.5 10.5h.01M10.5 7.5h.01M14.5 7.5h.01M17 10.5h.01' },
   { id: 'skills', group: 'app', label: bi('技能与工具', 'Skills & Tools'), description: bi('管理可手动选用的科研技能，查看模型在对话中可调用的工具。', 'Manage manually selectable research skills and inspect the tools available to the chat model.'), keywords: '技能 skill 自动匹配 科研 工具 目录 MCP 天体 文献 绘图 N体 skills tools', icon: 'M12 3l2.2 5.2L19.5 10l-5.3 1.8L12 17l-2.2-5.2L4.5 10l5.3-1.8L12 3z' },
   { id: 'general', group: 'app', label: bi('概览', 'System Overview'), description: bi('查看当前工作环境、服务状态与 Astronomy MCP 查询通道。', 'Inspect runtime environment, service readiness, and Astronomy MCP transport.'), keywords: '常规 状态 环境 版本 MCP mcp 天文 通道 直连 切换 overview status', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
@@ -301,11 +301,6 @@ async function openArchiveDialog() {
   }
   await loadArchived()
 }
-function onArchiveDialogBackdropClick(event: MouseEvent) {
-  if (event.target === archiveDialog.value && !archivedBusy.value) {
-    void closeDialogWithMotion(archiveDialog.value)
-  }
-}
 async function restoreArchived(item: ArchivedConversation) {
   if (archivedBusy.value) return
   archivedBusy.value = true; archivedError.value = ''; archivedMessage.value = ''
@@ -358,11 +353,6 @@ async function openArchivedProjectsDialog() {
     archivedProjectsOpen.value = true
   }
   await loadArchivedProjects(true)
-}
-function onArchivedProjectsBackdropClick(event: MouseEvent) {
-  if (event.target === archivedProjectsDialog.value && !archivedProjectsBusy.value) {
-    void closeDialogWithMotion(archivedProjectsDialog.value)
-  }
 }
 async function restoreArchivedProject(item: Project) {
   if (archivedProjectsBusy.value) return
@@ -505,8 +495,8 @@ v-if="identityUser?.admin" class="settings-nav-footer"
             <section class="settings-group" aria-labelledby="settings-project-brand-heading">
               <div class="settings-group-head">
                 <div>
-                  <h3 id="settings-project-brand-heading">{{ bi('项目信息与学院品牌', 'Project Info & Institute Brand') }}</h3>
-                  <p class="small muted">{{ bi('核对依托学院全称、统一网站标识及素材使用范围。', 'Review affiliated institute full names, brand emblem, and asset scope.') }}</p>
+                  <h3 id="settings-project-brand-heading">{{ bi('项目信息与研究院品牌', 'Project Info & Institute Brand') }}</h3>
+                  <p class="small muted">{{ bi('核对依托研究院全称、统一网站标识及素材使用范围。', 'Review affiliated institute full names, brand emblem, and asset scope.') }}</p>
                 </div>
                 <RouterLink to="/" class="settings-action-link">{{ bi('打开网站首页 ↗', 'Open Homepage ↗') }}</RouterLink>
               </div>
@@ -517,7 +507,7 @@ v-if="identityUser?.admin" class="settings-nav-footer"
                   <p class="settings-brand-inst">{{ BRAND.institute.zhName }}</p>
                   <p class="settings-brand-inst-en">{{ BRAND.institute.enName }} ({{ BRAND.institute.enShort }})</p>
                   <div class="ui-pill-list" style="margin-top: 8px;">
-                    <a :href="BRAND.institute.url" target="_blank" rel="noopener noreferrer" class="ui-pill ui-pill-accent">{{ bi('学院官网 ↗', 'Institute Website ↗') }}</a>
+                    <a :href="BRAND.institute.url" target="_blank" rel="noopener noreferrer" class="ui-pill ui-pill-accent">{{ bi('研究院官网 ↗', 'Institute Website ↗') }}</a>
                     <span class="ui-pill ui-pill-neutral">{{ isEn ? BRAND.institute.mottoEn : BRAND.institute.mottoZh }}</span>
                   </div>
                 </div>
@@ -674,7 +664,7 @@ v-if="identityUser?.admin" class="settings-nav-footer"
         </div>
       </div>
     </main>
-    <dialog ref="archiveDialog" class="project-dialog account-preferences-dialog account-dialog-wide settings-archive-modal" aria-labelledby="archived-chats-dialog-title" @click="onArchiveDialogBackdropClick" @cancel="cancelArchiveDialog" @close="resetArchivePreview">
+    <dialog ref="archiveDialog" class="project-dialog account-preferences-dialog account-dialog-wide settings-archive-modal" aria-labelledby="archived-chats-dialog-title" @cancel="cancelArchiveDialog" @close="resetArchivePreview">
       <header class="account-dialog-heading archive-modal-head">
         <div class="archive-modal-heading">
           <button v-if="previewArchived" ref="archiveBack" type="button" class="archive-back-button" @click="backToArchive">
@@ -721,7 +711,7 @@ v-if="identityUser?.admin" class="settings-nav-footer"
         </div>
       </template>
     </dialog>
-    <dialog ref="archivedProjectsDialog" class="project-dialog account-preferences-dialog account-dialog-wide settings-archive-modal" aria-labelledby="archived-projects-dialog-title" @click="onArchivedProjectsBackdropClick" @cancel="archivedProjectsBusy && $event.preventDefault()" @close="archivedProjectsOpen = false">
+    <dialog ref="archivedProjectsDialog" class="project-dialog account-preferences-dialog account-dialog-wide settings-archive-modal" aria-labelledby="archived-projects-dialog-title" @cancel="archivedProjectsBusy && $event.preventDefault()" @close="archivedProjectsOpen = false">
       <header class="account-dialog-heading archive-modal-head">
         <div class="archive-modal-heading">
           <div class="settings-archive-dialog-title">

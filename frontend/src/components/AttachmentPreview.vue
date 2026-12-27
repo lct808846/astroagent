@@ -20,9 +20,6 @@ const detailSummary = computed(() => {
   return `${props.attachment.truncated ? bi('部分内容 · ', 'Partial · ') : ''}${props.attachment.text.length.toLocaleString(intlLocale.value)} ${bi('字符 · 查看文本', 'chars · View text')}`
 })
 async function open() { await nextTick(); dialog.value?.showModal() }
-function onBackdropClick(event: MouseEvent) {
-  if (event.target === dialog.value) void closeDialogWithMotion(dialog.value)
-}
 watch(() => route.fullPath, () => dialog.value?.close())
 </script>
 
@@ -49,13 +46,15 @@ watch(() => route.fullPath, () => dialog.value?.close())
     </span>
   </button>
   <Teleport to="body">
-    <dialog ref="dialog" class="attachment-preview-dialog" @click="onBackdropClick">
+    <dialog ref="dialog" class="attachment-preview-dialog">
       <header>
         <div>
-          <h2>{{ attachment.filename }}</h2>
+          <h2 tabindex="-1" autofocus>{{ attachment.filename }}</h2>
           <p>{{ isImage ? bi('本次发送给模型的图片附件', 'Image attachment sent in this turn') : bi('本次发送给模型的附件文本', 'Extracted attachment text sent in this turn') }}</p>
         </div>
-        <button type="button" :aria-label="bi('关闭附件预览', 'Close preview')" @click="closeDialogWithMotion(dialog)">×</button>
+        <button type="button" class="dialog-close attachment-preview-close" data-tooltip="" :aria-label="bi('关闭附件预览', 'Close preview')" @click="closeDialogWithMotion(dialog)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>
+        </button>
       </header>
       <div class="attachment-preview-content">
         <p v-for="warning in attachment.warnings" :key="warning" class="notice">{{ warning }}</p>
@@ -64,10 +63,6 @@ watch(() => route.fullPath, () => dialog.value?.close())
         </div>
         <pre v-else>{{ attachment.text }}</pre>
       </div>
-      <footer>
-        <span>{{ isImage ? bi('图片随本轮对话发送给所选模型，不会自动归档为知识库文档。', 'Sent with this turn; not automatically archived into project knowledge.') : bi('会话保留此文本快照，原文件不会作为知识库文档归档。', 'Text snapshot kept with this turn; source file is not archived into knowledge base.') }}</span>
-        <button type="button" @click="closeDialogWithMotion(dialog)">{{ bi('关闭', 'Close') }}</button>
-      </footer>
     </dialog>
   </Teleport>
 </template>

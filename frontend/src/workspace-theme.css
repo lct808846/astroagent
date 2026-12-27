@@ -5238,8 +5238,8 @@ body.workbench-is-resizing * {
     margin: -18px -16px var(--space-4);
     padding: 14px 16px;
   }
-  dialog.attachment-preview-dialog footer {
-    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  dialog.attachment-preview-dialog .attachment-preview-content {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
 }
 @media (prefers-reduced-motion: reduce) {

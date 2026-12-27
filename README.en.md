@@ -13,13 +13,13 @@ Firmament, developed in the AstroAgent repository, brings catalog search, image 
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
-This documentation tracks v2.8.6. See the [release acceptance record](docs/test-records/v2.8.6/README.md) for verified tests and deployment boundaries. The college deployment must be verified separately. Historical screenshots do not show all changes in this version.
+This documentation tracks v2.8.7. See the [release acceptance record](docs/test-records/v2.8.7/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
 
 ## Screenshots
 
 Responsive light and dark themes and interactive astronomical visuals. See the [homepage visual credits](docs/HOME_VISUAL_ASSETS.md) for source and reconstruction information.
 
-The homepage, workbench, and paper-list screenshots show v2.8.0; the library views show the v2.8.6 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
+The homepage and paper list show v2.8.0, the personal and shared library lists show v2.8.6, and the workbench, guides and public-paper detail show the v2.8.7 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
 
 ### Public homepage
 
@@ -31,7 +31,9 @@ Find an overview of the platform, research examples, and the workbench sign-in.
 
 Start with a sample catalog, target, or literature query and organize conversations in your personal workspace or a research project.
 
-![Query workbench with starter queries and project navigation](docs/assets/screenshots/v2.8.0/workbench.jpg)
+![Query workbench with new starter prompts](docs/assets/screenshots/v2.8.7/workbench.png)
+
+![Bilingual guide directory](docs/test-records/v2.8.7/guides/guide-directory-dark-en.png)
 
 ### Literature and library
 
@@ -41,7 +43,7 @@ Organize private PDF, EPUB, DOCX, TXT, Markdown, TeX, and HTML files and read th
 
 ![Shared library with catalog filters and administrator publishing entry](docs/assets/screenshots/v2.8.6/library.jpg)
 
-![Public literature details with full text and the tools panel](docs/assets/screenshots/v2.8.6/library-detail.jpg)
+![Public literature details with full text and the tools panel](docs/test-records/v2.8.7/library-detail/detail-emerald-1440.png)
 
 ### LaTeX collaboration
 
@@ -62,16 +64,17 @@ Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or imp
 | Scientific plotting and simulation | An explicit chat request runs supported Matplotlib charts or queues REBOUND and PeTar simulations. The plotting workspace handles custom Python and Gnuplot scripts. |
 | LaTeX collaboration | Manage source files, versions, review comments, and collaborators. Build PDFs in a dedicated XeLaTeX container. |
 | Attachments and tools | Analyze documents, tables, and images. Use built-in skills, optional approved MCP tools, and model-assisted memory. Manually added memories are global by default; projects can limit recall to their own memories. |
-| Accounts and administration | Email verification and review for invite-based registration, optional TOTP, session controls, usage limits, audit logs, and personal data export. |
+| Accounts and administration | Email verification and registration review, password and session controls, cumulative usage, audit logs, and personal data export. |
 
 ## Architecture
 
-The browser reaches FastAPI through a same-origin gateway. The backend coordinates authentication, research sessions, agent tools, and evidence retrieval. It talks to data stores, models, astronomy services, and isolated job runners as needed.
+The browser reaches FastAPI through a same-origin gateway. The model discovers the relevant tool groups and skills on demand; the backend validates permissions and executes actions through registered services. Streaming progress, checkpoints, and actual receipts connect the research workflow to isolated runtimes and data stores.
 
 ![Firmament architecture: browser, same-origin gateway, FastAPI, data and search, services, and isolated compute](docs/assets/siderfolio-architecture.en.svg)
 
 - **Tenant isolation:** PostgreSQL separates account and service metadata from each user's research schema.
 - **Execution boundaries:** Retrieved documents and tool responses are treated as untrusted reference data. Explicit requests do not trigger a second confirmation card. The server still enforces data scope, execution isolation, and exact outbound MCP authorization.
+- **On-demand capability discovery:** A compact initial toolset lets the model select the relevant tools and skills rather than route by keywords. System actions reuse the authorized application services. See the [Agent capability guide](docs/AGENT_CAPABILITIES.md).
 - **Shared API contract:** FastAPI OpenAPI definitions generate the frontend TypeScript types.
 
 ## Tech stack
@@ -159,4 +162,4 @@ The detailed guides are currently in Chinese.
 - [Brand guidelines](docs/BRAND_GUIDELINES.md)
 - [Visual assets and credits](docs/HOME_VISUAL_ASSETS.md)
 - [Deployment task draining](docs/DEPLOYMENT_DRAIN.md)
-- [College deployment](containers/college/README.md)
+- [Institute deployment](containers/college/README.md)

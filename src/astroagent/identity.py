@@ -111,6 +111,9 @@ class TenantServices:
                 service.skills.initialize()
                 service.memory.initialize()
                 service.runs.initialize()
+                from astroagent.usage_ledger import initialize as initialize_usage_ledger
+
+                initialize_usage_ledger(repository)
                 service.external_mcp = self.external_mcp
 
                 def submit_simulation(project_id, turn_id, proposal):

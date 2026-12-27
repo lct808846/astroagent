@@ -5,7 +5,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import StatusNotice from './StatusNotice.vue'
 import { useI18n } from '../stores/locale'
 
-const props = defineProps<{ file: Blob; standalone?: boolean; initialPage?: number }>()
+const props = defineProps<{ file: Blob; standalone?: boolean; initialPage?: number; chainScroll?: boolean }>()
 const { bi } = useI18n()
 GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -140,7 +140,7 @@ onBeforeUnmount(() => {
         {{ zoomed ? bi('适合宽度', 'Fit width') : bi('放大', 'Zoom in') }}
       </button>
     </div>
-    <div ref="scroller" class="paper-mobile-pdf-scroll" :aria-busy="loading">
+    <div ref="scroller" class="paper-mobile-pdf-scroll" :class="{ 'chain-scroll': chainScroll }" :aria-busy="loading">
       <StatusNotice v-if="error" :message="bi('无法显示这一页，请重新打开或换一份 PDF。', 'This page could not be rendered. Reopen the file or choose another PDF.')" />
       <p v-else-if="loading" class="paper-mobile-pdf-message" role="status">
         {{ bi('正在绘制 PDF…', 'Rendering PDF…') }}
@@ -164,6 +164,10 @@ onBeforeUnmount(() => {
 .paper-mobile-pdf-controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .paper-mobile-pdf-zoom { margin-inline-start: auto; }
 .paper-mobile-pdf-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 8px; }
+/* An embedded reader must hand vertical wheel/trackpad gestures back to
+   the surrounding research canvas at its boundaries. Independent readers
+   retain scroll containment. */
+.paper-mobile-pdf-scroll.chain-scroll { overscroll-behavior-y: auto; }
 .paper-mobile-pdf-scroll canvas { display: block; max-width: none; margin-inline: auto; background: #fff; }
 .paper-mobile-pdf-message { padding: 18px 12px; text-align: center; font-size: 13px; color: var(--muted); }
 .pdf-page-jump, .pdf-zoom-actions { display: flex; align-items: center; gap: 3px; white-space: nowrap; }

@@ -38,6 +38,7 @@ import { useProjects } from '../stores/projects'
 import { identityUser } from '../identity-state'
 import MarkdownAnswer from '../components/MarkdownAnswer'
 import UserMessage from '../components/UserMessage.vue'
+const RunDetailInspector = defineAsyncComponent(() => import('../components/RunDetailInspector.vue'))
 const ResultPanel = defineAsyncComponent(() => import('../components/ResultPanel.vue'))
 const CreateProjectDialog = defineAsyncComponent(() => import('../components/CreateProjectDialog.vue'))
 const LiteratureReceiptCard = defineAsyncComponent(() => import('../components/LiteratureReceiptCard.vue'))
@@ -890,16 +891,24 @@ function openPlanInspector(payload: { runId: string }) {
   store.panel = 'results'
 }
 
-function openRunInspector(payload: { runId: string; stepId?: string }) {
-  inspectedSnapshot.value = null
-  resultFocusKind.value = 'run'
-  resultFocusRunId.value = payload.runId
-  resultFocusStepId.value = payload.stepId || ''
-  resultFocusArtifactId.value = ''
-  resultFocusNonce.value++
-  rememberResults(true)
-  store.panel = 'results'
+const runDetailsDialog = ref<HTMLDialogElement | null>(null)
+const runDetailsSelection = ref<{ conversationId: string; runId: string; stepId?: string; artifactId?: string; mode: 'run' | 'diff' } | null>(null)
+
+async function openRunInspector(payload: { runId: string; stepId?: string }) {
+  if (!conversationId.value) return
+  runDetailsSelection.value = { conversationId: conversationId.value, runId: payload.runId, stepId: payload.stepId, mode: 'run' }
+  await nextTick()
+  if (runDetailsSelection.value?.runId === payload.runId && !runDetailsDialog.value?.open) runDetailsDialog.value?.showModal()
 }
+function closeRunDetails() { void closeDialogWithMotion(runDetailsDialog.value) }
+function changeRunDetails(payload: { mode: 'run' | 'diff'; runId?: string; stepId?: string; artifactId?: string }) {
+  if (!runDetailsSelection.value) return
+  runDetailsSelection.value = { ...runDetailsSelection.value, ...payload, runId: payload.runId || runDetailsSelection.value.runId }
+}
+watch(() => route.path, () => {
+  runDetailsDialog.value?.close()
+  runDetailsSelection.value = null
+})
 
 function openRunWorkspace() {
   inspectedSnapshot.value = null
@@ -949,7 +958,18 @@ async function handleAgentRunFinished(snapshot: AgentRunSnapshot) {
   } finally {
     agentRuns.markSettled(snapshot.id)
   }
-  void store.refreshList()
+  const changes = snapshot.steps.filter(step => step.status === 'completed').map(step => step.action)
+  if (changes.some(action => /^system_(project_|conversation_|workspace_copy|dataset_to_project|simulation_to_project|literature_to_project|edition_to_project|snapshot_|catalog_copy)/.test(action))) {
+    projectsStore.invalidateProject()
+    void projectsStore.load(true).catch(error => store.report(error))
+    if (projectsStore.archivedLoaded) void projectsStore.loadArchived(true).catch(error => store.report(error))
+  }
+  if (changes.includes('system_conversation_archive')) void store.refreshArchived().catch(error => store.report(error))
+  if (changes.includes('system_memory_update') || changes.includes('system_remember')) {
+    const { useMemory } = await import('../stores/memory')
+    await useMemory().loadSummary()
+  }
+  void store.refreshList().catch(error => store.report(error))
 }
 
 function onWorkbenchKeydown(event: KeyboardEvent) {
@@ -1029,7 +1049,15 @@ async function openResults(
   resultProjectId.value = ''
   resultProjectScoped.value = false
   resultFocusFileId.value = fileId
-  resultFocusKind.value = focusKind
+  // A deliberate click on a specific answer keeps the one-result shortcut;
+  // automatic opening of the whole canvas instead uses the source index.
+  const explicitTurn = turnId && focusKind === 'turn' ? store.turns.find(turn => turn.turn_id === turnId) : undefined
+  const res = explicitTurn?.response
+  const families = (['gaia', 'vizier', 'ads', 'simbad'] as const).filter(kind =>
+    kind === 'gaia' ? res?.gaia_results?.length : kind === 'vizier' ? res?.vizier_results?.length
+      : kind === 'ads' ? res?.literature_results?.length : res?.results?.length,
+  )
+  resultFocusKind.value = explicitTurn && !turnArtifact(explicitTurn) && families.length === 1 ? families[0]! : focusKind
   resultFocusBatchIndex.value = typeof batchIndex === 'number' && batchIndex >= 0 ? batchIndex : null
   resultFocusNonce.value++
   if (turnId) store.selectedTurnId = turnId
@@ -1234,7 +1262,10 @@ function turnSourceSummary(items: TurnSourceItem[]): string {
 function handleTraceJump(turnId: string, target: { type: string; batchIndex?: number; receiptId?: string; projectId?: string; catalogId?: string; catalogVersion?: string; paperId?: string; stepId?: string }) {
   if (target.type === 'run') {
     const linked = conversationId.value ? agentRuns.runForTurn(conversationId.value, turnId) : null
-    const fallback = conversationId.value ? agentRuns.runsForConversation(conversationId.value).at(-1) : null
+    const candidates = conversationId.value && target.stepId
+      ? agentRuns.runsForConversation(conversationId.value).filter(item => item.snapshot.steps.some(step => step.id === target.stepId))
+      : []
+    const fallback = candidates.length === 1 ? candidates[0] : null
     const runId = linked?.snapshot.id || fallback?.snapshot.id || ''
     if (runId) {
       openRunInspector({ runId, stepId: target.stepId })
@@ -2600,6 +2631,30 @@ onBeforeUnmount(() => {
       @select-table-run="resultTableRunId = $event"
       @close="closeResults"
     />
+    <dialog
+      ref="runDetailsDialog"
+      class="project-dialog independent-run-details"
+      :aria-label="bi('执行记录详情', 'Run details')"
+      @cancel.prevent="closeRunDetails"
+      @close="runDetailsSelection = null"
+    >
+      <header class="dialog-header independent-run-heading">
+        <h2 tabindex="-1" autofocus>{{ bi('执行记录详情', 'Run details') }}</h2>
+        <button type="button" class="dialog-close" :aria-label="bi('关闭执行记录', 'Close run details')" data-tooltip="" @click="closeRunDetails">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      <div v-if="runDetailsSelection" class="independent-run-body">
+        <RunDetailInspector
+          :conversation-id="runDetailsSelection.conversationId"
+          :run-id="runDetailsSelection.runId"
+          :step-id="runDetailsSelection.stepId"
+          :artifact-id="runDetailsSelection.artifactId"
+          :mode="runDetailsSelection.mode"
+          @select-mode="changeRunDetails"
+        />
+      </div>
+    </dialog>
     <dialog ref="citationDialog" class="project-dialog citation-preview-dialog" :aria-label="bi('引用资料', 'Cited source')" @close="clearCitationPreview">
       <div class="dialog-header">
         <h2>{{ bi('引用资料', 'Cited source') }}</h2>
@@ -2630,6 +2685,19 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.independent-run-details {
+  width: min(980px, calc(100vw - 28px));
+  max-height: min(88dvh, 920px);
+  max-width: 980px;
+  padding: 0;
+  overflow: hidden;
+}
+.independent-run-details[open] { display: flex; flex-direction: column; }
+.independent-run-heading { margin: 0; padding: 16px 20px; border-bottom: 1px solid var(--line); flex: none; }
+.independent-run-heading h2:focus { outline: none; }
+.independent-run-heading .dialog-close { margin: 0; border-radius: 50%; }
+.independent-run-body { padding: 16px 20px; min-height: 0; overflow: auto; }
+
 .citation-preview-dialog {
   width: min(980px, calc(100vw - 32px));
   max-height: min(86dvh, 820px);

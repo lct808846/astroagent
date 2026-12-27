@@ -21,6 +21,9 @@ def isolate_local_storage(tmp_path, monkeypatch, request):
     from astroagent.main import app
 
     monkeypatch.setattr(app.router, "routes", list(app.router.routes))
+    # include_router wraps the current lifespan. Restore the original after
+    # every test, before an identity fixture starts the same app again.
+    monkeypatch.setattr(app.router, "lifespan_context", app.router.lifespan_context)
     for router in (legacy_knowledge, legacy_links, legacy_plotting, legacy_rag, legacy_workflows):
         app.include_router(router)
     monkeypatch.setattr(app, "openapi_schema", None)

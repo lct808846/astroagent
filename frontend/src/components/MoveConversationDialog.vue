@@ -167,7 +167,6 @@ defineExpose({ open, close })
     class="project-dialog move-conv-dialog"
     :aria-label="bi('移动对话归属', 'Move conversation')"
     @cancel="busy && $event.preventDefault()"
-    @click.self="close"
   >
     <div class="dialog-header">
       <div class="dialog-header-copy">

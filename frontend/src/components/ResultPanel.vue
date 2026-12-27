@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { publicFailureLabel } from '../utils/publicRunErrors'
+import { localDate } from '../utils/scientificDisplay'
 import { artifactKind, deckPreview, latestArtifacts, primaryArtifact } from '../canvas-artifacts'
 import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { api, apiUrl, download, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
 import type { SandboxLanguage } from '../api/sandbox'
@@ -151,7 +153,7 @@ const activeAgentArtifactId = ref('')
 const vizierIndex = ref(0)
 const vizierPage = ref(0)
 const activeFileId = ref('')
-const activeFileScope = ref<'all' | 'figures' | 'uploads'>('all')
+const activeFileScope = ref<'all' | 'figures'>('all')
 const activeComputeProjectId = ref('')
 const activeComputeTaskId = ref('')
 const activePlotProjectId = ref('')
@@ -183,11 +185,6 @@ function closeExportDialog() {
   if (el?.open) void closeDialogWithMotion(el)
 }
 
-function onExportDialogClick(event: MouseEvent) {
-  if (event.target === exportDialog.value) {
-    closeExportDialog()
-  }
-}
 
 const isStandaloneSnapshot = computed(() => Boolean(props.artifactPath || props.disableExport))
 const conversationTurns = computed<Turn[]>(() => {
@@ -351,7 +348,7 @@ const conversationUploads = computed<ArtifactPreviewItem[]>(() => {
     list.push({
       id: `upload:${dedupeKey}`,
       name: att.filename,
-      subtitle: `${originLabel} · ${att.media_type}`,
+      subtitle: `${originLabel} · ${formatBytesShort(att.size)}`,
       category: isImageAtt ? 'image' : undefined,
       mediaType: att.media_type,
       url: isImageAtt ? (att.image_data_url ?? undefined) : undefined,
@@ -550,7 +547,9 @@ const conversationQueryEntries = computed<ScopedQueryEntry[]>(() => {
         turnId: t.turn_id,
         kind: 'vizier',
         title: `VizieR · ${firstCat}${res.vizier_results.length > 1 ? ` (${res.vizier_results.length})` : ''}`,
-        subtitle: bi(`${totalRows} 行星表检索数据`, `${totalRows} catalog rows`),
+        subtitle: res.vizier_results.every(g => g.status === 'error')
+          ? bi('查询失败，未取得数据', 'Query failed; no data retrieved')
+          : bi(`${totalRows} 行星表检索数据`, `${totalRows} catalog rows`),
       })
     }
     if (res.literature_results?.length) {
@@ -570,7 +569,9 @@ const conversationQueryEntries = computed<ScopedQueryEntry[]>(() => {
         turnId: t.turn_id,
         kind: 'simbad',
         title: `SIMBAD · ${firstObj}${res.results.length > 1 ? bi(` 等 ${res.results.length} 个`, ` +${res.results.length - 1}`) : ''}`,
-        subtitle: bi('坐标、天体类型与光谱信息', 'Coordinates, object type & spectrum'),
+        subtitle: res.results.every(item => item.status === 'error')
+          ? bi('查询失败，未取得数据', 'Query failed; no data retrieved')
+          : bi('坐标、天体类型与光谱信息', 'Coordinates, object type & spectrum'),
       })
     }
   }
@@ -588,16 +589,37 @@ const quickExportFigureFiles = computed<ArtifactPreviewItem[]>(() =>
   })),
 )
 
-// All previewable files in the file viewer (uploads + generated quick-chart images)
-const allPreviewFiles = computed<ArtifactPreviewItem[]>(() => [
-  ...conversationUploads.value,
-  ...quickExportFigureFiles.value,
-])
+// Uploaded inputs share the overview tab, but open only after an explicit click.
+const attachmentDialog = ref<HTMLDialogElement | null>(null)
+const attachmentPreviewId = ref('')
+const attachmentPreview = computed(() => conversationUploads.value.find(file => file.id === attachmentPreviewId.value))
+const attachmentPreviewItems = computed(() => attachmentPreview.value ? [attachmentPreview.value] : [])
 
-const visiblePreviewFiles = computed<ArtifactPreviewItem[]>(() => {
-  if (activeFileScope.value === 'figures') return quickExportFigureFiles.value
-  if (activeFileScope.value === 'uploads') return conversationUploads.value
-  return allPreviewFiles.value
+async function openAttachmentPreview(id: string) {
+  if (!conversationUploads.value.some(file => file.id === id)) return
+  attachmentPreviewId.value = id
+  await nextTick()
+  if (attachmentPreviewId.value === id && attachmentPreview.value && props.visible && !attachmentDialog.value?.open) {
+    attachmentDialog.value?.showModal()
+  }
+}
+
+function closeAttachmentPreview() {
+  if (attachmentDialog.value?.open) void closeDialogWithMotion(attachmentDialog.value)
+}
+
+function resetAttachmentPreview() {
+  if (!attachmentDialog.value?.open) attachmentPreviewId.value = ''
+}
+
+watch(() => props.visible, visible => {
+  if (!visible) {
+    attachmentDialog.value?.close()
+    attachmentPreviewId.value = ''
+  }
+})
+watch(attachmentPreview, file => {
+  if (!file && attachmentDialog.value?.open) attachmentDialog.value.close()
 })
 
 const hasTurnDataTabs = computed(() =>
@@ -988,10 +1010,27 @@ const provenanceChips = computed<ProvenanceChip[]>(() => {
 
 const sourceLinks = computed(() => {
   const links = new Map<string, string>()
+  // These exact links are already reachable inside structured source details.
+  // Never filter by provider or hostname: a distinct web citation must remain.
+  const structuredLinks = new Set<string>()
+  const remember = (raw: string | undefined) => {
+    const url = raw && safeLink(raw)
+    if (url) structuredLinks.add(url)
+  }
+  for (const turn of conversationTurns.value) {
+    const res = turn.response
+    for (const batch of res?.literature_results || []) {
+      remember(batch.source?.url)
+      for (const paper of batch.papers || []) remember(paper.source?.url)
+    }
+    for (const result of res?.gaia_results || []) remember(result.source?.url)
+    for (const result of res?.results || []) remember(result.source?.url)
+    for (const result of res?.vizier_results || []) remember(result.cds_url)
+  }
   for (const turn of [...conversationTurns.value].reverse()) {
     for (const source of turn.response?.sources || []) {
       const url = safeLink(source.url)
-      if (!url || links.has(url)) continue
+      if (!url || links.has(url) || structuredLinks.has(url)) continue
       const title = (source as { title?: string }).title?.trim()
       links.set(url, title || source.name || url)
     }
@@ -1008,8 +1047,10 @@ const fileGroups = computed(() => {
     { title: bi('图片与图表', 'Images and figures'), items: items.filter(c => c.figure) },
   ].filter(group => group.items.length)
 })
-const fileCount = computed(() => workspaceFiles.value.length + conversationUploads.value.length
+// Uploaded input material must not inflate the generated/workspace file count.
+const fileCount = computed(() => workspaceFiles.value.length
   + fileGroups.value.reduce((total, group) => total + group.items.length, 0))
+const uploadCount = computed(() => conversationUploads.value.length)
 const previewChoices = computed(() => {
   const items = spotlightCandidates.value
   return items.some(c => c.badge === 'PPTX')
@@ -1022,7 +1063,7 @@ const isEvidenceView = computed(() =>
 
 const activeDockKey = computed(() => {
   if (view.value === 'workspace' || view.value === 'terminal') return 'workspace'
-  if (view.value === 'sources' || view.value === 'ads') return 'sources'
+  if (['sources', 'gaia', 'vizier', 'simbad', 'ads'].includes(view.value)) return 'sources'
   return 'overview'
 })
 const showCanvasDock = computed(() => !isStandaloneSnapshot.value && !props.projectScopedBrowse)
@@ -1041,11 +1082,6 @@ watch([view, selectedSpotlightKey], () => { if (bodyElement.value) bodyElement.v
 
 function selectDockTab(tab: 'overview' | 'workspace' | 'sources') {
   if (tab === 'overview') {
-    if (activeDockKey.value === 'overview' && isEvidenceView.value) return
-    if (!activeSpotlight.value && conversationQueryEntries.value.length) {
-      const entry = conversationQueryEntries.value.find(q => q.kind !== 'ads')
-      if (entry) return openQueryEntry(entry)
-    }
     backToOverview()
   } else {
     workspaceExpanded.value = false
@@ -1211,20 +1247,27 @@ watch(
   { immediate: true },
 )
 
-const hasAnyConversationItems = computed(() =>
+const hasPreviewItems = computed(() =>
   workspaceFiles.value.length > 0 ||
   canvasFigures.value.length > 0 ||
   canvasDeliverableArtifacts.value.length > 0 ||
   canvasHtmlArtifacts.value.length > 0 ||
-  conversationUploads.value.length > 0 ||
+  uploadCount.value > 0 ||
   conversationComputeEntries.value.some(item => !!item.taskId) ||
   conversationPlotEntries.value.some(item => !!item.runId) ||
   runningDirectPlots.value.length > 0 ||
   conversationTableEntries.value.length > 0 ||
   conversationDatasets.value.length > 0 ||
-  conversationQueryEntries.value.length > 0 ||
   Boolean(artifact.value?.figures?.length),
 )
+const sourceOnly = computed(() => !isStandaloneSnapshot.value && !props.projectScopedBrowse
+  && !hasPreviewItems.value && (conversationQueryEntries.value.length > 0 || sourceLinks.value.size > 0))
+
+// On initial or delayed source hydration, show actual source rows instead of
+// an empty preview. Explicit Preview clicks remain usable while the pane is open.
+watch([() => props.visible, sourceOnly], ([visible, onlySources]) => {
+  if (visible && onlySources && view.value === 'overview') view.value = 'sources'
+})
 
 const canShowBackToOverview = computed(() =>
   !isStandaloneSnapshot.value
@@ -1337,18 +1380,7 @@ const dynamicHeading = computed(() => {
   return bi('科研画布', 'Research Canvas')
 })
 
-function fileKindTag(item: ArtifactPreviewItem) {
-  const ext = (item.name.split('.').pop() || '').toLowerCase()
-  const mime = (item.mediaType || '').toLowerCase()
-  if (mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(ext)) return 'IMG'
-  if (mime === 'application/pdf' || ext === 'pdf') return 'PDF'
-  if (['csv', 'tsv'].includes(ext) || mime.includes('csv') || mime.includes('tab-separated')) return 'CSV'
-  if (ext === 'json' || mime.includes('json')) return 'JSON'
-  if (['py', 'plt', 'js', 'ts', 'sql', 'md'].includes(ext)) return ext.toUpperCase()
-  return 'FILE'
-}
-
-function openFile(id: string, scope: 'all' | 'figures' | 'uploads' = 'all') {
+function openFile(id: string, scope: 'all' | 'figures' = 'figures') {
   activeFileId.value = id
   activeFileScope.value = scope
   view.value = 'files'
@@ -1470,6 +1502,12 @@ function formatUtc(raw?: string | null): string {
   return raw
 }
 
+// Source retrieval timestamps are UI metadata, not scientific epochs.
+function formatSourceTime(raw?: string | null) {
+  if (!raw || !Number.isFinite(new Date(raw).getTime())) return '—'
+  return `${localDate(raw, intlLocale.value)} ${localDate(raw, intlLocale.value, true)}`
+}
+
 function queryStatusLabel(status?: string): string {
   if (status === 'success') return bi('检索成功', 'Success')
   if (status === 'not_found') return bi('无匹配', 'No Match')
@@ -1485,7 +1523,7 @@ function adsSortLabel(sort?: string): string {
 }
 
 const showTurnTimestamp = computed(() =>
-  Boolean(props.turn?.received_at && ['gaia', 'vizier', 'simbad', 'export'].includes(view.value)),
+  Boolean(props.turn?.received_at && view.value === 'export'),
 )
 
 const gaiaMirrorLabel = computed(() => {
@@ -1544,7 +1582,7 @@ function canShowTurnView(targetView: ResultViewKey, turn: Turn | null | undefine
 
 function applySavedView(cid: string, saved: SavedResultViewState): 'applied' | 'waiting_turn' | 'fallback' {
   if (saved.view === 'overview' || saved.view === 'sources') {
-    view.value = saved.view
+    view.value = saved.view === 'overview' && sourceOnly.value ? 'sources' : saved.view
     return 'applied'
   }
   if (saved.view === 'plan' || saved.view === 'run' || saved.view === 'diff') {
@@ -1580,9 +1618,17 @@ function applySavedView(cid: string, saved: SavedResultViewState): 'applied' | '
     return 'applied'
   }
   if (saved.view === 'files') {
-    activeFileId.value = saved.activeFileId || ''
-    activeFileScope.value = saved.activeFileScope || 'all'
-    view.value = 'files'
+    // Never restore an old expanded attachment into the canvas or reopen its dialog.
+    if (saved.activeFileScope === 'uploads' || saved.activeFileId?.startsWith('upload:')
+      || (saved.activeFileScope !== 'figures' && !saved.activeFileId?.startsWith('fig:'))) {
+      activeFileId.value = ''
+      activeFileScope.value = 'all'
+      view.value = 'overview'
+    } else {
+      activeFileId.value = saved.activeFileId || ''
+      activeFileScope.value = 'figures'
+      view.value = 'files'
+    }
     return 'applied'
   }
 
@@ -1651,7 +1697,7 @@ function backToOverview() {
 
 function syncDefaultView() {
   if (props.focusKind === 'canvas') {
-    view.value = 'overview'
+    view.value = sourceOnly.value && !props.focusArtifactId ? 'sources' : 'overview'
     if (props.focusArtifactId) {
       const id = props.focusArtifactId
       selectedSpotlightKey.value = id.includes(':') ? id : `file:${id}`
@@ -1666,7 +1712,7 @@ function syncDefaultView() {
     return
   }
   if (props.focusKind === 'workspace' || props.focusKind === 'terminal') {
-    workspaceExpanded.value = true
+    workspaceExpanded.value = false
     view.value = 'workspace'
     return
   }
@@ -1692,12 +1738,15 @@ function syncDefaultView() {
     view.value = 'tables'
     return
   }
-  if (props.focusKind === 'files' && allPreviewFiles.value.length) {
-    if (props.focusFileId && conversationUploads.value.some(file => file.id === props.focusFileId)) {
-      openFile(props.focusFileId, 'uploads')
+  if (props.focusKind === 'files') {
+    if (props.focusFileId?.startsWith('upload:')) {
+      view.value = 'overview'
       return
     }
-    view.value = 'files'
+    const figure = quickExportFigureFiles.value.find(file => file.id === props.focusFileId)
+      || quickExportFigureFiles.value[0]
+    if (figure) openFile(figure.id, 'figures')
+    else view.value = 'overview'
     return
   }
   if (props.focusKind === 'gaia' && response.value?.gaia_results?.length) {
@@ -1731,6 +1780,10 @@ function syncDefaultView() {
   if (props.turn && conversationAgentRuns.value.some(r => r.turn_id === props.turn?.turn_id && primaryArtifact(r.artifacts))) {
     selectedSpotlightKey.value = ''
     view.value = 'overview'
+    return
+  }
+  if (sourceOnly.value) {
+    view.value = 'sources'
     return
   }
   if (hasTurnDataTabs.value) {
@@ -1778,6 +1831,8 @@ watch(
     previewError.value = ''
     lightboxDialog.value?.close()
     lightboxItem.value = null
+    attachmentDialog.value?.close()
+    attachmentPreviewId.value = ''
     sandboxHandoffCode.value = sandboxHandoffPath.value = sandboxHandoffLanguage.value = undefined
     selectedWorkspaceFileId.value = ''
     selectedWorkspacePath.value = ''
@@ -2083,7 +2138,7 @@ async function save() {
 
       <!-- RESEARCH CANVAS STAGE (Default Overview) -->
       <template v-if="view === 'overview'">
-        <div v-if="!hasAnyConversationItems" class="canvas-empty-stage">
+        <div v-if="!hasPreviewItems" class="canvas-empty-stage">
           <slot name="empty">
             <div class="canvas-reticle" aria-hidden="true">
               <svg viewBox="0 0 56 56">
@@ -2094,7 +2149,7 @@ async function save() {
               </svg>
             </div>
             <h3>{{ pending ? bi('正在生成研究产物…', 'Generating Research Artifacts…') : bi('科研画布', 'Research Canvas') }}</h3>
-            <p class="canvas-empty-sub">{{ bi('暂无可预览的文件或图表', 'No files or figures to preview yet') }}</p>
+            <p class="canvas-empty-sub">{{ bi('暂无生成文件或图表', 'No generated files or figures yet') }}</p>
           </slot>
         </div>
 
@@ -2239,17 +2294,29 @@ PDF
             </div>
           </section>
 
-          <p v-if="!activeSpotlight && !conversationQueryEntries.length && fileCount" class="ui-empty-inline">
+          <section v-if="uploadCount" class="canvas-section canvas-upload-list">
+            <header class="canvas-section-head"><span>{{ bi('上传附件', 'Uploaded attachments') }}</span><em>{{ uploadCount }}</em></header>
+            <div class="overview-list">
+              <button
+                v-for="file in conversationUploads"
+                :key="file.id"
+                type="button"
+                class="overview-row"
+                @click="openAttachmentPreview(file.id)"
+              >
+                <span class="overview-row-badge" :class="workspaceFileBadge(file.name).cls">{{ workspaceFileBadge(file.name).tag }}</span>
+                <span class="overview-row-copy">
+                  <strong>{{ file.name }}</strong>
+                  <small>{{ file.subtitle }}</small>
+                </span>
+                <span class="overview-row-arrow" aria-hidden="true">›</span>
+              </button>
+            </div>
+          </section>
+
+          <p v-if="!activeSpotlight && fileCount" class="ui-empty-inline">
             <button type="button" class="spotlight-btn" @click="selectDockTab('workspace')">{{ bi('查看文件', 'View files') }}</button>
           </p>
-          <div v-if="!activeSpotlight && provenanceChips.length" class="canvas-prov-grid">
-            <button
-              v-for="chip in provenanceChips" :key="chip.key" type="button" class="canvas-prov-pill"
-              :class="`is-${chip.tone}`" @click="chip.action()">
-              {{ chip.badge }} · {{ chip.label }}
-            </button>
-          </div>
-
           <!-- 4. PLOTS, SIMULATIONS & TABLE RUNS -->
           <section
             v-if="conversationPlotEntries.some(i => i.runId) || conversationComputeEntries.some(i => i.taskId) || conversationTableEntries.length || conversationDatasets.length"
@@ -2374,32 +2441,8 @@ PDF
               </button>
             </div>
           </section>
-          <section v-if="conversationUploads.length" class="canvas-section">
-            <header class="canvas-section-head">
-              <span>{{ bi('上传的附件', 'Uploaded Attachments') }}</span>
-              <em>{{ conversationUploads.length }}</em>
-            </header>
-            <div class="overview-list">
-              <button
-                v-for="file in conversationUploads"
-                :key="file.id"
-                type="button"
-                class="overview-row"
-                @click="openFile(file.id, 'uploads')"
-              >
-                <span class="overview-row-badge" :class="fileKindTag(file) === 'PDF' ? 'is-pdf' : fileKindTag(file) === 'IMG' ? 'is-image' : 'is-file'">
-                  {{ fileKindTag(file) }}
-                </span>
-                <span class="overview-row-copy">
-                  <strong>{{ file.name }}</strong>
-                  <small>{{ file.subtitle }}</small>
-                </span>
-                <span class="overview-row-arrow" aria-hidden="true">›</span>
-              </button>
-            </div>
-          </section>
-          <details v-if="workspaceFiles.length" class="workspace-files">
-            <summary class="canvas-section-head">{{ bi('脚本与工作区文件', 'Scripts and workspace files') }} · {{ workspaceFiles.length }}</summary>
+          <section v-if="workspaceFiles.length" class="canvas-section workspace-files">
+            <header class="canvas-section-head"><span>{{ bi('脚本与工作区文件', 'Scripts and workspace files') }}</span><em>{{ workspaceFiles.length }}</em></header>
             <div class="overview-list">
               <button
                 v-for="file in workspaceFiles"
@@ -2413,16 +2456,17 @@ PDF
                 </span>
                 <span class="overview-row-copy">
                   <strong>{{ file.path }}</strong>
-                  <small>v{{ file.current_version }} · {{ formatBytesShort(file.size_bytes) }}{{ file.author_kind === 'agent' ? ' · Agent' : '' }}</small>
+                  <small>v{{ file.current_version }} · {{ formatBytesShort(file.size_bytes) }}{{ file.author_kind === 'agent' ? ' · Agent' : file.author_kind === 'user' ? bi(' · 用户', ' · User') : '' }}</small>
                 </span>
                 <span class="overview-row-arrow" aria-hidden="true">›</span>
               </button>
             </div>
-          </details>
+          </section>
           <p v-if="!fileCount" class="ui-empty-inline">{{ bi('暂无文件', 'No files yet') }}</p>
         </template>
-        <button v-if="workspaceScope" type="button" class="spotlight-btn" @click="workspaceExpanded = !workspaceExpanded">
-          {{ workspaceExpanded ? bi('返回文件列表', 'Back to files') : bi('管理工作区文件', 'Manage workspace files') }}
+        <button v-if="workspaceExpanded && workspaceScope" type="button" class="canvas-file-back" @click="workspaceExpanded = false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12" /></svg>
+          {{ bi('返回文件列表', 'Back to files') }}
         </button>
         <WorkspaceFileTree
           v-if="workspaceExpanded && workspaceScope"
@@ -2432,6 +2476,7 @@ PDF
           :initial-file-id="selectedWorkspaceFileId"
           :initial-path="selectedWorkspacePath"
           :refresh-key="workspaceRefreshKey"
+          inspect-only
           @run-in-sandbox="handleRunWorkspaceScript"
         />
       </section>
@@ -2486,7 +2531,7 @@ PDF
 
       <!-- MULTI-FORMAT FILE PREVIEW VIEW -->
       <section v-else-if="view === 'files'" class="source-section">
-        <ArtifactFileViewer :items="visiblePreviewFiles" :initial-id="activeFileId" />
+        <ArtifactFileViewer :items="quickExportFigureFiles" :initial-id="activeFileId" />
       </section>
 
       <!-- TURN DATA VIEWS (Gaia / ADS / SIMBAD / Export) -->
@@ -2511,8 +2556,7 @@ PDF
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3.5h.01" /></svg>
           </span>
           <div class="result-advisory-copy">
-            <p>{{ turn.error.message }}</p>
-            <code class="result-advisory-code">{{ turn.error.code }}</code>
+            <p>{{ publicFailureLabel(turn.error.code, '', bi) }}</p>
           </div>
         </div>
         <div
@@ -2553,7 +2597,7 @@ PDF
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3.5h.01" /></svg>
               </span>
               <div class="result-advisory-copy">
-                <p>{{ gaia.error.message }}</p>
+                <p>{{ publicFailureLabel(gaia.error.code, 'query_gaia', bi) }}</p>
 </div>
             </div>
             <p v-if="!querySucceeded" class="catalog-status-note" role="status">
@@ -2707,7 +2751,7 @@ PDF
                   <span v-else class="small muted">{{ gaia.source.url }}</span>
                   <span v-if="gaiaMirrorLabel" class="ui-pill ui-pill-neutral">{{ gaiaMirrorLabel }}</span>
                 </div>
-                <span class="small muted results-source-time" :title="gaia.source.retrieved_at">{{ formatUtc(gaia.source.retrieved_at) }}</span>
+                <span class="small muted results-source-time" :title="gaia.source.retrieved_at">{{ bi('检索于', 'Retrieved') }} {{ formatSourceTime(gaia.source.retrieved_at) }}</span>
               </div>
               <details v-if="gaia.warnings?.length" class="catalog-caveats">
                 <summary>
@@ -2740,8 +2784,7 @@ PDF
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3.5h.01" /></svg>
               </span>
               <div class="result-advisory-copy">
-                <p>{{ activeVizier.error.message }}</p>
-                <code class="result-advisory-code">{{ activeVizier.error.code }}</code>
+                <p>{{ publicFailureLabel(activeVizier.error.code, 'query_vizier', bi) }}</p>
               </div>
             </div>
 
@@ -2830,7 +2873,7 @@ PDF
                   <span v-else class="ui-pill ui-pill-simbad">{{ activeVizier.catalog_id }}</span>
                   <span v-if="vizierMirrorLabel" class="ui-pill ui-pill-neutral">{{ vizierMirrorLabel }}</span>
                 </div>
-                <span class="small muted results-source-time">{{ formatUtc(activeVizier.source.retrieved_at) }}</span>
+                <span class="small muted results-source-time" :title="activeVizier.source.retrieved_at">{{ bi('检索于', 'Retrieved') }} {{ formatSourceTime(activeVizier.source.retrieved_at) }}</span>
               </div>
               <details v-if="activeVizier.warnings?.length" class="catalog-caveats">
                 <summary>
@@ -2856,7 +2899,7 @@ PDF
 </h3>
               <span class="ui-pill" :class="result.status === 'success' ? 'ui-pill-success' : result.status === 'not_found' ? 'ui-pill-warning' : 'ui-pill-danger'" :title="result.status">{{ queryStatusLabel(result.status) }}</span>
               <time v-if="i === 0 && turn?.received_at" class="results-source-time" :datetime="turn.received_at">
-                {{ artifactPath ? bi('快照', 'Snapshot') : bi('接收', 'Received') }} {{ formatUtc(turn.received_at) }}
+                {{ artifactPath ? bi('快照', 'Snapshot') : bi('接收', 'Received') }} {{ formatSourceTime(turn.received_at) }}
               </time>
             </header>
             <div class="ads-query-stats">
@@ -2864,11 +2907,11 @@ PDF
               <span :title="result.sort">{{ adsSortLabel(result.sort) }}</span>
             </div>
             <pre>{{ result.query }}</pre>
-            <p v-if="result.error" class="notice danger">{{ result.error.message }} <code>{{ result.error.code }}</code></p>
+            <p v-if="result.error" class="notice danger">{{ publicFailureLabel(result.error.code, 'search_ads', bi) }}</p>
             <div class="ads-query-source">
               <a v-if="safeLink(result.source.url)" :href="safeLink(result.source.url)!" class="ui-pill ui-pill-ads" target="_blank" rel="noopener noreferrer">{{ result.status === 'error' ? bi('ADS 查询目标 ↗', 'ADS Target ↗') : bi('ADS 检索来源 ↗', 'ADS Source ↗') }}</a>
               <span v-else class="small muted">{{ result.source.url }}</span>
-              <time class="results-source-time" :datetime="result.source.retrieved_at">{{ bi('检索', 'Retrieved') }} {{ formatUtc(result.source.retrieved_at) }}</time>
+              <time class="results-source-time" :datetime="result.source.retrieved_at">{{ bi('检索', 'Retrieved') }} {{ formatSourceTime(result.source.retrieved_at) }}</time>
             </div>
             <article v-for="(paper, paperIdx) in result.papers" :key="paper.bibcode" class="paper">
               <div class="ui-pill-list">
@@ -2889,7 +2932,7 @@ PDF
                 <div class="paper-source-links">
                   <a v-if="safeLink(paper.source.url)" :href="safeLink(paper.source.url)!" class="ui-pill ui-pill-ads" target="_blank" rel="noopener noreferrer">{{ bi('ADS 原始记录 ↗', 'ADS Record ↗') }}</a>
                   <span v-else class="small muted">{{ paper.source.url }}</span>
-                  <span class="small muted results-source-time" :title="paper.source.retrieved_at">{{ formatUtc(paper.source.retrieved_at) }}</span>
+                  <span class="small muted results-source-time" :title="paper.source.retrieved_at">{{ formatSourceTime(paper.source.retrieved_at) }}</span>
                 </div>
                 <div v-if="result.status === 'success'" class="paper-library-control">
                   <template v-if="savedLiterature[paper.bibcode]">
@@ -2931,7 +2974,7 @@ PDF
               <h3>{{ result.object_name }}</h3>
               <span class="ui-pill" :class="result.status === 'success' ? 'ui-pill-simbad' : result.status === 'not_found' ? 'ui-pill-warning' : 'ui-pill-danger'" :title="result.status">{{ queryStatusLabel(result.status) }}</span>
             </div>
-            <p v-if="result.error" class="notice" :class="{ danger: result.status === 'error' }">{{ result.error.message }} <code>{{ result.error.code }}</code></p>
+            <p v-if="result.error" class="notice" :class="{ danger: result.status === 'error' }">{{ publicFailureLabel(result.error.code, 'query_simbad', bi) }}</p>
             <dl v-if="result.data" class="ui-param-grid">
               <div v-for="(value, field) in result.data" :key="field" class="ui-param-tile">
                 <dt>{{ field }}</dt>
@@ -2941,7 +2984,7 @@ PDF
             <div class="ui-card-head">
               <a v-if="safeLink(result.source.url)" :href="safeLink(result.source.url)!" class="ui-pill ui-pill-simbad" target="_blank" rel="noopener noreferrer">{{ result.status === 'error' ? bi('SIMBAD 查询目标 ↗', 'SIMBAD Target ↗') : bi('SIMBAD 来源 ↗', 'SIMBAD Source ↗') }}</a>
               <span v-else class="small muted">{{ result.source.url }}</span>
-              <span class="small muted results-source-time" :title="result.source.retrieved_at">{{ formatUtc(result.source.retrieved_at) }}</span>
+              <span class="small muted results-source-time" :title="result.source.retrieved_at">{{ bi('检索于', 'Retrieved') }} {{ formatSourceTime(result.source.retrieved_at) }}</span>
             </div>
           </article>
         </section>
@@ -2981,7 +3024,6 @@ PDF
       ref="exportDialog"
       class="project-dialog catalog-export-dialog"
       aria-labelledby="catalog-export-dialog-title"
-      @click="onExportDialogClick"
     >
       <header class="catalog-export-head">
         <div>
@@ -3018,11 +3060,29 @@ PDF
     </dialog>
 
     <!-- Full-Resolution Scientific Figure Lightbox -->
+    <!-- Uploads have lightweight rows in the overview; the full viewer exists only on demand. -->
+    <dialog
+      ref="attachmentDialog"
+      class="project-dialog canvas-attachment-dialog"
+      :aria-label="bi('附件预览', 'Attachment preview')"
+      @cancel.prevent="closeAttachmentPreview"
+      @close="resetAttachmentPreview"
+    >
+      <header class="canvas-lightbox-head">
+        <h2 class="canvas-attachment-heading" tabindex="-1" autofocus>{{ bi('附件预览', 'Attachment preview') }}</h2>
+        <button type="button" class="dialog-close canvas-attachment-close" :aria-label="bi('关闭附件预览', 'Close attachment preview')" data-tooltip="" @click="closeAttachmentPreview">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+        </button>
+      </header>
+      <div v-if="attachmentPreview" class="canvas-attachment-dialog-body">
+        <ArtifactFileViewer :key="attachmentPreview.id" :items="attachmentPreviewItems" :initial-id="attachmentPreview.id" />
+      </div>
+    </dialog>
+
     <dialog
       ref="lightboxDialog"
       class="project-dialog canvas-lightbox-dialog"
       :aria-label="lightboxItem?.title || bi('图像放大审阅', 'Figure inspection')"
-      @click="e => { if (e.target === lightboxDialog) closeFigureLightbox() }"
     >
       <template v-if="lightboxItem">
         <header class="canvas-lightbox-head">
@@ -4371,6 +4431,33 @@ PDF
   flex: none;
 }
 
+.canvas-file-back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: var(--radius-control);
+  min-height: 28px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-file-back svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.canvas-file-back:hover {
+  color: var(--ink);
+  background: var(--surface-subtle);
+}
 .spotlight-btn {
   padding: 4px 10px;
   min-height: 26px;
@@ -4542,7 +4629,6 @@ PDF
   color: var(--muted);
 }
 
-.canvas-prov-grid,
 .canvas-evidence-rail {
   display: flex;
   flex-wrap: wrap;
@@ -4710,6 +4796,38 @@ PDF
 .cap-dot.is-file { background: var(--badge-ads-fg, #284a7c); }
 .cap-dot.is-gaia { background: var(--badge-simbad-fg, #7d501b); }
 .cap-dot.is-compute { background: var(--badge-compute-fg, #4f397a); }
+
+/* User attachments preview independently of the canvas layout. */
+.canvas-attachment-dialog {
+  width: min(800px, calc(100vw - 28px));
+  max-width: 800px;
+  max-height: min(88dvh, 900px);
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.canvas-attachment-dialog:not([open]) { display: none; }
+.canvas-attachment-dialog-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+}
+.canvas-attachment-dialog .canvas-lightbox-head { flex: none; }
+.canvas-attachment-heading:focus { outline: none; }
+.canvas-attachment-close {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: none;
+}
+.canvas-attachment-close svg {
+  width: 15px;
+  height: 15px;
+}
 
 /* Scientific Figure Lightbox Dialog */
 .canvas-lightbox-dialog {

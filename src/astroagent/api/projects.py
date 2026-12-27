@@ -94,17 +94,21 @@ class ProjectImagesChange(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
-def _image_rows(ctx, ids):
+def _image_rows(ctx, ids, *, for_model=False):
     store, user = ctx
     with store.access(user, "image_search") as db:
         require_image_library(db)
-        return project_images(db, ids, admin=bool(user.get("admin")))
+        return project_images(db, ids, admin=bool(user.get("admin")), for_model=for_model)
 
 
 @router.get("/{project_id}/images")
 def list_project_images(project_id: UUID, service: Projects, ctx: Context):
+    return visible_project_images(project_id, service, ctx)
+
+
+def visible_project_images(project_id, service, ctx, *, for_model=False):
     refs = service.repository.image_refs(str(project_id))
-    rows = _image_rows(ctx, list(refs)) if refs else []
+    rows = _image_rows(ctx, list(refs), for_model=for_model) if refs else []
     for row in rows:
         ref = refs[row["id"]]
         row["note"] = ref.get("note", "")
@@ -117,13 +121,18 @@ def list_project_images(project_id: UUID, service: Projects, ctx: Context):
 def change_project_images(
     project_id: UUID, payload: ProjectImagesChange, service: Projects, ctx: Context
 ):
+    return update_project_images(project_id, payload, service, ctx)
+
+
+def update_project_images(project_id, payload, service, ctx, *, for_model=False):
     ids = list(dict.fromkeys(str(key) for key in payload.ids))
+    if not payload.remove or for_model:
+        rows = _image_rows(ctx, ids, for_model=for_model)
+        if len(rows) != len(ids):
+            raise ServiceError(404, "image_not_found", "所选图像已不可用。")
     if payload.remove:
         changes = dict.fromkeys(ids)
     else:
-        rows = _image_rows(ctx, ids)
-        if len(rows) != len(ids):
-            raise ServiceError(404, "image_not_found", "所选图像已不可用。")
         changes = {
             row["id"]: ({"note": payload.note} if payload.note is not None else {})
             | {"sha256": row["sha256"]}

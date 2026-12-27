@@ -842,10 +842,17 @@ def export(catalog_id: UUID, payload: CatalogExport, version: Version, context: 
 def copy(
     catalog_id: UUID, payload: CatalogCopy, version: Version, context: Context, tenant: Service
 ):
+    return copy_catalog(catalog_id, payload, version, context, tenant)
+
+
+def copy_catalog(catalog_id, payload, version, context, tenant, *, for_model=False):
     store, user = context
     with store.access(user, "copy", catalog_id, version) as db:
         detail = store.detail(db, user, catalog_id, version)
         require_permission([detail], "allow_copy")
+        if for_model:
+            require_permission([detail], "allow_model_summary")
+            require_permission([detail], "allow_model_rows")
         if detail.entry.asset_type == "spectrum":
             preview = _load_or_rebuild_spectrum_preview(store, detail)
             table = spectrum_preview_to_parsed_table(detail, preview)

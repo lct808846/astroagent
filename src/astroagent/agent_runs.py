@@ -385,7 +385,7 @@ class AgentRunService:
             )
             _update_public_pointer(auth_store, run_id, "waiting_approval")
             waiter = threading.Event()
-            holder: dict[str, Any] = {"decision": None}
+            holder: dict[str, Any] = {"decision": None, "run_id": run_id}
             with self._lock:
                 self._approval_waiters[approval.id] = (waiter, holder)
             deadline = time.monotonic() + APPROVAL_WAIT_TIMEOUT_SECONDS
@@ -548,6 +548,11 @@ class AgentRunService:
             if app is not None and principal is not None
             else None
         )
+
+        if detached_request is not None:
+            from astroagent.system_capabilities import Context
+
+            hooks.system_context = Context(self.service, detached_request, hooks, event_loop)
 
         def _worker() -> None:
             deltas = AgentDeltaBuffer(
@@ -1248,7 +1253,9 @@ class AgentRunService:
                     was_running_in_process = True
                     hooks.stop_event.set()
                 for _aid, (ev, holder) in list(self._approval_waiters.items()):
-                    holder.setdefault("decision", "reject")
+                    if holder.get("run_id") != run_id:
+                        continue
+                    holder["decision"] = "reject"
                     ev.set()
             # Best-effort cancel any linked external compute job and record separately.
             if auth_store is not None and principal is not None:

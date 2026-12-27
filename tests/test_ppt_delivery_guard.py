@@ -8,11 +8,25 @@ from astroagent.config import Settings
 from astroagent.tool_catalog import build_turn_tool_catalog
 
 
-def run_ppt(message, replies, *, outputs=(), web=None):
+def run_ppt(message, replies, *, outputs=(), web=None, verification=None, artifact_exists=None):
     model = Mock()
     model.invoke.side_effect = replies
-    executor = Mock(return_value={"status": "success", "outputs": outputs})
-    hooks = AgentRunHooks("r", "c", None, "agent", message, sandbox_executor=executor)
+    executor = Mock(
+        return_value={
+            "status": "success",
+            "outputs": outputs,
+            "verification": verification or {},
+        }
+    )
+    hooks = AgentRunHooks(
+        "r",
+        "c",
+        None,
+        "agent",
+        message,
+        sandbox_executor=executor,
+        artifact_exists_fn=artifact_exists,
+    )
     token = active_run_hooks.set(hooks)
     try:
         agent = AstroAgent(model, Mock(), Settings(_env_file=None), web_search=web)
@@ -104,3 +118,47 @@ def test_exact_slide_count_is_corrected_before_rendering():
     assert response.status == "success"
     assert executor.call_count == 1
     assert len(executor.call_args.args[1]["slides"]) == 4
+
+
+def test_verified_unchanged_ppt_is_reused_in_same_turn():
+    first = make_slides()
+    repeated = make_slides()
+    repeated.tool_calls[0]["id"] = "repeat-ppt"
+    response, _, executor = run_ppt(
+        "制作10页PPT，不要只给大纲",
+        [first, repeated, AIMessage(content="已生成PPT。")],
+        outputs=(
+            {
+                "path": "results/moon.pptx",
+                "download_url": "/artifact/moon",
+                "size_bytes": 500,
+                "artifact_id": "existing",
+            },
+        ),
+        verification={"status": "passed"},
+        artifact_exists=lambda aid: aid == "existing",
+    )
+    assert response.status == "success"
+    assert executor.call_count == 1
+
+
+def test_revised_ppt_is_not_suppressed_by_same_turn_cache():
+    first = make_slides()
+    revised = make_slides()
+    revised.tool_calls[0]["id"] = "revised-ppt"
+    revised.tool_calls[0]["args"]["title"] = "更新后的标题"
+    _, _, executor = run_ppt(
+        "制作10页PPT",
+        [first, revised, AIMessage(content="已更新。")],
+        outputs=(
+            {
+                "path": "results/moon.pptx",
+                "download_url": "/artifact/moon",
+                "size_bytes": 500,
+                "artifact_id": "existing",
+            },
+        ),
+        verification={"status": "passed"},
+        artifact_exists=lambda aid: aid == "existing",
+    )
+    assert executor.call_count == 2

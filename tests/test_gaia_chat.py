@@ -267,6 +267,10 @@ def test_simbad_outage_does_not_repeat_network_lookup_and_gaia_still_runs():
     assert body["gaia_results"][0]["status"] == "success"
     assert "本轮不要重复失败的名称查询" in SYSTEM_PROMPT
     assert "已有用户确认的 DR4 source_id" in SYSTEM_PROMPT
+    assert '"recovery_hint"' in model.messages[1][-1].content
+    assert "本轮不要重复同一检索" in model.messages[1][-1].content
+    assert "recovery_hint" not in str(body)
+    assert "本轮不要重复同一检索" not in str(body)
 
 
 def test_explicit_dr3_overrides_omitted_model_release():

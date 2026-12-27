@@ -1,6 +1,7 @@
 """Gaia 参数、实际 HTTP 约束、TAP 状态、严格字段转换和截断。"""
 
 import math
+import socket
 from io import BytesIO
 
 import pytest
@@ -11,9 +12,11 @@ from pydantic import ValidationError
 from urllib3.exceptions import ReadTimeoutError
 
 from astroagent.gaia import (
+    GAIA_AIP_MIRROR_ENDPOINT,
     GAIA_COLUMNS,
     GAIA_ENDPOINT,
     MAX_RESPONSE_BYTES,
+    MIRROR_PREFERENCE_SECONDS,
     GaiaService,
     build_adql,
 )
@@ -528,3 +531,136 @@ def test_dr3_mirror_keeps_same_release(monkeypatch):
     assert "gaiadr3/gaia_source" in result.source.url
     assert len(session.calls) == 2
     assert all("FROM gaiadr3.gaia_source" in kw["data"]["QUERY"] for _, kw in session.calls)
+
+
+def _scripted_session(monkeypatch, outcomes):
+    session = FakeSession()
+    remaining = iter(outcomes)
+
+    def post(*args, **kwargs):
+        session.calls.append((args, kwargs))
+        item = next(remaining)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    session.post = post
+    monkeypatch.setattr(requests, "Session", lambda: session)
+    return session
+
+
+@pytest.mark.parametrize(
+    "first_error,category",
+    [
+        (FakeResponse(status=503), "http_unavailable"),
+        (FakeResponse(status=403), "http_access_denied"),
+        (FakeResponse(status=400), "http_query_failed"),
+        (FakeResponse(b"<html>maintenance</html>"), "html_response"),
+        (FakeResponse(votable(missing=("ra",))), "invalid_votable"),
+        (requests.ConnectionError(socket.gaierror("private")), "dns"),
+        (requests.exceptions.SSLError("private"), "tls"),
+        (requests.exceptions.ProxyError("private"), "proxy"),
+        (requests.ConnectionError(ReadTimeoutError(None, None, "private")), "timeout"),
+    ],
+)
+def test_official_same_version_fallback_reports_per_endpoint_failure(
+    monkeypatch, first_error, category, caplog
+):
+    session = _scripted_session(monkeypatch, [first_error, FakeResponse(votable(cone=True))])
+    query = GaiaQuery(mode="cone", ra_deg=56.75, dec_deg=24.12, radius_arcmin=2, limit=3)
+    attempts = []
+    result = GaiaService().query(query, attempt_observer=attempts.append)
+    assert result.status == "success" and result.endpoint == GAIA_AIP_MIRROR_ENDPOINT
+    assert result.release == "Gaia DR4" and result.table == "gaiadr4.gaia_source"
+    assert [item["endpoint"] for item in attempts] == [GAIA_ENDPOINT, GAIA_AIP_MIRROR_ENDPOINT]
+    assert attempts[0]["category"] == category and attempts[0]["outcome"] == "error"
+    assert attempts[1]["category"] == "votable_valid" and attempts[1]["outcome"] == "success"
+    assert all(item["release"] == "DR4" and item["elapsed_ms"] >= 0 for item in attempts)
+    assert any(
+        "ESA 查询失败" in warning and "已使用同版本" in warning for warning in result.warnings
+    )
+    assert all(kw["data"]["QUERY"] == result.adql for _, kw in session.calls)
+    assert "private" not in result.model_dump_json() and "private" not in caplog.text
+    assert session.closed
+
+
+def test_primary_empty_result_is_valid_and_never_calls_mirror(monkeypatch):
+    session = _scripted_session(monkeypatch, [FakeResponse(votable([], cone=True))])
+    attempts = []
+    result = GaiaService().query(cone(limit=3), attempt_observer=attempts.append)
+    assert result.status == "not_found" and result.error.code == "gaia_not_found"
+    assert result.endpoint == GAIA_ENDPOINT and result.has_more is False
+    assert len(session.calls) == len(attempts) == 1
+    assert attempts[0]["outcome"] == "not_found"
+
+
+def test_both_endpoint_failures_preserve_reasons_and_cannot_be_zero_matches(monkeypatch, caplog):
+    session = _scripted_session(
+        monkeypatch, [requests.ConnectionError(socket.gaierror("secret")), FakeResponse(status=503)]
+    )
+    attempts = []
+    result = GaiaService().query(cone(limit=3), attempt_observer=attempts.append)
+    assert result.status == "error" and result.error.code == "gaia_unavailable"
+    assert result.error.retryable and result.has_more is None and not result.data
+    assert "域名解析失败" in result.error.message and "HTTP 503" in result.error.message
+    assert "不能视为零匹配" in result.error.message
+    assert [item["category"] for item in attempts] == ["dns", "http_unavailable"]
+    assert all(
+        "FROM gaiadr4.gaia_source" in options["data"]["QUERY"] for _, options in session.calls
+    )
+    assert "secret" not in result.model_dump_json() and "secret" not in caplog.text
+
+
+def test_mirror_preference_expires_is_release_specific_and_recovers_primary(monkeypatch):
+    from astroagent import gaia
+
+    now = [100.0]
+    monkeypatch.setattr(gaia.time, "monotonic", lambda: now[0])
+    service = GaiaService()
+    query = GaiaQuery(mode="source_id", source_id=SOURCE_ID)
+
+    def success():
+        return FakeResponse(votable())
+
+    session = _scripted_session(monkeypatch, [FakeResponse(status=503), success()])
+    assert service.query(query).endpoint == GAIA_AIP_MIRROR_ENDPOINT
+    assert len(session.calls) == 2
+
+    session = _scripted_session(monkeypatch, [success()])
+    assert service.query(query).endpoint == GAIA_AIP_MIRROR_ENDPOINT
+    assert session.calls[0][0] == (GAIA_AIP_MIRROR_ENDPOINT,)
+
+    dr3 = GaiaQuery(mode="source_id", source_id=SOURCE_ID, release="DR3")
+    dr3_response = FakeResponse(
+        votable(
+            [source_row(ref_epoch=2016.0, astrometric_params_solved=31, duplicated_source=False)],
+            release="DR3",
+        )
+    )
+    session = _scripted_session(monkeypatch, [dr3_response])
+    assert service.query(dr3).release == "Gaia DR3"
+    assert session.calls[0][0] == (GAIA_ENDPOINT,)
+
+    session = _scripted_session(monkeypatch, [FakeResponse(status=503), success()])
+    assert service.query(query).endpoint == GAIA_ENDPOINT
+    assert [args[0] for args, _ in session.calls] == [GAIA_AIP_MIRROR_ENDPOINT, GAIA_ENDPOINT]
+
+    _scripted_session(monkeypatch, [FakeResponse(status=503), success()])
+    assert service.query(query).endpoint == GAIA_AIP_MIRROR_ENDPOINT
+    now[0] += MIRROR_PREFERENCE_SECONDS + 1
+    session = _scripted_session(monkeypatch, [success()])
+    assert service.query(query).endpoint == GAIA_ENDPOINT
+    assert session.calls[0][0] == (GAIA_ENDPOINT,)
+
+
+def test_diagnostic_endpoint_probe_does_not_fallback_or_accept_other_urls(monkeypatch):
+    session = _scripted_session(monkeypatch, [FakeResponse(status=503)])
+    attempts = []
+    result = GaiaService(only_endpoint=GAIA_AIP_MIRROR_ENDPOINT).query(
+        cone(limit=3), attempt_observer=attempts.append
+    )
+    assert result.status == "error" and result.endpoint == GAIA_AIP_MIRROR_ENDPOINT
+    assert len(session.calls) == len(attempts) == 1
+    assert attempts[0]["http_status"] == 503
+    with pytest.raises(ValueError):
+        GaiaService(only_endpoint="https://example.test/tap/sync")

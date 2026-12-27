@@ -29,4 +29,4 @@
 
 开始时已有README、路线图及未提交的V0.7开发文档。原文档与当时diff保存在 [baseline/20261029T145405532374Z](baseline/20261029T145405532374Z/baseline.json)；实现基于这些已有约定，未将其覆盖成旧版本内容。未操作 `.astroagent/astroagent.sqlite3`，未运行迁移或归档个人数据。
 
-相关资料：[开发契约](../../PROJECT_PLAN_V0.7.md)、[开发版说明](../../releases/v0.7.0.md)、[发布前待验收清单](ACCEPTANCE.md)、[机器可读状态](development.json)。
+相关资料：[开发契约](../../archive/PROJECT_PLAN_V0.7.md)、[开发版说明](../../releases/v0.7.0.md)、[发布前待验收清单](ACCEPTANCE.md)、[机器可读状态](development.json)。

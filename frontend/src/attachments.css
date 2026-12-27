@@ -99,10 +99,8 @@
 .attachment-preview-dialog header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 22px; border-bottom: 1px solid var(--line); }
 .attachment-preview-dialog h2 { font-size: 16px; overflow-wrap: anywhere; color: var(--ink); }
 .attachment-preview-dialog header p { margin-top: 4px; font-size: 11px; color: var(--muted); }
-.attachment-preview-dialog header button { border: 0; padding: 0 4px; background: transparent; box-shadow: none; color: var(--muted); font-size: 23px; }
-.attachment-preview-dialog header button:hover { color: var(--ink); background: var(--soft); }
+.attachment-preview-dialog header h2:focus { outline: none; }
+.attachment-preview-dialog .attachment-preview-close { flex: 0 0 32px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin: 0; padding: 0; border-radius: 50%; box-shadow: none; }
+.attachment-preview-close svg { width: 15px; height: 15px; }
 .attachment-preview-content { min-height: 0; padding: 16px 22px; overflow: auto; }
 .attachment-preview-content pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.9 var(--font-ui); }
-.attachment-preview-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 12px 22px; border-top: 1px solid var(--line); }
-.attachment-preview-dialog footer span { font-size: 10px; color: var(--muted); }
-.attachment-preview-dialog footer button { padding: 6px 12px; font-size: 12px; }

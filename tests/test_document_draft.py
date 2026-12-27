@@ -169,3 +169,55 @@ def test_draft_preserves_abstract_table_figure_and_chinese_system_author():
         ).author
         == "苍穹数智系统"
     )
+
+
+def test_multi_file_draft_only_writes_target_one_page_pdf_record():
+    spec = CreateDocumentInput(title="月相观测记录表", format="pdf")
+    messages = draft_messages(
+        spec,
+        "制作3页PPTX（月相变化原因）和1页PDF观测记录表，不用联网。",
+        [],
+    )
+    prompt = messages[0].content
+    assert "单个交付物" in prompt
+    assert "一页 A4" in prompt
+    assert "预留空白填写位置" in prompt
+    assert "无需摘要" in prompt
+    assert "PDF 摘要" not in prompt
+
+
+def test_single_ppt_page_does_not_limit_separate_pdf_report():
+    spec = CreateDocumentInput(title="月相研究报告", format="pdf")
+    messages = draft_messages(spec, "制作1页PPTX并生成一份PDF研究报告", [])
+    assert "一页 A4" not in messages[0].content
+    assert "当前交付物是可填写" not in messages[0].content
+
+
+def test_eleven_page_pdf_is_not_misread_as_single_page():
+    spec = CreateDocumentInput(title="月相研究报告", format="pdf")
+    messages = draft_messages(spec, "制作11页PDF研究报告", [])
+    assert "一页 A4" not in messages[0].content
+
+
+def test_single_page_form_keeps_all_tables_in_order_without_repeating_heading():
+    spec = CreateDocumentInput(title="月相观测记录表", format="pdf", single_page_pdf=True)
+    result = document_from_markdown(
+        spec,
+        "# 月相观测记录表\n说明\n"
+        "| 日期 | 地点 |\n| --- | --- |\n|  |  |\n"
+        "下一组\n| 天气 | 设备 |\n| --- | --- |\n|  |  |\n\n"
+        "| 月龄 | 月相 |\n| --- | --- |\n|  |  |\n"
+        "填写备注。",
+    )
+    sections = result["sections"]
+    assert len(sections) == 4
+    assert all(section["continuation"] for section in sections)
+    assert [s["table"]["headers"] for s in sections if s["table"]] == [
+        ["日期", "地点"],
+        ["天气", "设备"],
+        ["月龄", "月相"],
+    ]
+    assert sections[0]["paragraphs"] == ["说明"]
+    assert sections[1]["paragraphs"] == ["下一组"]
+    assert sections[3]["paragraphs"] == ["填写备注。"]
+    assert all("| --- |" not in p for section in sections for p in section["paragraphs"])

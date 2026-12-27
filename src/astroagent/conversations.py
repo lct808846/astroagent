@@ -757,6 +757,9 @@ class ConversationRepository:
                 message=("完整结果超出单条记录的存储上限，未保存数据。"),
             )
         with self.connection() as db, self.transaction(db):
+            from astroagent.usage_ledger import associate_current_run
+
+            associate_current_run(db)
             self._save(db, turn)
         _history_cache_evict(self._cache_scope(), turn.conversation_id)
         return turn

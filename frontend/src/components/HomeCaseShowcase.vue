@@ -243,9 +243,6 @@ async function closeZoom() {
   zoomedItem.value = null
 }
 
-function onZoomBackdropClick(event: MouseEvent) {
-  if (event.target === zoomDialog.value) closeZoom()
-}
 
 function updateReducedMotion() {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
@@ -540,7 +537,6 @@ onBeforeUnmount(() => {
       ref="zoomDialog"
       class="case-zoom-dialog"
       :aria-label="zoomedItem?.title || ''"
-      @click="onZoomBackdropClick"
       @close="zoomedItem = null"
     >
       <header class="case-zoom-head">

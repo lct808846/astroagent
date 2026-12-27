@@ -210,6 +210,7 @@ def builtin_tool_entries(
     include_agent_tools: bool = False,
     include_web_search: bool = True,
     max_calls_per_turn: int = 0,
+    allowed_skill_ids: tuple[str, ...] | list[str] | None = None,
 ) -> list[ToolCatalogEntry]:
     astro_source: ToolSource = "local_mcp" if astronomy_transport == "mcp" else "builtin"
     astro_proto = "2026-07-28" if astronomy_transport == "mcp" else None
@@ -395,9 +396,7 @@ def builtin_tool_entries(
         (
             "load_skill",
             "加载内置专业技能指南",
-            "按需读取项目内置的专业 SKILL.md 工作流规范（如 PPT 制作、Word/PDF 报告、Excel 工作簿、"
-            "科研绘图、天文星表分析、联网调研、互动网页可视化等）。skill"
-            "_id 留空可查看全部内置技能清单。",
+            "按需加载专业工作流；从 skill_id 枚举中直接选择正确技能，留空查看清单。",
             "builtin",
             "account_readonly",
             "readonly",
@@ -806,7 +805,11 @@ def builtin_tool_entries(
                     "隔离沙箱运行代码",
                     "在无网非 root 隔离容器中运行 Python/R/C/C++"
                     "/Fortran 代码，只读挂载指定工作区输入文件并归档 /ou"
-                    "tput 产物与日志。",
+                    "tput 产物与日志。每次执行环境独立；"
+                    "复用已有产物时通过 input_paths 挂载至 /input/。"
+                    "可选外部程序（例如 pdftoppm、LibreOffice）并非沙箱必备；"
+                    "使用前在同一次执行中通过 shutil.which 检测，"
+                    "普通 PDF 页数/文字完整性检查使用已安装的 pypdf，PDF 可直接在科研画布预览。",
                     "builtin",
                     "project_draft",
                     "internal_write",
@@ -841,7 +844,8 @@ def builtin_tool_entries(
                     "g），"
                     "内置程序化氛围背景、中英混排字体绑定、**关键词加粗**与专业细线表格，支持深空天文/深浅三明治/星云/学术象牙四套主题、"
                     "封面/章节/卡片网格(cards_grid)/时间轴(timeline)/大图特写(hero_image)/图文混排(image_text)/指标卡(metrics)/对比(comparison)/双栏/数据表/要点卡/总结十二种版式、"
-                    "底部洞察条(callout)、嵌入高分辨率科研配图以及演讲者备注。产物自动显示在对话卡片与右侧科研画布中供直接预览与下载。",
+                    "底部洞察条(callout)、嵌入高分辨率科研配图以及演讲者备注。产物自动显示在对话卡片与右侧科研画布中供直接预览与下载。"
+                    "已返回结构核验通过的演示文稿时直接交付，不另跑重复生成或验证脚本。",
                     "builtin",
                     "project_draft",
                     "internal_write",
@@ -859,6 +863,9 @@ def builtin_tool_entries(
                     "只填写标题、格式和可选短元数据（已生成图件可填写 figure_paths）；"
                     "禁止传正文、摘要、章节、参考文献或嵌套 JSON。"
                     "系统直接用已获取资料独立撰写完整正文、表格与参考文献，再生成可下载文件。"
+                    "一页 PDF 观测表等普通表格仍适用此工具，明确单页时设置 single_page_pdf=true，"
+                    "服务端采用紧凑排版并核验页数；"
+                    "返回结构核验通过的文件时直接交付，无需额外渲染脚本。"
                     "用户要求特殊复杂版式时可以使用 sandbox_execute 定制。",
                     "builtin",
                     "project_draft",
@@ -944,6 +951,18 @@ def builtin_tool_entries(
         if tool_id in WEB_TOOL_NAMES and not include_web_search:
             continue
         schema = model_cls.model_json_schema()
+        if tool_id == "load_skill":
+            # Expose the machine-readable registered choices, not whole skill prompts.
+            from astroagent.skills import builtin_skills
+
+            enabled = set(allowed_skill_ids) if allowed_skill_ids is not None else None
+            ids = sorted(
+                skill.id for skill in builtin_skills() if enabled is None or skill.id in enabled
+            )
+            schema["properties"]["skill_id"]["enum"] = ["", *ids]
+            schema["properties"]["skill_id"]["description"] = (
+                "选择实际技能 ID；空字符串列出已启用技能。"
+            )
         digest = compute_tool_definition_sha256(
             name=tool_id,
             description=description,
@@ -1041,7 +1060,9 @@ def build_turn_tool_catalog(
     max_calls_per_turn: int = 0,
     external_entries: list[ToolCatalogEntry] | None = None,
     external_max_calls_per_turn: int = 0,
+    system_admin: bool | None = None,
     skill_allowed_tools: tuple[str, ...] | list[str] | None = None,
+    allowed_skill_ids: tuple[str, ...] | list[str] | None = None,
 ) -> TurnToolCatalog:
     """Compute the exact intersection of server catalog, user context, and active skill scope."""
     builtins = builtin_tool_entries(
@@ -1052,7 +1073,12 @@ def build_turn_tool_catalog(
         include_agent_tools=include_agent_tools,
         include_web_search=include_web_search,
         max_calls_per_turn=max_calls_per_turn,
+        allowed_skill_ids=allowed_skill_ids,
     )
+    if system_admin is not None:
+        from astroagent.system_capabilities import entries
+
+        builtins.extend(entries(system_admin))
     if skill_allowed_tools is not None:
         allowed_set = set(skill_allowed_tools)
         builtins = [entry for entry in builtins if entry.tool_id in allowed_set]
@@ -1060,7 +1086,11 @@ def build_turn_tool_catalog(
     combined = list(builtins)
     if external_entries:
         for ext in external_entries:
-            if ext.tool_id in BUILTIN_TOOL_NAMES or ext.source != "external_mcp":
+            if (
+                ext.tool_id in BUILTIN_TOOL_NAMES
+                or ext.tool_id.startswith("system_")
+                or ext.source != "external_mcp"
+            ):
                 continue
             combined.append(ext)
 

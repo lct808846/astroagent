@@ -782,7 +782,7 @@ const engineDisplay = (engine: ComputeParameters['engine'] = 'rebound') => (engi
         </div>
       </details>
 
-      <dialog ref="zoomDialog" class="compute-zoom-dialog" @click.self="closeDialogWithMotion(zoomDialog)">
+      <dialog ref="zoomDialog" class="compute-zoom-dialog">
         <div class="compute-zoom-head">
           <strong>{{ task.name }} · {{ plotOptions.find(p => p.kind === selectedPlot)?.label }}</strong>
           <button type="button" class="compute-sm-btn" @click="closeDialogWithMotion(zoomDialog)">{{ bi('关闭', 'Close') }}</button>

@@ -23,7 +23,8 @@ def test_collaborative_paper_read_routes_to_paper_tools(message):
         available_tool_ids=set(catalog.tool_ids),
         memory_hint="天文文献检索、研究、星团",
     )
-    assert [skill.id for skill in skills] == ["paper-scientific-review"]
+    assert skills == ()
+    assert resolution.selection_mode == "auto"
     assert {"list_collaborative_papers", "inspect_collaborative_paper"} <= set(
         resolution.available_tool_ids
     )
@@ -35,5 +36,4 @@ def test_collaborative_paper_read_can_combine_with_explicit_literature_search():
         "看看我的协作论文写了什么，同时在 ADS 检索双星团文献的摘要和 bibcode。",
         available_tool_ids=set(catalog.tool_ids),
     )
-    assert skills[0].id == "paper-scientific-review"
-    assert "astronomy-literature-curation" in {skill.id for skill in skills}
+    assert skills == ()

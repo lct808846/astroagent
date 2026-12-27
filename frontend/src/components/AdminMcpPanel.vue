@@ -66,17 +66,6 @@ function onReviewClose() {
   reviewOpen.value = false
 }
 
-function onReviewBackdropClick(event: MouseEvent) {
-  const el = reviewDialog.value
-  if (!el || event.target !== el) return
-  const rect = el.getBoundingClientRect()
-  const outside =
-    event.clientX < rect.left
-    || event.clientX > rect.right
-    || event.clientY < rect.top
-    || event.clientY > rect.bottom
-  if (outside) closeReview()
-}
 
 async function applyToggleServer(server: ExternalMcpServerStatus, next: boolean, input?: HTMLInputElement) {
   busyKey.value = `toggle:${server.server_id}`
@@ -330,7 +319,6 @@ onMounted(() => {
       class="project-dialog admin-mcp-dialog"
       aria-labelledby="admin-mcp-review-title"
       @close="onReviewClose"
-      @click="onReviewBackdropClick"
     >
       <header class="admin-mcp-dialog-head">
         <h2 id="admin-mcp-review-title">{{ reviewedTool?.title || bi('外部工具审查', 'External Tool Review') }}</h2>

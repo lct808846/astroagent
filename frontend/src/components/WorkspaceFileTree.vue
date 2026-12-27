@@ -23,6 +23,8 @@ const props = defineProps<{
   initialFileId?: string
   initialPath?: string
   refreshKey?: number
+  /** Canvas already owns the file list; show the chosen file instead of another manager. */
+  inspectOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -468,7 +470,7 @@ function formatSize(bytes: number): string {
     <StatusNotice v-model:message="error" />
     <SuccessToast v-model:message="toast" />
 
-    <header class="ws-toolbar">
+    <header v-if="!inspectOnly" class="ws-toolbar">
       <div class="ws-search-wrap">
         <input
           v-model="searchQuery"
@@ -492,7 +494,7 @@ function formatSize(bytes: number): string {
       </div>
     </header>
 
-    <div class="ws-folder-strip" role="tablist" :aria-label="bi('目录筛选', 'Folder filter')">
+    <div v-if="!inspectOnly" class="ws-folder-strip" role="tablist" :aria-label="bi('目录筛选', 'Folder filter')">
       <button
         type="button"
         class="ws-folder-chip"
@@ -513,7 +515,7 @@ function formatSize(bytes: number): string {
       </button>
     </div>
 
-    <section v-if="searchQuery.trim()" class="ws-search-results">
+    <section v-if="!inspectOnly && searchQuery.trim()" class="ws-search-results">
       <p v-if="searching" class="ui-empty-inline">{{ bi('正在检索…', 'Searching…') }}</p>
       <p v-else-if="!searchMatches.length" class="ui-empty-inline">{{ bi('未找到匹配文件或片段。', 'No matching files or lines.') }}</p>
       <div v-else class="ws-match-list">
@@ -530,8 +532,8 @@ function formatSize(bytes: number): string {
       </div>
     </section>
 
-    <div class="ws-body">
-      <aside class="ws-tree">
+    <div class="ws-body" :class="{ 'is-inspector': inspectOnly }">
+      <aside v-if="!inspectOnly" class="ws-tree">
         <p v-if="loadingTree && !files.length" class="ui-empty-inline">{{ bi('正在读取工作区…', 'Loading workspace…') }}</p>
         <p v-else-if="!visibleFiles.length" class="ui-empty-inline">
           {{ bi('当前目录暂无文件。可在上方新建脚本，或由 Agent 自动生成研究产物。', 'No files here yet. Create a file or let the Agent produce artifacts.') }}
@@ -559,7 +561,9 @@ function formatSize(bytes: number): string {
 
       <section class="ws-viewer">
         <p v-if="!detail" class="ui-empty-inline">
-          {{ bi('选择左侧文件以查看内容、历史版本与行级差异。', 'Select a file to view contents, versions, and diffs.') }}
+          {{ inspectOnly
+            ? (loadingTree ? bi('正在读取文件…', 'Loading file…') : bi('暂无文件', 'No files yet'))
+            : bi('选择左侧文件以查看内容、历史版本与行级差异。', 'Select a file to view contents, versions, and diffs.') }}
         </p>
         <template v-else>
           <header class="ws-viewer-head">
@@ -600,6 +604,9 @@ function formatSize(bytes: number): string {
               />
               <button v-if="!detail.binary" type="button" class="ws-btn" @click="copyFileContent">
                 {{ bi('复制', 'Copy') }}
+              </button>
+              <button v-if="inspectOnly && scopeKind === 'conversation'" type="button" class="ws-btn" @click="openCopyToProject">
+                {{ bi('保存副本到项目', 'Copy to Project') }}
               </button>
               <button v-if="!detail.binary" type="button" class="ws-btn" @click="downloadFileContent">
                 {{ bi('下载', 'Download') }}
@@ -703,7 +710,7 @@ function formatSize(bytes: number): string {
     </div>
 
     <!-- New File Dialog -->
-    <dialog ref="newFileDialog" class="ws-dialog" @click="e => { if (e.target === newFileDialog) closeNewFileDialog() }">
+    <dialog ref="newFileDialog" class="ws-dialog">
       <form class="ws-dialog-form" @submit.prevent="createNewFile">
         <h3>{{ bi('新建工作区文件', 'Create Workspace File') }}</h3>
         <label class="ws-field">
@@ -726,7 +733,7 @@ function formatSize(bytes: number): string {
     </dialog>
 
     <!-- Copy Conversation Workspace to Project Dialog -->
-    <dialog ref="copyDialog" class="ws-dialog" @click="e => { if (e.target === copyDialog) closeCopyDialog() }">
+    <dialog ref="copyDialog" class="ws-dialog">
       <form class="ws-dialog-form" @submit.prevent="confirmCopyToProject">
         <h3>{{ bi('保存工作区副本到科研项目', 'Copy Workspace Files to Project') }}</h3>
         <div class="ws-field">
@@ -888,6 +895,10 @@ function formatSize(bytes: number): string {
     grid-template-columns: minmax(188px, 224px) minmax(0, 1fr);
     gap: 12px;
   }
+}
+.ws-body.is-inspector {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
 }
 .ws-tree {
   border: 1px solid var(--line);

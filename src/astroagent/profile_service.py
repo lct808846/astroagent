@@ -18,6 +18,7 @@ from astroagent.profile_schemas import (
     WorkspaceUsageStats,
 )
 from astroagent.trace_store import ready as trace_ready
+from astroagent.usage_ledger import ready as usage_ledger_ready
 
 MAX_AVATAR_BYTES = 5 * 1024 * 1024
 ALLOWED_FORMATS = {"PNG", "JPEG", "WEBP", "GIF"}
@@ -176,6 +177,8 @@ def _accumulate_model(
     input_tokens: int | None = None,
     output_tokens: int | None = None,
     total_tokens: int | None = None,
+    call_count: int = 1,
+    succeeded_count: int | None = None,
 ):
     key = (model_id or "").strip() or "未记录模型"
     entry = buckets.setdefault(
@@ -196,14 +199,13 @@ def _accumulate_model(
             "last_used_at": None,
         },
     )
-    entry["calls"] += 1
-    if ok:
-        entry["succeeded"] += 1
-    else:
-        entry["failed"] += 1
+    entry["calls"] += call_count
+    successes = succeeded_count if succeeded_count is not None else int(ok)
+    entry["succeeded"] += successes
+    entry["failed"] += call_count - successes
     field = f"{channel}_calls"
     if field in entry:
-        entry[field] += 1
+        entry[field] += call_count
     if timestamp and (entry["last_used_at"] is None or timestamp > entry["last_used_at"]):
         entry["last_used_at"] = timestamp
     if isinstance(input_tokens, int) and input_tokens >= 0:
@@ -261,101 +263,140 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
             ).fetchone()[0]
             used_bytes = int(service.repository._used(db))
 
-            trace_tokens_by_turn: dict[str, tuple[int | None, int | None, int | None]] = {}
-            if trace_ready(db):
-                for row in db.execute("SELECT turn_id, record FROM run_traces"):
-                    try:
-                        trace_obj = json.loads(row[1])
-                    except (TypeError, ValueError):
-                        continue
-                    counts = _extract_trace_tokens(trace_obj)
-                    if any(v is not None for v in counts):
-                        trace_tokens_by_turn[row[0]] = counts
-
-            for row in db.execute("SELECT record FROM turns"):
-                turns_count += 1
-                record = json.loads(row[0])
-                status = record.get("execution_status")
-                ok = status == "completed"
-                if ok:
-                    completed_turns += 1
-                elif status in {"failed", "interrupted"}:
-                    failed_turns += 1
-                if status in {"completed", "failed", "interrupted"}:
-                    inp, out, tot = _extract_token_counts(record.get("model_usage"))
-                    if inp is None and out is None and tot is None:
-                        fallback = trace_tokens_by_turn.get(record.get("turn_id") or "")
-                        if fallback is not None:
-                            inp, out, tot = fallback
+            durable_usage = usage_ledger_ready(db)
+            if durable_usage:
+                stats = db.execute(
+                    "SELECT count(*) AS turns, count(*) FILTER"
+                    " (WHERE state='completed') AS completed, "
+                    "count(*) FILTER (WHERE state IN ('failed','interrupted')) AS failed FROM turns"
+                ).fetchone()
+                turns_count, completed_turns, failed_turns = stats[0], stats[1], stats[2]
+                # Only numeric independent receipts are needed for the usage page.
+                for row in db.execute(
+                    "SELECT model,channel,count(*) AS calls, "
+                    "count(*) FILTER (WHERE succeeded) AS ok, "
+                    "max(used_at) AS latest,sum(input_tokens)"
+                    " AS input,sum(output_tokens) AS output, "
+                    "sum(total_tokens) AS total, "
+                    "sum(simbad_queries) AS simbad,sum(ads_queries) AS ads, "
+                    "sum(gaia_queries) AS gaia "
+                    "FROM usage_ledger GROUP BY model,channel"
+                ):
                     _accumulate_model(
                         model_buckets,
-                        record.get("model") or "",
-                        "chat",
-                        ok,
-                        record.get("received_at"),
-                        input_tokens=inp,
-                        output_tokens=out,
-                        total_tokens=tot,
+                        row[0],
+                        row[1],
+                        True,
+                        row[4],
+                        input_tokens=int(row[5]) if row[5] is not None else None,
+                        output_tokens=int(row[6]) if row[6] is not None else None,
+                        total_tokens=int(row[7]) if row[7] is not None else None,
+                        call_count=int(row[2]),
+                        succeeded_count=int(row[3]),
                     )
-                response = record.get("response") or {}
-                simbad_queries += len(response.get("results") or ())
-                ads_queries += len(response.get("literature_results") or ())
-                gaia_queries += len(response.get("gaia_results") or ())
+                    simbad_queries += int(row[8] or 0)
+                    ads_queries += int(row[9] or 0)
+                    gaia_queries += int(row[10] or 0)
+            else:
+                trace_tokens_by_turn: dict[str, tuple[int | None, int | None, int | None]] = {}
+                if trace_ready(db):
+                    for row in db.execute("SELECT turn_id, record FROM run_traces"):
+                        try:
+                            trace_obj = json.loads(row[1])
+                        except (TypeError, ValueError):
+                            continue
+                        counts = _extract_trace_tokens(trace_obj)
+                        if any(v is not None for v in counts):
+                            trace_tokens_by_turn[row[0]] = counts
+
+                for row in db.execute("SELECT record FROM turns"):
+                    turns_count += 1
+                    record = json.loads(row[0])
+                    status = record.get("execution_status")
+                    ok = status == "completed"
+                    if ok:
+                        completed_turns += 1
+                    elif status in {"failed", "interrupted"}:
+                        failed_turns += 1
+                    if status in {"completed", "failed", "interrupted"}:
+                        inp, out, tot = _extract_token_counts(record.get("model_usage"))
+                        if inp is None and out is None and tot is None:
+                            fallback = trace_tokens_by_turn.get(record.get("turn_id") or "")
+                            if fallback is not None:
+                                inp, out, tot = fallback
+                        _accumulate_model(
+                            model_buckets,
+                            record.get("model") or "",
+                            "chat",
+                            ok,
+                            record.get("received_at"),
+                            input_tokens=inp,
+                            output_tokens=out,
+                            total_tokens=tot,
+                        )
+                    response = record.get("response") or {}
+                    simbad_queries += len(response.get("results") or ())
+                    ads_queries += len(response.get("literature_results") or ())
+                    gaia_queries += len(response.get("gaia_results") or ())
 
             if plot_ready(db):
                 plot_datasets_count = db.execute("SELECT count(*) FROM plot_datasets").fetchone()[0]
                 plot_operations_count = db.execute(
                     "SELECT count(*) FROM plot_operations"
                 ).fetchone()[0]
-                for row in db.execute("SELECT record FROM plot_operations WHERE kind='plan'"):
-                    op = json.loads(row[0])
-                    if op.get("state") not in {"completed", "failed", "interrupted"}:
-                        continue
-                    if op.get("imported"):
-                        continue
-                    req = op.get("request") or {}
-                    # Custom/direct plot plans (direct-table-plot, chat-proposal)
-                    # do not invoke a remote LLM.
-                    if "proposal" in req:
-                        continue
-                    model_id = (req.get("model_id") or req.get("model") or "").strip()
-                    if model_id in NON_LLM_PLOT_MODELS:
-                        continue
-                    inp, out, tot = _extract_token_counts(op.get("model_usage"))
-                    _accumulate_model(
-                        model_buckets,
-                        model_id or "绘图方案模型",
-                        "plot",
-                        op.get("state") == "completed",
-                        op.get("created_at"),
-                        input_tokens=inp,
-                        output_tokens=out,
-                        total_tokens=tot,
-                    )
+                if not durable_usage:
+                    for row in db.execute("SELECT record FROM plot_operations WHERE kind='plan'"):
+                        op = json.loads(row[0])
+                        if op.get("state") not in {"completed", "failed", "interrupted"}:
+                            continue
+                        if op.get("imported"):
+                            continue
+                        req = op.get("request") or {}
+                        # Custom/direct plot plans (direct-table-plot, chat-proposal)
+                        # do not invoke a remote LLM.
+                        if "proposal" in req:
+                            continue
+                        model_id = (req.get("model_id") or req.get("model") or "").strip()
+                        if model_id in NON_LLM_PLOT_MODELS:
+                            continue
+                        inp, out, tot = _extract_token_counts(op.get("model_usage"))
+                        _accumulate_model(
+                            model_buckets,
+                            model_id or "绘图方案模型",
+                            "plot",
+                            op.get("state") == "completed",
+                            op.get("created_at"),
+                            input_tokens=inp,
+                            output_tokens=out,
+                            total_tokens=tot,
+                        )
 
             if db.execute("SELECT to_regclass('rag_answers')").fetchone()[0]:
-                for row in db.execute("SELECT record FROM rag_answers"):
-                    rag_answers_count += 1
-                    rag = json.loads(row[0])
-                    rag_state = rag.get("state")
-                    if rag_state not in {
-                        "completed",
-                        "insufficient_evidence",
-                        "failed",
-                        "interrupted",
-                    }:
-                        continue
-                    inp, out, tot = _extract_token_counts(rag.get("model_usage"))
-                    _accumulate_model(
-                        model_buckets,
-                        rag.get("model") or "",
-                        "rag",
-                        rag_state in {"completed", "insufficient_evidence"},
-                        rag.get("created_at"),
-                        input_tokens=inp,
-                        output_tokens=out,
-                        total_tokens=tot,
-                    )
+                if durable_usage:
+                    rag_answers_count = db.execute("SELECT count(*) FROM rag_answers").fetchone()[0]
+                else:
+                    for row in db.execute("SELECT record FROM rag_answers"):
+                        rag_answers_count += 1
+                        rag = json.loads(row[0])
+                        rag_state = rag.get("state")
+                        if rag_state not in {
+                            "completed",
+                            "insufficient_evidence",
+                            "failed",
+                            "interrupted",
+                        }:
+                            continue
+                        inp, out, tot = _extract_token_counts(rag.get("model_usage"))
+                        _accumulate_model(
+                            model_buckets,
+                            rag.get("model") or "",
+                            "rag",
+                            rag_state in {"completed", "insufficient_evidence"},
+                            rag.get("created_at"),
+                            input_tokens=inp,
+                            output_tokens=out,
+                            total_tokens=tot,
+                        )
 
             if local_ready(db):
                 local_tasks_count = db.execute(

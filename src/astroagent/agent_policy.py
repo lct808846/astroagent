@@ -25,6 +25,7 @@ TOOL_RISK_TIERS: dict[str, ToolRiskTier] = {
     "list_project_tables": "read_only",
     "get_database_overview": "read_only",
     "query_database_catalogs": "read_only",
+    "find_shared_catalogs": "read_only",
     "query_image_library": "read_only",
     "list_collaborative_papers": "read_only",
     "inspect_collaborative_paper": "read_only",
@@ -253,7 +254,16 @@ def classify_tool_risk(tool_name: str, tool_source: str, arguments: dict[str, An
     path_override = _protected_path_risk(tool_name, arguments)
     if path_override is not None:
         return path_override
+    if tool_name.startswith("system_"):
+        from astroagent.system_capabilities import risk_for
+
+        return risk_for(tool_name)
     if tool_source == "external_mcp":
+        return "high_risk"
+    if tool_name == "prepare_shared_catalog_action":
+        if arguments.get("action") in {"query", "region", "match"}:
+            stats = arguments.get("statistics") or {}
+            return "low_risk_write" if stats.get("kind", "stats") != "stats" else "read_only"
         return "high_risk"
     if tool_name == "prepare_nbody_simulation":
         # Drafting parameters vs submitting actual simulation job
@@ -287,8 +297,16 @@ def evaluate_tool_policy(
 
     # Active user constraints ALWAYS override mode and autonomy level.
     for constraint in constraints:
-        if tool_name in constraint.blocks_tools or (
-            tool_source == "external_mcp" and "external_mcp" in constraint.blocks_tools
+        if (
+            (
+                constraint.code == "read_only_constraint"
+                and (
+                    tool_name.startswith("system_") or tool_name == "prepare_shared_catalog_action"
+                )
+                and risk != "read_only"
+            )
+            or tool_name in constraint.blocks_tools
+            or (tool_source == "external_mcp" and "external_mcp" in constraint.blocks_tools)
         ):
             return PolicyDecision(
                 outcome="deny",
@@ -313,6 +331,17 @@ def evaluate_tool_policy(
             outcome="deny",
             risk_tier=risk,
             reason="当前处于「计划」模式，仅保存研究计划，不执行写入、代码运行或作业提交；批准计划后再继续执行。",
+            arguments_sha256=digest,
+            sanitized_arguments=arguments,
+        )
+
+    if (
+        tool_name.startswith("system_") or tool_name == "prepare_shared_catalog_action"
+    ) and risk == "low_risk_write":
+        return PolicyDecision(
+            outcome="allow",
+            risk_tier=risk,
+            reason="账户范围内的受控操作",
             arguments_sha256=digest,
             sanitized_arguments=arguments,
         )

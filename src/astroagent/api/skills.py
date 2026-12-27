@@ -41,6 +41,11 @@ def _current_catalog_context(service):
             getattr(service, "workspace", None) is not None
             or getattr(service, "sandbox", None) is not None
         ),
+        system_admin=(
+            bool(service.catalog_agent.user.get("admin"))
+            if getattr(service, "catalog_agent", None)
+            else None
+        ),
         include_web_search=True,
         max_calls_per_turn=0,
         external_entries=external_entries,

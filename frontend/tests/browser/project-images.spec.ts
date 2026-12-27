@@ -65,6 +65,9 @@ test('image collection filters, saves multiple images, searches project, and ope
     await page.getByRole('button', { name: '保存到项目 · 2', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '保存图像到项目' })
     await expect(dialog).toBeVisible()
+    await page.mouse.click(4, 4)
+    await page.waitForTimeout(350)
+    await expect(dialog).toBeVisible()
     // The fixture may contain existing projects, so explicitly select our own.
     await dialog.getByRole('button', { name: '选择目标科研项目' }).click()
     await page.getByRole('option', { name: '图像收藏合成验收', exact: true }).click()

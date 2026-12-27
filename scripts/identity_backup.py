@@ -22,6 +22,7 @@ def main():
     parser.add_argument("--confirm-backend-stopped", action="store_true", required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
+    legacy = root / "containers" / "legacy"
     environment = {}
     for line in args.env_file.read_text(encoding="utf-8-sig").splitlines():
         if "=" in line and not line.lstrip().startswith("#"):
@@ -40,11 +41,11 @@ def main():
         "--env-file",
         str(args.env_file.resolve()),
         "-f",
-        str(root / "compose.yaml"),
+        str(legacy / "compose.yaml"),
         "-f",
-        str(root / "compose.plotting.yaml"),
+        str(legacy / "compose.plotting.yaml"),
         "-f",
-        str(root / "compose.identity.yaml"),
+        str(legacy / "compose.identity.yaml"),
     ]
     running = (
         subprocess.run(

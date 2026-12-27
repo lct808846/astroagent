@@ -2482,6 +2482,32 @@ onBeforeUnmount(() => {
   color: var(--accent);
 }
 
+/* Compact toolbar pills sit inside a horizontal clipping container.
+   Do not inherit the global elevated hover treatment (outer shadow,
+   raised transform or oversized focus ring), which is cut off here. */
+.lit-detail-bar-actions > :is(.lit-bar-link, .lit-bar-danger) {
+  box-shadow: none;
+  transform: none;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.lit-detail-bar-actions > :is(.lit-bar-link, .lit-bar-danger):is(:hover, :active):not(:disabled) {
+  box-shadow: none;
+  transform: none;
+}
+.lit-detail-bar-actions > .lit-bar-link:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface-card));
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line-strong));
+  color: var(--accent);
+}
+.lit-detail-bar-actions > .lit-bar-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface-card));
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  color: var(--danger);
+}
+.lit-detail-bar-actions > :is(.lit-bar-link, .lit-bar-danger):focus-visible {
+  outline-offset: -3px;
+}
+
 /* Keep the navigation first and immovable; only secondary material may
    scroll horizontally when the reading pane is narrowed by sidebar resizing. */
 .lit-space-mobile { display: none; }

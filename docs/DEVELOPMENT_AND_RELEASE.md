@@ -8,7 +8,7 @@
 | Testing | GitHub Actions 托管 Linux Runner | 临时 PostgreSQL／pgvector、合成身份和科研数据、独立绘图环境。Runner 结束后销毁 | 分支推送和批准版本的标签发布检查 |
 | Production | GCP Linux 虚拟机，Compose 项目 `astroagent-gcp` | 通过固定 HTTPS 地址正式使用，保留独立的用户和科研数据及 PostgreSQL／pgvector 持久卷 | 经 CI 核对的版本和镜像摘要、现有 SSH 部署入口 |
 
-学院服务器独立于 GCP，使用已测试的 main 更新流程，参见[学院部署手册](../containers/college/README.md)。不能用 GCP 发布成功或 CI 通过代替学院实际部署验收。
+研究院服务器独立于 GCP，使用已测试的 main 更新流程，参见[研究院部署手册](../containers/college/README.md)。不能用 GCP 发布成功或 CI 通过代替研究院实际部署验收。
 
 本机站点经同源代理访问 FastAPI。认证、CSRF、按账号数据边界沿用应用实现。SIMBAD、Gaia、ADS、LangChain 模型客户端、RAG、脚本绘图及计算队列继续使用仓库现有组件。涉及数据库试验或正式业务验收时，使用独立环境与专用数据。
 
@@ -59,13 +59,11 @@ Vite 端口只映射到宿主机环回地址。FastAPI 和 PostgreSQL 通过开�
 
 ## 3. Agent 规则加载与交接
 
-根目录 [AGENTS.md](../AGENTS.md) 是唯一完整规则。客户端内置提示或规则读取依赖版本及打开的工作区。使用仓库根目录启动 Agent。只有能访问目标开发电脑的 Agent 才能执行本机容器操作，云端 Agent 须由本地会话执行相同脚本。
+根目录 [AGENTS.md](../AGENTS.md) 是唯一完整规则。已不再维护模型厂商专用入口文件；不自动读取 AGENTS.md 的客户端须显式加载本文件，不复制或重建独立规则。客户端内置提示或规则读取依赖版本及打开的工作区。使用仓库根目录启动 Agent。只有能访问目标开发电脑的 Agent 才能执行本机容器操作，云端 Agent 须由本地会话执行相同脚本。
 
 | 工具 | 规则入口与检查 |
 | --- | --- |
 | Codex | 直接读取根 `AGENTS.md`。[Codex 项目说明](https://developers.openai.com/codex/guides/agents-md) |
-| Claude Code | `CLAUDE.md` 通过 `@AGENTS.md` 导入。可在 `/memory` 确认。[Claude Code 规则加载](https://code.claude.com/docs/en/memory) |
-| Gemini CLI | 默认 `GEMINI.md` 导入同目录文件。可在 `/memory show` 查看。若个人设置覆盖了上下文文件名，应保留 `GEMINI.md` 或直接加入 `AGENTS.md`。[Gemini CLI 项目上下文](https://google-gemini.github.io/gemini-cli/docs/cli/gemini-md.html) |
 | Google Antigravity | 当前项目规则支持根 `AGENTS.md`，可在 Agent 侧栏的 Rules 查看工作区规则。[Antigravity 规则](https://antigravity.google/docs/rules/) |
 | Cursor | Agent 原生支持项目根 `AGENTS.md`，选用打开本机仓库的 Agent 会话。[Cursor 项目规则](https://cursor.com/docs/rules) |
 | GitHub Copilot | 支持 Agent 指令的入口会读取 `AGENTS.md`。另提供 `.github/copilot-instructions.md` 指向共享规范，覆盖读取仓库通用指令的客户端。可在响应引用或相应诊断里检查实际加载文件。[Copilot 仓库指令](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions) |
@@ -158,9 +156,11 @@ sudo /usr/bin/python3 -I /usr/local/lib/astroagent/release_apply.py status
 ## 6. 失败、停止、回退与核对
 
 - 版本更新前先核实服务器已安装支持[任务排空](DEPLOYMENT_DRAIN.md)的受信部署脚本和运行基线。停止接受新任务，活动任务、流式会话及计算/编译等结束后才切换；未排空时延期（退出码 75），不杀进程、不删除科研数据。旧镜像不支持门禁时停止常规自动更新，首次受控维护另行批准。
-- v2.8.4 新增 `migrations/0003_library_formats.sql`，用于扩展馆藏文件格式约束。发布前必须核对目标数据库架构、备份并获批增量迁移；本地迁移成功不等于 GCP 或学院已迁移，获批的 v2.8.4 GCP SSH 发布在任务排空后校验库所有权与原格式约束、备份并完整解码，再增量执行迁移。学院受信更新器与数据库迁移仍须独立维护。
+- v2.8.4 新增 `migrations/0003_library_formats.sql`，用于扩展馆藏文件格式约束。发布前必须核对目标数据库架构、备份并获批增量迁移；本地迁移成功不等于 GCP 或研究院已迁移，获批的 v2.8.4 GCP SSH 发布在任务排空后校验库所有权与原格式约束、备份并完整解码，再增量执行迁移。研究院受信更新器与数据库迁移仍须独立维护。
 
-- v2.8.5 新增 `migrations/0004_retire_authenticator.sql`：已批准、排空并验证全库私有备份后，先启动并核验新后端，再校验无已绑定账号和恢复记录，最后事务移除废弃认证字段及专用表；已退役跳过，部分结构或有绑定／恢复记录则停止。学院运行版本及数据库结构独立核对。迁移完成后回退旧代码必须先获批恢复兼容空结构，不得覆盖新数据。
+- v2.8.5 新增 `migrations/0004_retire_authenticator.sql`：已批准、排空并验证全库私有备份后，先启动并核验新后端，再校验无已绑定账号和恢复记录，最后事务移除废弃认证字段及专用表；已退役跳过，部分结构或有绑定／恢复记录则停止。研究院运行版本及数据库结构独立核对。迁移完成后回退旧代码必须先获批恢复兼容空结构，不得覆盖新数据。
+
+- v2.8.7 新增账号私有累计用量账本：首次访问该账号时事务创建账本及捕获触发器，并从现有记录幂等回填。正式 SSH 更新在任务排空后、替换应用镜像前生成并完整解码私有全库备份；不清空原有账户及科研数据。研究院真实数据库兼容性须独立核验。
 
 - CI 失败时，在 Actions 查看真实失败及跳过报告。标签推送前的修改继续走开发流程。修正已打标签的源码使用新版本。遇到可恢复网络问题、队列忙或 GitHub 服务故障，可对同一受权标签重跑失败的作业。
 - 生产目标、签名、SHA、提出的镜像摘要或生产文件不匹配时，在更新前停止。检测到架构、认证边界、生产 Compose 变化或新增架构语句时安排单独审查。数据库兼容性还需以项目约定及验收证据确认。
@@ -171,17 +171,18 @@ sudo /usr/bin/python3 -I /usr/local/lib/astroagent/release_apply.py status
 
 ## 7. 当前交付状态
 
-主要开发环境为 Mac 的 `~/Developer/astroagent`，Compose 项目 `astroagent-dev`，预览端口 5173。v2.8.5 发布以实际验收记录为准；学院实际运行版本另行验证。每轮新测试以该版记录为准，不沿用旧版本通过结论。
+主要开发环境为 Mac 的 `~/Developer/astroagent`，Compose 项目 `astroagent-dev`，预览端口 5173。v2.8.5 发布以实际验收记录为准；研究院实际运行版本另行验证。每轮新测试以该版记录为准，不沿用旧版本通过结论。
 
 ## 8. 常用文件清单
 
 | 范围 | 文件 |
 | --- | --- |
-| 本机及隔离开发 | [containers.ps1](../scripts/containers.ps1)、[compose.dev.yaml](../compose.dev.yaml)、[.env.dev.example](../.env.dev.example)、[.gitignore](../.gitignore)、[dev-mac.sh](../scripts/dev-mac.sh)、[dev.ps1](../scripts/dev.ps1)、[dev_identity.py](../scripts/dev_identity.py)、[开发数据库 SQL](../containers/dev/10-database.sql) |
+| 本机及隔离开发 | [compose.dev.yaml](../compose.dev.yaml)、[.env.dev.example](../.env.dev.example)、[.gitignore](../.gitignore)、[dev-mac.sh](../scripts/dev-mac.sh)、[dev.ps1](../scripts/dev.ps1)、[dev_identity.py](../scripts/dev_identity.py)、[开发数据库 SQL](../containers/dev/10-database.sql) |
+| 历史兼容 | [旧版 Compose 与维护工具](../containers/legacy/README.md) |
 | 服务与构建 | [Vite 配置](../frontend/vite.config.ts)、[前端 Dockerfile](../containers/frontend/Dockerfile)、[Python 绘图 Dockerfile](../containers/plotting/python.Dockerfile)、[Gnuplot Dockerfile](../containers/plotting/gnuplot.Dockerfile)、[Bake 镜像定义](../containers/release/docker-bake.hcl) |
-| Agent | [AGENTS.md](../AGENTS.md)、[CLAUDE.md](../CLAUDE.md)、[GEMINI.md](../GEMINI.md)、[Copilot 指令](../.github/copilot-instructions.md) |
+| Agent | [AGENTS.md](../AGENTS.md)、[Copilot 指令](../.github/copilot-instructions.md) |
 | CI 与发布 | [test.yml](../.github/workflows/test.yml)、[release.yml](../.github/workflows/release.yml)、[CI 核对脚本](../scripts/ci_verify.py)、[镜像清单脚本](../scripts/release_assets.py) |
 | GCP | [服务器更新脚本](../containers/gcp/release_apply.py)、[服务器配置模板](../containers/gcp/release-settings.example.json)、[SSH 入口](../containers/gcp/release-ssh.sh)、[sshd 配置](../containers/gcp/release.sshd.conf)、[sudoers 规则](../containers/gcp/release.sudoers) |
-| 文档 | 本手册、[README](../README.md)、[V2.0 开发文档](PROJECT_PLAN_V2.0.md) |
+| 文档 | 本手册、[README](../README.md)、[V2.0 开发文档](archive/PROJECT_PLAN_V2.0.md) |
 
 - 新版身份结构移除可选身份验证器，邮箱激活、密码及会话管理不变。后续发布先核对每个目标库的历史绑定数量，备份并获批；停止旧身份服务后执行 `migrations/0004_retire_authenticator.sql`。迁移发现仍已绑定账号或恢复码记录会事务回滚，绝不绕过或静默解绑。

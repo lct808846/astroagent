@@ -609,10 +609,11 @@ def _uuid(value: Any) -> UUID:
         raise ServiceError(404, "image_not_found", "图像不存在。") from None
 
 
-def project_images(db, ids, *, admin=False):
+def project_images(db, ids, *, admin=False, for_model=False):
+    visibility = f"AND {_PUBLIC_SQL}" if for_model else ""
     rows = db.execute(
         f"SELECT {LIST_COLS}, sha256, {_dl_expr(admin)} AS can_download "
-        f"FROM {T} WHERE id = ANY(%s::uuid[]) AND NOT archived ORDER BY created DESC",
+        f"FROM {T} WHERE id = ANY(%s::uuid[]) AND NOT archived {visibility} ORDER BY created DESC",
         (ids,),
     ).fetchall()
     return [_item(row) for row in rows]

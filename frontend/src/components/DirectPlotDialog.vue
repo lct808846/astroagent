@@ -379,9 +379,6 @@ function close() {
   if (dialogEl.value?.open) void closeDialogWithMotion(dialogEl.value)
 }
 
-function onBackdropClick(event: MouseEvent) {
-  if (event.target === dialogEl.value) close()
-}
 
 async function initializePlotStorage() {
   if (initializing.value) return
@@ -428,7 +425,6 @@ defineExpose({ open, close })
       ref="dialogEl"
       class="project-dialog direct-plot-dialog"
       aria-labelledby="direct-plot-title"
-      @click="onBackdropClick"
       @cancel="initializing && $event.preventDefault()"
     >
       <header class="direct-plot-head">

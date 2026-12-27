@@ -362,7 +362,6 @@ function openCanvasFromLightbox() {
       ref="lightboxDialog"
       class="deliverable-lightbox-dialog"
       :aria-label="lightbox?.title || bi('产物预览', 'Artifact preview')"
-      @click="e => { if (e.target === lightboxDialog) closeLightbox() }"
     >
       <div v-if="lightbox" class="deliverable-lightbox-shell">
         <header class="deliverable-lightbox-head">

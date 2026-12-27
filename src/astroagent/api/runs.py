@@ -24,7 +24,9 @@ from astroagent.agent_schemas import (
     ConversationTimelineResponse,
 )
 from astroagent.api.conversations import Service, _agent_factory
+from astroagent.browser_actions import BrowserReceipt, accept_receipt
 from astroagent.errors import ServiceError
+from astroagent.public_run_errors import public_event, public_run, public_summary, public_timeline
 from astroagent.schemas import ErrorResponse
 
 router = APIRouter(
@@ -67,7 +69,7 @@ async def create_conversation_run(
         event_loop=loop,
     )
     response.status_code = status_code
-    return snapshot
+    return public_run(snapshot)
 
 
 @router.get(
@@ -78,7 +80,7 @@ def get_conversation_timeline(
     conversation_id: UUID,
     service: Service,
 ) -> ConversationTimelineResponse:
-    return service.runs.conversation_timeline(str(conversation_id))
+    return public_timeline(service.runs.conversation_timeline(str(conversation_id)))
 
 
 @router.get("/runs", response_model=list[AgentRunSummary])
@@ -89,17 +91,20 @@ def list_runs(
     state: str | None = None,
     limit: int = Query(default=50, ge=1, le=200),
 ) -> list[AgentRunSummary]:
-    return service.runs.list_runs(
-        conversation_id=str(conversation_id) if conversation_id else None,
-        project_id=str(project_id) if project_id else None,
-        state=state,
-        limit=limit,
-    )
+    return [
+        public_summary(run)
+        for run in service.runs.list_runs(
+            conversation_id=str(conversation_id) if conversation_id else None,
+            project_id=str(project_id) if project_id else None,
+            state=state,
+            limit=limit,
+        )
+    ]
 
 
 @router.get("/runs/{run_id}", response_model=AgentRunSnapshot)
 def get_run(run_id: UUID, service: Service) -> AgentRunSnapshot:
-    return service.runs.get_run(str(run_id))
+    return public_run(service.runs.get_run(str(run_id)))
 
 
 @router.get(
@@ -130,7 +135,7 @@ async def stream_run_events(
                 if ev.seq <= cursor:
                     continue
                 cursor = ev.seq
-                yield _sse_frame(ev.type, ev.model_dump(mode="json"), event_id=ev.seq)
+                yield _sse_frame(ev.type, public_event(ev).model_dump(mode="json"), event_id=ev.seq)
 
             # Re-check DB after subscribing to eliminate any missed events in the race window.
             catchup, state, last_seq = await run_in_threadpool(
@@ -140,7 +145,7 @@ async def stream_run_events(
                 if ev.seq <= cursor:
                     continue
                 cursor = ev.seq
-                yield _sse_frame(ev.type, ev.model_dump(mode="json"), event_id=ev.seq)
+                yield _sse_frame(ev.type, public_event(ev).model_dump(mode="json"), event_id=ev.seq)
 
             if state in TERMINAL_RUN_STATES:
                 yield _sse_frame(
@@ -178,7 +183,9 @@ async def stream_run_events(
                         if ev.seq <= cursor:
                             continue
                         cursor = ev.seq
-                        yield _sse_frame(ev.type, ev.model_dump(mode="json"), event_id=ev.seq)
+                        yield _sse_frame(
+                            ev.type, public_event(ev).model_dump(mode="json"), event_id=ev.seq
+                        )
                     if cur_state in TERMINAL_RUN_STATES:
                         yield _sse_frame(
                             "sync",
@@ -202,7 +209,9 @@ async def stream_run_events(
                         if ev.seq <= cursor:
                             continue
                         cursor = ev.seq
-                        yield _sse_frame(ev.type, ev.model_dump(mode="json"), event_id=ev.seq)
+                        yield _sse_frame(
+                            ev.type, public_event(ev).model_dump(mode="json"), event_id=ev.seq
+                        )
                     if cur_state in TERMINAL_RUN_STATES:
                         yield _sse_frame(
                             "sync",
@@ -224,13 +233,17 @@ async def stream_run_events(
                         if ev.seq <= cursor:
                             continue
                         cursor = ev.seq
-                        yield _sse_frame(ev.type, ev.model_dump(mode="json"), event_id=ev.seq)
+                        yield _sse_frame(
+                            ev.type, public_event(ev).model_dump(mode="json"), event_id=ev.seq
+                        )
                         if ev.type == "run.finished":
                             return
                     continue
 
                 cursor = item.seq
-                yield _sse_frame(item.type, item.model_dump(mode="json"), event_id=item.seq)
+                yield _sse_frame(
+                    item.type, public_event(item).model_dump(mode="json"), event_id=item.seq
+                )
                 if item.type == "run.finished":
                     return
         finally:
@@ -355,3 +368,8 @@ def get_run_artifact_content(
     elif not download and mime_type.lower().startswith("image/svg+xml"):
         headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
     return Response(content=raw, media_type=mime_type, headers=headers)
+
+
+@router.post("/runs/{run_id}/browser-receipts")
+def browser_receipt(run_id: UUID, body: BrowserReceipt, service: Service) -> dict[str, bool]:
+    return accept_receipt(service, str(run_id), body)

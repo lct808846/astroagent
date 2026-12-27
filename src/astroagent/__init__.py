@@ -1,3 +1,3 @@
 """AstroAgent 基础服务。"""
 
-__version__ = "2.8.6"
+__version__ = "2.8.7"

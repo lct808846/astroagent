@@ -13,7 +13,9 @@ from astroagent.errors import ServiceError
 DRAFT_PROMPT = (
     "你是严谨的科研报告撰写助手。根据用户要求及本轮已经获得的证据完整撰写文档正文，"
     "仅输出 Markdown 正文（不调用工具，不输出 JSON、代码围栏或工作过程说明）。"
-    "以 ## 章节标题组织内容，首先写 ## 摘要，主体段落完整、自然详尽；"
+    "本次只撰写文档元数据指定的单个交付物，不重复制作原始请求中的其他 PPT、表格或已完成文件。"
+    "以 ## 章节标题组织内容；研究报告按需从摘要开始，主体段落完整自然；"
+    "观测记录表、表单、清单无需强制摘要或研究报告结构。"
     "需要表格时使用标准 Markdown 管道表格（每节一张表、各行列数相同）。"
     "行内引用真实文献的作者、年份、DOI 或 ADS URL。"
     "可用 ## 参考文献 组织完整引文。不要编造未核实的事实、数据、引用或来源。"
@@ -94,15 +96,30 @@ def draft_messages(
         instructions += (
             "视差距离换算应区分角秒与毫角秒：d(pc)=1/parallax(arcsec)=1000/parallax(mas)。"
         )
-    if spec.format in ("pdf", "both") and re.search(
-        r"(?:[一1]\s*页(?:的)?\s*PDF|PDF\s*(?:控制在|限|为)?\s*[一1]\s*页|one[- ]page PDF)",
-        revisions[-1] if revisions and "页" in revisions[-1] else user_message,
+    if spec.format in ("pdf", "both") and (
+        spec.single_page_pdf
+        or re.search(
+            r"(?:(?<![0-9一二三四五六七八九十百千])[一1]\s*页(?:的)?\s*PDF|"
+            r"PDF\s*(?:控制在|限|为)?\s*[一1]\s*页(?!\s*(?:PPT|幻灯片))|\bone[- ]page PDF)",
+            revisions[-1] if revisions and "页" in revisions[-1] else user_message,
+            re.I,
+        )
+    ):
+        instructions += (
+            "本次 PDF 需适合一页 A4，优先保证可读性；"
+            "正文不重复元数据中的标题、副标题、作者、日期或研究院署名，不额外附加摘要。"
+            "报告可用两到三个小标题和约 450 个汉字或 230 个英文单词，保留核心结论、单位和必要来源。"
+            "记录表或表单应合并相关字段为少量简洁表格并保留填写空白，减少说明性文字。"
+            "不要为每个字段单独附带长段落，不省略用户明确要求的字段。"
+        )
+    if re.search(
+        r"记录表|登记表|检查表|签到表|清单|log sheet|record sheet|checklist|worksheet",
+        spec.title + " " + spec.subtitle,
         re.I,
     ):
         instructions += (
-            "本次要求一页 A4 的 PDF 摘要，优先保证信息密度和可读性。"
-            "用两到三个小标题，约 450 个汉字或 230 个英文单词，保留核心结论、单位和必要来源。"
-            "不重复标题和摘要，避免大表格。"
+            "当前交付物是可填写/打印的表单或记录表，使用简短表题、字段和标准 Markdown 表格，"
+            "预留空白填写位置，不虚构观测记录；无需摘要、研究背景或重复原请求中其他文件的内容。"
         )
     return [
         SystemMessage(content=instructions),
@@ -157,33 +174,61 @@ def document_from_markdown(spec: CreateDocumentInput, text: str) -> dict:
             abstract = body
             paragraphs.clear()
             return
-        # Tables are rendered as tables when compatible with the existing renderer;
-        # larger/irregular blocks remain complete text, never silently disappear.
-        table = None
-        prose = []
-        for item in paragraphs:
-            parsed = markdown_table(item) if table is None else None
-            if parsed is not None:
-                table = parsed
-            else:
-                prose.append(item)
-        vals = prose[:15] + ["\n\n".join(prose[15:])] if len(prose) > 16 else prose
-        if len(sections) >= max_prose_sections:
-            previous = sections[-1]
-            appended = heading + "\n\n" + body
-            if previous.paragraphs:
-                previous.paragraphs[-1] += "\n\n" + appended
-            else:
-                previous.paragraphs.append(appended)
-        else:
-            sections.append(
-                DocumentSectionSpec(
-                    heading=heading[:160],
-                    paragraphs=vals,
-                    table=table,
-                )
+        # Preserve the original order of prose and every valid table. A
+        # renderer section can contain one table; split additional tables or
+        # trailing text into continuations without repeating the heading.
+        continuation = bool(
+            not sections
+            and (
+                heading.strip() == spec.title.strip()
+                or (spec.single_page_pdf and heading == "正文")
             )
+        )
+        prose = []
+
+        def emit(table=None):
+            nonlocal continuation
+            if not prose and table is None:
+                return
+            vals = prose[:15] + ["\n\n".join(prose[15:])] if len(prose) > 16 else list(prose)
+            if len(sections) >= max_prose_sections:
+                # Preserve the input if the renderer cannot structure any
+                # more sections; do not discard cells or content.
+                previous = sections[-1]
+                appended = list(vals)
+                if not continuation:
+                    appended.insert(0, heading)
+                if table is not None:
+                    rows = [table.headers, *table.rows]
+                    appended.append("\n".join(" | ".join(row) for row in rows))
+                if previous.paragraphs:
+                    previous.paragraphs[-1] += "\n\n" + "\n\n".join(appended)
+                else:
+                    previous.paragraphs.append("\n\n".join(appended))
+            else:
+                sections.append(
+                    DocumentSectionSpec(
+                        heading=heading[:160],
+                        continuation=continuation,
+                        paragraphs=vals,
+                        table=table,
+                    )
+                )
+            prose.clear()
+            continuation = True
+
+        for item in paragraphs:
+            parsed = markdown_table(item)
+            if parsed is None:
+                prose.append(item)
+            else:
+                emit(parsed)
+        emit()
         paragraphs.clear()
+
+    def table_line(line):
+        clean = line.strip()
+        return clean.startswith("|") and clean.endswith("|")
 
     for line in text.strip().splitlines():
         match = re.match(r"^#{1,6}\s+(.+)$", line.strip())
@@ -193,6 +238,10 @@ def document_from_markdown(spec: CreateDocumentInput, text: str) -> dict:
         elif not line.strip():
             paragraph()
         else:
+            # Markdown tables often touch prose without a blank line.
+            # Separate contiguous table rows from adjacent body paragraphs.
+            if buffer and table_line(buffer[-1]) != table_line(line):
+                paragraph()
             buffer.append(line)
     section()
     if not sections and abstract:

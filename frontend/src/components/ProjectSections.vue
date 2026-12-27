@@ -1203,7 +1203,7 @@ function onPushedToPaper(res: LiteraturePushToPaperResponse) {
           <strong>{{ bi(BRAND.productName, BRAND.productNameEn) }} v{{ BRAND.version }} · {{ BRAND.institute.zhName }}</strong>
           <small>{{ BRAND.institute.enName }}</small>
           <div class="drawer-brand-links">
-            <a :href="BRAND.institute.url" target="_blank" rel="noopener noreferrer">{{ bi('学院官网 ↗', 'Institute ↗') }}</a>
+            <a :href="BRAND.institute.url" target="_blank" rel="noopener noreferrer">{{ bi('研究院官网 ↗', 'Institute ↗') }}</a>
             <button type="button" class="drawer-link-btn" @click="navigate('/settings?section=language')">{{ bi('语言与品牌说明 →', 'Language & Brand →') }}</button>
           </div>
         </div>
