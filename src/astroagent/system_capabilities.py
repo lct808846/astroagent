@@ -84,6 +84,7 @@ Group = Literal[
     "projects",
     "conversations",
     "library",
+    "library_browse",
     "reading",
     "catalogs",
     "catalog_browse",
@@ -96,11 +97,15 @@ Group = Literal[
     "appearance",
     "preferences",
     "translation",
+    "translation_readonly",
     "settings",
     "astronomy",
     "web",
     "workspace",
     "files",
+    "documents",
+    "presentations",
+    "spreadsheets",
     "external",
 ]
 Risk = Literal["read_only", "low_risk_write", "high_risk"]
@@ -1532,12 +1537,15 @@ def entries(admin=False):
         "system_load",
         "按任务加载工具组，可中途再加载。catalog_browse 总览、星表目录、行数和随机样本，"
         "catalogs 高级星表查询、字段、SQL、统计、匹配、绘图、导入，"
-        "catalog_admin 管理员分组发布，library 个人与公共书目，reading 正文分类，"
+        "catalog_admin 管理员分组发布，library_browse 只读个人与公共馆藏目录，"
+        "library 馆藏及 ADS 检索收藏，reading 正文分类，"
         "projects 项目，conversations 会话，images 图像与项目引用，papers 协作论文，"
         "tasks 运行与定时任务，simulation N体模拟，canvas 产物和数据表，"
-        "appearance 界面语言主题，translation 翻译偏好及术语导入导出，"
+        "appearance 界面语言主题，translation_readonly 只读翻译设置与术语，"
+        "translation 翻译偏好及术语管理，"
         "preferences 工作台偏好，settings 记忆通知模型技能反馈，"
-        "astronomy 天体外部星表，web 联网，workspace 工作区文件与沙箱，files 文档生成，"
+        "astronomy 天体外部星表，web 联网，workspace 工作区文件与沙箱，"
+        "documents Word/PDF，presentations PPT，spreadsheets Excel，files 全部文件生成，"
         "external 已授权外部工具",
         "read_only",
         "当前授权范围",
@@ -1551,11 +1559,22 @@ def entries(admin=False):
     return tuple(result)
 
 
+# Narrow aliases expose a task-specific subset without changing execution contracts,
+# registry ownership, authorization, or old checkpoints using the broader groups.
+NARROW_GROUPS = {
+    "catalog_browse": {"get_database_overview"},
+    "library_browse": {"system_personal_library", "system_public_library"},
+    "translation_readonly": {"system_translation_read"},
+    "documents": {"create_document"},
+    "presentations": {"create_presentation"},
+    "spreadsheets": {"create_spreadsheet"},
+}
+FILE_GROUPS = {"files", "documents", "presentations", "spreadsheets"}
+
+
 def in_groups(entry, groups):
-    # The existing advanced catalogs group remains fully available to older
-    # checkpoints. Its lightweight overview can also be loaded independently.
-    return group_for(entry) in groups or (
-        entry.tool_id == "get_database_overview" and "catalog_browse" in groups
+    return group_for(entry) in groups or any(
+        entry.tool_id in NARROW_GROUPS.get(group, ()) for group in groups
     )
 
 

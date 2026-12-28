@@ -128,10 +128,11 @@ def test_structured_translation_and_errors(monkeypatch):
 
     monkeypatch.setattr(pdf, "invoke_model", model)
     assert pdf.translate(None, "zh", {"0": "0.32 mas"}) == {"0": "0.32 mas"}
-    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content='{"0":"0.23 mas"}'))
-    assert not pdf.translate(None, "zh", {"0": "0.32 mas"})
+    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content="0.23 mas"))
+    assert pdf.translate(None, "zh", {"0": "0.32 mas"}) == {"0": "0.23 mas"}
+    assert pdf._quality_warning("0.32 mas", "0.23 mas", "zh", ())
     assert pdf.measurements("−5 ± 0.1 mas") != pdf.measurements("5 ± 0.1 mas")
-    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content="not json"))
+    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content='{ "0":'))
     with pytest.raises(ServiceError, match="翻译未完成"):
         pdf.translate(None, "zh", {"0": "test"})
 
@@ -248,7 +249,7 @@ def test_wrapped_words_urls_and_equations(monkeypatch):
     assert batches == [{"0": "Each observation with G = 21 is recorded."}]
 
 
-def test_retry_only_invalid_blocks_once(tmp_path, monkeypatch):
+def test_retry_only_missing_blocks_once(tmp_path, monkeypatch):
     worker = translator(tmp_path)
     requests = []
     monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
@@ -258,14 +259,35 @@ def test_retry_only_invalid_blocks_once(tmp_path, monkeypatch):
 
     def invoke(_, messages):
         requests.append(json.loads(messages[1].content))
-        return SimpleNamespace(content='{"0":"第 2 节","1":"第 7 节"}')
+        return SimpleNamespace(content="[[1]] 第 7 节" if len(requests) == 1 else "第六节")
 
     monkeypatch.setattr(pdf, "invoke_model", invoke)
     worker.handle(command("start"))
     result = wait_for(lambda: worker.handle(command("status")))
-    assert requests == [{"0": "Sect. 6", "1": "Sect. 7"}, {"0": "Sect. __PDFKEEP_A__"}]
-    assert result.job.failed == [1]
-    assert [b.translation for b in result.blocks] == ["", "第 7 节"]
+    assert requests == [{"0": "Sect. 6", "1": "Sect. 7"}, {"0": "Sect. 6"}]
+    assert result.job.failed == []
+    assert [b.translation for b in result.blocks] == ["第六节", "第 7 节"]
+    assert "核验" in result.job.message
+
+
+def test_numeric_difference_never_blocks_or_retries_page(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+    monkeypatch.setattr(
+        pdf, "read_document_text", lambda *a, **k: {"pages": 1, "text": "Six stars, 0.500 mas"}
+    )
+    calls = []
+
+    def invoke(_, messages):
+        calls.append(messages[1].content)
+        return SimpleNamespace(content="六颗恒星，0.5 mas")
+
+    monkeypatch.setattr(pdf, "invoke_model", invoke)
+    worker.handle(command("start"))
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert [b.translation for b in result.blocks] == ["六颗恒星，0.5 mas"]
+    assert result.job.failed == [] and len(calls) == 1
+    assert "核验" in result.job.message
 
 
 def test_localized_paper_header_dates_and_dimensions():
@@ -278,38 +300,19 @@ def test_localized_paper_header_dates_and_dimensions():
     assert pdf.measurements("3D position, 0.325 mas") != pdf.measurements("二维位置，0.325 mas")
 
 
-def test_protected_retry_keeps_distinct_numeric_values_and_rejects_missing(monkeypatch):
+def test_direct_single_paragraph_keeps_original_scientific_context(monkeypatch):
     monkeypatch.setattr(pdf, "chat_model", lambda *args, **kwargs: None)
     batch = {"3": "3D coordinates; 0.325 mas; Example (2024); qa96@example.org"}
     expected = "三维坐标；0.325 mas；Example (2024)；qa96@example.org"
 
     def invoke(_, messages):
-        supplied = json.loads(messages[1].content)
-        assert supplied == {
-            "3": "__PDFKEEP_A__D coordinates; __PDFKEEP_B__ mas; "
-            "Example (__PDFKEEP_C__); __PDFKEEP_D__"
-        }
-        return SimpleNamespace(
-            content=json.dumps(
-                {
-                    "3": "__PDFKEEP_A__维坐标；__PDFKEEP_B__ mas；"
-                    "Example (__PDFKEEP_C__)；__PDFKEEP_D__"
-                }
-            )
-        )
+        assert json.loads(messages[1].content) == batch
+        assert "只输出译文" in messages[0].content and "__PDFKEEP" not in messages[0].content
+        return SimpleNamespace(content=expected)
 
     monkeypatch.setattr(pdf, "invoke_model", invoke)
-    result = pdf.translate(None, "zh", batch, strict=True)
-    assert result == {"3": expected.replace("三维", "3维")}
-
-    monkeypatch.setattr(
-        pdf,
-        "invoke_model",
-        lambda *a: SimpleNamespace(
-            content='{"3":"__PDFKEEP_A__维，__PDFKEEP_B__ mas，__PDFKEEP_C__"}'
-        ),
-    )
-    assert not pdf.translate(None, "zh", batch, strict=True)
+    assert pdf.translate(None, "zh", batch, strict=True) == {"3": expected}
+    assert not pdf._quality_warning(batch["3"], expected, "zh", ())
 
 
 def test_invalid_json_page_retries_only_once(tmp_path, monkeypatch):
@@ -322,9 +325,7 @@ def test_invalid_json_page_retries_only_once(tmp_path, monkeypatch):
 
     def invoke(_, messages):
         calls.append(json.loads(messages[1].content))
-        return SimpleNamespace(
-            content="invalid JSON" if len(calls) == 1 else '{"0":"角度是 __PDFKEEP_A__ mas。"}'
-        )
+        return SimpleNamespace(content='{ "0":' if len(calls) == 1 else "角度是 1.25 mas。")
 
     monkeypatch.setattr(pdf, "invoke_model", invoke)
     worker.handle(command("start"))
@@ -333,7 +334,7 @@ def test_invalid_json_page_retries_only_once(tmp_path, monkeypatch):
     assert result.job.failed == []
     assert calls == [
         {"0": "The angle is 1.25 mas."},
-        {"0": "The angle is __PDFKEEP_A__ mas."},
+        {"0": "The angle is 1.25 mas."},
     ]
 
 
@@ -585,9 +586,11 @@ def test_glossary_isolation_and_locked_terms(tmp_path, monkeypatch):
 
     def invoke(_, messages):
         batch = json.loads(messages[1].content)
-        assert "proper motion" not in batch["0"].lower()
+        assert "proper motion" in batch["0"].lower()
+        assert '"translation": "自行"' in messages[0].content
+        assert '"locked": true' in messages[0].content
         replies.append(batch)
-        return SimpleNamespace(content=json.dumps(batch))
+        return SimpleNamespace(content="自行 12.4 mas, 自行")
 
     monkeypatch.setattr(pdf, "invoke_model", invoke)
     batch = {"0": "Proper motion 12.4 mas, proper motion"}
@@ -595,8 +598,10 @@ def test_glossary_isolation_and_locked_terms(tmp_path, monkeypatch):
         "0": "自行 12.4 mas, 自行"
     }
     assert len(replies) == 1
-    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content='{"0":"12.4"}'))
-    assert not pdf.translate(None, "zh", batch, glossary=[term])
+    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content="固有运动 12.4"))
+    result = pdf.translate(None, "zh", batch, glossary=[term])
+    assert result == {"0": "固有运动 12.4"}
+    assert pdf._quality_warning(batch["0"], result["0"], "zh", [term])
 
 
 def test_ocr_cannot_replace_original_text(tmp_path, monkeypatch):
@@ -671,3 +676,124 @@ def test_grouped_counts_with_prose_punctuation():
         "（µ > 100 mas 的有 104 243 颗，µ > 200 mas 的有 12 431 颗）"
     )
     assert pdf.measurements("some hundred thousand objects") == pdf.measurements("数十万个天体")
+
+
+def test_unlabeled_multi_paragraph_fallback_and_no_guessed_alignment(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+    worker.persist(1, [pdf.PdfParagraph(source="First text"), pdf.PdfParagraph(source="Second")])
+    calls = []
+
+    def invoke(_, messages):
+        batch = json.loads(messages[1].content)
+        calls.append(batch)
+        return SimpleNamespace(content=["只有一段译文", "第一段译文", ""][len(calls) - 1])
+
+    monkeypatch.setattr(pdf, "invoke_model", invoke)
+    worker.handle(command("start"))
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert result.job.failed == [1] and not result.job.remaining
+    assert [b.translation for b in result.blocks] == ["第一段译文", ""]
+    assert calls == [{"0": "First text", "1": "Second"}, {"0": "First text"}, {"1": "Second"}]
+
+
+def test_scaled_text_matrix_preserves_paragraphs():
+    from astroagent.library_parser import _translation_page
+
+    class PublisherPage:
+        def extract_text(self, visitor_text):
+            parts = [("A continuous sentence\n", 500), ("without a new paragraph.\n", 489)]
+            for text, y in parts:
+                visitor_text(text, [1, 0, 0, 1, 0, 0], [10, 0, 0, 10, 25, y], None, 1)
+            return "".join(text for text, _ in parts)
+
+    text, lines = _translation_page(PublisherPage())
+    assert len(lines) == 2 and all(line[2] == 10 for line in lines)
+    assert [b.source for b in pdf.paragraphs(text, lines)] == [
+        "A continuous sentence without a new paragraph."
+    ]
+
+
+def test_old_incomplete_layout_reparses_without_losing_finished_translation(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    # Old cache format: no layout marker, just extracted but untranslated fragments.
+    pdf.save(worker.page_path(1), [pdf.PdfParagraph(source="broken fragment").model_dump()])
+    pdf.save(
+        worker.page_path(2),
+        [pdf.PdfParagraph(source="old complete", translation="完成").model_dump()],
+    )
+    monkeypatch.setattr(
+        pdf, "read_document_text", lambda *a, **k: {"pages": 2, "text": "Whole paragraph."}
+    )
+    monkeypatch.setattr(pdf, "translate", lambda *a, **k: {"0": "完整译文。"})
+    worker.handle(command("start", last=2))
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert result.job.failed == []
+    assert result.blocks[0].source == "Whole paragraph."
+    assert worker.blocks(2)[0].translation == "完成"
+    assert worker.layout_marker(1).exists()
+
+
+def test_unexpected_worker_error_logs_only_safe_category_and_stage(tmp_path, monkeypatch, caplog):
+    worker = translator(tmp_path)
+    worker.persist(1, [pdf.PdfParagraph(source="private paper detail")])
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("private provider secret")
+
+    monkeypatch.setattr(pdf, "translate", fail)
+    worker.handle(command("start"))
+    paused = wait_for(lambda: worker.handle(command("status")), "paused")
+    assert paused.job.remaining == [1]
+    assert "stage=translate" in caplog.text and "RuntimeError" in caplog.text
+    assert (
+        "private paper detail" not in caplog.text and "private provider secret" not in caplog.text
+    )
+
+
+def test_copied_clear_prose_is_not_marked_translated(monkeypatch):
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+    source = "The cluster members remain in the same region over time."
+    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content=source))
+    with pytest.raises(ServiceError, match="翻译未完成"):
+        pdf.translate(None, "zh", {"0": source})
+    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content="NGC 869"))
+    assert pdf.translate(None, "zh", {"0": "NGC 869"}) == {"0": "NGC 869"}
+
+
+def test_numbered_url_footnote_is_preserved_without_model(monkeypatch):
+    source = "4 https://example.org/science/paper/data/catalog/file/name.html"
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: pytest.fail("URL needs no model"))
+    assert pdf.translate(None, "zh", {"0": source}) == {"0": source}
+
+
+def test_math_table_variable_labels_may_be_retained_verbatim(monkeypatch):
+    source = "a1 Mc rhi N tc rt rv rthi Tdis trh 0 r rhf hf M Mf ecl β trh 8"
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content=source))
+    assert pdf.translate(None, "zh", {"0": source}) == {"0": source}
+
+
+def test_nonblocking_quality_warning_survives_resume(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    worker.persist(1, [pdf.PdfParagraph(source="A precision of 0.500 mas")])
+    worker.persist(2, [pdf.PdfParagraph(source="A second text")])
+    interrupted = False
+
+    def translate(settings, target, batch, **kwargs):
+        nonlocal interrupted
+        if "precision" in batch["0"]:
+            return {"0": "精度为 0.5 mas"}
+        if not interrupted:
+            interrupted = True
+            raise ServiceError(504, "model_timeout", "模型超时。", retryable=True)
+        return {"0": "第二段"}
+
+    monkeypatch.setattr(pdf, "translate", translate)
+    worker.handle(command("start", last=2))
+    paused = wait_for(lambda: worker.handle(command("status")), "paused")
+    assert paused.job.remaining == [2] and worker.quality_marker(1).exists()
+    worker.handle(command("resume"))
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert not result.job.failed and "核验" in result.job.message
+    assert worker.blocks(2)[0].translation == "第二段"

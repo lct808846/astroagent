@@ -4,6 +4,19 @@
 
 全部模块启用时共 124 个内置工具，含 84 个系统操作。普通账号最多 120 个。已挂载 OpenAPI 共 428 项 HTTP 操作。
 
+## 模型按需加载别名
+
+下面的轻量分组引用现有工具，不新增工具或权限；上层完整组保持可用。
+
+| 轻量分组 | 可见工具（不含基础工具） |
+|---|---|
+| catalog_browse | `get_database_overview`、`system_catalog_directory` |
+| documents | `create_document` |
+| library_browse | `system_personal_library`、`system_public_library` |
+| presentations | `create_presentation` |
+| spreadsheets | `create_spreadsheet` |
+| translation_readonly | `system_translation_read` |
+
 ## 内置工具
 
 | 组 | 工具 | 用途 | 输入 | 返回 | 范围 | 副作用 |

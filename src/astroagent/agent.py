@@ -1011,7 +1011,9 @@ class AstroAgent:
                 "唯一任务是改外观时直接调用 system_appearance；若不需要额外说明、查询或后续步骤，"
                 "指定 completion_language，实际成"
                 "功后程序直接回复。多步骤、复合或不明确任务不要指定。"
-                "其他站内功能先用 system_load 按需加载，可多次组合；个人和公共文献用 library 分页，"
+                "其他站内功能先用 system_load 按需加载，可多次组合；"
+                "只读个人和公共文献目录用 library_browse 分页，"
+                "只读翻译设置和术语用 translation_readonly，修改翻译设置才加载 translation。"
                 "目录、表名、记录数或随机样本只加载 catalog_browse，随机抽样同次传 random_sample，"
                 "已有结果直接回答，拒绝时说明限制，不重复读取或换表探测。来源使用回执相对路径，禁止补域名。"
                 "调用 system_catalog_directory 分页核实 row_count；列表足够则不再读取总览。"
@@ -1021,7 +1023,8 @@ class AstroAgent:
                 "网、Gaia 版本、新闻数量和实际 PPT 交付的要求；"
                 "明确不要联网则 web_search_allowed=false，"
                 "Gaia 默认 DR4、明确 DR3 才选 DR3，禁止擅自降版。"
-                "需要实际文件时先加载 files 并调用生成工具，不把"
+                "需要实际文件时按交付类型加载 documents（Word/PDF）、presentations（PPT）、"
+                "spreadsheets（Excel），多个类型可组合；仅在确需全部时加载 files，不把"
                 "提纲当文件。短新闻核实发布日期及独立事件，不重复搜索。"
                 "科研任务使用所需工具组与专业技能，只有复杂任务才制定计划。"
                 "区分失败、无权限、未启用、零条与未知。"
@@ -2884,7 +2887,7 @@ class AstroAgent:
                             )
                         continue
                     if dynamic and name.startswith("system_"):
-                        from astroagent.system_capabilities import execute, in_groups
+                        from astroagent.system_capabilities import FILE_GROUPS, execute, in_groups
 
                         if name == "system_load":
                             loaded_groups = list(
@@ -2915,7 +2918,7 @@ class AstroAgent:
                                         + "\n联网资料必须有真实来源，摘要与正文"
                                         "及发布日期与事件日严格区分；不反复搜索。" + WEATHER_PROMPT
                                     )
-                            if "files" in arguments.groups:
+                            if FILE_GROUPS.intersection(arguments.groups):
                                 if (
                                     arguments.presentation_required
                                     or arguments.presentation_pages is not None
@@ -2931,6 +2934,11 @@ class AstroAgent:
                                         + "\n文件必须实际生成并取得验证通过的可下"
                                         "载回执。用户要求的 PPT 总页数包含封"
                                         "面与总结，优先直接生成；默认文档署名研究院全称文字，不加院徽，明确不要署名时尊重。"
+                                        "生成器 status=success 且 verification.status=passed "
+                                        "并有可下载产物时，"
+                                        "结构核验已完成。不要再加载沙箱、扫描工作区、重复生成或再次检查同一结构，"
+                                        "除非用户明确要求额外内容核验、质量检查或确有异常/剩余任务。"
+                                        "若已满足用户全部要求，则直接交付，注明实际产物与必要限制。"
                                     )
                             if (
                                 quick

@@ -14,6 +14,7 @@ DRAFT_PROMPT = (
     "你是严谨的科研报告撰写助手。根据用户要求及本轮已经获得的证据完整撰写文档正文，"
     "仅输出 Markdown 正文（不调用工具，不输出 JSON、代码围栏或工作过程说明）。"
     "本次只撰写文档元数据指定的单个交付物，不重复制作原始请求中的其他 PPT、表格或已完成文件。"
+    "独立的站内查询、账号设置、术语偏好或工具执行状态仅用于回答相应子任务，除非用户明确要求写入本文件，否则不写进文档。"
     "以 ## 章节标题组织内容；研究报告按需从摘要开始，主体段落完整自然；"
     "观测记录表、表单、清单无需强制摘要或研究报告结构。"
     "需要表格时使用标准 Markdown 管道表格（每节一张表、各行列数相同）。"
@@ -77,7 +78,21 @@ def draft_messages(
     reference_context = []
     for msg in compact_research_evidence(messages):
         if isinstance(msg, ToolMessage):
-            evidence.append({"tool": msg.name, "receipt": msg.content})
+            receipt = msg.content
+            if isinstance(receipt, str):
+                try:
+                    receipt = json.loads(receipt)
+                except ValueError:
+                    pass
+            if (
+                isinstance(receipt, dict)
+                and msg.name == "system_load"
+                and receipt.get("status") == "success"
+            ):
+                # Discovery confirms availability, not scientific evidence. The structured
+                # user constraints are already carried separately.
+                continue
+            evidence.append({"tool": msg.name, "receipt": receipt})
         elif isinstance(msg, HumanMessage) and isinstance(msg.content, str):
             if msg.content.startswith("用户中途补充/修订指令"):
                 revisions.append(msg.content)
@@ -123,7 +138,7 @@ def draft_messages(
         )
     return [
         SystemMessage(content=instructions),
-        HumanMessage(content=json.dumps(contents, ensure_ascii=False)),
+        HumanMessage(content=json.dumps(contents, ensure_ascii=False, separators=(",", ":"))),
     ]
 
 

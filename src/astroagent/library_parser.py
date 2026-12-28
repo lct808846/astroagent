@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import math
 import re
 import sys
 from pathlib import PurePosixPath
@@ -125,7 +126,14 @@ def _translation_page(page):
         nonlocal hard_break
         x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
         y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
-        size = abs(font_size * cm[3])
+        # The font's vertical em axis is transformed by both matrices. Some
+        # publisher PDFs use a 1pt font and put the actual scale in the text
+        # matrix (e.g. 10pt), so considering only cm fragments every line.
+        size = abs(font_size) * math.hypot(
+            tm[2] * cm[0] + tm[3] * cm[2], tm[2] * cm[1] + tm[3] * cm[3]
+        )
+        if not math.isfinite(size):
+            size = 0
         for part in text.splitlines(keepends=True):
             if part.strip():
                 if hard_break or not lines or abs(y - lines[-1][1]) > 0.6 * max(size, lines[-1][2]):

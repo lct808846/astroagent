@@ -87,6 +87,68 @@ def test_model_discovery_does_not_match_user_keywords():
     )
 
 
+def test_model_selected_narrow_groups_keep_broad_compatibility_and_shrink_schema():
+    from astroagent.system_capabilities import Load, visible
+
+    catalog = build_turn_tool_catalog(include_agent_tools=True, system_admin=False)
+    base = set(visible(catalog, "discovery", []).tool_ids)
+    for narrow, broad, exact in (
+        ("library_browse", "library", {"system_personal_library", "system_public_library"}),
+        ("translation_readonly", "translation", {"system_translation_read"}),
+        ("documents", "files", {"create_document"}),
+        ("presentations", "files", {"create_presentation"}),
+        ("spreadsheets", "files", {"create_spreadsheet"}),
+    ):
+        assert Load(groups=[narrow]).groups == [narrow]
+        compact = visible(catalog, "discovery", [narrow])
+        expanded = visible(catalog, "discovery", [broad])
+        assert set(compact.tool_ids) == base | exact
+        assert set(compact.tool_ids) < set(expanded.tool_ids)
+        for name in exact:
+            assert compact.get(name) is catalog.get(name)
+        assert len(json.dumps(compact.model_tool_definitions(), ensure_ascii=False)) < len(
+            json.dumps(expanded.model_tool_definitions(), ensure_ascii=False)
+        )
+    for narrow, broad in (
+        (["catalog_browse", "library_browse"], ["catalog_browse", "library"]),
+        (["documents", "translation_readonly"], ["files", "translation"]),
+    ):
+        compact = visible(catalog, "discovery", narrow)
+        expanded = visible(catalog, "discovery", broad)
+        assert set(compact.tool_ids) < set(expanded.tool_ids)
+        assert len(json.dumps(compact.model_tool_definitions(), ensure_ascii=False)) < (
+            len(json.dumps(expanded.model_tool_definitions(), ensure_ascii=False)) * 0.75
+        )
+
+
+def test_verified_deliverables_supply_non_redundant_delivery_guidance_only_in_model_view():
+    for payload, ready in (
+        (
+            {
+                "status": "success",
+                "verification": {"status": "passed"},
+                "outputs": [{"artifact_id": "qa", "size_bytes": 42, "download_url": "/api/v1/qa"}],
+                "stdout": "duplicate generator details",
+            },
+            True,
+        ),
+        ({"status": "success", "verification": {"status": "passed"}, "outputs": []}, False),
+        (
+            {"status": "error", "verification": {"status": "failed"}, "stdout": "error details"},
+            False,
+        ),
+    ):
+        msg = ToolMessage(name="create_document", tool_call_id="a", content=json.dumps(payload))
+        view = json.loads(inference_copy([msg])[0].content)
+        assert ("delivery_note" in view) is ready
+        assert json.loads(msg.content) == payload
+        if ready:
+            assert "stdout" not in view
+            assert view["outputs"] == payload["outputs"]
+        elif payload.get("status") == "error":
+            assert view["stdout"] == payload["stdout"]
+
+
 def test_receipt_view_preserves_original_and_deduplicates():
     row = {
         "index": 1,

@@ -6,7 +6,7 @@ from collections import defaultdict
 from inspect import signature
 
 from astroagent.main import app
-from astroagent.system_capabilities import REGISTRY, group_for, visible
+from astroagent.system_capabilities import NARROW_GROUPS, REGISTRY, group_for, in_groups, visible
 from astroagent.tool_catalog import build_turn_tool_catalog
 
 
@@ -276,7 +276,14 @@ def matrix():
         f"普通账号最多 {len(catalog(False).entries)} 个。"
         f"已挂载 OpenAPI 共 {sum(map(len, routes.values()))} 项 HTTP 操作。\n"
     )
-    print("## 内置工具\n")
+    print("## 模型按需加载别名\n")
+    print("下面的轻量分组引用现有工具，不新增工具或权限；上层完整组保持可用。\n")
+    print("| 轻量分组 | 可见工具（不含基础工具） |")
+    print("|---|---|")
+    for group in sorted(NARROW_GROUPS):
+        tools = sorted(e.tool_id for e in entries if in_groups(e, [group]))
+        print(f"| {group} | " + "、".join(f"`{name}`" for name in tools) + " |")
+    print("\n## 内置工具\n")
     print("| 组 | 工具 | 用途 | 输入 | 返回 | 范围 | 副作用 |")
     print("|---|---|---|---|---|---|---|")
     for entry in sorted(entries, key=lambda e: (group_for(e) or "", e.tool_id)):

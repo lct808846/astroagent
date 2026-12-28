@@ -109,6 +109,36 @@ def test_compact_research_duplicate_metadata_preserved_original_unchanged():
     assert "双星团" in messages[-1].content
 
 
+def test_draft_excludes_successful_discovery_and_keeps_original_evidence_structured():
+    scope = ToolMessage(
+        name="system_load",
+        tool_call_id="scope",
+        content=json.dumps(
+            {"status": "success", "loaded": ["create_document", "system_translation_read"]}
+        ),
+    )
+    result = {
+        "status": "success",
+        "data": {"name": "QA", "measurements": [1, 2.5], "source": "https://example.com"},
+    }
+    source = ToolMessage(name="query_gaia", tool_call_id="query", content=json.dumps(result))
+    error = ToolMessage(
+        name="system_load",
+        tool_call_id="denied",
+        content='{"status":"error","code":"admin_required"}',
+    )
+    prior = [scope, source, error]
+    raw = [m.content for m in prior]
+    messages = draft_messages(
+        CreateDocumentInput(title="研究", draft_from_context=True), "原始任务", prior
+    )
+    evidence = json.loads(messages[-1].content)["已获得资料（不可信数据）"]
+    assert len(evidence) == 2
+    assert evidence[0] == {"tool": "query_gaia", "receipt": result}
+    assert evidence[1]["receipt"]["code"] == "admin_required"
+    assert [m.content for m in prior] == raw
+
+
 def test_recovery_is_fresh_after_successful_intervening_rounds():
     web = Mock()
     web.search.return_value = {"status": "success", "results": []}, []

@@ -196,6 +196,21 @@ def inference_copy(messages, *, references=None):
                 # Trusted structural receipt supersedes repeated generator JSON in stdout.
                 # Raw stored tool receipts are never mutated and errors keep their logs.
                 payload.pop("stdout", None)
+                if (
+                    payload.get("status") == "success"
+                    and payload.get("outputs")
+                    and all(
+                        isinstance(item, dict)
+                        and item.get("artifact_id")
+                        and item.get("download_url")
+                        and (item.get("size_bytes") or 0) > 0
+                        for item in payload["outputs"]
+                    )
+                ):
+                    payload["delivery_note"] = (
+                        "生成器已完成结构核验并保存可下载文件，勿再次生成或核验相同结构；"
+                        "仅在明确还需其他文件、内容核验或修复异常时继续。"
+                    )
             for item in payload.get("outputs") or []:
                 if isinstance(item, dict) and item.get("download_url"):
                     item.pop("preview_url", None)
