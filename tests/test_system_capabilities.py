@@ -85,11 +85,13 @@ def scripted(client, monkeypatch):
 
     monkeypatch.setattr("astroagent.agent.create_model", factory)
 
-    def run(message, group, actions, ok=True, *, direct=False):
+    def run(message, group, actions, ok=True, *, direct=False, attachments=None):
         before = len(exposed)
         script.extend(actions if direct else [("system_load", {"groups": [group]}), *actions])
         cid = post(client, "conversations", {"title": "Synthetic"}).json()["id"]
         body = {"client_request_id": str(uuid4()), "message": message, "mode": "agent"}
+        if attachments:
+            body["attachments"] = attachments
         submitted = post(client, f"conversations/{cid}/runs", body)
         assert submitted.status_code == 201, submitted.text
         rid = submitted.json()["id"]
@@ -248,7 +250,6 @@ def test_private_library_projects_and_catalogs(identity_client, monkeypatch):
         "source_id_column": "source_id",
         "coordinates": {"longitude": "ra", "latitude": "dec", "frame": "icrs"},
         "expected_sha256": sha256(sample).hexdigest(),
-        "policy": {"allow_model_summary": True},
     }
     published = admin.post(
         "/api/v1/catalogs/publish",
@@ -297,6 +298,15 @@ def test_private_library_projects_and_catalogs(identity_client, monkeypatch):
         assert listing["page"] == 1 and listing["has_more"] is False
         assert [(r["name"], r["row_count"]) for r in listing["catalogs"]] == [("Meridian A", 3)]
 
+        run(
+            "站内有哪些星表？随机读三条，不联网，不改数据。",
+            "catalog_browse",
+            [("system_catalog_directory", {"asset_type": "catalog", "random_sample": 3})],
+        )
+        sample_result = outputs[-1]["data"]["sample"]
+        assert len(sample_result["rows"]) == 3
+        assert sample_result["source"]["path"] == "/catalogs/" + published.json()["entry"]["id"]
+
         from astroagent.database_schemas import CatalogReadTool
 
         rows, _ = service.catalog_agent.run(
@@ -307,6 +317,22 @@ def test_private_library_projects_and_catalogs(identity_client, monkeypatch):
             [],
         )
         assert [(r["name"], r["row_count"]) for r in rows["catalogs"]] == [("Meridian A", 3)]
+        catalog_id = published.json()["entry"]["id"]
+        assert post(
+            admin,
+            f"catalogs/{catalog_id}/policy",
+            {"allow_model_summary": True, "allow_model_rows": False},
+            "PUT",
+        ).is_success
+        denied = invoke("catalog_directory", random_sample=3)
+        assert denied["sample"] == {"status": "no_authorized_catalog_on_page"}
+        assert denied["catalogs"][0]["allow_model_rows"] is False
+        run(
+            "核实星表目录和记录数",
+            "catalog_browse",
+            [("system_catalog_directory", {"asset_type": "catalog"})] * 2,
+        )
+        assert outputs[-1]["previous_tool_call_id"] and "data" not in outputs[-1]
         raw = synthetic_pdf()
         info = upload(user, "library/inspect", raw)
         book = {**info["book"], "title": "Synthetic cluster study", "kind": "article"}

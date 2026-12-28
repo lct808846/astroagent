@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from test_identity_postgres import account, post, synthetic_admin
 from test_identity_postgres import identity_client as identity_client
@@ -352,3 +353,321 @@ def test_inline_contact_footnote_preserves_email_and_repairs_wrapped_word(monkey
     assert pdf.translate(None, "zh", {"0": "⋆ E-mail: qa96@example.org"}) == {
         "0": "⋆ 电子邮件：qa96@example.org"
     }
+
+
+@pytest.mark.parametrize(
+    "month, number",
+    list(zip("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), range(1, 13), strict=True))
+    + [("Sept", 9)],
+)
+def test_abbreviated_dates_are_equal_only_when_same_day(month, number):
+    expected = pdf.measurements(f"2026年{number}月20日")
+    assert pdf.measurements(f"20 {month} 2026") == expected
+    if month != "May":
+        assert pdf.measurements(f"{month}. 20, 2026") == expected
+    assert pdf.measurements(f"2026 {month.upper()} 20") == expected
+    assert pdf.measurements(f"20 {month} 2026") != pdf.measurements(f"2026年{number}月21日")
+    assert pdf.measurements("2 . 29 kpc") == pdf.measurements("2.29 kpc")
+    assert pdf.measurements("2 . 29 kpc") != pdf.measurements("2.92 kpc")
+    assert pdf.measurements("0 . 500 mas") != pdf.measurements("0.50 mas")
+
+
+def test_arxiv_metadata_and_cached_failed_footer_without_model(tmp_path, monkeypatch):
+    stamp = "arXiv:2611.27262v1 [astro-ph.GA] 20 Nov 2026"
+    assert pdf._verbatim_metadata(stamp)
+    assert not pdf._verbatim_metadata("We discuss " + stamp)
+    assert not pdf._verbatim_metadata(stamp + " in this paper")
+    protected, replacements = pdf._protect_batch({"0": "See arXiv:2611.27262v1 on 20 Nov 2026"})
+    assert protected["0"] == "See __PDFKEEP_A__ on __PDFKEEP_B__"
+    assert (
+        pdf._restore_block(protected["0"], replacements["0"])
+        == "See arXiv:2611.27262v1 on 20 Nov 2026"
+    )
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: pytest.fail("metadata needs no model"))
+    assert pdf.translate(None, "zh", {"0": stamp}) == {"0": stamp}
+    worker = translator(tmp_path)
+    worker.persist(
+        1, [pdf.PdfParagraph(source="正文", translation="保留译文"), pdf.PdfParagraph(source=stamp)]
+    )
+    pdf.save(
+        worker.progress,
+        pdf.PdfProgress(first=1, last=1, state="complete", remaining=[], failed=[1]).model_dump(),
+    )
+    worker.handle(command("retry"))
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert result.job.failed == []
+    assert [block.translation for block in result.blocks] == ["保留译文", stamp]
+
+
+def test_model_text_blocks_json_fence_and_duplicate_keys(monkeypatch):
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+    monkeypatch.setattr(
+        pdf,
+        "invoke_model",
+        lambda *a: SimpleNamespace(
+            content=[
+                {"type": "reasoning", "text": "do not consume"},
+                {"type": "text", "text": '```json\n{"0":"2026年11月20日"}\n```'},
+            ]
+        ),
+    )
+    assert pdf.translate(None, "zh", {"0": "20 Nov 2026"}) == {"0": "2026年11月20日"}
+    monkeypatch.setattr(
+        pdf,
+        "invoke_model",
+        lambda *a: SimpleNamespace(content='{"0":"2026年11月20日","0":"2026年11月21日"}'),
+    )
+    with pytest.raises(ServiceError, match="翻译未完成"):
+        pdf.translate(None, "zh", {"0": "20 Nov 2026"})
+
+
+def test_failed_layout_falls_back_to_plain_text(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    calls = []
+
+    def read(raw, filename, pdf_page, pdf_layout=False):
+        calls.append((pdf_page, pdf_layout))
+        if pdf_layout:
+            raise ServiceError(422, "library_invalid", "layout unavailable")
+        return {"pages": 1, "text": "A star cluster."}
+
+    monkeypatch.setattr(pdf, "read_document_text", read)
+    monkeypatch.setattr(pdf, "translate", lambda *a, **k: {"0": "一个星团。"})
+    worker.handle(command("start"))
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert calls == [(0, False), (1, True), (1, False)]
+    assert result.job.failed == [] and result.blocks[0].translation == "一个星团。"
+
+
+def test_provider_timeout_pauses_preserves_and_resumes(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    worker.persist(
+        1,
+        [
+            pdf.PdfParagraph(source="Already translated", translation="已有译文"),
+            pdf.PdfParagraph(source="3 stars"),
+        ],
+    )
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+    calls = []
+
+    def invoke(_, messages):
+        calls.append(json.loads(messages[1].content))
+        raise httpx.ReadTimeout("private upstream detail")
+
+    monkeypatch.setattr(pdf, "invoke_model", invoke)
+    worker.handle(command("start"))
+    result = wait_for(lambda: worker.handle(command("status")), "paused")
+    assert result.job.remaining == [1] and "超时" in result.job.message
+    assert "private" not in result.job.message
+    assert calls == [{"1": "3 stars"}]
+    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content='{"1":"3 颗恒星"}'))
+    worker.handle(command("resume"))
+    completed = wait_for(lambda: worker.handle(command("status")))
+    assert completed.job.failed == []
+    assert [b.translation for b in completed.blocks] == ["已有译文", "3 颗恒星"]
+
+
+def test_large_batch_only_corrects_unresolved_in_smaller_groups(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    blocks = [pdf.PdfParagraph(source=chr(65 + i) * 1000) for i in range(3)]
+    worker.persist(1, blocks)
+    calls = []
+
+    def translate(settings, target, batch, strict=False, glossary=()):
+        calls.append((list(batch), strict))
+        assert sum(map(len, batch.values())) <= (1200 if strict else 3000)
+        return {key: "已译" for key in batch if strict or key == "0"}
+
+    monkeypatch.setattr(pdf, "translate", translate)
+    worker.handle(command("start"))
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert calls == [(["0", "1", "2"], False), (["1"], True), (["2"], True)]
+    assert result.job.failed == [] and all(b.translation for b in result.blocks)
+
+
+def test_pdf_worker_holds_deployment_admission_until_completion(tmp_path, monkeypatch):
+    from astroagent.deployment_gate import Gate
+
+    fcntl = pytest.importorskip("fcntl")
+    gate = Gate(tmp_path / "deployment")
+    monkeypatch.setattr(pdf, "configured_gate", lambda: gate)
+    worker = translator(tmp_path)
+    worker.persist(1, [pdf.PdfParagraph(source="Test article")])
+    started, release = threading.Event(), threading.Event()
+
+    def translate(*args, **kwargs):
+        started.set()
+        assert release.wait(4)
+        return {"0": "测试论文"}
+
+    monkeypatch.setattr(pdf, "translate", translate)
+    worker.handle(command("start"))
+    try:
+        assert started.wait(4)
+        with gate.lock("requests.lock", fcntl.LOCK_EX) as idle:
+            assert not idle
+    finally:
+        release.set()
+    wait_for(lambda: worker.handle(command("status")))
+    with gate.lock("requests.lock", fcntl.LOCK_EX) as idle:
+        assert idle
+
+
+def test_common_scientific_number_formatting_preserves_values_and_distinct_fields():
+    assert pdf.measurements("114,439 stars") == pdf.measurements("114439 颗恒星")
+    assert pdf.measurements("114\u202f439 stars") == pdf.measurements("114439 颗恒星")
+    assert pdf.measurements("114,439 stars") != pdf.measurements("114438 颗恒星")
+    assert pdf.measurements("1, 234") != pdf.measurements("1234")
+    assert pdf.measurements("[1,234]") != pdf.measurements("[1234]")
+    assert pdf.measurements("(1,234)") != pdf.measurements("(1234)")
+    assert pdf.measurements("1 234") != pdf.measurements("1234")
+    assert pdf.measurements("− 0.29 mas") == pdf.measurements("-0.29 mas")
+    assert pdf.measurements("− 0.29 mas") != pdf.measurements("0.29 mas")
+    assert pdf.measurements("2026-11-20") == pdf.measurements("2026年11月20日")
+    assert pdf.measurements("2026-11-20") != pdf.measurements("2026年11月21日")
+    source = "114,439 stars and − 0.29 mas at 2 . 29 kpc"
+    protected, replacements = pdf._protect_batch({"0": source})
+    assert protected["0"] == "__PDFKEEP_A__ stars and __PDFKEEP_B__ mas at __PDFKEEP_C__ kpc"
+    assert pdf._restore_block(protected["0"], replacements["0"]) == source
+
+
+def test_empty_layout_is_recovered_by_plain_parser(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    monkeypatch.setattr(
+        pdf,
+        "read_document_text",
+        lambda raw, filename, pdf_page, pdf_layout=False: {
+            "pages": 1,
+            "text": "" if pdf_layout else "One paragraph.",
+        },
+    )
+    monkeypatch.setattr(pdf, "translate", lambda *a, **k: {"0": "一段正文。"})
+    worker.handle(command("start"))
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert result.job.skipped == [] and result.job.failed == []
+    assert result.blocks[0].translation == "一段正文。"
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [(429, "model_rate_limited"), (401, "model_authentication_failed"), (503, "model_unavailable")],
+)
+def test_openai_status_failure_is_actionable_without_raw_provider_details(
+    monkeypatch, status, expected
+):
+    from openai import APIStatusError
+
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+
+    def invoke(*args):
+        response = httpx.Response(
+            status, request=httpx.Request("POST", "https://example.org/v1/chat/completions")
+        )
+        raise APIStatusError("private backend detail", response=response, body={})
+
+    monkeypatch.setattr(pdf, "invoke_model", invoke)
+    with pytest.raises(ServiceError) as error:
+        pdf.translate(None, "zh", {"0": "A scientific paragraph"})
+    assert error.value.error.code == expected
+    assert "private backend detail" not in str(error.value)
+
+
+def test_glossary_isolation_and_locked_terms(tmp_path, monkeypatch):
+    term = pdf.PdfTerm(en="proper motion", zh="自行")
+    raw = synthetic_pdf()
+    reader = translator(tmp_path)
+    custom = pdf.PdfTranslation(tmp_path, reader.digest, "zh", reader.read, [term])
+    assert reader.root != custom.root
+    assert custom.source() == raw
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+    replies = []
+
+    def invoke(_, messages):
+        batch = json.loads(messages[1].content)
+        assert "proper motion" not in batch["0"].lower()
+        replies.append(batch)
+        return SimpleNamespace(content=json.dumps(batch))
+
+    monkeypatch.setattr(pdf, "invoke_model", invoke)
+    batch = {"0": "Proper motion 12.4 mas, proper motion"}
+    assert pdf.translate(None, "zh", batch, glossary=[term], strict=True) == {
+        "0": "自行 12.4 mas, 自行"
+    }
+    assert len(replies) == 1
+    monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content='{"0":"12.4"}'))
+    assert not pdf.translate(None, "zh", batch, glossary=[term])
+
+
+def test_ocr_cannot_replace_original_text(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    cmd = command("ocr", scan=[{"text": "A star", "box": [0.2, 0.1, 0.4, 0.2]}])
+    with pytest.raises(ServiceError):
+        worker.handle(cmd)
+    with pytest.raises(ValueError):
+        command("ocr", scan=[{"text": "X", "box": [0.4, 0.3, 0.1, 0.4]}])
+    worker.persist(1, [])
+    monkeypatch.setattr(pdf, "translate", lambda *a, **k: {"0": "恒星"})
+    worker.handle(cmd)
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert result.blocks[0].translation == "恒星"
+    assert result.blocks[0].box == (0.2, 0.1, 0.4, 0.2)
+    with pytest.raises(ServiceError):
+        worker.handle(cmd)
+
+
+def test_study_reads_current_page_without_polluting_translation(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: None)
+
+    def answer(_, messages):
+        data = json.loads(messages[1].content)
+        assert data["page"] == 1 and "Synthetic cluster" in data["context"]
+        assert data["history"] == "previous answer"
+        return SimpleNamespace(content="合成样本。")
+
+    monkeypatch.setattr(pdf, "invoke_model", answer)
+    result = worker.handle(
+        command("study", text="cluster", question="解释", history="previous answer")
+    )
+    assert result.blocks[0].translation == "合成样本。"
+    assert not worker.handle(command("status")).cached
+
+
+def test_scientific_prose_spaced_thousands_and_month_year():
+    assert pdf.measurements("a list of 14 000 minor planets") == pdf.measurements("14000 颗小行星")
+    assert pdf.measurements("a list of 14 000 minor planets") != pdf.measurements("14001 颗小行星")
+    assert pdf.measurements("14 000") != pdf.measurements("14000")
+    assert pdf.measurements("started in July 2014") == pdf.measurements("始于2014年7月")
+    assert pdf.measurements("started in July 2014") != pdf.measurements("始于2014年8月")
+    assert pdf.measurements("20 July 2014") != pdf.measurements("2014年7月")
+    raw = {"0": "a list of 14 000 minor planets and July 2014"}
+    protected, replacements = pdf._protect_batch(raw)
+    assert pdf._restore_block(protected["0"], replacements["0"]) == raw["0"]
+
+
+def test_approximate_count_is_not_exact_count():
+    assert pdf.measurements("a few 100 m s−1") == pdf.measurements("几百 m s−1")
+    assert pdf.measurements("a few 100 m s−1") != pdf.measurements("100 m s−1")
+    assert pdf.measurements("a few 100 m s−1") != pdf.measurements("几千 m s−1")
+    assert pdf.measurements("several thousand stars") == pdf.measurements("数千颗恒星")
+
+
+def test_grouped_counts_with_chinese_context_and_approximate_phrases():
+    assert pdf.measurements("a list of 14 000 planets") == pdf.measurements("14 000个行星")
+    assert pdf.measurements("a list of 14 000 planets") == pdf.measurements("为 14 000 个行星")
+    assert pdf.measurements("a total of 7 224 631 sources") != pdf.measurements(
+        "包含 7 个 224 631 源"
+    )
+    assert pdf.measurements("a total of 7 224 631 sources") == pdf.measurements(
+        "包含 7 224 631 个源"
+    )
+    assert pdf.measurements("several hundred thousand stars") == pdf.measurements("几十万颗恒星")
+    assert pdf.measurements("a few 100 m s−1") == pdf.measurements("几 100 m s−1")
+
+
+def test_grouped_counts_with_prose_punctuation():
+    assert pdf.measurements("(104 243 at µ > 100 mas, 12 431 at µ > 200 mas)") == pdf.measurements(
+        "（µ > 100 mas 的有 104 243 颗，µ > 200 mas 的有 12 431 颗）"
+    )
+    assert pdf.measurements("some hundred thousand objects") == pdf.measurements("数十万个天体")

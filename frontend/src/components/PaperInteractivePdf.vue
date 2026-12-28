@@ -520,6 +520,8 @@ watch(customScale, (nextScale, prevScale) => {
     const aRect = anchor.getBoundingClientRect()
     relOffset = aRect.height > 0 ? Math.max(0, Math.min(1, (sRect.top - aRect.top) / aRect.height)) : 0
   }
+  if (pageUpdateFrame) cancelAnimationFrame(pageUpdateFrame)
+  pageUpdateFrame = 0
   renderedScaleByPage.clear()
   pendingPageScrollTop = undefined
   void nextTick(() => {
@@ -527,7 +529,7 @@ watch(customScale, (nextScale, prevScale) => {
       const sRect = scroller.getBoundingClientRect()
       const aRect = anchor.getBoundingClientRect()
       const targetTop = scroller.scrollTop + (aRect.top - sRect.top) + relOffset * aRect.height
-      scroller.scrollTop = Math.max(0, Math.min(targetTop, scroller.scrollHeight - scroller.clientHeight))
+      scroller.scrollTo({ top: targetTop, behavior: 'instant' })
     }
     renderVisibleWindow()
     schedulePageUpdate()
@@ -579,7 +581,7 @@ async function findExcerpt(pageNumber: number, text: string) {
   }
 }
 
-defineExpose({ highlightBoxes, scrollToPage, findExcerpt })
+defineExpose({ highlightBoxes, scrollToPage, findExcerpt, getPage: (n: number) => pdfDoc.value?.getPage(n) })
 </script>
 
 <template>
@@ -629,7 +631,9 @@ defineExpose({ highlightBoxes, scrollToPage, findExcerpt })
         <button type="button" class="paper-ipdf-btn" :title="bi('放大', 'Zoom in')" :aria-label="bi('放大', 'Zoom in')" @click="zoomIn">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7v14" /></svg>
         </button>
-        <button v-if="reading" type="button" class="fit-page" :aria-pressed="fitWidth" @click="fitPage">{{ bi('适宽', 'Fit width') }}</button>
+        <button v-if="reading" type="button" class="paper-ipdf-btn fit-page" :aria-pressed="fitWidth" :title="bi('适宽', 'Fit width')" :aria-label="bi('适宽', 'Fit width')" @click="fitPage">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14M21 5v14M6 12h12m-9-3-3 3 3 3m6-6 3 3-3 3" /></svg>
+        </button>
       </div>
     </div>
 
@@ -670,6 +674,7 @@ defineExpose({ highlightBoxes, scrollToPage, findExcerpt })
             :aria-label="bi(`PDF 第 ${m.pageNumber} 页`, `PDF page ${m.pageNumber}`)"
           />
           <div v-if="reading" class="pdf-text" />
+          <slot name="overlay" :page="m.pageNumber" />
           <template v-if="highlightState && highlightState.page === m.pageNumber">
             <div
               v-for="(box, bIdx) in highlightState.boxes"
@@ -827,6 +832,7 @@ input.paper-ipdf-page-input:focus {
 }
 
 .paper-ipdf-scroller {
+  overflow-anchor: none;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -841,7 +847,11 @@ input.paper-ipdf-page-input:focus {
   gap: 14px;
 }
 
+/* Page anchors must have their final geometry on the next Vue tick.
+   Even a shortened global transition otherwise yields the old page height. */
+.paper-ipdf-page-card, .paper-ipdf-canvas { transition-property: none !important }
 .paper-ipdf-page-card {
+  box-sizing: content-box;
   position: relative;
   background: #ffffff;
   border-radius: 6px;
@@ -859,8 +869,8 @@ input.paper-ipdf-page-input:focus {
   user-select: none;
 }
 
-.fit-page { margin-inline-start: var(--space-2); font-size: var(--r2-small) }
-.fit-page[aria-pressed=true] { color: var(--accent); background: var(--accent-soft) }
+.fit-page { margin-inline-start: 2px }
+.fit-page[aria-pressed=true], .fit-page[aria-pressed=true]:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); box-shadow: none; transform: none }
 .pdf-text {
   position: absolute;
   inset: 0;

@@ -27,6 +27,7 @@ MEDIA = {
     ".md": "text/markdown",
     ".markdown": "text/markdown",
     ".csv": "text/csv",
+    ".xlsx": "text/tab-separated-values",
     ".tsv": "text/tab-separated-values",
     ".json": "application/json",
     ".fits": "application/fits",
@@ -158,10 +159,80 @@ def word_text(content):
             raise ValueError("Unsupported Word XML declarations")
         root = ElementTree.fromstring(xml)
     namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-    return "\n".join(
-        "".join(node.text or "" for node in paragraph.iter(namespace + "t"))
-        for paragraph in root.iter(namespace + "p")
-    )
+
+    def paragraph_text(paragraph):
+        return "".join(node.text or "" for node in paragraph.iter(namespace + "t"))
+
+    def paragraphs_or_rows(element):
+        for child in element:
+            if child.tag == namespace + "p":
+                yield paragraph_text(child)
+            elif child.tag == namespace + "tr":
+                yield "\t".join(
+                    " ".join(paragraph_text(p) for p in cell.iter(namespace + "p"))
+                    for cell in child.findall(namespace + "tc")
+                )
+            else:
+                yield from paragraphs_or_rows(child)
+
+    return "\n".join(paragraphs_or_rows(root))
+
+
+def spreadsheet_text(content):
+    """Read one bounded, literal XLSX sheet. Never resolve links or evaluate formulas."""
+    ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        names = archive.namelist()
+        if (
+            len(names) > 500
+            or len(set(names)) != len(names)
+            or sum(i.file_size for i in archive.infolist()) > 8 * 1024**2
+            or any("externalLinks/" in n or n.endswith(".bin") for n in names)
+            or len([n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")])
+            != 1
+        ):
+            raise ValueError("Unsupported XLSX")
+
+        def xml(name):
+            text = archive.read(name).decode("utf-8-sig")
+            if "<!" in text or "\x00" in text:
+                raise ValueError("Unsupported XML")
+            return ElementTree.fromstring(text)
+
+        def literal(element):
+            return "".join(t.text or "" for t in element.iter(ns + "t"))
+
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            shared = [literal(item) for item in xml("xl/sharedStrings.xml").iter(ns + "si")]
+        lines = []
+        total = 0
+        sheet = xml("xl/worksheets/sheet1.xml")
+        for row in sheet.iter(ns + "row"):
+            fields = []
+            for cell in row.findall(ns + "c"):
+                ref = cell.get("r", "")
+                if (
+                    len(fields) >= 26
+                    or ref.rstrip("0123456789") != chr(65 + len(fields))
+                    or cell.find(ns + "f") is not None
+                ):
+                    raise ValueError("Expected contiguous literal cells")
+                kind = cell.get("t", "n")
+                value = cell.findtext(ns + "v", "")
+                if kind == "s" and value.isdecimal():
+                    value = shared[int(value)]
+                elif kind == "inlineStr":
+                    value = literal(cell)
+                elif kind not in {"n", "str"}:
+                    raise ValueError("Unsupported value")
+                total += len(value) + 1
+                if total > MAX_TEXT_BYTES or any(c in value for c in "\r\n\t"):
+                    raise ValueError("Invalid or oversized worksheet")
+                fields.append(value)
+            if fields:
+                lines.append("\t".join(fields))
+        return "\n".join(lines)
 
 
 def parse_attachment(filename, content):
@@ -172,7 +243,7 @@ def parse_attachment(filename, content):
             415,
             "attachment_type_unsupported",
             "支持图片（PNG、JPG、WebP、GIF）、天文数据表（FITS、VOTable、ECSV）"
-            "及 PDF、DOCX、TXT、Markdown、CSV、TSV、JSON。",
+            "及 PDF、DOCX、XLSX、TXT、Markdown、CSV、TSV、JSON。",
         )
     if not content or len(content) > MAX_FILE_BYTES:
         raise ServiceError(413, "attachment_size_limit", "附件不能为空，单个文件最多 50 MiB。")
@@ -200,6 +271,9 @@ def parse_attachment(filename, content):
                 if source["state"] == "text" and source["text"].strip()
             )
             warnings = [str(value)[:300] for value in product.get("warnings", [])[:4]]
+        elif name.lower().endswith(".xlsx"):
+            text = spreadsheet_text(content)
+            warnings = ["仅提取单个工作表的静态单元格。"]
         elif media.endswith("wordprocessingml.document"):
             text = word_text(content)
             warnings = ["已提取正文和表格中的文字；图片、公式和版式不包含在附件文本中。"]

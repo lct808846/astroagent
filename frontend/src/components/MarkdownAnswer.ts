@@ -209,7 +209,7 @@ function renderMathHtml(source: string, displayMode: boolean): string {
   }
 }
 
-const databasePages = new Set(['/catalogs', '/agriculture', '/images'])
+const databasePages = new Set(['/api/v1/library/translation-profile/export', '/catalogs', '/agriculture', '/images'])
 const databaseId = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 const linkedResultPath = new RegExp(`^/conversations/${databaseId}\\?result=(?:compute&compute_task|plot&plot_run|tables&table_run)=${databaseId}$`, 'i')
 const databaseVersion = '\\?version=[1-9]\\d*'
@@ -224,6 +224,16 @@ const databaseFilePaths = [
 const runArtifactContentPath = new RegExp(`^/api/v1/runs/${databaseId}/artifacts/${databaseId}/content(?:\\?download=1)?$`)
 
 function answerLink(value: string): string | null {
+  // Catalog citations are local even in historical answers with an invented origin.
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value)
+      const path = url.pathname + url.search
+      if (url.pathname.startsWith('/catalogs/') && databaseDetailPath.test(path)) return path
+    } catch {
+      return null
+    }
+  }
   if (runArtifactContentPath.test(value) || linkedResultPath.test(value) || databasePages.has(value) || databaseDetailPath.test(value) || databaseFilePaths.some(path => path.test(value))) {
     return value
   }
@@ -481,7 +491,7 @@ function renderTokens(tokens: Token[], math: Map<string, string>): VNodeChild[] 
     if (token.type === 'text' || token.type === 'html_inline' || token.type === 'html_block') { append(token.content); continue }
     if (token.type === 'code_inline') {
       const trimmed = token.content.trim()
-      const href = /^https?:\/\/\S+$/i.test(trimmed) ? safeLink(trimmed) : null
+      const href = /^https?:\/\/\S+$/i.test(trimmed) ? answerLink(trimmed) : null
       if (href && !frames.some(frame => frame.tag === 'a')) {
         append(
           h(
@@ -493,7 +503,7 @@ function renderTokens(tokens: Token[], math: Map<string, string>): VNodeChild[] 
               rel: 'noopener noreferrer',
               referrerpolicy: 'no-referrer',
             },
-            [h('code', token.content)],
+            [h('code', href.startsWith('/catalogs/') ? href : token.content)],
           ),
         )
       } else {

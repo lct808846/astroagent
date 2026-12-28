@@ -1012,7 +1012,8 @@ class AstroAgent:
                 "指定 completion_language，实际成"
                 "功后程序直接回复。多步骤、复合或不明确任务不要指定。"
                 "其他站内功能先用 system_load 按需加载，可多次组合；个人和公共文献用 library 分页，"
-                "只需库中有哪些数据、表名或记录数时加载 catalog_browse，"
+                "目录、表名、记录数或随机样本只加载 catalog_browse，随机抽样同次传 random_sample，"
+                "已有结果直接回答，拒绝时说明限制，不重复读取或换表探测。来源使用回执相对路径，禁止补域名。"
                 "调用 system_catalog_directory 分页核实 row_count；列表足够则不再读取总览。"
                 "仅问汇总用 get_database_overview。高级字段、行筛选、ADQL、统计或导入"
                 "再加载 catalogs。"
@@ -1281,6 +1282,7 @@ class AstroAgent:
         external_mcp_proposals: list[ExternalMcpProposal] = []
         web_sources: list[Source] = []
         catalog_actions_count = 0
+        directory_results: dict[str, str] = {}
         paper_actions_count = 0
         workspace_actions_count = 0
         sandbox_actions_count = 0
@@ -2979,10 +2981,26 @@ class AstroAgent:
                                     )
                         else:
                             workspace_actions_count += 1
-                            payload = _run_interruptible(
-                                lambda n=name, a=arguments: execute(hooks.system_context, n, a),
-                                finish_write=entry.side_effect_level == "internal_write",
+                            if entry.side_effect_level == "internal_write":
+                                directory_results.clear()
+                            directory_key = (
+                                arguments.model_dump_json()
+                                if name == "system_catalog_directory"
+                                else None
                             )
+                            if directory_key in directory_results:
+                                payload = {
+                                    "status": "success",
+                                    "previous_tool_call_id": directory_results[directory_key],
+                                    "message": "相同目录请求已完成，请直接使用上次结果回答。",
+                                }
+                            else:
+                                payload = _run_interruptible(
+                                    lambda n=name, a=arguments: execute(hooks.system_context, n, a),
+                                    finish_write=entry.side_effect_level == "internal_write",
+                                )
+                                if directory_key is not None and payload["status"] == "success":
+                                    directory_results[directory_key] = call["id"]
                             if name in {
                                 "system_appearance",
                                 "system_preference",

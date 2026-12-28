@@ -9,7 +9,6 @@ from defusedxml.ElementTree import fromstring
 
 from astroagent.catalog_schemas import (
     MAX_CATALOG_UPLOAD_BYTES,
-    CatalogPolicy,
     CatalogPublish,
 )
 from astroagent.catalog_service import prepare_version
@@ -224,7 +223,6 @@ def publish_remote(store, user, options):
         source_id_column=identifier,
         expected_sha256=sha256_hex(raw),
         coordinates={"longitude": ra, "latitude": dec, "frame": "icrs"} if ra and dec else None,
-        policy=CatalogPolicy(),
     )
     if len(options.query) > 2000:
         table.warnings = [*(table.warnings or []), "查询语句在页面摘要中仅展示前 2,000 个字符。"]

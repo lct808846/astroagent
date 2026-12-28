@@ -8,6 +8,7 @@ import { useLiteratureExcerpt } from '../utils/useLiteratureExcerpt'
 import LibraryUpload from '../components/LibraryUpload.vue'
 import LibraryOverview from '../components/LibraryOverview.vue'
 import LiteratureSpaceNav from '../components/LiteratureSpaceNav.vue'
+import { useTranslationProfile } from '../stores/translationProfile'
 import { preferences } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -38,6 +39,7 @@ import type {
 } from '../types'
 import { useSidebarResize } from '../utils/useSidebarResize'
 
+const translation = useTranslationProfile()
 const route = useRoute()
 const router = useRouter()
 const { bi } = useI18n()
@@ -262,7 +264,7 @@ async function translateAbstract() {
   translating.value = true
   translateError.value = ''
   try {
-    const result = await literatureApi.translate(item.id, { item_id: item.id, target_lang: 'zh', fields: 'title_abstract' })
+    const result = await literatureApi.translate(item.id, { item_id: item.id, target_lang: translation.profile.value?.target ?? 'zh', fields: 'title_abstract' })
     if (generation === translationGeneration && activeItem.value?.id === item.id) translated.value = result
   } catch (reason) {
     if (generation === translationGeneration && activeItem.value?.id === item.id) translateError.value = reason instanceof Error ? reason.message : bi('翻译失败。', 'Translation failed.')
@@ -341,7 +343,8 @@ async function loadDetail(itemId: string) {
     if (token !== detailToken) return
     activeItem.value = item
     syncDraft(item)
-    if (preferences.autoTranslate === 'on' && item.abstract) void translateAbstract()
+    if (item.abstract && !translation.profile.value) await translation.load()
+    if (token === detailToken && translation.profile.value?.auto && item.abstract) void translateAbstract()
   } catch (reason) {
     if (token !== detailToken) return
     activeItem.value = null

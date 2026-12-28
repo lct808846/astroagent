@@ -13,6 +13,7 @@ import MemorySettings from '../components/MemorySettings.vue'
 import AccountWorkspace from './AccountWorkspace.vue'
 import AccountDataExport from '../components/AccountDataExport.vue'
 import ArchivedTranscript from '../components/ArchivedTranscript.vue'
+import TranslationSettings from '../components/TranslationSettings.vue'
 import WorkspacePreferences from '../components/WorkspacePreferences.vue'
 import StatusNotice from '../components/StatusNotice.vue'
 import SuccessToast from '../components/SuccessToast.vue'
@@ -73,6 +74,7 @@ function backToApp() {
 }
 
 const sections = computed(() => [
+  { id: 'translation', group: 'app', label: bi('翻译', 'Translation'), description: bi('翻译偏好与个人术语库', 'Translation preferences and personal glossary'), keywords: '翻译 术语 词库 目标语言 自动翻译 双语对照 translation glossary bilingual CSV', icon: 'M3 5h12M9 2v3M5 8q3 6 9 8M13 5Q11 13 3 17M12 22l5-13 5 13M14 18h6' },
   { id: 'startup', group: 'app', label: bi('通用设置', 'General'), description: bi('登录后的默认模块、对话交互、语言、通知与快捷键', 'Start module, conversation, language, notifications and shortcuts.'), keywords: '登录后的默认模块与侧栏状态 对话 交互 发送方式 快捷任务 自动跟随 语言 中文 英文 通知 提醒 快捷键 键盘 Choose the start module, sidebar, conversation, language, notifications and keyboard shortcuts.', icon: 'M3 11l9-8 9 8v10H3zM10 21v-7h4v7' },
   { id: 'chat', group: 'app', label: bi('对话与交互', 'Conversation'), description: bi('发送方式、快捷任务与自动跟随', 'Sending, shortcuts and auto-scroll.'), keywords: '发送方式、快捷任务与自动跟随 Sending, shortcuts and auto-scroll.', icon: 'M3 4h18v13H9l-6 4zM7 9h10M7 13h6' },
   { id: 'notifications', group: 'app', label: bi('通知与提醒', 'Notifications'), description: bi('对话、计算和绘图完成提醒', 'Reply, computation and plot alerts.'), keywords: '工作台回答完成提醒 Workbench reply alerts.', icon: 'M5 17V9a7 7 0 0 1 14 0v8l2 1H3zM10 21h4' },
@@ -86,10 +88,11 @@ const sections = computed(() => [
   { id: 'about', group: 'app', label: bi(`关于${BRAND.productName}`, 'About'), description: bi('研究院归属与品牌信息', 'Institute and branding.'), keywords: '研究院归属与品牌信息 Institute and branding.', icon: 'M12 11v6M12 7v1M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0' },
   { id: 'account', group: 'account', label: bi('账户', 'Account'), description: bi('查看并管理个人资料、账户安全、登录方式与已登录设备。', 'Manage your profile, account security, sign-in, and active devices.'), keywords: '账户 账号 安全 登录 密码 会话 设备 详情 用户名 邮箱 角色 资料 account security password sessions devices username email role', icon: 'M12 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM5.5 19.2a7 7 0 0 1 13 0M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z' },
   { id: 'language', group: 'app', label: bi('语言', 'Language'), description: bi('切换中英文界面语言。', 'Choose your interface language.'), keywords: '语言 language 中文 English 英文 切换 研究院 大理大学 天信院 项目信息 关于 brand institute', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' },
-  { id: 'appearance', group: 'app', label: bi('外观与主题', 'Appearance & Themes'), description: bi('自定义配色主题、天文动态背景、界面密度、字号、排版与视觉性能开关。', 'Customize themes, celestial backdrop, density, font size, and visual effects.'), keywords: '外观 主题 配色 暗黑 暗夜 深色 浅色 白色 天文 背景 星空 轨道 动态 圆角 密度 字体 字号 排版 毛玻璃 模糊 阴影 光影 性能 省电 流畅 动效 appearance theme dark light', icon: 'M12 3a9 9 0 1 0 0 18 1.5 1.5 0 0 0 1.5-1.5c0-.4-.15-.77-.4-1.05-.25-.28-.4-.65-.4-1.05a1.5 1.5 0 0 1 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-7.9-9-7.9ZM7.5 10.5h.01M10.5 7.5h.01M14.5 7.5h.01M17 10.5h.01' },
+  { id: 'appearance', group: 'app', label: bi('外观', 'Appearance'), description: bi('自定义配色主题、天文动态背景、界面密度、字号、排版与视觉性能开关。', 'Customize themes, celestial backdrop, density, font size, and visual effects.'), keywords: '外观 主题 配色 暗黑 暗夜 深色 浅色 白色 天文 背景 星空 轨道 动态 圆角 密度 字体 字号 排版 毛玻璃 模糊 阴影 光影 性能 省电 流畅 动效 appearance theme dark light', icon: 'M12 3a9 9 0 1 0 0 18 1.5 1.5 0 0 0 1.5-1.5c0-.4-.15-.77-.4-1.05-.25-.28-.4-.65-.4-1.05a1.5 1.5 0 0 1 1.5-1.5H16a5 5 0 0 0 5-5c0-4.42-4.03-7.9-9-7.9ZM7.5 10.5h.01M10.5 7.5h.01M14.5 7.5h.01M17 10.5h.01' },
   { id: 'skills', group: 'app', label: bi('技能与工具', 'Skills & Tools'), description: bi('管理可手动选用的科研技能，查看模型在对话中可调用的工具。', 'Manage manually selectable research skills and inspect the tools available to the chat model.'), keywords: '技能 skill 自动匹配 科研 工具 目录 MCP 天体 文献 绘图 N体 skills tools', icon: 'M12 3l2.2 5.2L19.5 10l-5.3 1.8L12 17l-2.2-5.2L4.5 10l5.3-1.8L12 3z' },
   { id: 'general', group: 'app', label: bi('概览', 'System Overview'), description: bi('查看当前工作环境、服务状态与 Astronomy MCP 查询通道。', 'Inspect runtime environment, service readiness, and Astronomy MCP transport.'), keywords: '常规 状态 环境 版本 MCP mcp 天文 通道 直连 切换 overview status', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
-  { id: 'models', group: 'app', label: bi('模型', 'Models & Providers'), description: bi('管理模型服务商、记忆与会话命名，为工作台选择可用模型。', 'Manage LLM providers, memory, auto-naming, and select workbench models.'), keywords: '远程 服务商 提供方 千问 deepseek qwen OpenAI API 密钥 默认 个人 共享 记忆 memory 长期记忆 偏好 摘要 上下文 本地 模型 自动 标题 命名 Ollama title models providers', icon: 'm12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8' },
+  { id: 'models', group: 'app', label: bi('模型', 'Models & Providers'), description: bi('管理模型服务商与会话命名，为工作台选择可用模型。', 'Manage LLM providers, auto-naming, and select workbench models.'), keywords: '远程 服务商 提供方 千问 deepseek qwen OpenAI API 密钥 默认 个人 共享 本地 模型 自动 标题 命名 Ollama title models providers', icon: 'm12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8' },
+  { id: 'memory', group: 'app', label: bi('记忆', 'Memory'), description: bi('管理模型记住的偏好和研究习惯。', 'Manage preferences and research habits remembered by the model.'), keywords: '记忆 长期记忆 摘要 添加 删除 全局 上下文 memory preferences summary', icon: 'M8 4h8a4 4 0 0 1 4 4v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a4 4 0 0 1 4-4ZM8 9h8M8 13h8M8 17h5' },
   { id: 'data', group: 'app', label: bi('数据管理', 'Data Management'), description: bi('管理会话与项目归档、检索与存储，或下载自己的账户数据。', 'Manage archives, storage & RAG, or download your account data.'), keywords: '数据 会话 项目 归档 恢复 删除 导出 下载 archive restore delete export download project 数据库 PostgreSQL 嵌入 向量 语义 检索 索引 storage vector', icon: 'M3 7V4h7l2 3h9v13H3zM8 12h8M8 16h5' },
 ])
 const canManage = computed(() => !!identityUser.value?.admin)
@@ -99,16 +102,16 @@ const availableSections = computed(() => sections.value.filter(section => canMan
 const mergedIntoStartup = new Set(['chat', 'language', 'notifications', 'shortcuts'])
 const active = computed(() => {
   const requested = route.path === '/account' ? 'account' : route.query.section
-  const aliases: Record<string, string> = { security: 'account', memory: 'models', assistant: 'models', storage: 'data', connections: 'privacy', research: 'queries' }
+  const aliases: Record<string, string> = { security: 'account', assistant: 'models', storage: 'data', connections: 'privacy', research: 'queries' }
   const id = mergedIntoStartup.has(String(requested)) ? 'startup' : aliases[String(requested)] ?? requested
   return availableSections.value.find(section => section.id === id)
-    || availableSections.value[0] || sections.value[0]!
+    || availableSections.value.find(section => section.id === 'startup') || availableSections.value[0] || sections.value[0]!
 })
 const isAccountGroup = (id: string) => id === 'account'
 const accountOpened = ref(isAccountGroup(active.value.id))
 watch(() => active.value.id, id => { if (isAccountGroup(id)) accountOpened.value = true })
 const search = ref(''), content = ref<HTMLElement | null>(null)
-const mobileDetailOpen = ref(Boolean(route.query.section || route.path === '/account'))
+const mobileDetailOpen = ref(true)
 // 拼音别名，让设置搜索支持输入拼音/首字母也能命中对应模块
 const sectionPinyin: Record<string, string> = {
   startup: 'tongyong shezhi tong yong duihua jiaohu yuyan tongzhi kuaijiejian liao tian xiaoxi zhongwen yingwen kuai jie jian',
@@ -124,10 +127,12 @@ const sectionPinyin: Record<string, string> = {
   about: 'guanyu guan yu bangzhu',
   account: 'zhanghu zhang hu anquan mima',
   language: 'yuyan yu yan zhongwen yingwen',
+  translation: 'fanyi shuyu ciku shuangyu',
   appearance: 'waiguan zhuti waiguan peise',
   skills: 'jineng gongju ji neng',
   general: 'gailan zhuangtai huanjing',
-  models: 'moxing mo xing jiyi mingming',
+  models: 'moxing mo xing mingming',
+  memory: 'jiyi ji yi zhaiyao changqi jiyi',
   data: 'shuju guanli shu ju guanli',
 }
 const filteredSections = computed(() => {
@@ -142,8 +147,8 @@ const navigation = computed(() => {
     { title: bi('账户', 'Account'), ariaLabel: bi('账户设置', 'Account settings'), ids: ['account'] },
     { title: bi('个性化', 'Personalization'), ids: ['appearance'] },
     { title: bi('通用', 'General'), ids: ['startup'] },
-    { title: bi('智能助手', 'Assistant'), ids: ['models', 'skills'] },
-    { title: bi('科研工作', 'Research'), ids: ['queries', 'plotting', 'citations'] },
+    { title: bi('智能助手', 'Assistant'), ids: ['models', 'memory', 'skills'] },
+    { title: bi('科研工作', 'Research'), ids: ['queries', 'plotting', 'citations', 'translation'] },
     { title: bi('数据与隐私', 'Data & privacy'), ids: ['data', 'privacy'] },
     { title: bi('系统', 'System'), ids: ['guides', 'general', 'labs', 'about'] },
   ].map(group => ({
@@ -166,7 +171,7 @@ function backToSettingsList() {
   mobileDetailOpen.value = false
 }
 watch(() => [route.path, route.query.section], ([path, section]) => {
-  if (path === '/account' || (typeof section === 'string' && section)) {
+  if (path === '/settings' || path === '/account' || (typeof section === 'string' && section)) {
     mobileDetailOpen.value = true
   }
 })
@@ -460,7 +465,9 @@ v-if="identityUser?.admin" class="settings-nav-footer"
               <p>{{ active.description }}</p>
             </div>
           </header>
-          <WorkspacePreferences v-if="active.id !== 'startup'" :key="active.id" :section="active.id" />
+          <TranslationSettings v-if="active.id === 'translation'" />
+          <MemorySettings v-else-if="active.id === 'memory'" />
+          <WorkspacePreferences v-else-if="active.id !== 'startup'" :key="active.id" :section="active.id" />
           <WorkspacePreferences v-if="active.id === 'queries'" section="research" :title="bi('科研偏好', 'Research preferences')" />
           <GuideDirectory v-if="active.id === 'guides'" />
           <ResearchPrivacy v-if="active.id === 'privacy'" />
@@ -523,7 +530,6 @@ v-if="identityUser?.admin" class="settings-nav-footer"
           </div>
           <div v-if="active.id === 'models'">
             <ModelProvidersSettings @changed="canManage && load()" />
-            <MemorySettings />
             <LocalTitleSettings />
           </div>
           <template v-if="canManage">

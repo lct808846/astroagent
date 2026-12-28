@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Form, Query, Request, Response, UploadFi
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Json
 
+from astroagent import translation_profile as tp
 from astroagent.api.auth import actor, runtime
 from astroagent.api.conversations import Service
 from astroagent.auth_access import administrator
@@ -854,6 +855,28 @@ def translation_source(service, user, key, scope, content):
         return row[0]
 
 
+@router.get("/library/translation-profile")
+def translation_profile(request: Request, service: Service) -> tp.Profile:
+    actor(request)
+    return tp.read(service.repository)
+
+
+@router.put("/library/translation-profile")
+def save_translation_profile(request: Request, service: Service, change: tp.Change) -> tp.Profile:
+    actor(request)
+    return tp.update(service, request, change)
+
+
+@router.get("/library/translation-profile/export")
+def translation_csv(request: Request, service: Service) -> Response:
+    actor(request)
+    return Response(
+        "\ufeff" + tp.export(tp.read(service.repository).terms),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="terms.csv"'},
+    )
+
+
 @router.post("/library/translations/{scope}/{file_id}")
 def translate_pdf(
     scope: Scope, file_id: UUID, payload: PdfTranslationRequest, request: Request, service: Service
@@ -867,6 +890,12 @@ def translate_pdf(
             raise stale()
         return result
 
-    return PdfTranslation(
-        service.repository.settings.data_dir, digest, payload.target, read
-    ).handle(payload)
+    profile = tp.read(service.repository)
+    return PdfTranslation.for_request(
+        service.repository.settings.data_dir,
+        digest,
+        read,
+        payload,
+        profile.glossary(payload.target, payload.glossary),
+        profile.model or None,
+    )

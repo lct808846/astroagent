@@ -7,6 +7,7 @@ import { syncing, setSync, choices, defaults, selected, preference, changePrefer
 import { useModels } from '../stores/models'
 import UiSelect from './UiSelect.vue'
 import StatusNotice from './StatusNotice.vue'
+import LiteratureImportDialog from './LiteratureImportDialog.vue'
 
 const props = defineProps<{ section: string; title?: string }>()
 const { bi } = useI18n()
@@ -21,8 +22,9 @@ function setModel(id: string) {
   else models.forget([modelScope])
 }
 const permissionError = ref('')
+const zoteroConnectionDialog = ref<InstanceType<typeof LiteratureImportDialog> | null>(null)
 const groups: Record<string, Pref[]> = {
-  startup: ['rememberModel', 'zone', 'rightPanel', 'home', 'sidebar', 'autoTranslate'],
+  startup: ['rememberModel', 'zone', 'rightPanel', 'home', 'sidebar'],
   chat: ['detail', 'style', 'language', 'math', 'trace', 'sendKey', 'starters', 'follow', 'wrapCode'],
   notifications: ['quiet', 'queryNotice', 'sound', 'desktop', 'tasks'],
   shortcuts: shortcutKeys,
@@ -304,14 +306,10 @@ v-if="selected(key) !== defaults[key]" type="button" class="shortcut-reset"
       <input
 v-else-if="(choices[key] as readonly string[]).includes('on')" type="checkbox" role="switch"
         class="settings-switch" :aria-label="labels[key]" :checked="selected(key) === 'on'"
-        :aria-describedby="key === 'autoTranslate' && selected(key) === 'on' ? 'auto-translate-description' : undefined"
         @change="toggle(key, $event)">
       <UiSelect
 v-else :model-value="selected(key)" :options="options(key)" :aria-label="labels[key]"
         @update:model-value="changePreference(key, $event)" />
-      <p v-if="key === 'autoTranslate' && selected(key) === 'on'" id="auto-translate-description" class="pref-description">
-        {{ bi('开启后，在文献库打开文献详情时，摘要会自动翻译为中文；也可在详情页手动点击「翻译」按钮随时翻译。', 'When enabled, literature abstracts are auto-translated to Chinese on open; you can also tap "Translate" in the detail view anytime.') }}
-      </p>
     </div>
     <div v-if="fields.includes('size')" class="settings-row pref-row">
       <h4>{{ bi('自定义图幅（英寸）','Custom figure size (in)') }}</h4>
@@ -334,7 +332,8 @@ type="number" min="1.5" max="16" step="0.01" :value="part"
     </template>
     <div v-if="section === 'connections'" class="settings-row pref-row">
       <h4>Zotero</h4>
-      <RouterLink class="button-secondary" to="/literature?import=zotero">{{ bi('管理连接', 'Manage connection') }} ↗</RouterLink>
+      <button type="button" class="button-secondary" @click="zoteroConnectionDialog?.open('zotero')">{{ bi('管理连接', 'Manage connection') }}</button>
+      <LiteratureImportDialog ref="zoteroConnectionDialog" manage-connection-only />
     </div>
     <StatusNotice
 v-if="permissionError || saveFailed" :title="bi('设置未保存','Preference not saved')"

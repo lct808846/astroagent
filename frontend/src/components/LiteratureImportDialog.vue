@@ -19,7 +19,7 @@ import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 
 export type ImportDialogMode = 'identifier' | 'manual' | 'batch' | 'zotero'
 
-const props = defineProps<{ allowDocumentUpload?: boolean }>()
+const props = defineProps<{ allowDocumentUpload?: boolean; manageConnectionOnly?: boolean }>()
 const emit = defineEmits<{
   upload: []
   saved: [receipt: LiteratureSaveReceipt]
@@ -248,15 +248,15 @@ function resetForm() {
 async function open(initialMode: ImportDialogMode = 'identifier', identifier = '') {
   resetForm()
   includeFulltext.value = true
-  mode.value = initialMode
+  mode.value = props.manageConnectionOnly ? 'zotero' : initialMode
   identifierInput.value = identifier
   await nextTick()
   if (dialogEl.value && !dialogEl.value.open) {
     dialogEl.value.showModal()
   }
-  if (initialMode === 'identifier' && identifier) {
+  if (mode.value === 'identifier' && identifier) {
     await runPreview()
-  } else if (initialMode === 'zotero') {
+  } else if (mode.value === 'zotero') {
     void loadZoteroStatus()
   }
 }
@@ -470,7 +470,7 @@ async function loadZoteroStatus() {
   try {
     const status = await literatureApi.zoteroStatus()
     zoteroStatus.value = status
-    if (status.connected) {
+    if (status.connected && !props.manageConnectionOnly) {
       const colRes = await literatureApi.zoteroCollections().catch(() => ({ collections: [] }))
       zoteroCollections.value = colRes.collections || []
     } else {
@@ -505,8 +505,10 @@ async function connectZotero() {
     })
     zoteroStatus.value = status
     zoteroApiKeyInput.value = ''
-    const colRes = await literatureApi.zoteroCollections().catch(() => ({ collections: [] }))
-    zoteroCollections.value = colRes.collections || []
+    if (!props.manageConnectionOnly) {
+      const colRes = await literatureApi.zoteroCollections().catch(() => ({ collections: [] }))
+      zoteroCollections.value = colRes.collections || []
+    }
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : bi('绑定 Zotero 账号失败。', 'Failed to connect Zotero.')
   } finally {
@@ -800,14 +802,15 @@ defineExpose({ open, close })
   <Teleport to="body">
     <dialog
       ref="dialogEl"
-      class="project-dialog lit-import-dialog"
+      class="project-dialog lit-import-dialog" :class="{ 'connection-only': manageConnectionOnly }"
       aria-labelledby="lit-import-title"
       @cancel="isBusy && $event.preventDefault()"
+      @close="zoteroApiKeyInput = ''"
     >
       <div class="dialog-header">
         <div class="dialog-header-copy">
-          <h2 id="lit-import-title">{{ bi('导入与同步文献', 'Import & Sync Literature') }}</h2>
-          <p class="small muted">
+          <h2 id="lit-import-title">{{ manageConnectionOnly ? bi('Zotero 连接', 'Zotero connection') : bi('导入与同步文献', 'Import & Sync Literature') }}</h2>
+          <p v-if="!manageConnectionOnly" class="small muted">
             {{ bi('支持 ADS Bibcode / DOI 检索、上传 PDF 自动识别、BibTeX / RIS 批量解析及 Zotero 只读同步。', 'Import via ADS Bibcode/DOI, auto-extract from PDF, BibTeX/RIS batch, or read-only Zotero sync.') }}
           </p>
         </div>
@@ -818,7 +821,7 @@ defineExpose({ open, close })
 
       <StatusNotice v-if="error" :title="bi('导入未完成', 'Import Incomplete')" :message="error" @dismiss="error = ''" />
 
-      <div v-if="step === 'input'" class="ui-segmented lit-import-modes" role="tablist" :aria-label="bi('导入方式', 'Import mode')">
+      <div v-if="!manageConnectionOnly && step === 'input'" class="ui-segmented lit-import-modes" role="tablist" :aria-label="bi('导入方式', 'Import mode')">
         <button
           type="button"
           role="tab"
@@ -1182,7 +1185,7 @@ defineExpose({ open, close })
                 <span>{{ zoteroStatus.write_warning }}</span>
               </div>
 
-              <div class="lit-import-grid">
+              <div v-if="!manageConnectionOnly" class="lit-import-grid">
                 <label class="lit-import-field">
                   <span>{{ bi('同步范围（Collection）', 'Collection Scope') }}</span>
                   <UiSelect
@@ -1556,7 +1559,7 @@ defineExpose({ open, close })
           {{ bi('中止识别', 'Stop recognition') }}
         </button>
         <button v-else type="button" class="button-secondary" :disabled="isBusy" @click="close">
-          {{ bi('取消', 'Cancel') }}
+          {{ manageConnectionOnly ? bi('完成', 'Done') : bi('取消', 'Cancel') }}
         </button>
         <button
           v-if="step === 'input' && mode === 'manual' && uploadedPdf && !pdfExtraction"
@@ -1568,7 +1571,7 @@ defineExpose({ open, close })
           {{ bi('重新识别', 'Retry recognition') }}
         </button>
         <button
-          v-if="step === 'input' && (mode !== 'zotero' || zoteroStatus?.connected) && (mode !== 'manual' || showManualFields)"
+          v-if="!manageConnectionOnly && step === 'input' && (mode !== 'zotero' || zoteroStatus?.connected) && (mode !== 'manual' || showManualFields)"
           type="button"
           class="button-primary"
           :disabled="!canTriggerPreview"
@@ -1598,6 +1601,8 @@ defineExpose({ open, close })
   overflow: hidden;
 }
 
+.lit-import-dialog.connection-only { width: min(600px, calc(100vw - 24px)); height: fit-content; min-height: 0; max-height: min(88dvh, 780px) }
+.lit-import-dialog.connection-only .lit-import-body { flex: 0 1 auto }
 .lit-import-dialog[open] {
   display: flex;
   flex-direction: column;

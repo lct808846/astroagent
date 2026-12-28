@@ -34,6 +34,7 @@ test('source results stay under Sources and trace steps open independent detail 
     const response = await route.fetch()
     const bundle = await response.json()
     const turn = bundle.turns.at(-1)
+    turn.response.answer += '\n\n[历史星表](https://sky-dy.example/catalogs/890c6a5c-1e1a-43b1-b475-0ce24e8b61a9?version=1)'
     turn.trace_status = 'available'
     turn.run_trace = {
       trace_id: 'synthetic-trace', conversation_id: cid, turn_id: turn.turn_id, status: 'partial',
@@ -49,6 +50,7 @@ test('source results stay under Sources and trace steps open independent detail 
     await route.fulfill({ json: bundle })
   })
   await page.reload()
+  await expect(page.getByRole('link', { name: '历史星表' })).toHaveAttribute('href', '/catalogs/890c6a5c-1e1a-43b1-b475-0ce24e8b61a9?version=1')
   await expect(page.getByText('合成验收结果已返回。', { exact: false })).toBeVisible()
   const panel = page.locator('#workbench-results')
   const open = page.getByRole('button', { name: '打开科研画布' })

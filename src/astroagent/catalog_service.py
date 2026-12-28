@@ -216,7 +216,9 @@ def _condition(columns, condition):
     return sql.SQL("{} {} %s").format(expression, _COMPARISONS[condition.operator]), values
 
 
-def _read_selection_core(db, detail, query, *, all_rows=False, row_cap=None, preview=False):
+def _read_selection_core(
+    db, detail, query, *, all_rows=False, row_cap=None, preview=False, random_order=False
+):
     if detail.entry.asset_type != "catalog":
         raise _invalid("该资产不是星表数据，无法执行表格查询。", "catalog_not_table")
     columns = {column.name: (index, column) for index, column in enumerate(detail.data.columns)}
@@ -255,7 +257,7 @@ def _read_selection_core(db, detail, query, *, all_rows=False, row_cap=None, pre
             ]
         )
     source = sql.SQL(" FROM astronomy_catalog.rows WHERE ") + sql.SQL(" AND ").join(clauses)
-    order = sql.SQL("ordinal")
+    order = sql.SQL("random()" if random_order else "ordinal")
     if query.order_by:
         direction = sql.SQL("DESC" if query.descending else "ASC")
         order = sql.SQL("{} {} NULLS LAST, ordinal").format(

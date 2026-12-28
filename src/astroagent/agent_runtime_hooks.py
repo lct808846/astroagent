@@ -28,6 +28,7 @@ class AgentRunHooks:
     project_id: str | None
     mode: AgentMode
     goal: str
+    turn_attachments: tuple = ()
     budget: AgentBudgetSummary = field(default_factory=AgentBudgetSummary)
     constraints: list[ParsedConstraint] = field(default_factory=list)
     stop_event: threading.Event = field(default_factory=threading.Event)

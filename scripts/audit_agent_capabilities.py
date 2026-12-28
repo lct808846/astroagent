@@ -29,6 +29,7 @@ def definitions():
             ("projects", visible(ordinary, "discovery", ["projects"])),
             ("library", visible(ordinary, "discovery", ["library"])),
             ("appearance", visible(ordinary, "discovery", ["appearance"])),
+            ("translation", visible(ordinary, "discovery", ["translation"])),
             ("catalog_browse", visible(ordinary, "discovery", ["catalog_browse"])),
             ("catalogs", visible(ordinary, "discovery", ["catalogs"])),
             ("all", ordinary),
@@ -78,6 +79,9 @@ COVERAGE = {
         "vizier_query": "query_vizier",
     },
     "library": {
+        "translation_profile": "translation_read",
+        "save_translation_profile": "translation_update",
+        "translation_csv": "translation_read",
         "edition": "edition",
         "editions": "public_library",
         "correct": "classify",

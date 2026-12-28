@@ -72,6 +72,8 @@ class CatalogAgent:
                     {
                         "catalog_id": str(item.id),
                         "version": item.latest_version,
+                        "allow_model_rows": item.policy.allow_model_rows,
+                        "path": f"/catalogs/{item.id}",
                         "name": item.name,
                         "key": item.key,
                         "group_name": item.group_name,

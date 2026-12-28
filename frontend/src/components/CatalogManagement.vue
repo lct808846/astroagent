@@ -97,8 +97,8 @@ const form = reactive({
 const policy = reactive<CatalogPolicy>({
   allow_download: true,
   allow_copy: true,
-  allow_model_summary: false,
-  allow_model_rows: false,
+  allow_model_summary: seed?.entry.policy.allow_model_summary ?? (activeDomain.key === 'astronomy'),
+  allow_model_rows: seed?.entry.policy.allow_model_rows ?? (activeDomain.key === 'astronomy'),
 })
 const busy = ref(false)
 

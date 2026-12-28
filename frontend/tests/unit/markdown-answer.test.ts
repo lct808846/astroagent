@@ -71,3 +71,10 @@ it('links to exact run artifact previews and downloads even with Markdown paddin
   expect(links.every(link => link.attributes('rel') === 'noopener noreferrer')).toBe(true)
   expect(wrapper.text()).toContain('[Wrong endpoint]')
 })
+
+it('resolves catalog citations locally and preserves historical versions', () => {
+  const path = '/catalogs/890c6a5c-1e1a-43b1-b475-0ce24e8b61a9'
+  const text = '[当前](' + path + ') [历史](https://sky-dy.example' + path + '?version=1)'
+  const wrapper = mount(MarkdownAnswer, { props: { text } })
+  expect(wrapper.findAll('a').map(a => a.attributes('href'))).toEqual([path, path + '?version=1'])
+})

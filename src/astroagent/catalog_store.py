@@ -1058,6 +1058,13 @@ class CatalogStore:
             version = row["latest_version"] + 1
         else:
             dataset_id, version = uuid4(), 1
+            policy = payload.policy.model_dump()
+            if (
+                self.domain_key == "astronomy"
+                and payload.asset_type == "catalog"
+                and "policy" not in payload.model_fields_set
+            ):
+                policy.update(allow_model_summary=True, allow_model_rows=True)
             db.execute(
                 "INSERT INTO astronomy_catalog.datasets"
                 "(id,group_id,key,name,description,tags,policy,asset_type,band,facility,"
@@ -1070,7 +1077,7 @@ class CatalogStore:
                     payload.name,
                     payload.description,
                     list(dict.fromkeys(payload.tags)),
-                    Jsonb(payload.policy.model_dump()),
+                    Jsonb(policy),
                     payload.asset_type,
                     payload.band,
                     payload.facility.strip(),

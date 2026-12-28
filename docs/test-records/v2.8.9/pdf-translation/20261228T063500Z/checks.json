@@ -1,0 +1,816 @@
+{
+  "private": {
+    "horizontal": {
+      "pages": 21,
+      "blocks": 474,
+      "unmatched": [],
+      "bytes": 54173697,
+      "sha256": "2d4ad835e799c4156e6a6edb078958c94a68d672a47444f48d90f3961cf618d7",
+      "dimensions": [
+        {
+          "page": 1,
+          "width": 1202.55,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 2,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 3,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 4,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 5,
+          "width": 1202.55,
+          "height": 957.89,
+          "missing": []
+        },
+        {
+          "page": 6,
+          "width": 1202.55,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 7,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 8,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 9,
+          "width": 1202.55,
+          "height": 1232.89,
+          "missing": []
+        },
+        {
+          "page": 10,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 11,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 12,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 13,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 14,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 15,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 16,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 17,
+          "width": 1202.55,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 18,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 19,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 20,
+          "width": 1202.55,
+          "height": 1908.89,
+          "missing": []
+        },
+        {
+          "page": 21,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        }
+      ]
+    },
+    "vertical": {
+      "pages": 21,
+      "blocks": 474,
+      "unmatched": [],
+      "bytes": 54136850,
+      "sha256": "fba2a5ad6bb34008b22909693eeb815967a99e01b1316a0a2f7ed1be4af66cd8",
+      "dimensions": [
+        {
+          "page": 1,
+          "width": 595.28,
+          "height": 1788.78,
+          "missing": []
+        },
+        {
+          "page": 2,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 3,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 4,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 5,
+          "width": 595.28,
+          "height": 1811.78,
+          "missing": []
+        },
+        {
+          "page": 6,
+          "width": 595.28,
+          "height": 1788.78,
+          "missing": []
+        },
+        {
+          "page": 7,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 8,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 9,
+          "width": 595.28,
+          "height": 2161.78,
+          "missing": []
+        },
+        {
+          "page": 10,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 11,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 12,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 13,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 14,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 15,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 16,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 17,
+          "width": 595.28,
+          "height": 1788.78,
+          "missing": []
+        },
+        {
+          "page": 18,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 19,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 20,
+          "width": 595.28,
+          "height": 3332.78,
+          "missing": []
+        },
+        {
+          "page": 21,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        }
+      ]
+    },
+    "translated": {
+      "pages": 21,
+      "blocks": 474,
+      "unmatched": [],
+      "bytes": 26749632,
+      "sha256": "e75bac0997fe914df0dee7a828bea71ccf64e932b1bffe2f77e0f912ef9d4db0",
+      "dimensions": [
+        {
+          "page": 1,
+          "width": 595.28,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 2,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 3,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 4,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 5,
+          "width": 595.28,
+          "height": 957.89,
+          "missing": []
+        },
+        {
+          "page": 6,
+          "width": 595.28,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 7,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 8,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 9,
+          "width": 595.28,
+          "height": 1307.89,
+          "missing": []
+        },
+        {
+          "page": 10,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 11,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 12,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 13,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 14,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 15,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 16,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 17,
+          "width": 595.28,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 18,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 19,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 20,
+          "width": 595.28,
+          "height": 2478.89,
+          "missing": []
+        },
+        {
+          "page": 21,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        }
+      ]
+    }
+  },
+  "public": {
+    "horizontal": {
+      "pages": 21,
+      "blocks": 474,
+      "unmatched": [],
+      "bytes": 54128446,
+      "sha256": "9c48c16e7f8937f5c1f82d585dfaf10213e0e73db798cf73528ed51033612d14",
+      "dimensions": [
+        {
+          "page": 1,
+          "width": 1202.55,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 2,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 3,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 4,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 5,
+          "width": 1202.55,
+          "height": 957.89,
+          "missing": []
+        },
+        {
+          "page": 6,
+          "width": 1202.55,
+          "height": 957.89,
+          "missing": []
+        },
+        {
+          "page": 7,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 8,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 9,
+          "width": 1202.55,
+          "height": 1232.89,
+          "missing": []
+        },
+        {
+          "page": 10,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 11,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 12,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 13,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 14,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 15,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 16,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 17,
+          "width": 1202.55,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 18,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 19,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 20,
+          "width": 1202.55,
+          "height": 1908.89,
+          "missing": []
+        },
+        {
+          "page": 21,
+          "width": 1202.55,
+          "height": 841.89,
+          "missing": []
+        }
+      ]
+    },
+    "vertical": {
+      "pages": 21,
+      "blocks": 474,
+      "unmatched": [],
+      "bytes": 54097334,
+      "sha256": "b0a3d401bc847e54be12c94bb82ebf8280fe7befe803882714431f8293595472",
+      "dimensions": [
+        {
+          "page": 1,
+          "width": 595.28,
+          "height": 1788.78,
+          "missing": []
+        },
+        {
+          "page": 2,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 3,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 4,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 5,
+          "width": 595.28,
+          "height": 1811.78,
+          "missing": []
+        },
+        {
+          "page": 6,
+          "width": 595.28,
+          "height": 1826.78,
+          "missing": []
+        },
+        {
+          "page": 7,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 8,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 9,
+          "width": 595.28,
+          "height": 2161.78,
+          "missing": []
+        },
+        {
+          "page": 10,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 11,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 12,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 13,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 14,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 15,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 16,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 17,
+          "width": 595.28,
+          "height": 1788.78,
+          "missing": []
+        },
+        {
+          "page": 18,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 19,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        },
+        {
+          "page": 20,
+          "width": 595.28,
+          "height": 3317.78,
+          "missing": []
+        },
+        {
+          "page": 21,
+          "width": 595.28,
+          "height": 1695.78,
+          "missing": []
+        }
+      ]
+    },
+    "translated": {
+      "pages": 21,
+      "blocks": 474,
+      "unmatched": [],
+      "bytes": 26711356,
+      "sha256": "69326a97c182e85a70b89200d5e527e0cf0cdd4bd23bb689c83df4e7ff4bb06b",
+      "dimensions": [
+        {
+          "page": 1,
+          "width": 595.28,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 2,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 3,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 4,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 5,
+          "width": 595.28,
+          "height": 957.89,
+          "missing": []
+        },
+        {
+          "page": 6,
+          "width": 595.28,
+          "height": 972.89,
+          "missing": []
+        },
+        {
+          "page": 7,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 8,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 9,
+          "width": 595.28,
+          "height": 1307.89,
+          "missing": []
+        },
+        {
+          "page": 10,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 11,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 12,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 13,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 14,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 15,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 16,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 17,
+          "width": 595.28,
+          "height": 934.89,
+          "missing": []
+        },
+        {
+          "page": 18,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 19,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        },
+        {
+          "page": 20,
+          "width": 595.28,
+          "height": 2463.89,
+          "missing": []
+        },
+        {
+          "page": 21,
+          "width": 595.28,
+          "height": 841.89,
+          "missing": []
+        }
+      ]
+    }
+  }
+}

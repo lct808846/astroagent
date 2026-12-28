@@ -3381,6 +3381,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/translation-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Translation Profile */
+        get: operations["translation_profile_api_v1_library_translation_profile_get"];
+        /** Save Translation Profile */
+        put: operations["save_translation_profile_api_v1_library_translation_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/translation-profile/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Translation Csv */
+        get: operations["translation_csv_api_v1_library_translation_profile_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/translations/{scope}/{file_id}": {
         parameters: {
             query?: never;
@@ -9401,6 +9436,24 @@ export interface components {
             statistics?: components["schemas"]["CatalogPlotRequest"] | null;
             /** Targets */
             targets?: string[];
+        };
+        /** Change */
+        Change: {
+            /** Add */
+            add?: components["schemas"]["Term"][];
+            /** Auto */
+            auto?: boolean | null;
+            /** Bilingual */
+            bilingual?: boolean | null;
+            /** Csv Text */
+            csv_text?: string | null;
+            /** Model */
+            model?: string | null;
+            remove?: components["schemas"]["Term"] | null;
+            /** Revision */
+            revision: number;
+            /** Target */
+            target?: ("zh" | "en") | null;
         };
         /** ChangePasswordInput */
         ChangePasswordInput: {
@@ -15627,6 +15680,13 @@ export interface components {
         };
         /** PdfParagraph */
         PdfParagraph: {
+            /** Box */
+            box?: [
+                number,
+                number,
+                number,
+                number
+            ] | null;
             /** Source */
             source: string;
             /**
@@ -15664,19 +15724,59 @@ export interface components {
              */
             state: "running" | "pausing" | "paused" | "complete";
         };
+        /** PdfScan */
+        PdfScan: {
+            /** Box */
+            box: [
+                number,
+                number,
+                number,
+                number
+            ];
+            /** Text */
+            text: string;
+        };
+        /** PdfTerm */
+        PdfTerm: {
+            /** En */
+            en: string;
+            /**
+             * Locked
+             * @default true
+             */
+            locked: boolean;
+            /** Zh */
+            zh: string;
+        };
         /** PdfTranslationRequest */
         PdfTranslationRequest: {
             /**
              * Action
              * @enum {string}
              */
-            action: "status" | "selection" | "start" | "pause" | "resume" | "retry" | "prioritize";
+            action: "status" | "selection" | "start" | "pause" | "resume" | "retry" | "prioritize" | "study" | "ocr";
+            /** Cache Id */
+            cache_id?: string | null;
             /** First */
             first?: number | null;
+            /** Glossary */
+            glossary?: components["schemas"]["PdfTerm"][];
+            /**
+             * History
+             * @default
+             */
+            history: string;
             /** Last */
             last?: number | null;
             /** Page */
             page: number;
+            /**
+             * Question
+             * @default
+             */
+            question: string;
+            /** Scan */
+            scan?: components["schemas"]["PdfScan"][];
             /**
              * Target
              * @enum {string}
@@ -15692,6 +15792,8 @@ export interface components {
         PdfTranslationResponse: {
             /** Blocks */
             blocks: components["schemas"]["PdfParagraph"][];
+            /** Cache Id */
+            cache_id?: string | null;
             /** Cached */
             cached: boolean;
             /** Empty */
@@ -16080,6 +16182,34 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+        };
+        /** Profile */
+        Profile: {
+            /** Auto */
+            auto?: boolean | null;
+            /**
+             * Bilingual
+             * @default true
+             */
+            bilingual: boolean;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            /**
+             * Target
+             * @default zh
+             * @enum {string}
+             */
+            target: "zh" | "en";
+            /** Terms */
+            terms?: components["schemas"]["Term"][];
         };
         /** ProfileAccountInfo */
         ProfileAccountInfo: {
@@ -17975,6 +18105,18 @@ export interface components {
             sp_type?: string | null;
             /** Target Name */
             target_name: string;
+        };
+        /** Term */
+        Term: {
+            /** Source */
+            source: string;
+            /**
+             * Target
+             * @enum {string}
+             */
+            target: "zh" | "en";
+            /** Translation */
+            translation: string;
         };
         /** TokenInput */
         TokenInput: {
@@ -29282,6 +29424,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    translation_profile_api_v1_library_translation_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+        };
+    };
+    save_translation_profile_api_v1_library_translation_profile_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Change"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    translation_csv_api_v1_library_translation_profile_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

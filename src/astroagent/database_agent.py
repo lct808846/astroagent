@@ -92,7 +92,8 @@ def catalog_source(domain, entry, version):
         "version": version,
         "name": entry.name,
         "key": f"cat.{entry.key}" if domain == "astronomy" else entry.key,
-        "path": f"{get(domain).route}/{entry.id}?version={version}",
+        "path": f"{get(domain).route}/{entry.id}"
+        + ("" if version == entry.latest_version else f"?version={version}"),
     }
 
 
@@ -349,7 +350,7 @@ class DatabaseAgent:
             radius_deg=cone.radius_deg if cone else None,
         )
         counts = catalog_counts(db, directory.items)
-        return {
+        result = {
             "status": "success",
             "total_assets": directory.total_items,
             "page": request.page,
@@ -357,6 +358,7 @@ class DatabaseAgent:
             "catalogs": [
                 {
                     **catalog_source(domain, entry, entry.latest_version),
+                    "allow_model_rows": entry.policy.allow_model_rows,
                     "group": entry.group_name,
                     "row_count": counts.get((entry.id, entry.latest_version)),
                     "asset_type": entry.asset_type,
@@ -367,6 +369,34 @@ class DatabaseAgent:
                 for entry in directory.items
             ],
         }
+
+        if request.random_sample:
+            from astroagent.catalog_schemas import CatalogQuery
+
+            result["sample"] = {"status": "no_authorized_catalog_on_page"}
+            for entry in directory.items:
+                if entry.asset_type != "catalog" or not entry.policy.allow_model_rows:
+                    continue
+                if counts.get((entry.id, entry.latest_version)) == 0:
+                    continue
+                detail = store.detail(db, self.user, entry.id, entry.latest_version)
+                require_permission([detail], "allow_model_summary")
+                require_permission([detail], "allow_model_rows")
+                page = read_selection(
+                    db,
+                    detail,
+                    CatalogQuery(row_limit=request.random_sample),
+                    random_order=True,
+                    preview=True,
+                )
+                store.audit(db, self.user, entry.id, entry.latest_version, "agent_query", "ok")
+                result["sample"] = {
+                    "status": "success",
+                    "source": catalog_source(domain, entry, entry.latest_version),
+                    **preview_rows(page.columns, page.rows),
+                }
+                break
+        return result
 
     def read_tasks(self, request):
         if self.tasks is None:

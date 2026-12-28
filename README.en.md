@@ -13,13 +13,13 @@ Firmament, developed in the AstroAgent repository, brings catalog search, image 
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
-This documentation tracks v2.8.8. See the [release acceptance record](docs/test-records/v2.8.8/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
+This documentation tracks v2.8.9. See the [release acceptance record](docs/test-records/v2.8.9/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
 
 ## Screenshots
 
 Responsive light and dark themes and interactive astronomical visuals. See the [homepage visual credits](docs/HOME_VISUAL_ASSETS.md) for source and reconstruction information.
 
-The homepage and paper list show v2.8.0, the personal and shared library lists show v2.8.6, and the guides and public-paper detail show the v2.8.7 candidate. The workbench and side-by-side PDF translation screenshots show the v2.8.8 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
+The homepage and paper list show v2.8.0, the personal and shared library lists show v2.8.6, and the guides and public-paper detail show the v2.8.7 candidate. The workbench screenshot shows v2.8.8; the PDF reader and personal glossary show the v2.8.9 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
 
 ### Public homepage
 
@@ -45,9 +45,11 @@ Organize private PDF, EPUB, DOCX, TXT, Markdown, TeX, and HTML files and read th
 
 ![Public literature details with full text and the tools panel](docs/test-records/v2.8.7/library-detail/detail-emerald-1440.png)
 
-The PDF readers in both libraries support selection, page and full-document translation, optional synchronized scrolling, and account-isolated translation progress.
+The PDF readers in both libraries support selection, page, full-document and immersive translation, synchronized scrolling, OCR for scanned pages, and side-by-side, stacked bilingual and translation-only PDF export. Account-scoped translation preferences and personal terminology support CSV import/export, Agent management, and title/abstract translation.
 
-![PDF reader with bilingual comparison (v2.8.8)](docs/test-records/v2.8.8/pdf-translation/20261227T124414Z/public-light.png)
+![PDF reader with immersive translation controls (v2.8.9)](docs/test-records/v2.8.9/settings-navigation/20261228T055610Z/fit-width-public.png)
+
+![Personal glossary (v2.8.9)](docs/test-records/v2.8.9/translation-settings/20261228T054200Z/reading-glossary-public.png)
 
 ### LaTeX collaboration
 

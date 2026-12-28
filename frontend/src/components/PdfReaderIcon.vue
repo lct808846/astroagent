@@ -1,5 +1,11 @@
 <script setup lang="ts">
 const paths = {
+  immerse: 'M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M8 8h8m-4 0v8m-2 0h4',
+  export: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  terms: 'M5 3h14v18l-7-4-7 4ZM9 7h6m-6 4h4',
+  study: 'M10 4Q9 11 3 12q6 1 7 8 1-7 7-8-6-1-7-8Zm8-2v6m-3-3h6',
+  scan: 'M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M3 12h18M8 8h8m-8 8h8',
+
   language: 'M2 5h13M8.5 2v3M5 8c1.3 3.4 4.2 6.1 7 7.5M12 5c-.6 5.4-4 10.2-9.5 13M12 21l4.7-12h.6L22 21m-8.6-3.5h7.2',
   left: 'm15 6-6 6 6 6',
   right: 'm9 6 6 6-6 6',

@@ -45,6 +45,7 @@ class CatalogDiscoveryTool(CatalogFindTool):
     allow_download: bool = False
     allow_copy: bool = False
     allow_model_rows: bool = False
+    random_sample: int = Field(0, ge=0, le=12)
 
 
 class CatalogDescriptionTool(StrictRequestModel):

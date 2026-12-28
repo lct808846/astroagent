@@ -1,29 +1,48 @@
 // Compare the server text with the PDF.js text layer. Some embedded math fonts
 // expose punctuation in PDF.js. Accept these encodings only in a unique context.
-function passageStart(content: string, needle: string, offset: number) {
-  const exact = content.indexOf(needle, offset)
-  if (exact >= 0 || needle.length < 12 || !/[≃≲]/.test(needle)) return exact
-  const encoded = needle.replace(/≃/g, "'").replace(/≲/g, '.')
-  const start = content.indexOf(encoded, offset)
-  return start >= 0 && content.indexOf(encoded, start + 1) < 0 ? start : -1
+function passageRange(content: string, source: string, offset: number) {
+  const normalize = (text: string) => text.normalize('NFKC').replace(/\s/g, '')
+  const needle = normalize(source.replace(/\u00ad/g, '-'))
+  if (!needle) return null
+  const start = content.indexOf(needle, offset)
+  if (start >= 0) return { start, end: start + needle.length }
+  // Known alternative encodings of embedded scientific fonts, or a discretionary
+  // hyphen dropped by PDF.js. Only allow a unique whole-passage match.
+  if (needle.length < 12 || !/[≃≲𝓁ϖ\u00ad]/u.test(source)) return null
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const encoded = Array.from(source.replace(/\s/g, '')).map(char => {
+    if (char === '\u00ad') return '-?'
+    const normal = normalize(char)
+    const alternatives: Record<string, string> = { '≃': "'", '≲': '.', '𝓁': '`', 'ϖ': '$' }
+    const alt = alternatives[char]
+    return alt ? '(?:' + escape(normal) + '|' + escape(alt) + ')' : escape(normal)
+  }).join('')
+  const pattern = new RegExp(encoded, 'gu')
+  pattern.lastIndex = offset
+  const match = pattern.exec(content)
+  if (!match || pattern.exec(content)) return null
+  return { start: match.index, end: match.index + match[0].length }
 }
 
 export function matchPassages(layer: HTMLElement, sources: string[]) {
+  const items = [...layer.querySelectorAll<HTMLElement>('span')].filter(el => !el.children.length)
+  return matchFragments(items, el => el.textContent || '', sources)
+}
+
+export function matchFragments<T>(items: T[], read: (item: T) => string, sources: string[]) {
   const normalize = (text: string) => text.normalize('NFKC').replace(/[\s\u00ad]/g, '')
   let content = ''
-  const spans = [...layer.querySelectorAll<HTMLElement>('span')].filter(el => !el.children.length).map(el => {
+  const spans = items.map(el => {
     const start = content.length
-    content += normalize(el.textContent || '')
+    content += normalize(read(el))
     return { el, start, end: content.length }
   })
   let offset = 0
   return sources.map(source => {
-    const needle = normalize(source.replace(/\u00ad/g, '-'))
-    if (!needle) return []
-    const start = passageStart(content, needle, offset)
-    if (start < 0) return []
-    offset = start + needle.length
-    return spans.filter(span => span.end > start && span.start < offset).map(span => span.el)
+    const matched = passageRange(content, source, offset)
+    if (!matched) return []
+    offset = matched.end
+    return spans.filter(span => span.end > matched.start && span.start < offset).map(span => span.el)
   })
 }
 

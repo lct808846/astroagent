@@ -510,6 +510,7 @@ class AgentRunService:
             project_id=project_id,
             mode=snapshot.mode,
             goal=snapshot.goal,
+            turn_attachments=tuple(turn_request.attachments),
             budget=snapshot.budget,
             constraints=constraints,
             stop_event=stop_event,

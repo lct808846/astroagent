@@ -14,6 +14,9 @@ async function fixture(page: Page, admin: boolean, initiallyPending = true) {
     json: { user: { id: 'v3-library-fixture', email: 'fixture@example.org', admin }, csrf_token: 'fixture', idle_seconds: 3600, absolute_seconds: 7200 },
   }))
   await page.route('**/api/v1/domains', route => route.fulfill({ json: { items: [] } }))
+  await page.route('**/api/v1/library/translation-profile', route => route.fulfill({
+    json: { revision: 0, model: '', target: 'zh', auto: false, bilingual: true, terms: [] },
+  }))
   await page.route('**/api/v1/library/status', route => route.fulfill({ json: { public: true, private: true } }))
   await page.route(/\/api\/v1\/literature\/items(?:\?.*)?$/, route => route.fulfill({
     json: { items: [], total: 0, page: 1, page_size: 20, has_more: false, available_years: [], available_tags: [] },
@@ -591,6 +594,16 @@ for (const scope of ['public', 'private']) {
   test('PDF translation and bilingual notes in ' + scope, async ({ page }, info) => {
     await personalFixture(page)
     if (scope === 'public') await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ theme: 'emerald', reducedMotion: true })))
+    let glossary = { revision: 0, target: 'zh', model: '', auto: false, bilingual: true, terms: [{ source: 'parallax', translation: '视差', target: 'zh' }] }
+    await page.route('**/api/v1/library/translation-profile', route => {
+      if (route.request().method() === 'PUT') {
+        const patch = route.request().postDataJSON()
+        expect(patch.revision).toBe(glossary.revision)
+        expect(patch.remove).toBeUndefined()
+        glossary = { ...glossary, revision: glossary.revision + 1, terms: [...glossary.terms, ...patch.add] }
+      }
+      return route.fulfill({ json: glossary })
+    })
     const pdf = { ...file, format: 'pdf', book }
     await page.route(/\/api\/v1\/library\/editions(?:\?.*)?$/, route => route.fulfill({ json: { items: [{ ...edition, files: [pdf] }], total: 1, has_more: false } }))
     await page.route('**/api/v1/library/editions/' + editionId, route => route.fulfill({ json: { ...edition, files: [pdf] } }))
@@ -643,8 +656,37 @@ for (const scope of ['public', 'private']) {
     const reader = page.locator('.library-pdf')
     await reader.getByRole('button', { name: '翻译', exact: true }).click()
     await expect(reader.getByRole('button', { name: '翻译此页' })).toBeVisible()
+    await reader.getByRole('button', { name: '个人术语库' }).click()
+    const glossaryDialog = page.getByRole('dialog', { name: '个人术语库' })
+    await expect(glossaryDialog.getByText('视差', { exact: true })).toBeVisible()
+    for (const name of ['编辑', '删除', '导入 CSV', '导出 CSV']) {
+      await expect(glossaryDialog.getByRole('button', { name, exact: true })).toHaveCount(0)
+    }
+    await glossaryDialog.getByRole('button', { name: '新增术语' }).click()
+    const addDialog = page.getByRole('dialog', { name: '新增术语' })
+    await addDialog.getByLabel('原文', { exact: true }).fill('stellar orbit')
+    await addDialog.getByLabel('译文', { exact: true }).fill('恒星轨道')
+    await addDialog.getByRole('button', { name: '保存' }).click()
+    await expect(glossaryDialog.getByText('恒星轨道', { exact: true })).toBeVisible()
+    await glossaryDialog.getByLabel('搜索术语').fill('stellar')
+    await expect(glossaryDialog.getByText('视差', { exact: true })).toHaveCount(0)
+    await expect(glossaryDialog.getByText('恒星轨道', { exact: true })).toBeVisible()
+    await page.screenshot({ path: info.outputPath('reading-glossary.png'), animations: 'disabled' })
+    await glossaryDialog.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(reader.getByRole('button', { name: '翻译此页' })).toBeVisible()
     await expect(reader.locator('.model')).toHaveText('Synthetic')
     await expect(reader.locator('.paper-ipdf-zoom-val')).not.toHaveText('260%')
+    const fitWidth = reader.getByRole('button', { name: '适宽' })
+    const zoomIn = reader.getByRole('button', { name: '放大' })
+    await expect(fitWidth).toHaveAttribute('aria-pressed', 'true')
+    expect((await fitWidth.boundingBox())?.height).toBe((await zoomIn.boundingBox())?.height)
+    expect((await fitWidth.boundingBox())?.width).toBe((await zoomIn.boundingBox())?.width)
+    await fitWidth.hover()
+    await expect(fitWidth).toHaveCSS('box-shadow', 'none')
+    await zoomIn.click()
+    await expect(fitWidth).toHaveAttribute('aria-pressed', 'false')
+    await fitWidth.click()
+    await expect(fitWidth).toHaveAttribute('aria-pressed', 'true')
     await page.screenshot({ path: info.outputPath('entry.png') })
     await reader.getByRole('button', { name: '翻译此页' }).click()
     const paragraphs = reader.locator('.translation-text')
@@ -683,6 +725,22 @@ for (const scope of ['public', 'private']) {
     await expect(line).not.toHaveClass(/linked-passage/)
     await expect(reader.locator('.linked-passage').first()).toContainText('We use')
     await page.screenshot({ path: info.outputPath('parallel.png'), animations: 'disabled' })
+    await reader.getByRole('button', { name: '沉浸翻译' }).click()
+    const overlay = reader.locator('[data-page="1"] .immersive-sheet [data-block="0"]').first()
+    await expect(overlay).toContainText(blocks[0].translation)
+    await overlay.click()
+    await expect(overlay).toHaveAttribute('aria-pressed', 'true')
+    await overlay.click()
+    await expect(overlay).toHaveAttribute('aria-pressed', 'false')
+    await reader.getByRole('button', { name: '导出 PDF' }).click()
+    const dialog = page.getByRole('dialog', { name: '导出 PDF' })
+    await expect(dialog.getByRole('button', { name: '左右双语' })).toHaveAttribute('aria-pressed', 'true')
+    await dialog.getByRole('button', { name: '上下双语' }).click()
+    await dialog.getByLabel('结束页').fill('1')
+    const download = page.waitForEvent('download', { timeout: 7000 })
+    await dialog.getByRole('button', { name: '下载 PDF' }).click()
+    expect((await download).suggestedFilename()).toMatch(/vertical-1-1\.pdf$/)
+    await reader.getByRole('button', { name: '双语对照' }).click()
     await reader.locator('.block-tools').first().getByRole('button', { name: /摘录/ }).click()
     const quote = '> [PDF p. 1] Synthetic cluster study\n合成星团研究'
     if (scope === 'private') {

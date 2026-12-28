@@ -38,3 +38,10 @@ it('tracks fragments across a column break without jumping to the other column',
   expect(nearestPassage(layout, 706, false)).toBe(1)
   expect(nearestPassage(layout, 706, true)).toBe(3)
 })
+
+
+it('matches unique discretionary hyphen and encoded scientific symbols without accepting other numbers', () => {
+  const layer = layerWith('source separation at ( `, b ) = (−30, −4)', 'distance estimator 1 / $ with uncertainty')
+  expect(matchPassages(layer, ['source sepa\u00adration at (𝓁, b) = (−30, −4)', 'distance estimator 1 / ϖ with uncertainty']).map(x => x.length)).toEqual([1, 1])
+  expect(matchPassages(layer, ['source sepa\u00adration at (𝓁, b) = (−30, −5)'])).toEqual([[]])
+})
