@@ -302,3 +302,16 @@ def test_structural_only_import_never_accepts_truncated_or_encrypted():
         with pytest.raises(ServiceError) as exc:
             library.parse_document_bytes(raw, "translation.pdf", pdf_structure_only=True)
         assert exc.value.error.code == code
+
+
+def test_pdf_structure_only_does_not_misclassify_epub_named_pdf():
+    from test_v28_library import publication
+
+    raw = publication()
+    info, content, analysis = library.parse_document_bytes(
+        raw, "mislabeled.pdf", pdf_structure_only=True
+    )
+    assert info.format == "epub"
+    assert content == raw
+    assert analysis["chapters"]
+    assert "text_sample_status" not in analysis

@@ -403,7 +403,9 @@ def parse_document_bytes(raw: bytes, filename: str, *, pdf_structure_only=False)
     # Importing another PDF should not depend on decoding each font in its
     # first four pages. Full text is read on demand in separate workers.
     deferred = False
-    is_pdf = raw.startswith(b"%PDF-") or Path(filename).suffix.lower() == ".pdf"
+    # Sniff the PDF signature before selecting its dedicated worker. A valid
+    # EPUB may arrive with a generic or incorrect upload filename.
+    is_pdf = raw.startswith(b"%PDF-")
     if pdf_structure_only and is_pdf:
         parsed = _read_document_once(raw, "pdf-inspect")
         deferred = True
