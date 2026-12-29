@@ -65,6 +65,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install real PDF fallback parser
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils poppler-data
       - run: python -m pip install -e ".[dev]"
       - run: python -m compileall -q src scripts
       - run: python -m ruff check src tests scripts
@@ -162,8 +164,10 @@ jobs:
             --security-opt no-new-privileges:true \
             --tmpfs /tmp:rw,nosuid,nodev,size=32m,mode=1777 \
             --entrypoint python astroagent-ci-backend:local - <<'PY'
+          from shutil import which
           from astroagent.paper_archive import load_builtin_template
 
+          assert which("pdftotext"), "installed backend is missing Poppler"
           for key in ("aa", "apj", "mnras", "raa", "zh_astro"):
               template, files = load_builtin_template(key)
               assert "Fig1.pdf" in template.files, key

@@ -248,15 +248,31 @@ class IdentityRuntime:
 
     @property
     def registration_ready(self):
-        return self.settings.registration_enabled and self.email_ready
+        return self.settings.registration_enabled and (self.email_ready or self.invite_only_ready)
+
+    @property
+    def invite_only_ready(self):
+        # Absence of configuration, not an SMTP failure or partial configuration.
+        settings = self.settings
+        return (
+            not any(
+                (
+                    settings.smtp_host,
+                    settings.smtp_user,
+                    settings.smtp_password.get_secret_value(),
+                    settings.smtp_from,
+                )
+            )
+            and self.password_ready
+        )
 
     @property
     def email_ready(self):
-        if (
-            not self.settings.mail_ready
-            or not self.settings.password_blocklist
-            or not self.settings.password_blocklist_sha256
-        ):
+        return self.settings.mail_ready and self.password_ready
+
+    @property
+    def password_ready(self):
+        if not self.settings.password_blocklist or not self.settings.password_blocklist_sha256:
             return False
         try:
             return bool(

@@ -16770,11 +16770,18 @@ export interface components {
              * @default
              */
             note: string;
+            /** Password */
+            password?: string | null;
             /**
              * Request Id
              * Format: uuid
              */
             request_id: string;
+            /**
+             * Username
+             * @default
+             */
+            username: string;
         };
         /** RegistrationApplicationItem */
         RegistrationApplicationItem: {

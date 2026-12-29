@@ -2,6 +2,7 @@
 
 import io
 import re
+import shutil
 import subprocess
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 from test_v3_literature_identity import synthetic_pdf
 
-from astroagent import library, literature_fulltext
+from astroagent import library, library_parser, literature_fulltext
 from astroagent.errors import ServiceError
 
 
@@ -223,3 +224,81 @@ def test_zotero_shared_limit_stops_remaining_downloads(monkeypatch):
     assert error.error.code == "library_busy"
     assert failures[1]["retryable"]
     assert download.call_count == 1
+
+
+def test_existing_attachment_structure_does_not_extract_text(monkeypatch):
+    raw = synthetic_pdf()
+    page = PdfReader(io.BytesIO(raw)).pages[0]
+    monkeypatch.setattr(type(page), "extract_text", Mock(side_effect=MemoryError))
+    assert library_parser._pdf(raw, structure_only=True)["format"] == "pdf"
+    with pytest.raises(MemoryError):
+        library_parser._pdf(raw)
+
+    actual = library._read_document_once
+    seen = []
+
+    def structure_only(data, mode, **kwargs):
+        seen.append(mode)
+        assert mode == "pdf-inspect"
+        return actual(data, mode, **kwargs)
+
+    monkeypatch.setattr(library, "_read_document_once", structure_only)
+    info, content, analysis = library.parse_document_bytes(
+        raw, "translation.pdf", pdf_structure_only=True
+    )
+    assert seen == ["pdf-inspect"]
+    assert content == raw and info.size == len(raw)
+    assert analysis["text_sample_status"] == "deferred"
+
+
+@pytest.mark.parametrize("code,status", [("library_resource_limit", 422), ("library_timeout", 504)])
+def test_metadata_sampling_failure_does_not_reject_structurally_valid_pdf(
+    monkeypatch, code, status
+):
+    raw = synthetic_pdf()
+    actual = library._read_document_once
+
+    def broken_font(data, mode, **kwargs):
+        if mode == "pdf":
+            raise ServiceError(status, code, "synthetic resource failure")
+        return actual(data, mode, **kwargs)
+
+    monkeypatch.setattr(library, "_read_document_once", broken_font)
+    info, content, analysis = library.parse_document_bytes(raw, "translation.pdf")
+    assert info.format == "pdf" and content == raw
+    assert analysis["text_sample_status"] == "deferred"
+    with pytest.raises(ServiceError) as exc:
+        library.parse_document_bytes(raw[:-12], "translation.pdf")
+    assert exc.value.error.code == "library_invalid"
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="Poppler is absent")
+def test_bounded_alternate_page_text_parser(monkeypatch):
+    raw = synthetic_pdf()
+    actual = library._read_document_once
+    seen = []
+
+    def broken_font(data, mode, **kwargs):
+        seen.append(mode)
+        if mode == "pdf-layout":
+            raise ServiceError(422, "library_resource_limit", "synthetic memory failure")
+        return actual(data, mode, **kwargs)
+
+    monkeypatch.setattr(library, "_read_document_once", broken_font)
+    parsed = library.read_document_text(raw, "translation.pdf", pdf_page=1, pdf_layout=True)
+    assert seen == ["pdf-layout", "pdf-text-fallback"]
+    assert "Synthetic cluster study" in parsed["text"]
+    assert parsed["pages"] == 1 and parsed["lines"] == []
+
+
+def test_structural_only_import_never_accepts_truncated_or_encrypted():
+    bad = synthetic_pdf()[:-12]
+    writer = PdfWriter()
+    writer.add_blank_page(width=300, height=400)
+    writer.encrypt("synthetic-password")
+    data = io.BytesIO()
+    writer.write(data)
+    for raw, code in [(bad, "library_invalid"), (data.getvalue(), "library_pdf_encrypted")]:
+        with pytest.raises(ServiceError) as exc:
+            library.parse_document_bytes(raw, "translation.pdf", pdf_structure_only=True)
+        assert exc.value.error.code == code

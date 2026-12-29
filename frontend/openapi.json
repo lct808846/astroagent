@@ -28009,9 +28009,28 @@
             "title": "Note",
             "type": "string"
           },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "request_id": {
             "format": "uuid",
             "title": "Request Id",
+            "type": "string"
+          },
+          "username": {
+            "default": "",
+            "maxLength": 32,
+            "title": "Username",
             "type": "string"
           }
         },
@@ -34224,7 +34243,7 @@
   },
   "info": {
     "title": "AstroAgent",
-    "version": "2.8.11"
+    "version": "2.8.12"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -5,6 +5,7 @@ import { apiUrl } from '../api'
 import { sessionFetch } from '../session-http'
 import { useI18n } from '../stores/locale'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
+import { ArtifactDownloadError, downloadArtifact } from '../utils/artifactDownload'
 import StatusNotice from './StatusNotice.vue'
 import type { AgentRunArtifact } from '../types'
 
@@ -211,22 +212,19 @@ async function downloadFile(id: string, url: string, filename: string) {
   downloadingId.value = id
   notice.value = ''
   try {
-    const res = await sessionFetch(url.startsWith('http') ? url : apiUrl(url))
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const blob = await res.blob()
-    const objUrl = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = objUrl
-    a.download = filename
-    a.click()
-    URL.revokeObjectURL(objUrl)
+    const artifact = props.artifacts?.find(item => item.id === id)
+    await downloadArtifact(url, filename, { mediaType: artifact?.mime_type, sizeBytes: artifact?.size_bytes })
     downloadedId.value = id
     if (downloadedTimer !== null) window.clearTimeout(downloadedTimer)
     downloadedTimer = window.setTimeout(() => {
       if (downloadedId.value === id) downloadedId.value = ''
     }, 1800)
-  } catch {
-    notice.value = bi('文件下载失败，请稍后重试。', 'Failed to download file. Please try again.')
+  } catch (error) {
+    notice.value = error instanceof ArtifactDownloadError && error.code === 'download_timeout'
+      ? bi('文件下载连接超时，请重新点击下载。', 'File download timed out. Please try again.')
+      : error instanceof ArtifactDownloadError && error.code === 'download_invalid'
+        ? bi('接收到的文件不完整或格式不符，请重新下载。', 'The downloaded file was incomplete or invalid. Please try again.')
+        : bi('文件下载失败，请稍后重试。', 'Failed to download file. Please try again.')
   } finally {
     downloadingId.value = ''
   }
@@ -303,8 +301,8 @@ function openCanvasFromLightbox() {
               class="chat-deliv-btn is-primary chat-deliverable-download"
               :class="{ 'is-done': downloadedId === card.id }"
               :disabled="Boolean(downloadingId)"
-              :aria-label="downloadingId === card.id ? bi('下载中…', 'Saving…') : downloadedId === card.id ? bi('已下载', 'Saved') : bi(`下载 ${card.name}`, `Download ${card.name}`)"
-              :title="downloadedId === card.id ? bi('已下载', 'Saved') : bi('下载文件', 'Download file')"
+              :aria-label="downloadingId === card.id ? bi('下载中…', 'Saving…') : downloadedId === card.id ? bi('已开始下载', 'Download started') : bi(`下载 ${card.name}`, `Download ${card.name}`)"
+              :title="downloadedId === card.id ? bi('已开始下载', 'Download started') : bi('下载文件', 'Download file')"
               @click="downloadFile(card.id, card.downloadUrl, card.name)"
             >
               <svg v-if="downloadedId === card.id" class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>

@@ -4,6 +4,7 @@ import { localDate } from '../utils/scientificDisplay'
 import { artifactKind, deckPreview, latestArtifacts, primaryArtifact } from '../canvas-artifacts'
 import { ACCOUNT_SCOPE } from '../api/resourceScope'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
+import { ArtifactDownloadError, downloadArtifact } from '../utils/artifactDownload'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { api, apiUrl, download, safeLink } from '../api'
 import { literatureApi } from '../api/literature'
@@ -704,6 +705,7 @@ const spotlightDocFile = ref<WorkspaceFileItem | null>(null)
 const spotlightDocContent = ref('')
 const selectedSpotlightKey = ref('')
 const previewError = ref('')
+const artifactDownloading = ref(false)
 const figureBlobUrls = ref<Record<string, string>>({})
 const lightboxDialog = ref<HTMLDialogElement | null>(null)
 const lightboxItem = ref<{ title: string; subtitle: string; imageUrl: string; downloadUrl: string; pdfUrl?: string } | null>(null)
@@ -826,6 +828,8 @@ interface SpotlightCandidate {
   kind: 'figure' | 'plot' | 'markdown' | 'html' | 'file'
   sheetUrl?: string
   fileUrl?: string
+  fileMediaType?: string
+  fileSizeBytes?: number
   label: string
   badge: string
   figure?: CanvasFigureItem
@@ -865,6 +869,8 @@ const spotlightCandidates = computed<SpotlightCandidate[]>(() => {
       sheetUrl: previewSheets.value.sheets.get(art.id),
       badge: art.mime_type === 'application/pdf' ? 'PDF' : (art.path || art.title).split('.').pop()!.toUpperCase(),
       fileUrl: art.preview_url,
+      fileMediaType: art.mime_type,
+      fileSizeBytes: art.size_bytes,
     })
   }
   for (const htmlArt of canvasHtmlArtifacts.value) {
@@ -877,6 +883,8 @@ const spotlightCandidates = computed<SpotlightCandidate[]>(() => {
       htmlTitle: htmlArt.path || htmlArt.title || 'interactive.html',
       htmlUrl: apiUrl(htmlArt.preview_url),
       htmlDownloadUrl: `${htmlArt.preview_url}?download=1`,
+      fileMediaType: htmlArt.mime_type,
+      fileSizeBytes: htmlArt.size_bytes,
     })
   }
   if (primaryMarkdownFile.value) {
@@ -1143,19 +1151,20 @@ function closeFigureLightbox() {
   if (lightboxDialog.value?.open) void closeDialogWithMotion(lightboxDialog.value)
 }
 
-async function triggerAuthenticatedDownload(url: string, filename?: string) {
+async function triggerAuthenticatedDownload(url: string, filename?: string, mediaType?: string, sizeBytes?: number) {
+  if (artifactDownloading.value) return
+  artifactDownloading.value = true
+  previewError.value = ''
   try {
-    const res = await sessionFetch(url.startsWith('http') ? url : apiUrl(url))
-    if (!res.ok) throw new Error(`${res.status}`)
-    const blob = await res.blob()
-    const blobUrl = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = blobUrl
-    a.download = filename || 'artifact'
-    a.click()
-    URL.revokeObjectURL(blobUrl)
-  } catch {
-    previewError.value = bi('产物下载失败，请稍后重试。', 'Failed to download artifact.')
+    await downloadArtifact(url, filename || 'artifact', { mediaType, sizeBytes })
+  } catch (error) {
+    previewError.value = error instanceof ArtifactDownloadError && error.code === 'download_timeout'
+      ? bi('产物下载连接超时，请重新点击下载。', 'Artifact download timed out. Please try again.')
+      : error instanceof ArtifactDownloadError && error.code === 'download_invalid'
+        ? bi('接收到的文件不完整或格式不符，请重新下载。', 'The downloaded file was incomplete or invalid. Please try again.')
+        : bi('产物下载失败，请稍后重试。', 'Failed to download artifact.')
+  } finally {
+    artifactDownloading.value = false
   }
 }
 
@@ -2162,8 +2171,8 @@ async function save() {
                   <strong>{{ activeSpotlight.label }}</strong>
                   <small v-if="activeSpotlight.badge === 'DOCX'">{{ bi('文字预览', 'Text preview') }}</small>
                 </div>
-                <button type="button" class="spotlight-btn is-accent" @click="triggerAuthenticatedDownload(activeSpotlight.fileUrl + '?download=1', activeSpotlight.label)">
-                  {{ bi('下载原件', 'Download original') }}
+                <button type="button" class="spotlight-btn is-accent" :disabled="artifactDownloading" @click="triggerAuthenticatedDownload(activeSpotlight.fileUrl + '?download=1', activeSpotlight.label, activeSpotlight.fileMediaType, activeSpotlight.fileSizeBytes)">
+                  {{ artifactDownloading ? bi('下载中…', 'Downloading…') : bi('下载原件', 'Download original') }}
                 </button>
               </header>
               <RunFilePreview v-if="visible" :key="activeSpotlight.key" :url="activeSpotlight.fileUrl" :format="activeSpotlight.badge" :sheet-url="activeSpotlight.sheetUrl" />
@@ -2193,6 +2202,7 @@ async function save() {
                     v-if="activeSpotlight.figure.downloadUrl"
                     type="button"
                     class="spotlight-btn"
+                    :disabled="artifactDownloading"
                     @click="triggerAuthenticatedDownload(activeSpotlight.figure.downloadUrl!, activeSpotlight.figure.title)"
                   >
 {{ bi('下载', 'Download') }}
@@ -2201,6 +2211,7 @@ async function save() {
                     v-if="activeSpotlight.figure.pdfUrl"
                     type="button"
                     class="spotlight-btn"
+                    :disabled="artifactDownloading"
                     @click="triggerAuthenticatedDownload(activeSpotlight.figure.pdfUrl!, activeSpotlight.figure.title.replace(/\.[^.]+$/, '.pdf'))"
                   >
 PDF
@@ -2228,7 +2239,8 @@ PDF
                     v-if="activeSpotlight.htmlDownloadUrl"
                     type="button"
                     class="spotlight-btn is-accent"
-                    @click="triggerAuthenticatedDownload(activeSpotlight.htmlDownloadUrl!, activeSpotlight.label)"
+                    :disabled="artifactDownloading"
+                    @click="triggerAuthenticatedDownload(activeSpotlight.htmlDownloadUrl!, (activeSpotlight.htmlTitle || activeSpotlight.label).split('/').pop(), activeSpotlight.fileMediaType, activeSpotlight.fileSizeBytes)"
                   >
 {{ bi('下载 HTML', 'Download HTML') }}
 </button>
@@ -3095,6 +3107,7 @@ PDF
               v-if="lightboxItem.downloadUrl"
               type="button"
               class="spotlight-btn"
+              :disabled="artifactDownloading"
               @click="triggerAuthenticatedDownload(lightboxItem.downloadUrl, lightboxItem.title)"
             >
 {{ bi('下载图像', 'Download') }}
@@ -3103,6 +3116,7 @@ PDF
               v-if="lightboxItem.pdfUrl"
               type="button"
               class="spotlight-btn"
+              :disabled="artifactDownloading"
               @click="triggerAuthenticatedDownload(lightboxItem.pdfUrl, lightboxItem.title.replace(/\.[^.]+$/, '.pdf'))"
             >
 {{ bi('下载 PDF', 'Download PDF') }}

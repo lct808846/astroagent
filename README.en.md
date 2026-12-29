@@ -13,7 +13,7 @@ Firmament, developed in the AstroAgent repository, brings catalog search, image 
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
-This documentation tracks v2.8.11. See the [release acceptance record](docs/test-records/v2.8.11/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
+This documentation tracks v2.8.12. See the [release acceptance record](docs/test-records/v2.8.12/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
 
 ## Screenshots
 
@@ -70,7 +70,7 @@ Start from an Astronomy & Astrophysics (A&A) or Chinese XeLaTeX template, or imp
 | Scientific plotting and simulation | An explicit chat request runs supported Matplotlib charts or queues REBOUND and PeTar simulations. The plotting workspace handles custom Python and Gnuplot scripts. |
 | LaTeX collaboration | Manage source files, versions, review comments, and collaborators. Build PDFs in a dedicated XeLaTeX container. |
 | Attachments and tools | Analyze documents, tables, and images. Use built-in skills, optional approved MCP tools, and model-assisted memory. Manually added memories are global by default; projects can limit recall to their own memories. |
-| Accounts and administration | Email verification and registration review, password and session controls, cumulative usage, audit logs, and personal data export. |
+| Accounts and administration | Invitation registration and administrator review (email activation when SMTP is configured), password and session controls, cumulative usage, audit logs, and personal data export. |
 
 ## Architecture
 

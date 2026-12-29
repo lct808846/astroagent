@@ -331,7 +331,7 @@ def attach_available(service, settings, item_id, payload):
     from astroagent.library import parse_document_bytes
 
     def validate_pdf(raw, filename):
-        info, _, _ = parse_document_bytes(raw, filename)
+        info, _, _ = parse_document_bytes(raw, filename, pdf_structure_only=True)
         if info.format != "pdf":
             raise ServiceError(422, "invalid_pdf", "未获取到有效的 PDF 文件。")
 

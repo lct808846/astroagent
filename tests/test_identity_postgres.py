@@ -1552,3 +1552,123 @@ def test_v27_worker_finishes_one_run_and_keeps_it_account_private(identity_clien
         account(stranger, email="stranger@example.org")
         assert stranger.get(f"/api/v1/runs/{run_id}").status_code == 404
         assert stranger.get("/api/v1/runs").json() == []
+
+
+def test_invite_only_registration_without_email_configuration(identity_client, monkeypatch):
+    from pydantic import SecretStr
+
+    client = identity_client
+    synthetic_admin(client)
+    settings = client.identity.settings
+    for name in ("smtp_host", "smtp_user", "smtp_from"):
+        monkeypatch.setattr(settings, name, "")
+    monkeypatch.setattr(settings, "smtp_password", SecretStr(""))
+    assert client.get("/api/v1/auth/csrf").json()["registration_available"]
+    invite = seed_invite(client, max_uses=1)
+    applicant = client.fresh()
+    try:
+        email = "invite-only@example.org"
+        body = {"email": email, "request_id": str(uuid4())}
+        response = post(applicant, "auth/continue", body)
+        assert response.json() == {"action": "invite_required", "email_activation_required": False}
+        # Neither missing credentials nor an invalid invite can reserve a user.
+        assert post(applicant, "auth/register", {**body, "invite_code": invite}).status_code == 422
+        payload = {**body, "username": "Astronomer", "password": PASSWORD}
+        assert (
+            post(applicant, "auth/register", {**payload, "invite_code": "INVALID-CODE"}).status_code
+            == 422
+        )
+        result = post(applicant, "auth/register", {**payload, "invite_code": invite})
+        assert result.status_code == 200, result.text
+        assert result.json()["action"] == "pending_review"
+        duplicate = post(applicant, "auth/register", {**payload, "invite_code": invite})
+        assert duplicate.status_code == 409
+        exhausted = post(
+            applicant,
+            "auth/register",
+            {**payload, "email": "other@example.org", "invite_code": invite},
+        )
+        assert exhausted.status_code == 422
+        with client.store.connect() as db:
+            row = db.execute(
+                "SELECT u.id,u.active,u.approval_status,a.email_verified_at,a.id AS application_id "
+                "FROM public.auth_users u JOIN public.auth_registration_applications a "
+                "ON u.id=a.user_id WHERE u.email_key=%s",
+                (email,),
+            ).fetchone()
+            assert row["active"] is False and row["approval_status"] == "pending_review"
+            assert row["email_verified_at"] is None
+            for table in ("auth_tokens", "auth_outbox"):
+                assert (
+                    db.execute(
+                        sql.SQL("SELECT count(*) AS n FROM public.{} WHERE user_id=%s").format(
+                            sql.Identifier(table)
+                        ),
+                        (row["id"],),
+                    ).fetchone()["n"]
+                    == 0
+                )
+            assert (
+                db.execute(
+                    "SELECT used_count FROM public.auth_invites WHERE code_key=%s", (invite,)
+                ).fetchone()["used_count"]
+                == 1
+            )
+        login = post(applicant, "auth/login", {"email": email, "password": PASSWORD})
+        assert login.status_code == 200 and login.json()["action"] == "application_status"
+        assert applicant.get("/api/v1/conversations").status_code == 403
+        review = post(
+            client,
+            f"admin/applications/{row['application_id']}/review",
+            {"decision": "approve", "note": "Synthetic approval", "request_id": str(uuid4())},
+        )
+        assert review.status_code == 200 and review.json()["notification_queued"] is False
+        assert applicant.get("/api/v1/conversations").status_code == 200
+        assert post(applicant, "auth/forgot-password", body).status_code == 503
+    finally:
+        applicant.close()
+
+
+def test_invite_only_mode_cannot_bypass_configured_mail_or_closed_registration(
+    identity_client, monkeypatch
+):
+    from pydantic import SecretStr
+
+    client = identity_client
+    settings = client.identity.settings
+    invite = seed_invite(client, max_uses=1)
+    body = {
+        "email": "mode@example.org",
+        "request_id": str(uuid4()),
+        "invite_code": invite,
+        "username": "Mode Test",
+        "password": PASSWORD,
+    }
+    assert post(client, "auth/register", body).status_code == 409
+    # Partial configuration is a configuration fault, never an invitation to bypass email.
+    monkeypatch.setattr(settings, "smtp_password", SecretStr(""))
+    assert not client.get("/api/v1/auth/csrf").json()["registration_available"]
+    assert (
+        post(
+            client, "auth/continue", {"email": body["email"], "request_id": body["request_id"]}
+        ).status_code
+        == 503
+    )
+    for name in ("smtp_host", "smtp_user", "smtp_from"):
+        monkeypatch.setattr(settings, name, "")
+    monkeypatch.setattr(settings, "registration_enabled", False)
+    assert not client.get("/api/v1/auth/csrf").json()["registration_available"]
+    assert post(client, "auth/register", body).status_code == 403
+    with client.store.connect() as db:
+        assert (
+            db.execute(
+                "SELECT used_count FROM public.auth_invites WHERE code_key=%s", (invite,)
+            ).fetchone()["used_count"]
+            == 0
+        )
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM public.auth_users WHERE email_key=%s", (body["email"],)
+            ).fetchone()["n"]
+            == 0
+        )

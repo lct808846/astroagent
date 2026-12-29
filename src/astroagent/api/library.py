@@ -223,7 +223,7 @@ def upload(
     file: UploadFile,
     data: Annotated[Json[SubmissionInput], Form()],
 ):
-    _, raw, analysis = parse_document(file)
+    _, raw, analysis = parse_document(file, pdf_structure_only=True)
     with access(service, write=True) as db:
         return submit(db, actor(request), data, raw, analysis)
 
@@ -497,13 +497,13 @@ def save_file(
     data: Annotated[Json[Book], Form()],
     item_id: UUID | None = None,
 ):
-    return store_private_file(service, item_id, parse_document(file), data)
+    return store_private_file(service, item_id, parse_document(file, pdf_structure_only=True), data)
 
 
 @router.post("/literature/items/{item_id}/files/pdf", response_model=PrivateFileReceipt)
 def save_private_pdf(item_id: UUID, service: Service, file: UploadFile):
     service.literature.store.get_item(str(item_id))
-    parsed = parse_document(file)
+    parsed = parse_document(file, pdf_structure_only=True)
     if parsed[0].format != "pdf":
         raise ServiceError(422, "invalid_pdf", "请选择有效的 PDF 文件。")
     return store_private_file(service, item_id, parsed)
@@ -521,7 +521,7 @@ def fetch_private_pdf(item_id: UUID, payload: PrivatePdfFetch, request: Request,
 
     def validate_pdf(raw, filename):
         nonlocal parsed
-        candidate = parse_document_bytes(raw, filename)
+        candidate = parse_document_bytes(raw, filename, pdf_structure_only=True)
         if candidate[0].format != "pdf":
             raise ServiceError(422, "invalid_pdf", "未获取到有效的 PDF 文件。")
         parsed = candidate

@@ -20,6 +20,7 @@ const email = ref(''), inviteCode = ref(''), applicantNote = ref(''), username =
 const showPassword = ref(false), showConfirmPassword = ref(false)
 const busy = ref(false), error = ref(''), message = ref(''), resentNotice = ref('')
 const pendingReviewEmail = ref('')
+const inviteOnly = ref(false)
 const appStatus = ref<ApplicationStatusResponse | null>(null)
 const errorField = ref<'email' | 'invite' | 'username' | 'password' | 'confirm' | ''>('')
 const setupToken = ref(''), linkToken = ref('')
@@ -32,6 +33,7 @@ const passwordInput = ref<HTMLInputElement | null>(null)
 
 const mode = computed(() => ['activate', 'resend', 'forgot-password', 'reset-password', 'application-status'].includes(route.path.slice(1)) ? route.path.slice(1) : 'login')
 const inviteMode = computed(() => mode.value === 'login' && loginStep.value === 'invite')
+const invitePasswordMode = computed(() => inviteMode.value && inviteOnly.value)
 const statusLookupMode = computed(() => mode.value === 'application-status')
 const title = computed(() => {
   if (pendingReviewEmail.value) return t('auth.title.pendingReview')
@@ -55,7 +57,7 @@ const statusText = computed(() => {
   return message.value
 })
 const emailMode = computed(() => (mode.value === 'login' && loginStep.value === 'email') || ['resend', 'forgot-password'].includes(mode.value) || (statusLookupMode.value && !appStatus.value && !identityUser.value))
-const passwordMode = computed(() => (mode.value === 'login' && loginStep.value === 'password') || mode.value === 'reset-password' || !!setupToken.value || (statusLookupMode.value && !appStatus.value && !identityUser.value))
+const passwordMode = computed(() => invitePasswordMode.value || (mode.value === 'login' && loginStep.value === 'password') || mode.value === 'reset-password' || !!setupToken.value || (statusLookupMode.value && !appStatus.value && !identityUser.value))
 
 // With the out-in transition, the next pane mounts only after the old one leaves.
 watch([inviteInput, passwordInput], ([invite, password]) => {
@@ -122,7 +124,7 @@ onBeforeUnmount(() => {
 function resetToEmail() {
   error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; pendingReviewEmail.value = ''; appStatus.value = null; inviteCode.value = ''; applicantNote.value = ''; password.value = ''; confirmPassword.value = ''
   showPassword.value = false; showConfirmPassword.value = false
-  loginStep.value = 'email'; clearCooldown()
+  loginStep.value = 'email'; inviteOnly.value = false; clearCooldown()
   if (route.path !== '/login') void router.push('/login')
 }
 async function loadApplicationStatus() {
@@ -171,7 +173,7 @@ async function resendInline() {
 watch(() => route.fullPath, () => {
   error.value = ''; errorField.value = ''; message.value = ''; resentNotice.value = ''; pendingReviewEmail.value = ''; inviteCode.value = ''; applicantNote.value = ''; password.value = ''; confirmPassword.value = ''; setupToken.value = ''
   showPassword.value = false; showConfirmPassword.value = false
-  if (route.path !== '/login') { loginStep.value = 'email' }
+  if (route.path !== '/login') { loginStep.value = 'email'; inviteOnly.value = false }
   if (route.path !== '/application-status') { appStatus.value = null }
   clearCooldown()
   linkToken.value = new URLSearchParams(window.location.hash.slice(1)).get('token') || ''
@@ -204,7 +206,7 @@ async function submit() {
     inviteCode.value = trimmedInvite
   }
   if (passwordMode.value) {
-    if (mode.value === 'activate') {
+    if (mode.value === 'activate' || invitePasswordMode.value) {
       const trimmedName = username.value.trim()
       if (!trimmedName) {
         error.value = bi('请输入用户名', 'Please enter a username')
@@ -223,7 +225,7 @@ async function submit() {
       errorField.value = 'password'
       return
     }
-    if (mode.value !== 'login' && !statusLookupMode.value) {
+    if ((mode.value !== 'login' || invitePasswordMode.value) && !statusLookupMode.value) {
       if (password.value.length < 8) {
         error.value = bi('密码至少 8 位', 'Password must be at least 8 characters')
         errorField.value = 'password'
@@ -244,11 +246,12 @@ async function submit() {
   busy.value = true; message.value = ''
   try {
     if (mode.value === 'login' && loginStep.value === 'email') {
-      const value = await identityRequest<{ action: string; message?: string; cooldown?: number }>('auth/continue', 'POST', { email: email.value, request_id: crypto.randomUUID() })
+      const value = await identityRequest<{ action: string; message?: string; cooldown?: number; email_activation_required?: boolean }>('auth/continue', 'POST', { email: email.value, request_id: crypto.randomUUID() })
       if (value.action === 'login') {
         loginStep.value = 'password'
       } else if (value.action === 'invite_required') {
         error.value = ''; errorField.value = ''; inviteCode.value = ''
+        inviteOnly.value = value.email_activation_required === false
         loginStep.value = 'invite'
       } else {
         message.value = value.message || bi('验证邮件已发送。', 'Verification email sent.')
@@ -261,12 +264,18 @@ async function submit() {
       })
       password.value = ''
     } else if (mode.value === 'login' && loginStep.value === 'invite') {
-      const value = await identityRequest<{ action?: string; message?: string; cooldown?: number }>('auth/register', 'POST', {
+      const value = await identityRequest<{ action?: string; message?: string; cooldown?: number; email?: string }>('auth/register', 'POST', {
         email: email.value,
         request_id: crypto.randomUUID(),
         invite_code: inviteCode.value.trim(),
         note: applicantNote.value.trim(),
+        ...(invitePasswordMode.value ? { username: username.value.trim(), password: password.value } : {}),
       })
+      if (value.action === 'pending_review') {
+        pendingReviewEmail.value = value.email || email.value
+        password.value = ''; confirmPassword.value = ''
+        return
+      }
       message.value = value.message || bi('验证邮件已发送，请查收邮件并按提示继续操作。', 'Verification email sent. Please check your inbox.')
       startCooldown(value.cooldown ?? 60)
     } else if (mode.value === 'login') {
@@ -417,7 +426,7 @@ async function submit() {
         <h1>{{ title }}</h1>
         <p class="auth-status-desc">
           {{
-            bi(
+            inviteOnly ? bi('注册申请已提交，请等待管理员审核。可使用注册时的邮箱和密码查询进度。', 'Your application is awaiting administrator review. Use your email and password to check its status.') : bi(
               `邮箱 ${pendingReviewEmail} 已验证完成。您的注册申请已提交至管理员审核，审核通过后将通过邮件通知并开放业务访问。`,
               `Email ${pendingReviewEmail} has been verified. Your registration application is awaiting administrator review.`,
             )
@@ -525,7 +534,7 @@ async function submit() {
       <div v-else :key="`form-${mode}-${loginStep}`" class="auth-step-pane">
         <h1>{{ title }}</h1>
         <p v-if="inviteMode" class="auth-step-hint">
-          {{ bi('该邮箱尚未注册，请输入管理员提供的邀请码提交申请。完成邮箱验证后需等待管理员审核通过，方可开放业务访问。', 'This email is not registered yet. Enter an invite code to submit an application. After email verification, an administrator must approve access.') }}
+          {{ inviteOnly ? bi('请输入管理员提供的邀请码并设置账号密码。审核通过后即可使用系统。', 'Enter an invite code and set a password. Access is granted after administrator approval.') : bi('该邮箱尚未注册，请输入管理员提供的邀请码提交申请。完成邮箱验证后需等待管理员审核通过，方可开放业务访问。', 'This email is not registered yet. Enter an invite code to submit an application. After email verification, an administrator must approve access.') }}
         </p>
         <p v-else-if="statusLookupMode" class="auth-step-hint">
           {{ bi('输入注册时使用的邮箱与密码，即可查询当前审核进度与审核结果。', 'Enter your registered email and password to view your application review status.') }}
@@ -599,7 +608,7 @@ async function submit() {
             </div>
           </div>
 
-          <div v-if="passwordMode && mode === 'activate'" class="auth-field" :class="{ 'has-error': errorField === 'username' }">
+          <div v-if="passwordMode && (mode === 'activate' || invitePasswordMode)" class="auth-field" :class="{ 'has-error': errorField === 'username' }">
             <label for="identity-username" class="auth-sr-only">{{ bi('用户名', 'Username') }}</label>
             <div class="auth-input-shell">
               <input
@@ -626,9 +635,9 @@ async function submit() {
                 ref="passwordInput"
                 v-model="password"
                 :type="showPassword ? 'text' : 'password'"
-                :placeholder="mode === 'login' || statusLookupMode ? bi('密码', 'Password') : bi('新密码（至少 8 位）', 'New password (min 8 chars)')"
-                :autocomplete="mode === 'login' || statusLookupMode ? 'current-password' : 'new-password'"
-                :minlength="mode === 'login' || statusLookupMode ? undefined : 8"
+                :placeholder="(mode === 'login' && !invitePasswordMode) || statusLookupMode ? bi('密码', 'Password') : bi('新密码（至少 8 位）', 'New password (min 8 chars)')"
+                :autocomplete="(mode === 'login' && !invitePasswordMode) || statusLookupMode ? 'current-password' : 'new-password'"
+                :minlength="(mode === 'login' && !invitePasswordMode) || statusLookupMode ? undefined : 8"
                 maxlength="128"
                 required
                 :aria-invalid="errorField === 'password' ? 'true' : undefined"
@@ -649,7 +658,7 @@ async function submit() {
             <p v-if="error && errorField === 'password'" class="auth-field-error" role="alert">{{ error }}</p>
           </div>
 
-          <div v-if="passwordMode && mode !== 'login' && !statusLookupMode" class="auth-field" :class="{ 'has-error': errorField === 'confirm' }">
+          <div v-if="passwordMode && (mode !== 'login' || invitePasswordMode) && !statusLookupMode" class="auth-field" :class="{ 'has-error': errorField === 'confirm' }">
             <label for="identity-confirm-password" class="auth-sr-only">{{ bi('确认密码', 'Confirm password') }}</label>
             <div class="auth-input-shell">
               <input
@@ -691,7 +700,7 @@ async function submit() {
                 : mode === 'activate' && !setupToken
                   ? bi('确认邮箱并继续', 'Confirm Email & Continue')
                   : inviteMode
-                    ? bi('提交申请并发送验证邮件', 'Submit & Send Verification')
+                    ? (inviteOnly ? bi('提交注册申请', 'Submit application') : bi('提交申请并发送验证邮件', 'Submit & Send Verification'))
                     : statusLookupMode
                       ? bi('查询申请状态', 'Check Status')
                       : mode === 'login'

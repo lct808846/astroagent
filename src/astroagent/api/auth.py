@@ -52,6 +52,8 @@ class EmailInput(Input):
 class RegisterInput(EmailInput):
     invite_code: str = Field(min_length=1, max_length=64)
     note: str = Field(default="", max_length=300)
+    username: str = Field(default="", max_length=32)
+    password: SecretStr | None = None
 
 
 class ApplicationStatusLookupInput(Input):
@@ -460,20 +462,124 @@ def continue_auth(body: EmailInput, request: Request):
             if approval in ("pending_review", "rejected"):
                 return {"action": "login"}
         else:
-            if not service.email_ready:
+            if not service.settings.registration_enabled:
+                raise ServiceError(403, "registration_closed", "站点暂未开放新账号注册。")
+            if not (service.email_ready or service.invite_only_ready):
                 raise ServiceError(
                     503,
                     "email_unavailable",
                     "邮件注册或找回服务暂不可用，请联系管理员；已有账号可登录。",
                 )
-            if not service.settings.registration_enabled:
-                raise ServiceError(403, "registration_closed", "站点暂未开放新账号注册。")
             count = db.execute("SELECT count(*) AS n FROM public.auth_users").fetchone()["n"]
             if count >= service.settings.registration_limit:
                 raise ServiceError(503, "registration_capacity", "注册名额已满，请联系管理员。")
+            if service.invite_only_ready:
+                return {"action": "invite_required", "email_activation_required": False}
             return {"action": "invite_required"}
     cooldown = issue_email(body, request, "activate", allow_create=False)
     return {**GENERIC, "action": "activate_sent", "cooldown": cooldown}
+
+
+def register_invite_only(body: RegisterInput, request: Request, applicant_note: str):
+    """Create an unverified, pending-review account only with a real invite."""
+    service = runtime(request)
+    if not service.settings.registration_enabled:
+        raise ServiceError(403, "registration_closed", "站点暂未开放新账号注册。")
+    if not service.invite_only_ready:
+        raise ServiceError(503, "email_unavailable", "注册服务暂不可用，请联系管理员。")
+    if body.password is None:
+        raise ServiceError(422, "password_required", "请设置账号密码。")
+    canonical, display = email_address(body.email)
+    username = clean_username(body.username)
+    try:
+        code_key = normalize_invite_code(body.invite_code)
+    except ValueError:
+        code_key = None
+    client = source(request)
+    service.store.rate("invite-registration", client, canonical, limit=10, seconds=600)
+    # Hash before holding the database write lock; a successful transaction
+    # consumes exactly one invite and never overwrites an existing identity.
+    encoded = hash_password(body.password.get_secret_value(), service.settings)
+    rejected = False
+    with service.store.connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (AUTH_LOCK,))
+        if db.execute(
+            "SELECT 1 FROM public.auth_users WHERE email_key=%s", (canonical,)
+        ).fetchone():
+            raise ServiceError(409, "account_exists", "该邮箱已有账号，请返回登录。")
+        if db.execute("SELECT count(*) AS n FROM public.auth_users").fetchone()["n"] >= (
+            service.settings.registration_limit
+        ):
+            raise ServiceError(503, "registration_capacity", "注册名额已满，请联系管理员。")
+        invite = (
+            db.execute(
+                "SELECT * FROM public.auth_invites WHERE code_key=%s FOR UPDATE",
+                (code_key,),
+            ).fetchone()
+            if code_key
+            else None
+        )
+        reason = _invite_rejection_reason(invite, datetime.now(UTC))
+        if reason:
+            service.store.audit(
+                db,
+                None,
+                "invite_rejected",
+                "denied",
+                source=service.source_hash(client),
+                reason=reason,
+            )
+            rejected = True
+        else:
+            registrations = service.store.increment_rate(
+                db, "registration-daily", "source:" + client, 86400
+            )
+            if registrations > service.settings.registration_ip_day_limit:
+                raise ServiceError(
+                    429, "registration_rate_limit", "今日注册请求已达上限，请稍后再试。"
+                )
+            identifier = str(uuid4())
+            db.execute(
+                "INSERT INTO public.auth_users "
+                "(id,email_key,email_display,username,password_hash,approval_status,namespace) "
+                "VALUES (%s,%s,%s,%s,%s,'pending_review',%s)",
+                (identifier, canonical, display, username, encoded, "aa_" + UUID(identifier).hex),
+            )
+            # No email was verified: retain NULL email_verified_at, no token/outbox.
+            db.execute(
+                "INSERT INTO public.auth_registration_applications "
+                "(id,user_id,invite_id,invite_code,applicant_note,status) "
+                "VALUES (%s,%s,%s,%s,%s,'pending_review')",
+                (str(uuid4()), identifier, invite["id"], invite["code_display"], applicant_note),
+            )
+            db.execute(
+                "UPDATE public.auth_invites SET used_count=used_count+1,last_used_at=now() "
+                "WHERE id=%s",
+                (invite["id"],),
+            )
+            service.store.audit(
+                db,
+                None,
+                "invite_redeemed",
+                "ok",
+                target=invite["id"],
+                source=service.source_hash(client),
+            )
+            service.store.audit(
+                db,
+                identifier,
+                "registration_pending_review",
+                "ok",
+                reason="invite_only_no_email_configuration",
+            )
+    if rejected:
+        raise ServiceError(422, "invalid_invite_code", "邀请码无效、已用完或已过期，请核对后重试。")
+    return {
+        "action": "pending_review",
+        "approval_status": "pending_review",
+        "message": "注册申请已提交，请等待管理员审核。",
+        "email": display,
+    }
 
 
 @router.post("/register")
@@ -482,6 +588,10 @@ def register(body: RegisterInput, request: Request):
     canonical, _ = email_address(body.email)
     cleaned_note = _clean_applicant_note(body.note)
     service.store.rate("invite", source(request), canonical, limit=10, seconds=600)
+    if service.invite_only_ready:
+        return register_invite_only(body, request, cleaned_note)
+    if body.password is not None or body.username:
+        raise ServiceError(409, "registration_mode_changed", "注册方式已变化，请返回登录后重试。")
     cooldown = issue_email(
         body,
         request,

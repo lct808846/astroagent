@@ -5,6 +5,8 @@ import io
 import json
 import math
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import PurePosixPath
 from urllib.parse import unquote, urlsplit
@@ -172,7 +174,7 @@ def _pdf_reader(raw, strict):
     return reader
 
 
-def _pdf(raw, page=None, layout=False):
+def _pdf(raw, page=None, layout=False, *, structure_only=False, fallback_text=False):
     from pypdf.errors import PdfReadError
 
     # Permit PDF whitespace after EOF, but not appended archives or a missing
@@ -197,6 +199,26 @@ def _pdf(raw, page=None, layout=False):
         reader = _pdf_reader(raw, strict=False)
     if page is not None:
         count = len(reader.pages)
+        if fallback_text and 1 <= page <= count:
+            # Poppler's font-map implementation is independent of pypdf. Only
+            # run after the same strict structural validation, inside this
+            # resource-limited worker; it inherits the CPU/address-space caps.
+            # No geometry is fabricated when the alternate parser yields text.
+            binary = shutil.which("pdftotext")
+            if binary is None:
+                raise ValueError
+            parsed = subprocess.run(
+                [binary, "-f", str(page), "-l", str(page), "-enc", "UTF-8", "-", "-"],
+                input=raw,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=12,
+                check=True,
+            )
+            text = parsed.stdout.decode("utf-8").rstrip("\f")
+            if len(text) > 100000:
+                raise ValueError
+            return {"pages": count, "text": text, "lines": []}
         if layout and 1 <= page <= count:
             text, lines = _translation_page(reader.pages[page - 1])
             return {"pages": count, "text": text, "lines": lines}
@@ -210,11 +232,12 @@ def _pdf(raw, page=None, layout=False):
     except (PdfReadError, ValueError, KeyError, UnicodeError):
         meta = {}
     samples = [str(meta.get(k) or "") for k in ("/Title", "/Keywords", "/Subject")]
-    for index in range(min(4, len(reader.pages))):
-        try:
-            samples.append(reader.pages[index].extract_text()[:5000])
-        except (PdfReadError, ValueError, KeyError, UnicodeError, NotImplementedError):
-            continue
+    if not structure_only:
+        for index in range(min(4, len(reader.pages))):
+            try:
+                samples.append(reader.pages[index].extract_text()[:5000])
+            except (PdfReadError, ValueError, KeyError, UnicodeError, NotImplementedError):
+                continue
     sample = " ".join(samples)
     identifier = re.search(r"10\.\d{4,9}/[^\s<>]+|ISBN[ :\-]*[\d X\-]{10,20}", sample, re.I)
     return {
@@ -394,11 +417,18 @@ if __name__ == "__main__":
         data = sys.stdin.buffer.read(100 * 1024**2 + 1)
         if not data or len(data) > 100 * 1024**2:
             raise ValueError
-        result = (
-            _pdf(data, int(sys.argv[2]), sys.argv[1] == "pdf-layout")
-            if len(sys.argv) == 3
-            else _document(data, sys.argv[1] if len(sys.argv) > 1 else "")
-        )
+        mode = sys.argv[1] if len(sys.argv) > 1 else ""
+        if len(sys.argv) == 3:
+            result = _pdf(
+                data,
+                int(sys.argv[2]),
+                mode == "pdf-layout",
+                fallback_text=mode == "pdf-text-fallback",
+            )
+        elif mode == "pdf-inspect":
+            result = _pdf(data, structure_only=True)
+        else:
+            result = _document(data, mode)
         output = json.dumps(result, ensure_ascii=False).encode()
         if len(output) > 12 * 1024**2 or b"\\u0000" in output:
             raise ValueError

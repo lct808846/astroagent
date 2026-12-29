@@ -104,8 +104,19 @@ def test_zotero_multiple_pdfs_partial_success_retry_and_isolation(identity_clien
     from pathlib import Path
     from unittest.mock import Mock
 
+    from astroagent import library
     from astroagent import literature_fulltext as fulltext
     from astroagent.literature_service import LiteratureService
+
+    parse_modes = []
+    actual_parser = library._read_document_once
+
+    def structure_only(data, mode, **kwargs):
+        parse_modes.append(mode)
+        assert mode == "pdf-inspect", "attachment sync must not extract PDF page text"
+        return actual_parser(data, mode, **kwargs)
+
+    monkeypatch.setattr(library, "_read_document_once", structure_only)
 
     author = identity_client
     with author.store.connect() as db:
@@ -191,6 +202,7 @@ def test_zotero_multiple_pdfs_partial_success_retry_and_isolation(identity_clien
     assert result["failures"][0]["attachment_key"] == "BADPDF1"
     assert result["failures"][0]["code"] == "library_invalid"
     assert seen == ["ENPDF1", "BADPDF1", "ZHPDF1"]
+    assert parse_modes == ["pdf-inspect"] * 3
     attachments = author.get("/api/v1/" + prefix + "/files").json()["files"]
     assert len(attachments) == 2
     assert {file["book"]["title"] for file in attachments} == {"Original", "中文译文"}

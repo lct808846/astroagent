@@ -300,13 +300,43 @@ def classify(text, fmt):
     return list(subjects) or ["other"], kind, {**subjects, **kinds}
 
 
-def parse_document(file):
-    return parse_document_bytes(file.file.read(MAX_BYTES + 1), file.filename or "Untitled")
+def parse_document(file, *, pdf_structure_only=False):
+    return parse_document_bytes(
+        file.file.read(MAX_BYTES + 1),
+        file.filename or "Untitled",
+        pdf_structure_only=pdf_structure_only,
+    )
 
 
 def read_document_text(
     raw: bytes, filename: str, *, pdf_page: int | None = None, pdf_layout: bool = False
 ):
+    mode = "pdf-layout" if pdf_layout else Path(filename).suffix.lower().lstrip(".")
+    try:
+        return _read_document_once(raw, mode, pdf_page=pdf_page)
+    except ServiceError as original:
+        if (
+            pdf_page is None
+            or pdf_page < 1
+            or not raw.startswith(b"%PDF-")
+            or original.error.code
+            not in {"library_resource_limit", "library_timeout", "library_invalid"}
+        ):
+            raise
+        # The first worker may have exhausted its own address space. Start a
+        # fresh, equally constrained worker and validate the PDF structure again
+        # before using independent font decoding. Never relax structural checks.
+        try:
+            result = _read_document_once(raw, "pdf-text-fallback", pdf_page=pdf_page)
+        except ServiceError as fallback:
+            if fallback.error.retryable:
+                raise fallback from None
+            raise original from None
+        _LOG.info("library_pdf_text_recovered parser=poppler")
+        return result
+
+
+def _read_document_once(raw: bytes, mode: str, *, pdf_page: int | None = None):
     if not raw or len(raw) > MAX_BYTES:
         raise ServiceError(413, "library_size", "文件须在 100 MiB 以内且不能为空。")
     if not _PARSERS.acquire(blocking=False):
@@ -317,7 +347,7 @@ def read_document_text(
                 sys.executable,
                 "-I",
                 str(Path(__file__).with_name("library_parser.py").resolve()),
-                "pdf-layout" if pdf_layout else Path(filename).suffix.lower().lstrip("."),
+                mode,
                 *([str(pdf_page)] if pdf_page is not None else []),
             ],
             input=raw,
@@ -368,8 +398,29 @@ def read_document_text(
     return parsed
 
 
-def parse_document_bytes(raw: bytes, filename: str):
-    parsed = read_document_text(raw, filename)
+def parse_document_bytes(raw: bytes, filename: str, *, pdf_structure_only=False):
+    # An existing bibliographic item already supplies trusted display metadata.
+    # Importing another PDF should not depend on decoding each font in its
+    # first four pages. Full text is read on demand in separate workers.
+    deferred = False
+    is_pdf = raw.startswith(b"%PDF-") or Path(filename).suffix.lower() == ".pdf"
+    if pdf_structure_only and is_pdf:
+        parsed = _read_document_once(raw, "pdf-inspect")
+        deferred = True
+    else:
+        try:
+            parsed = read_document_text(raw, filename)
+        except ServiceError as exc:
+            if not is_pdf or exc.error.code not in {
+                "library_resource_limit",
+                "library_timeout",
+                "library_invalid",
+            }:
+                raise
+            # Independent structural validation. Malformed, encrypted or
+            # structurally unbounded PDFs still fail closed.
+            parsed = _read_document_once(raw, "pdf-inspect")
+            deferred = True
     title = parsed["title"].strip() or Path(filename).stem.strip() or "Untitled"
     identifier = parsed["identifier"].strip()[:256]
     subjects, kind, evidence = classify(
@@ -392,7 +443,10 @@ def parse_document_bytes(raw: bytes, filename: str):
         vocabulary=VOCABULARY,
         missing=[k for k in ("subjects", "kind") if not getattr(book, k)],
     )
-    return inspection, raw, {**inspection.model_dump(), "chapters": parsed["chapters"]}
+    analysis = {**inspection.model_dump(), "chapters": parsed["chapters"]}
+    if deferred:
+        analysis["text_sample_status"] = "deferred"
+    return inspection, raw, analysis
 
 
 def enabled():

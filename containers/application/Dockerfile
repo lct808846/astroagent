@@ -22,10 +22,10 @@ RUN python -m pip install --no-deps --no-build-isolation . \
 USER 10001:10001
 
 FROM runtime AS backend
-# Table previews and PNG exports render Chinese labels directly in the backend.
+# Table/PNG previews render Chinese labels; Poppler is a bounded fallback for PDF text.
 USER root
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-wqy-zenhei \
+    && apt-get install -y --no-install-recommends fonts-wqy-zenhei poppler-utils poppler-data \
     && rm -rf /var/lib/apt/lists/*
 USER 10001:10001
 # This stage has no Docker CLI, socket, client certificates or executor ledger.
