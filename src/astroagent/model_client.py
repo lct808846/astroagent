@@ -2,6 +2,8 @@
 
 import json
 import logging
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -15,7 +17,7 @@ from astroagent.usage import reserve_request
 LOGGER = logging.getLogger(__name__)
 
 
-def upstream_failure(protocol, status, content):
+def upstream_failure(protocol, status, content, retry_after=None):
     # Classify bounded upstream errors; never expose their raw text, headers or keys.
     try:
         payload = json.loads(content)
@@ -77,6 +79,19 @@ def upstream_failure(protocol, status, content):
             "模型服务暂时未能完成请求，请稍后重试。",
             retryable=status >= 500,
         )
+    if retry_after and failure.error.retryable:
+        try:
+            seconds = float(retry_after)
+        except (TypeError, ValueError):
+            try:
+                when = parsedate_to_datetime(retry_after)
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=UTC)
+                seconds = (when - datetime.now(UTC)).total_seconds()
+            except (TypeError, ValueError, OverflowError):
+                seconds = 0
+        if 0 < seconds < float("inf"):
+            failure.retry_after = seconds
     LOGGER.warning(
         "Model request rejected: protocol=%s status=%d category=%s",
         protocol,
@@ -344,8 +359,12 @@ def _read_error_body(response, protocol):
     for chunk in response.iter_bytes():
         content.extend(chunk)
         if len(content) > 65536:
-            return upstream_failure(protocol, response.status_code, b"")
-    return upstream_failure(protocol, response.status_code, content)
+            return upstream_failure(
+                protocol, response.status_code, b"", response.headers.get("retry-after")
+            )
+    return upstream_failure(
+        protocol, response.status_code, content, response.headers.get("retry-after")
+    )
 
 
 def _iter_sse_events(response):
@@ -414,10 +433,20 @@ class ProtocolModel:
                         limit = 2 * 1024 * 1024 if response.status_code == 200 else 65536
                         if len(content) > limit:
                             if response.status_code != 200:
-                                raise upstream_failure(protocol, response.status_code, b"")
+                                raise upstream_failure(
+                                    protocol,
+                                    response.status_code,
+                                    b"",
+                                    response.headers.get("retry-after"),
+                                )
                             raise ValueError("Response exceeds limit")
                     if response.status_code != 200:
-                        raise upstream_failure(protocol, response.status_code, content)
+                        raise upstream_failure(
+                            protocol,
+                            response.status_code,
+                            content,
+                            response.headers.get("retry-after"),
+                        )
             return getattr(self, protocol + "_response")(json.loads(content))
         except ServiceError:
             raise

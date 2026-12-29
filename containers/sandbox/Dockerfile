@@ -5,7 +5,7 @@ LABEL org.astroagent.sandbox-protocol="1"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         gcc g++ gfortran r-base-core \
-        fonts-noto-cjk fonts-wqy-zenhei \
+        fonts-noto-cjk fonts-wqy-zenhei libreoffice-writer \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir \

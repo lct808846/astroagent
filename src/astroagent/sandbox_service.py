@@ -9,6 +9,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -194,6 +195,8 @@ class SandboxService:
         req: SandboxExecuteRequest,
         *,
         author_id: str | None = None,
+        publish_on_success: bool = False,
+        validate_outputs: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> SandboxExecuteResponse:
         exec_id = str(uuid4())
         ws = getattr(self.service, "workspace", None)
@@ -385,6 +388,18 @@ class SandboxService:
         stdout = str(result.get("stdout") or "").replace("\x00", "␀")
         stderr = str(result.get("stderr") or "").replace("\x00", "␀")
         raw_files = result.get("files") or {}
+        # Built-in document generation is atomic: failed attempts may have
+        # produced temporary files, but none are registered as final artifacts.
+        if publish_on_success:
+            if int(status.get("exit_code", 1)) != 0:
+                raw_files = {}
+            elif validate_outputs is not None:
+                try:
+                    validate_outputs(stdout, raw_files)
+                except (ValueError, TypeError, KeyError) as exc:
+                    raw_files = {}
+                    status = {**status, "exit_code": 1}
+                    stderr += f"\n交付物未通过发布前验证：{exc}"
 
         saved_outputs: list[SandboxOutputFile] = []
         recorded_artifact_urls: dict[str, dict[str, str]] = {}

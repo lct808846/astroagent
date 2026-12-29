@@ -156,6 +156,7 @@ export function usePdfTranslation(id: string, initial: number) {
       const notice = data.job?.message || (data.job?.state === 'complete' && data.job.failed.length
         ? bi('部分段落未能翻译，可重试失败页', 'Some passages failed. Retry failed pages.') : '')
       if (notice && notice !== lastJobNotice) error.value = notice
+      else if (!notice && lastJobNotice && error.value === lastJobNotice) error.value = ''
       lastJobNotice = notice
       if (active.value && shown.value) timer = setTimeout(() => run(), 1600)
       else if (action === 'status' && auto.value && shown.value && (!data.job || data.job.state === 'complete') && !data.cached) {

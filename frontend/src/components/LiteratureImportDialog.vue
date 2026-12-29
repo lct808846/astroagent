@@ -18,11 +18,12 @@ import StatusNotice from './StatusNotice.vue'
 import UiSelect, { type UiSelectOption } from './UiSelect.vue'
 
 export type ImportDialogMode = 'identifier' | 'manual' | 'batch' | 'zotero'
+export type LiteratureImportReceipt = LiteratureSaveReceipt & { fulltextSummary?: string }
 
 const props = defineProps<{ allowDocumentUpload?: boolean; manageConnectionOnly?: boolean }>()
 const emit = defineEmits<{
   upload: []
-  saved: [receipt: LiteratureSaveReceipt]
+  saved: [receipt: LiteratureImportReceipt]
 }>()
 
 const { bi, intlLocale } = useI18n()
@@ -30,22 +31,51 @@ const { bi, intlLocale } = useI18n()
 const includeFulltext = ref(true)
 const progress = ref('')
 
-async function saveFulltexts(receipt: LiteratureSaveReceipt, original?: File | null) {
+async function saveFulltexts(receipt: LiteratureImportReceipt, original?: File | null) {
   if (!includeFulltext.value || !canSaveFulltext.value) return
   const rows = (receipt.items ?? []).filter(row => row.item_id && ['added', 'updated', 'already_saved'].includes(row.status))
   const failures: string[] = []
-  for (const [index, row] of rows.entries()) {
-    if (!row.item_id) continue
-    progress.value = bi('正在保存全文', 'Saving full text') + ' ' + (index + 1) + '/' + rows.length
-    try {
-      if (original) await literatureApi.savePrivatePdf(row.item_id, original)
-      else await literatureApi.fetchFulltext(row.item_id)
-    } catch (e) {
-      failures.push((row.title || row.bibcode) + ' · ' + (e as Error).message)
+  let savedCount = 0
+  let keptCount = 0
+  let failedFiles = 0
+  let failedItems = 0
+  try {
+    for (const [index, row] of rows.entries()) {
+      if (!row.item_id) continue
+      progress.value = bi('正在保存全文', 'Saving full text') + ' ' + (index + 1) + '/' + rows.length
+      const title = row.title || row.bibcode
+      try {
+        const result = original
+          ? await literatureApi.savePrivatePdf(row.item_id, original)
+          : await literatureApi.fetchFulltext(row.item_id)
+        const files = result.files?.length ? result.files : [result]
+        savedCount += files.filter(file => !file.duplicate).length
+        keptCount += files.filter(file => file.duplicate).length
+        for (const failure of result.failures ?? []) {
+          failedFiles++
+          failures.push(title + ' · ' + failure.filename + ' · ' + failure.message)
+        }
+      } catch (e) {
+        failedItems++
+        failures.push(title + ' · ' + (e as Error).message)
+      }
     }
+  } finally {
+    progress.value = ''
   }
-  progress.value = ''
-  if (failures.length) receipt.warnings = [...(receipt.warnings ?? []), bi('书目已保留，全文未保存', 'Metadata saved, files unavailable') + ' (' + failures.length + ') ' + failures[0]]
+  if (savedCount || keptCount) {
+    receipt.fulltextSummary = bi(
+      `PDF 新增 ${savedCount} 份，已存在 ${keptCount} 份`,
+      `PDFs: ${savedCount} added, ${keptCount} already saved`,
+    )
+  }
+  if (failures.length) {
+    const summary = bi(
+      `书目已保留，${failedFiles} 份附件未保存，${failedItems} 篇书目全文获取未完成`,
+      `Metadata retained; ${failedFiles} attachments failed and ${failedItems} papers could not complete full-text retrieval`,
+    )
+    receipt.warnings = [...(receipt.warnings ?? []), summary, ...failures]
+  }
 }
 
 const dialogEl = ref<HTMLDialogElement | null>(null)

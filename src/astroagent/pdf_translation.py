@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import threading
+import time
 import unicodedata
 from collections import Counter
 from contextlib import ExitStack
@@ -25,6 +26,7 @@ from astroagent.errors import ServiceError
 from astroagent.library import read_document_text
 from astroagent.model_client import _extract_chunk_text, chat_model, invoke_model, upstream_failure
 from astroagent.paper_ai import resolve_model_settings_and_label
+from astroagent.usage import record_translation_usage, translation_model_request
 
 Scope = Literal["private", "public", "submission", "project"]
 Language = Literal["zh", "en"]
@@ -549,7 +551,17 @@ def translate(settings, target, batch, *, strict=False, glossary=()):
     ]
     try:
         model = chat_model(settings, max_tokens=6144)
-        content = invoke_model(model, messages).content
+        response = None
+        try:
+            with translation_model_request():
+                response = invoke_model(model, messages)
+        finally:
+            record_translation_usage(
+                getattr(settings, "selected_model_id", None)
+                or getattr(settings, "deepseek_model", None),
+                response,
+            )
+        content = response.content
         result = _translation_result(content, inputs)
         for key, value in result.items():
             if key not in inputs:
@@ -570,7 +582,9 @@ def translate(settings, target, batch, *, strict=False, glossary=()):
         ) from exc
     except APIStatusError as exc:
         # Preserve the service's actionable category, never its raw response or credentials.
-        raise upstream_failure("openai_chat", exc.status_code, b"") from exc
+        raise upstream_failure(
+            "openai_chat", exc.status_code, b"", exc.response.headers.get("retry-after")
+        ) from exc
     except (APIConnectionError, httpx.RequestError) as exc:
         raise ServiceError(
             502, "model_unavailable", "翻译模型连接失败，请稍后继续。", retryable=True
@@ -594,6 +608,10 @@ def save(path: Path, data):
 _lock = threading.RLock()
 _running: set[Path] = set()
 _slots = threading.BoundedSemaphore(3)
+
+
+def _retry_delay(attempt, failure):
+    return max(2**attempt, getattr(failure, "retry_after", 0))
 
 
 class PdfTranslation:
@@ -692,6 +710,7 @@ class PdfTranslation:
         job = PdfProgress.model_validate_json(self.progress.read_bytes())
         if self.root not in _running and job.state in ("running", "pausing"):
             job.state = "paused"
+            job.message = "服务已中断，已保留完成的段落，请继续翻译。"
         return job
 
     def page_path(self, number):
@@ -888,6 +907,8 @@ class PdfTranslation:
         stage = "progress"
         number = None
         quality_difference = False
+        slot_held = True
+        transient_attempts = 0
         try:
             while True:
                 with _lock:
@@ -950,7 +971,55 @@ class PdfTranslation:
                         message = "部分 PDF 页面无法提取文本，可重试失败页。"
                 if blocks:
                     stage = "translate"
-                    self.translate_page(number, blocks)
+                    try:
+                        self.translate_page(number, blocks)
+                    except ServiceError as exc:
+                        if (
+                            not exc.error.retryable
+                            or exc.error.code
+                            not in ("model_rate_limited", "model_timeout", "model_unavailable")
+                            or transient_attempts >= 3
+                        ):
+                            raise
+                        transient_attempts += 1
+                        delay = _retry_delay(transient_attempts, exc)
+                        with _lock:
+                            job = self.job()
+                            if job.state != "running":
+                                break
+                            job.message = f"{exc.error.message} 自动等待后继续翻译。"
+                            save(self.progress, job.model_dump())
+                        # Retry waits hold neither the translation slot nor deployment admission.
+                        admission.close()
+                        _slots.release()
+                        slot_held = False
+                        until = time.monotonic() + delay
+                        while time.monotonic() < until:
+                            with _lock:
+                                if self.job().state != "running":
+                                    break
+                            time.sleep(min(0.25, max(0, until - time.monotonic())))
+                        while True:
+                            with _lock:
+                                if self.job().state != "running":
+                                    break
+                            if _slots.acquire(timeout=0.25):
+                                slot_held = True
+                                break
+                        if not slot_held:
+                            break
+                        gate = configured_gate()
+                        if gate is not None and not admission.enter_context(gate.admission()):
+                            message = "系统正在准备更新，请稍后继续。"
+                            break
+                        with _lock:
+                            job = self.job()
+                            if job.state != "running":
+                                break
+                            job.message = ""
+                            save(self.progress, job.model_dump())
+                        # Reload saved blocks on the next pass, never replay completed batches.
+                        continue
                     page_quality_difference = any(
                         _quality_warning(b.source, b.translation, self.target, self.glossary)
                         for b in blocks
@@ -973,6 +1042,7 @@ class PdfTranslation:
                     if job.state == "pausing" and blocks and any(not b.translation for b in blocks):
                         break
                     job.remaining.remove(number)
+                    transient_attempts = 0
                     if blocks == []:
                         job.skipped.append(number)
                     elif blocks is None or any(not b.translation for b in blocks):
@@ -999,10 +1069,11 @@ class PdfTranslation:
             with _lock:
                 try:
                     job = self.job()
+                    user_paused = job.state == "pausing"
                     job.state = "paused" if job.remaining else "complete"
-                    job.message = message or (
-                        "部分段落未返回译文，可重试失败页。" if job.failed else ""
-                    )
+                    job.message = (
+                        "已暂停，已保留完成的段落。" if user_paused and job.remaining else message
+                    ) or ("部分段落未返回译文，可重试失败页。" if job.failed else "")
                     if quality_difference or any(
                         self.quality_marker(page).exists()
                         for page in range(job.first, job.last + 1)
@@ -1013,7 +1084,8 @@ class PdfTranslation:
                     save(self.progress, job.model_dump())
                 finally:
                     _running.discard(self.root)
-                    _slots.release()
+                    if slot_held:
+                        _slots.release()
                     admission.close()
 
     def layout_marker(self, number):

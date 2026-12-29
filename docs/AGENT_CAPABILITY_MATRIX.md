@@ -12,6 +12,7 @@
 |---|---|
 | catalog_browse | `get_database_overview`、`system_catalog_directory` |
 | documents | `create_document` |
+| gaia_lookup | `query_gaia`、`query_simbad` |
 | library_browse | `system_personal_library`、`system_public_library` |
 | presentations | `create_presentation` |
 | spreadsheets | `create_spreadsheet` |

@@ -21,7 +21,7 @@ import PrivateLibraryFiles from '../components/PrivateLibraryFiles.vue'
 import { emptyFilters, libraryStatus } from '../api/library'
 import { literatureApi } from '../api/literature'
 import LiteratureStart from '../components/LiteratureStart.vue'
-import LiteratureImportDialog, { type ImportDialogMode } from '../components/LiteratureImportDialog.vue'
+import LiteratureImportDialog, { type ImportDialogMode, type LiteratureImportReceipt } from '../components/LiteratureImportDialog.vue'
 import LiteratureKnowledgePanel from '../components/LiteratureKnowledgePanel.vue'
 import LiteraturePushPaperDialog from '../components/LiteraturePushPaperDialog.vue'
 import LiteratureRelationsPanel from '../components/LiteratureRelationsPanel.vue'
@@ -34,7 +34,6 @@ import type {
   LiteratureItem,
   LiteratureListResponse,
   LiteraturePushToPaperResponse,
-  LiteratureSaveReceipt,
   LiteratureTranslateResponse,
 } from '../types'
 import { useSidebarResize } from '../utils/useSidebarResize'
@@ -407,7 +406,7 @@ async function openImportDialog(initialMode: ImportDialogMode = 'identifier', id
   await importDialog.value?.open(initialMode, identifier)
 }
 
-async function onImported(receipt: LiteratureSaveReceipt) {
+async function onImported(receipt: LiteratureImportReceipt) {
   attachmentRevision.value++
   const count = (receipt.items || []).length
   if (count) importIdentifier.value = ''
@@ -428,6 +427,7 @@ async function onImported(receipt: LiteratureSaveReceipt) {
       importToast.value = bi('文献已导入个人文献库', 'Literature imported to library')
     }
   }
+  if (receipt.fulltextSummary) importToast.value += ' · ' + receipt.fulltextSummary
   searchText.value = ''
   selectedYear.value = ''
   selectedTag.value = ''

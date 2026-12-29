@@ -35,10 +35,12 @@ async function load() {
 }
 const hasPdf = computed(() => data.value?.files.some(file => file.format === 'pdf'))
 const singlePdf = computed(() => data.value?.files.length === 1 && hasPdf.value)
-const canFetch = computed(() => Boolean(props.item.arxiv_id || props.item.doi?.length || props.item.external_refs?.zotero_item_key))
+const hasZotero = computed(() => Boolean(props.item.external_refs?.zotero_item_key))
+const canFetch = computed(() => Boolean(props.item.arxiv_id || props.item.doi?.length || hasZotero.value))
 const fetchLabel = computed(() => {
   if (savingPdf.value === 'fetch') return bi('正在获取全文', 'Fetching full text')
-  return props.item.arxiv_id ? bi('获取 arXiv PDF', 'Get arXiv PDF') : bi('获取全文', 'Get full text')
+  if (hasZotero.value && hasPdf.value) return bi('同步 Zotero 附件', 'Sync Zotero attachments')
+  return props.item.arxiv_id && !hasZotero.value ? bi('获取 arXiv PDF', 'Get arXiv PDF') : bi('获取全文', 'Get full text')
 })
 const pdfInput = ref<HTMLInputElement>()
 const savingPdf = ref<'fetch' | 'upload' | ''>('')
@@ -49,14 +51,23 @@ async function savePdf(file?: File) {
     error.value = bi('请选择非空且不超过 100 MiB 的 PDF', 'Select a non-empty PDF up to 100 MiB')
     return
   }
+  error.value = ''
   savingPdf.value = file ? 'upload' : 'fetch'
   try {
     const saved = file
       ? await literatureApi.savePrivatePdf(props.item.id, file)
-      : await literatureApi.fetchFulltext(props.item.id, props.item.arxiv_id ? 'arxiv' : 'auto')
-    notice.value = saved.duplicate
-      ? bi('已保存过这份 PDF', 'This PDF is already saved')
-      : bi('PDF 已保存到个人文献库', 'PDF saved to personal library')
+      : await literatureApi.fetchFulltext(props.item.id, props.item.arxiv_id && !hasZotero.value ? 'arxiv' : 'auto')
+    const files = saved.files?.length ? saved.files : [saved]
+    const added = files.filter(item => !item.duplicate).length
+    const kept = files.length - added
+    const failures = saved.failures ?? []
+    notice.value = bi(
+      `PDF 新增 ${added} 份，已存在 ${kept} 份`,
+      `PDFs: ${added} added, ${kept} already saved`,
+    )
+    if (failures.length) error.value = bi(
+      `${failures.length} 份附件未保存：`, `${failures.length} attachments not saved: `,
+    ) + failures.map(failure => failure.filename + ' · ' + failure.message).join('；')
     await load()
     emit('changed')
   } catch (e) {
@@ -120,6 +131,9 @@ onMounted(load)
         {{ savingPdf === 'upload' ? bi('正在保存', 'Saving') : bi('上传 PDF', 'Upload PDF') }}
       </button>
     </div>
+    <div v-else-if="hasZotero" class="file-starters">
+      <button type="button" :disabled="!!savingPdf" @click="savePdf()">{{ fetchLabel }}</button>
+    </div>
     <span v-else-if="savingPdf" class="file-progress" role="status">{{ fetchLabel }}</span>
     <LibraryReader v-for="file in data.files" :key="file.id" class="attachment" :files="[file]" scope="private" @open-pdf="forwardPdf">
       <template #controls="{ read, loading, size }">
@@ -147,7 +161,7 @@ onMounted(load)
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 13h6m-3-3v6" /></svg>
             {{ bi('关联项目', 'Link to project') }}
           </button>
-          <button v-if="file.format === 'pdf' && canFetch" type="button" role="menuitem" @click="savePdf()">
+          <button v-if="file.format === 'pdf' && canFetch && !hasZotero" type="button" role="menuitem" @click="savePdf()">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17a5 5 0 0 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8M12 11v10m-4-4 4 4 4-4" /></svg>
             {{ item.arxiv_id ? bi('重新获取 arXiv PDF', 'Fetch arXiv PDF again') : bi('重新获取全文', 'Fetch full text again') }}
           </button>

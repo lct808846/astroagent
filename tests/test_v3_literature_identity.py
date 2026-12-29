@@ -33,7 +33,7 @@ def synthetic_pdf():
 
 @pytest.mark.identity
 @pytest.mark.postgres
-def test_pdf_import_link_read_and_doi_fetch(identity_client, monkeypatch):
+def test_pdf_import_link_read_and_doi_fetch(identity_client, monkeypatch):  # noqa: F811
     client = identity_client
     account(client, "literatureqa@example.org")
     project = post(client, "projects", {"name": "Synthetic library project"})
@@ -95,3 +95,137 @@ def test_pdf_import_link_read_and_doi_fetch(identity_client, monkeypatch):
     )
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["duplicate"] is True
+
+
+@pytest.mark.identity
+@pytest.mark.postgres
+def test_zotero_multiple_pdfs_partial_success_retry_and_isolation(identity_client, monkeypatch):  # noqa: F811
+    from contextlib import closing
+    from pathlib import Path
+    from unittest.mock import Mock
+
+    from astroagent import literature_fulltext as fulltext
+    from astroagent.literature_service import LiteratureService
+
+    author = identity_client
+    with author.store.connect() as db:
+        db.execute(
+            (Path(__file__).resolve().parents[1] / "migrations/0002_library.sql").read_text(
+                encoding="utf-8"
+            )
+        )
+    account(author, "zotero-author@example.org")
+    confirmed = post(
+        author,
+        "literature/zotero/sync/confirm",
+        {
+            "client_request_id": str(uuid4()),
+            "entries": [
+                {
+                    "zotero_item_key": "PARENT1",
+                    "change_status": "new",
+                    "candidate": {
+                        "provider": "manual",
+                        "title": "Synthetic Zotero bibliography",
+                        "authors": ["Test, A."],
+                        "year": 2026,
+                        "import_source": "zotero_sync",
+                    },
+                }
+            ],
+        },
+    )
+    assert confirmed.is_success, confirmed.text
+    item_id = confirmed.json()["items"][0]["item_id"]
+    assert item_id
+    prefix = f"literature/items/{item_id}"
+    before = author.get("/api/v1/" + prefix).json()
+    first_pdf = synthetic_pdf()
+    writer = PdfWriter()
+    writer.add_blank_page(width=200, height=300)
+    stream = BytesIO()
+    writer.write(stream)
+    translated_pdf = stream.getvalue()
+    assert first_pdf != translated_pdf
+    children = [
+        {
+            "key": key,
+            "data": {
+                "contentType": mime,
+                "linkMode": mode,
+                "parentItem": parent,
+                "filename": filename,
+            },
+        }
+        for key, mime, mode, parent, filename in [
+            ("ENPDF1", "application/pdf", "imported_file", "PARENT1", "Original.pdf"),
+            ("BADPDF1", "application/pdf", "imported_file", "PARENT1", "Broken.pdf"),
+            ("ZHPDF1", "application/pdf", "imported_url", "PARENT1", "中文译文.pdf"),
+            ("LINKED", "application/pdf", "linked_url", "PARENT1", "Unrelated link.pdf"),
+            ("WRONG", "application/pdf", "imported_file", "OTHER1", "Unrelated paper.pdf"),
+            ("TXTFILE", "text/plain", "imported_file", "PARENT1", "Not a PDF.txt"),
+        ]
+    ]
+    client = Mock()
+    client._get.return_value = (children, {})
+    monkeypatch.setattr(fulltext, "ZoteroReadOnlyClient", lambda: client)
+    monkeypatch.setattr(
+        LiteratureService, "_require_zotero_credentials", lambda *args: ("123", "synthetic-token")
+    )
+    source = {"ENPDF1": first_pdf, "BADPDF1": b"%PDF-1.7", "ZHPDF1": translated_pdf}
+    seen = []
+
+    def download(url, **_):
+        key = url.split("/")[-2]
+        seen.append(key)
+        return source[key]
+
+    monkeypatch.setattr(fulltext, "_download", download)
+    request = {"source": "auto", "confirmed": True}
+    fetched = post(author, prefix + "/files/fetch", request)
+    assert fetched.is_success, fetched.text
+    result = fetched.json()
+    assert [file["filename"] for file in result["files"]] == ["Original.pdf", "中文译文.pdf"]
+    assert all(not file["duplicate"] for file in result["files"])
+    assert len(result["failures"]) == 1
+    assert result["failures"][0]["attachment_key"] == "BADPDF1"
+    assert result["failures"][0]["code"] == "library_invalid"
+    assert seen == ["ENPDF1", "BADPDF1", "ZHPDF1"]
+    attachments = author.get("/api/v1/" + prefix + "/files").json()["files"]
+    assert len(attachments) == 2
+    assert {file["book"]["title"] for file in attachments} == {"Original", "中文译文"}
+    ids = {file["filename"]: file["file_id"] for file in result["files"]}
+    assert (
+        author.get(
+            "/api/v1/library/files/" + ids["Original.pdf"] + "/download?scope=private"
+        ).content
+        == first_pdf
+    )
+    assert (
+        author.get(
+            "/api/v1/library/files/" + ids["中文译文.pdf"] + "/download?scope=private"
+        ).content
+        == translated_pdf
+    )
+    assert author.get("/api/v1/" + prefix).json() == before
+
+    # Retry after remote repair: two original files remain; the repaired remote
+    # file matches the original hash, so no additional physical duplicate.
+    source["BADPDF1"] = first_pdf
+    again = post(author, prefix + "/files/fetch", request)
+    assert again.is_success and again.json()["duplicate"], again.text
+    assert again.json()["failures"] == []
+    assert len(again.json()["files"]) == 3
+    assert again.json()["files"][1]["file_id"] == ids["Original.pdf"]
+    assert len(author.get("/api/v1/" + prefix + "/files").json()["files"]) == 2
+    assert author.get("/api/v1/literature/items").json()["total"] == 1
+    with closing(author.fresh()) as reader:
+        reader.store = author.store
+        account(reader, "zotero-reader@example.org")
+        assert post(reader, prefix + "/files/fetch", request).status_code == 404
+        assert (
+            reader.get(
+                "/api/v1/library/files/" + ids["Original.pdf"] + "/download?scope=private"
+            ).status_code
+            == 404
+        )

@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import logging
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -28,6 +30,7 @@ from astroagent.usage import require_storage
 
 MAX_BYTES = MAX_DOCUMENT_BYTES
 _PARSERS = threading.BoundedSemaphore(2)
+_LOG = logging.getLogger(__name__)
 VOCABULARY = "2026.12"
 SUBJECTS = {
     "medicine.imaging": r"医学影像|医学图像|medical imag|radiolog|磁共振",
@@ -220,10 +223,27 @@ class PrivatePdfLink(BaseModel):
     client_request_id: UUID
 
 
+class PrivateFetchedFile(BaseModel):
+    file_id: UUID
+    duplicate: bool
+    filename: str
+    attachment_key: str | None = None
+
+
+class PrivateFetchFailure(BaseModel):
+    attachment_key: str
+    filename: str
+    code: str
+    message: str
+    retryable: bool = False
+
+
 class PrivateFileReceipt(BaseModel):
     item_id: UUID
     file_id: UUID
     duplicate: bool
+    files: list[PrivateFetchedFile] = Field(default_factory=list)
+    failures: list[PrivateFetchFailure] = Field(default_factory=list)
 
 
 class PrivateAttachment(LibraryFile):
@@ -290,7 +310,7 @@ def read_document_text(
     if not raw or len(raw) > MAX_BYTES:
         raise ServiceError(413, "library_size", "文件须在 100 MiB 以内且不能为空。")
     if not _PARSERS.acquire(blocking=False):
-        raise ServiceError(429, "library_busy", "正在解析其他文献，请稍后重试。")
+        raise ServiceError(429, "library_busy", "正在解析其他文献，请稍后重试。", retryable=True)
     try:
         process = subprocess.run(
             [
@@ -309,8 +329,40 @@ def read_document_text(
             env={"PATH": os.defpath, "LANG": "C.UTF-8"},
         )
         parsed = json.loads(process.stdout)
-    except (subprocess.SubprocessError, ValueError, OSError) as exc:
-        raise ServiceError(422, "library_invalid", "无法解析文档，请核对文件格式和内容。") from exc
+    except subprocess.TimeoutExpired:
+        _LOG.warning("library_parse_failed code=library_timeout")
+        raise ServiceError(
+            504, "library_timeout", "文档解析超时，请稍后重试。", retryable=True
+        ) from None
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 21:
+            code, message, status, retryable = (
+                "library_pdf_encrypted",
+                "PDF 已加密，请提供未加密的文件。",
+                422,
+                False,
+            )
+        elif exc.returncode in (22, -signal.SIGXCPU, -signal.SIGKILL):
+            code, message, status, retryable = (
+                "library_resource_limit",
+                "文档解析达到资源安全限制，请尝试较小的文件。",
+                422,
+                False,
+            )
+        else:
+            code, message, status, retryable = (
+                "library_invalid",
+                "无法解析文档，请核对文件格式和内容。",
+                422,
+                False,
+            )
+        _LOG.warning("library_parse_failed code=%s exit_code=%d", code, exc.returncode)
+        raise ServiceError(status, code, message, retryable=retryable) from None
+    except (ValueError, OSError):
+        _LOG.warning("library_parse_failed code=library_parser_unavailable")
+        raise ServiceError(
+            503, "library_parser_unavailable", "文档解析服务暂不可用，请稍后重试。", retryable=True
+        ) from None
     finally:
         _PARSERS.release()
     return parsed

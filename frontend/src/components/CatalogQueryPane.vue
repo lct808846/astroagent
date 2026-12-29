@@ -2,6 +2,7 @@
 import PreferenceConfirm from './PreferenceConfirm.vue'
 import { preference, notifyQuery } from '../stores/workspacePreferences'
 import { closeDialogWithMotion } from '../utils/dialogMotion'
+import { needsLargeCatalogConfirmation } from '../utils/catalogQueryRisk'
 import CatalogSearchPanel from './CatalogSearchPanel.vue'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { previewCatalog } from '../api/catalogs'
@@ -183,8 +184,7 @@ async function run(request?: CatalogQueryInput, initial = false) {
   busy.value = true
   try {
     const query = request || currentQuery()
-    const limit = query.query?.row_limit ?? 250000
-    if ((query.statement || props.detail.data.row_count >= 100000) && preference('confirmLarge') === 'on' && limit >= 100000 &&
+    if (preference('confirmLarge') === 'on' && needsLargeCatalogConfirmation(query, props.detail.entry.key, props.detail.data.row_count) &&
         !await queryConfirm.value?.ask(bi('大规模查询可能需要较长时间，继续执行？','Large query may take some time. Continue?'))) return
     const input = query.query ? { offset: 0, query: { ...query.query, offset: 0, page_size: 50 } } : { ...query, offset: 0 }
     const data = await previewCatalog(id, version, input)

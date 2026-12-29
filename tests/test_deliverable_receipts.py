@@ -152,3 +152,61 @@ def test_failed_generator_does_not_claim_verified_even_if_proof_is_present():
     )
     assert result["status"] == "error"
     assert "verification" not in result
+
+
+def test_explicit_document_page_counts_require_verified_formats():
+    info = {
+        "verified": True,
+        "files": [
+            {
+                "filename": "moon.docx",
+                "size_bytes": 123,
+                "pages": 1,
+                "pagination_renderer": "libreoffice",
+            },
+            {"filename": "moon.pdf", "size_bytes": 123, "pages": 2},
+        ],
+    }
+    outputs = [output("moon.docx"), output("moon.pdf")]
+    expected = ["moon.docx", "moon.pdf"]
+    counts = {".docx": 1, ".pdf": 2}
+    result = receipt(outputs, info, expected, page_counts=counts)
+    assert result["status"] == "success"
+    assert result["verification"]["artifacts"][0]["pagination_renderer"] == "libreoffice"
+    info["files"][1]["pages"] = 3
+    assert receipt(outputs, info, expected, page_counts=counts)["status"] == "error"
+    info["files"][1]["pages"] = 2
+    info["files"][0].pop("pagination_renderer")
+    assert receipt(outputs, info, expected, page_counts=counts)["status"] == "error"
+
+
+def test_document_metadata_independent_counts():
+    from pydantic import ValidationError
+
+    from astroagent.deliverable_tools import CreateDocumentMetadataInput
+
+    spec = CreateDocumentMetadataInput(
+        title="Moon", format="both", expected_docx_pages=1, expected_pdf_pages=2
+    )
+    assert spec.expected_docx_pages == 1
+    assert spec.expected_pdf_pages == 2
+    with pytest.raises(ValidationError):
+        CreateDocumentMetadataInput(title="Moon", format="pdf", expected_docx_pages=1)
+    with pytest.raises(ValidationError):
+        CreateDocumentMetadataInput(
+            title="Moon", format="pdf", single_page_pdf=True, expected_pdf_pages=2
+        )
+
+
+def test_staged_verification_blocks_bad_page_count_before_archive():
+    import base64
+
+    from astroagent.deliverable_tools import _verify_staged_delivery
+
+    raw = b"verified output placeholder"
+    files = {"moon.pdf": {"base64": base64.b64encode(raw).decode()}}
+    proof = {"verified": True, "filename": "moon.pdf", "size_bytes": len(raw), "pages": 3}
+    with pytest.raises(ValueError, match="未满足要求"):
+        _verify_staged_delivery(json.dumps(proof), files, ["moon.pdf"], page_counts={".pdf": 2})
+    proof["pages"] = 2
+    _verify_staged_delivery(json.dumps(proof), files, ["moon.pdf"], page_counts={".pdf": 2})

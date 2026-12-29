@@ -133,7 +133,7 @@ def test_create_document_verifies_both_real_artifacts(tmp_path, capsys):
     def stage(_kind, _scope, *, path, content, **kwargs):
         (tmp_path / Path(path).name).write_text(content, encoding="utf-8")
 
-    def execute(_kind, _scope, req):
+    def execute(_kind, _scope, req, **kwargs):
         script = req.code.replace('"/input', f'"{tmp_path}').replace('"/output', f'"{tmp_path}')
         exec(compile(script, "<document generator>", "exec"), {})
         captured = capsys.readouterr()
@@ -182,3 +182,51 @@ def test_create_document_verifies_both_real_artifacts(tmp_path, capsys):
     assert sandbox.execute.call_count == 1
     text = "".join(page.extract_text() for page in reader(tmp_path / "cluster.pdf").pages)
     assert all(c in text for c in "ϖ≲≳−") and "\x00" not in text
+
+
+def test_exact_two_page_pdf_rejects_short_document(tmp_path):
+    pytest.importorskip("reportlab")
+    pytest.importorskip("pypdf")
+    if not Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc").is_file():
+        pytest.skip("Requires the production sandbox's Chinese font")
+    spec = {
+        "filename": "wrong.pdf",
+        "format": "pdf",
+        "title": "短报告",
+        "expected_pdf_pages": 2,
+        "sections": [{"heading": "观测区", "paragraphs": ["短内容。"]}],
+    }
+    (tmp_path / "document_spec.json").write_text(json.dumps(spec), encoding="utf-8")
+    script = _DOCX_PDF_SCRIPT_TEMPLATE.replace('"/input', f'"{tmp_path}').replace(
+        '"/output', f'"{tmp_path}'
+    )
+    with pytest.raises(ValueError, match="2-page PDF required; rendered 1 pages"):
+        exec(compile(script, "<document generator>", "exec"), {})
+    assert not (tmp_path / "wrong.pdf").exists()
+
+
+def test_explicit_word_page_count_rendered_not_metadata(tmp_path):
+    import shutil
+
+    pytest.importorskip("docx")
+    pytest.importorskip("pypdf")
+    if not shutil.which("soffice"):
+        pytest.skip("Requires LibreOffice in document sandbox")
+    spec = {
+        "filename": "word.docx",
+        "format": "docx",
+        "title": "Observation log",
+        "expected_docx_pages": 1,
+        "sections": [{"heading": "Fields", "paragraphs": ["Date and object"]}],
+    }
+    path = tmp_path / "document_spec.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    script = _DOCX_PDF_SCRIPT_TEMPLATE.replace('"/input', f'"{tmp_path}').replace(
+        '"/output', f'"{tmp_path}'
+    )
+    exec(compile(script, "<document generator>", "exec"), {})
+    assert (tmp_path / "word.docx").is_file()
+    spec["expected_docx_pages"] = 2
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(ValueError, match="2-page DOCX required; rendered 1 pages"):
+        exec(compile(script, "<document generator>", "exec"), {})

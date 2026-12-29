@@ -47,7 +47,7 @@ from astroagent.library import (
     set_classification,
     subject_keys,
 )
-from astroagent.literature_fulltext import download_available
+from astroagent.literature_fulltext import download_available, fetch_zotero_attachments
 from astroagent.literature_schemas import LiteratureAttachPdfResponse
 from astroagent.pdf_translation import (
     PdfTranslation,
@@ -515,26 +515,100 @@ def fetch_private_pdf(item_id: UUID, payload: PrivatePdfFetch, request: Request,
     with access(service, private=True):
         pass
     # Avoid holding a database connection during the download and isolated parsing.
-    raw, filename, source = download_available(
-        service.literature, runtime(request).settings, item, arxiv_only=payload.source == "arxiv"
-    )
-    info, raw, analysis = parse_document_bytes(raw, filename)
-    if info.format != "pdf":
-        raise ServiceError(422, "invalid_pdf", "未获取到有效的 PDF 文件。")
-    analysis["source_kind"] = source
-    analysis["filename"] = filename
+    parsed = None
+    settings = runtime(request).settings
     fallback = classify_item(item)
-    book = info.book.model_copy(
-        update={
-            "title": (item.title or info.book.title)[:500],
-            "kind": fallback.kind or info.book.kind,
-            "subjects": (
-                info.book.subjects if fallback.subjects == ["other"] else fallback.subjects
-            ),
-        }
-    )
-    analysis["book"] = book.model_dump()
-    return store_private_file(service, item_id, (info, raw, analysis), book)
+
+    def validate_pdf(raw, filename):
+        nonlocal parsed
+        candidate = parse_document_bytes(raw, filename)
+        if candidate[0].format != "pdf":
+            raise ServiceError(422, "invalid_pdf", "未获取到有效的 PDF 文件。")
+        parsed = candidate
+
+    def save_pdf(raw, filename, source, *, attachment_name=False):
+        validate_pdf(raw, filename)
+        return save_parsed(filename, source, attachment_name=attachment_name)
+
+    def save_parsed(filename, source, *, attachment_name=False):
+        nonlocal parsed
+        if parsed is None:
+            raise ServiceError(422, "invalid_pdf", "未获取到有效的 PDF 文件。")
+        info, raw, analysis = parsed
+        # Do not retain the bytes when processing the next independent attachment.
+        parsed = None
+        analysis["source_kind"] = source
+        analysis["filename"] = filename
+        book = info.book.model_copy(
+            update={
+                "title": (filename[:-4] if attachment_name else item.title or info.book.title)[
+                    :500
+                ],
+                "kind": fallback.kind or info.book.kind,
+                "subjects": (
+                    info.book.subjects if fallback.subjects == ["other"] else fallback.subjects
+                ),
+            }
+        )
+        analysis["book"] = book.model_dump()
+        return store_private_file(service, item_id, (info, raw, analysis), book)
+
+    receipts, failures, first_error = [], [], None
+    zotero_key = item.external_refs.get("zotero_item_key")
+    zotero_auto = payload.source == "auto" and bool(zotero_key)
+    if zotero_auto:
+        try:
+            receipts, failures, first_error = fetch_zotero_attachments(
+                service.literature,
+                settings,
+                zotero_key,
+                save=lambda raw, filename, source: save_pdf(
+                    raw, filename, source, attachment_name=True
+                ),
+            )
+        except ServiceError as exc:
+            first_error = exc
+        if (
+            not receipts
+            and first_error
+            and (
+                first_error.status_code in (401, 403, 429)
+                or first_error.error.code in {"library_timeout", "library_parser_unavailable"}
+            )
+        ):
+            raise first_error
+    if not receipts:
+        try:
+            _, filename, source = download_available(
+                service.literature,
+                settings,
+                item,
+                arxiv_only=payload.source == "arxiv",
+                validate=validate_pdf,
+                skip_zotero=zotero_auto,
+            )
+            receipt = save_parsed(filename, source)
+            receipts = [{**receipt, "filename": filename}]
+        except ServiceError as exc:
+            if first_error:
+                if failures:
+                    raise ServiceError(
+                        first_error.status_code,
+                        first_error.error.code,
+                        f"{len(failures)} 份 Zotero 附件未保存：{first_error.error.message}",
+                        retryable=first_error.error.retryable,
+                    ) from None
+                raise first_error from None
+            raise exc
+    # Preserve the old single-file receipt fields for callers that only need
+    # one attachment, with detailed per-file results for Zotero synchronization.
+    return {
+        "item_id": item_id,
+        "file_id": receipts[0]["file_id"],
+        "duplicate": all(receipt["duplicate"] for receipt in receipts),
+        "files": receipts,
+        "failures": failures,
+    }
 
 
 @router.post(

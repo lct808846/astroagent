@@ -18,6 +18,7 @@ from astroagent.profile_schemas import (
     WorkspaceUsageStats,
 )
 from astroagent.trace_store import ready as trace_ready
+from astroagent.usage import translation_usage_key
 from astroagent.usage_ledger import ready as usage_ledger_ready
 
 MAX_AVATAR_BYTES = 5 * 1024 * 1024
@@ -190,6 +191,7 @@ def _accumulate_model(
             "failed": 0,
             "chat_calls": 0,
             "paper_calls": 0,
+            "translation_calls": 0,
             "plot_calls": 0,
             "rag_calls": 0,
             "local_calls": 0,
@@ -402,6 +404,25 @@ def build_profile_summary(identity, user, service) -> ProfileSummary:
                 local_tasks_count = db.execute(
                     "SELECT count(*) FROM local_assistant_tasks WHERE kind='automatic_title'"
                 ).fetchone()[0]
+
+    with identity.store.connect() as db:
+        row = db.execute(
+            "SELECT value FROM public.auth_meta WHERE key=%s", (translation_usage_key(user["id"]),)
+        ).fetchone()
+        if row:
+            for model_id, entry in json.loads(row["value"]).items():
+                _accumulate_model(
+                    model_buckets,
+                    model_id,
+                    "translation",
+                    True,
+                    entry.get("last_used_at"),
+                    input_tokens=entry.get("input_tokens"),
+                    output_tokens=entry.get("output_tokens"),
+                    total_tokens=entry.get("total_tokens"),
+                    call_count=entry["calls"],
+                    succeeded_count=entry["succeeded"],
+                )
 
     # Include collaborative Paper Studio AI Assistant model calls & token usage
     try:

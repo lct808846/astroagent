@@ -122,3 +122,34 @@ def test_workbook_brand_preserves_data_coordinates(tmp_path, branded, language):
         name = NAME_EN if language == "en" else NAME
         assert workbook[sheet_name]["B1"].value == name
         assert data.oddFooter.center.text == name
+
+
+def test_generation_stages_author_and_institute_separately(monkeypatch):
+    from astroagent import deliverable_tools
+
+    seen = []
+
+    def generator(*args, **kwargs):
+        seen.append(kwargs["spec_payload"])
+        return {"status": "success"}
+
+    monkeypatch.setattr(deliverable_tools, "_run_sandbox_generator", generator)
+    base = {
+        "title": "M45",
+        "format": "pdf",
+        "sections": [{"heading": "Results", "paragraphs": ["Test content"]}],
+    }
+    for overrides in ({}, {"author": "Test author"}, {"include_institute_branding": False}):
+        deliverable_tools.execute_deliverable_tool(
+            object(),
+            "create_document",
+            base | overrides,
+            project_id=None,
+            conversation_id="synthetic",
+            run_id="synthetic",
+        )
+    assert seen[0]["author"] == ""
+    assert seen[0]["institute_branding"] == {"name": NAME}
+    assert seen[1]["author"] == "Test author"
+    assert seen[1]["institute_branding"] == {"name": NAME}
+    assert seen[2]["institute_branding"] is None

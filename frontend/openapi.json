@@ -21170,6 +21170,11 @@
               }
             ],
             "title": "Total Tokens"
+          },
+          "translation_calls": {
+            "default": 0,
+            "title": "Translation Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -26546,8 +26551,52 @@
         "title": "PrivateAttachment",
         "type": "object"
       },
-      "PrivateFileReceipt": {
+      "PrivateFetchFailure": {
         "properties": {
+          "attachment_key": {
+            "title": "Attachment Key",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attachment_key",
+          "filename",
+          "code",
+          "message"
+        ],
+        "title": "PrivateFetchFailure",
+        "type": "object"
+      },
+      "PrivateFetchedFile": {
+        "properties": {
+          "attachment_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachment Key"
+          },
           "duplicate": {
             "title": "Duplicate",
             "type": "boolean"
@@ -26556,6 +26605,44 @@
             "format": "uuid",
             "title": "File Id",
             "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "duplicate",
+          "filename"
+        ],
+        "title": "PrivateFetchedFile",
+        "type": "object"
+      },
+      "PrivateFileReceipt": {
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/PrivateFetchFailure"
+            },
+            "title": "Failures",
+            "type": "array"
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PrivateFetchedFile"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "item_id": {
             "format": "uuid",
@@ -34137,7 +34224,7 @@
   },
   "info": {
     "title": "AstroAgent",
-    "version": "2.8.10"
+    "version": "2.8.11"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -165,7 +166,9 @@ class CreatePresentationInput(BrandedDeliverableInput):
     title: str = Field(min_length=1, max_length=160, description="演示文稿总标题。")
     subtitle: str = Field(default="", max_length=260, description="副标题。")
     author: str = Field(
-        default=SYSTEM_AUTHOR, max_length=120, description="作者或机构；未指定时为苍穹数智系统。"
+        default=SYSTEM_AUTHOR,
+        max_length=120,
+        description="仅用户指定作者时填写；平台标识与作者分开。未指定时保留默认值，由生成器处理。",
     )
 
     @field_validator("author")
@@ -231,11 +234,33 @@ class CreateDocumentMetadataInput(BrandedDeliverableInput):
         default=False,
         description="仅用户明确要求单页 PDF（例如一页观测记录表）时为 true；默认自然分页。",
     )
+    expected_pdf_pages: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description="用户指定 PDF 总页数时填写，否则留空。",
+    )
+    expected_docx_pages: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description="用户指定 Word 总页数时填写，否则留空。",
+    )
     figure_paths: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(
         default_factory=list,
         max_length=23,
         description="仅填已实际生成或用户提供的工作区图件路径；不填写正文或 Markdown。",
     )
+
+    @model_validator(mode="after")
+    def validate_expected_pages(self):
+        if self.expected_pdf_pages is not None and self.format not in ("pdf", "both"):
+            raise ValueError("PDF page count requires PDF output")
+        if self.expected_docx_pages is not None and self.format not in ("docx", "both"):
+            raise ValueError("Word page count requires DOCX output")
+        if self.single_page_pdf and self.expected_pdf_pages not in (None, 1):
+            raise ValueError("Conflicting PDF page requirements")
+        return self
 
     @field_validator("author")
     @classmethod
@@ -793,7 +818,7 @@ def add_header(slide, sspec, page_num, total_pages, dark=False):
     else:
         line_y = 1.20
     add_rect(slide, 0.65, line_y, 12.03, 0.015, (52, 74, 112) if dark else T["card_border"])
-    footer_left = sspec.get("citation") or SPEC.get("author") or "苍穹数智系统"
+    footer_left = sspec.get("citation") or SPEC.get("author") or ""
     footer_width = 6.25 if BRAND else 9.8
     add_textbox(slide, 0.65, 7.06, footer_width, 0.28, footer_left, size=9.5, color=fg_muted, auto_fit=True, min_pt=8)
     if BRAND:
@@ -1724,7 +1749,31 @@ if FMT in ("docx", "both"):
     if not any(p.text.strip() for p in verified_doc.paragraphs):
         raise ValueError("DOCX contains no readable text")
     del verified_doc
-    created.append({"filename": docx_path.name, "size_bytes": docx_path.stat().st_size})
+    docx_receipt = {"filename": docx_path.name, "size_bytes": docx_path.stat().st_size}
+    expected_docx_pages = SPEC.get("expected_docx_pages")
+    if expected_docx_pages is not None:
+        import subprocess
+        import tempfile
+        from pypdf import PdfReader
+
+        # A DOCX is reflowable. Count the pages of an actual headless office
+        # render, not its stale document-property page count.
+        with tempfile.TemporaryDirectory(prefix="docx-layout-") as tmp:
+            profile = (Path(tmp) / "profile").as_uri()
+            convert = subprocess.run(
+                ["soffice", "-env:UserInstallation=" + profile, "--headless",
+                 "--convert-to", "pdf", "--outdir", tmp, str(docx_path)],
+                capture_output=True, timeout=25,
+            )
+            rendered = Path(tmp) / f"{STEM}.pdf"
+            if convert.returncode or not rendered.is_file():
+                raise ValueError("Word pagination could not be verified by LibreOffice")
+            pages = len(PdfReader(str(rendered)).pages)
+            if pages != expected_docx_pages:
+                raise ValueError(f"{expected_docx_pages}-page DOCX required; rendered {pages} pages. Revise layout or content length, preserving required fields.")
+            docx_receipt["pages"] = pages
+            docx_receipt["pagination_renderer"] = "libreoffice"
+    created.append(docx_receipt)
 
 if FMT in ("pdf", "both"):
     from reportlab.lib import colors
@@ -1772,7 +1821,8 @@ if FMT in ("pdf", "both"):
         return re.sub(r"\*\*([^*\r\n]+)\*\*", r"<b>\1</b>", "".join(parts))
 
     pdf_path = Path("/output") / f"{STEM}.pdf"
-    single_page = SPEC.get("single_page_pdf") is True
+    expected_pages = SPEC.get("expected_pdf_pages") or (1 if SPEC.get("single_page_pdf") else None)
+    single_page = expected_pages == 1
     # One-page printable forms need a compact but still legible layout.
     # Keep ordinary multi-page reports unchanged; never truncate body content.
     doc_pdf = SimpleDocTemplate(str(pdf_path), pagesize=A4,
@@ -1872,12 +1922,13 @@ if FMT in ("pdf", "both"):
     if not pages:
         pdf_path.unlink(missing_ok=True)
         raise ValueError("PDF has no pages")
-    if single_page and pages != 1:
+    if expected_pages is not None and pages != expected_pages:
         # Do not publish an incorrect intermediate PDF; the model can revise
         # the layout or explicitly report that the requested content will not fit.
         pdf_reader = None
         pdf_path.unlink()
-        raise ValueError(f"Single-page PDF required; rendered {pages} pages. Use shorter wording and compact tables while preserving every required field, then retry.")
+        label = "Single-page PDF required" if expected_pages == 1 else f"{expected_pages}-page PDF required"
+        raise ValueError(f"{label}; rendered {pages} pages. Revise layout or content length while preserving every required field, then retry.")
     created.append({"filename": pdf_path.name, "size_bytes": pdf_path.stat().st_size,"pages":pages})
 
 print(json.dumps({"verified": True, "files": created}, ensure_ascii=False))
@@ -2058,7 +2109,12 @@ print(json.dumps({
 
 
 def _checked_delivery_receipt(
-    result: dict[str, Any], stdout: str, expected: list[str], *, slide_count: int | None = None
+    result: dict[str, Any],
+    stdout: str,
+    expected: list[str],
+    *,
+    slide_count: int | None = None,
+    page_counts: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Match trusted generator proof to exact persisted artifacts, not preview images.
 
@@ -2099,6 +2155,15 @@ def _checked_delivery_receipt(
                 "artifact_id": output.get("artifact_id"),
             }
             suffix = Path(filename).suffix
+            required_pages = (page_counts or {}).get(suffix)
+            if required_pages is not None:
+                if type(entry.get("pages")) is not int or entry["pages"] != required_pages:
+                    raise ValueError("explicit page count mismatch")
+                if suffix == ".docx":
+                    if entry.get("pagination_renderer") != "libreoffice":
+                        raise ValueError("DOCX pagination not rendered")
+                    artifact["pages"] = entry["pages"]
+                    artifact["pagination_renderer"] = "libreoffice"
             if suffix == ".pdf":
                 if type(entry.get("pages")) is not int or entry["pages"] < 1:
                     raise ValueError("invalid PDF page count")
@@ -2151,6 +2216,56 @@ def _checked_delivery_receipt(
     return result
 
 
+def _verify_staged_delivery(
+    stdout: str,
+    raw_files: dict[str, Any],
+    expected: list[str],
+    *,
+    slide_count: int | None = None,
+    page_counts: dict[str, int] | None = None,
+) -> None:
+    """Validate structural proof before any output enters the user's archive."""
+    try:
+        info = json.loads(stdout.strip().splitlines()[-1])
+        if not isinstance(info, dict) or info.get("verified") is not True:
+            raise ValueError("无有效的文件验证回执")
+        entries = info.get("files") or [info]
+        if not isinstance(entries, list) or len(entries) != len(expected):
+            raise ValueError("生成的文件数量不符")
+        for filename in expected:
+            entry = next(
+                e for e in entries if isinstance(e, dict) and e.get("filename") == filename
+            )
+            raw = base64.b64decode(raw_files[filename]["base64"], validate=True)
+            if (
+                not raw
+                or type(entry.get("size_bytes")) is not int
+                or entry["size_bytes"] != len(raw)
+            ):
+                raise ValueError("归档文件大小不符")
+            suffix = Path(filename).suffix
+            count = (page_counts or {}).get(suffix)
+            if suffix == ".pdf" and (type(entry.get("pages")) is not int or entry["pages"] < 1):
+                raise ValueError("PDF 页数无效")
+            if count is not None:
+                if type(entry.get("pages")) is not int or entry["pages"] != count:
+                    raise ValueError(f"{filename} 未满足要求的 {count} 页")
+                if suffix == ".docx" and entry.get("pagination_renderer") != "libreoffice":
+                    raise ValueError("Word 未进行实际分页渲染")
+            if suffix == ".pptx" and (
+                type(info.get("slide_count")) is not int or info["slide_count"] != slide_count
+            ):
+                raise ValueError("PPT 页数不符")
+            if suffix == ".xlsx" and (
+                not isinstance(info.get("sheet_names"), list)
+                or not info["sheet_names"]
+                or not all(isinstance(v, str) for v in info["sheet_names"])
+            ):
+                raise ValueError("工作簿结构无效")
+    except (IndexError, StopIteration, KeyError, TypeError) as exc:
+        raise ValueError("文件验证回执与实际输出不符") from exc
+
+
 def _run_sandbox_generator(
     sandbox_service,
     *,
@@ -2165,6 +2280,7 @@ def _run_sandbox_generator(
     input_paths: list[str],
     expected_filenames: list[str],
     expected_slide_count: int | None = None,
+    expected_page_counts: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Stage JSON spec into workspace, run deterministic generator in isolated sandbox, return artifact links."""
     ws = getattr(sandbox_service.service, "workspace", None)
@@ -2193,7 +2309,19 @@ def _run_sandbox_generator(
         run_id=run_id,
         step_id=step_id,
     )
-    res = sandbox_service.execute(scope_kind, scope_id, req)
+    res = sandbox_service.execute(
+        scope_kind,
+        scope_id,
+        req,
+        publish_on_success=True,
+        validate_outputs=lambda stdout, files: _verify_staged_delivery(
+            stdout,
+            files,
+            expected_filenames,
+            slide_count=expected_slide_count,
+            page_counts=expected_page_counts,
+        ),
+    )
     deliverables = [
         {
             **out_file.model_dump(mode="json"),
@@ -2216,7 +2344,11 @@ def _run_sandbox_generator(
     }
     # Parse the original stdout, not the display-truncated console excerpt.
     return _checked_delivery_receipt(
-        result, res.stdout, expected_filenames, slide_count=expected_slide_count
+        result,
+        res.stdout,
+        expected_filenames,
+        slide_count=expected_slide_count,
+        page_counts=expected_page_counts,
     )
 
 
@@ -2239,6 +2371,8 @@ def execute_deliverable_tool(
         spec = parsed.model_dump(mode="json")
         spec["filename"] = safe_name
         spec["institute_branding"] = _institute_branding(parsed)
+        if spec["institute_branding"] and spec.get("author") == SYSTEM_AUTHOR:
+            spec["author"] = ""
         img_paths = [s.image_path for s in parsed.slides if s.image_path]
         result = _run_sandbox_generator(
             sandbox_service,
@@ -2269,6 +2403,8 @@ def execute_deliverable_tool(
         spec = parsed.model_dump(mode="json")
         spec["filename"] = safe_name
         spec["institute_branding"] = _institute_branding(parsed)
+        if spec["institute_branding"] and spec.get("author") == SYSTEM_AUTHOR:
+            spec["author"] = ""
         img_paths = [s.image_path for s in parsed.sections if s.image_path]
         result = _run_sandbox_generator(
             sandbox_service,
@@ -2281,6 +2417,14 @@ def execute_deliverable_tool(
             script_code=_DOCX_PDF_SCRIPT_TEMPLATE,
             entry_path=f"scripts/build_{Path(safe_name).stem}.py",
             input_paths=img_paths,
+            expected_page_counts={
+                ext: count
+                for ext, count in (
+                    (".pdf", parsed.expected_pdf_pages or (1 if parsed.single_page_pdf else None)),
+                    (".docx", parsed.expected_docx_pages),
+                )
+                if count is not None
+            },
             expected_filenames=(
                 [safe_name, f"{Path(safe_name).stem}.pdf"]
                 if parsed.format == "both"

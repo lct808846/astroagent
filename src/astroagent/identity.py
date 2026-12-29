@@ -24,7 +24,7 @@ from astroagent.paper_collab_hub import PaperCollabHub
 from astroagent.paper_compiler import PaperCompileDispatcher
 from astroagent.paper_store import PaperStore
 from astroagent.postgres import PostgresRepository
-from astroagent.usage import limits_key
+from astroagent.usage import limits_key, translation_usage_key
 
 
 class TenantServices:
@@ -428,13 +428,14 @@ def purge_user_account(
     from astroagent.model_providers import user_providers_key
 
     db.execute(
-        "DELETE FROM public.auth_meta WHERE key IN (%s, %s)",
-        (limits_key(user_id), user_providers_key(user_id)),
+        "DELETE FROM public.auth_meta WHERE key IN (%s, %s, %s)",
+        (limits_key(user_id), user_providers_key(user_id), translation_usage_key(user_id)),
     )
     db.execute(
-        "DELETE FROM public.auth_rates WHERE key IN (%s, %s)",
+        "DELETE FROM public.auth_rates WHERE key IN (%s, %s, %s)",
         (
             keyed(service.settings, "usage-v2:model_requests", user_id),
+            keyed(service.settings, "usage-v2:translation_requests", user_id),
             keyed(service.settings, "usage-v2:astronomy_queries", user_id),
         ),
     )

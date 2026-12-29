@@ -102,3 +102,23 @@ def test_agent_sandbox_wait_is_cancellable_and_unknown_failure_not_retried():
             assert call.call_count == 1
     finally:
         active_run_hooks.reset(token)
+
+
+def test_failed_builtin_generation_never_exposes_partial_file():
+    from astroagent.sandbox_schemas import SandboxExecuteRequest
+
+    sandbox = SandboxService(SimpleNamespace(), SimpleNamespace())
+    reply = {
+        "status": {"exit_code": 1},
+        "stderr": "PDF required 2 pages, rendered 3",
+        "files": {"report.docx": {"base64": base64.b64encode(b"partial").decode()}},
+    }
+    with patch("astroagent.sandbox_service._call_executor", return_value=reply):
+        response = sandbox.execute(
+            "conversation",
+            "demo",
+            SandboxExecuteRequest(code="print('demo')"),
+            publish_on_success=True,
+        )
+    assert response.exit_code == 1
+    assert response.outputs == []

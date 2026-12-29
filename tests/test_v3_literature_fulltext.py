@@ -113,7 +113,10 @@ def test_fulltext_fallback_keeps_book_and_project_link(monkeypatch):
     )
     service = Mock()
     service.store.get_item.return_value = item
-    fetch = Mock(side_effect=[None, b"%PDF-1.7"])
+    from test_v3_literature_identity import synthetic_pdf
+
+    raw = synthetic_pdf()
+    fetch = Mock(side_effect=[None, raw])
     monkeypatch.setattr(fulltext, "_doi_pdf", fetch)
     payload = SimpleNamespace(confirmed=True, project_id="project-1", client_request_id="request-1")
     fulltext.attach_available(service, None, item.id, payload)
@@ -121,7 +124,7 @@ def test_fulltext_fallback_keeps_book_and_project_link(monkeypatch):
         item,
         project_id="project-1",
         filename="EuropePMC-book-1.pdf",
-        content=b"%PDF-1.7",
+        content=raw,
         client_request_id="request-1",
         source_kind="manual_link",
     )

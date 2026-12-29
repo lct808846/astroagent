@@ -151,14 +151,50 @@ def _translation_page(page):
     return text, lines
 
 
-def _pdf(raw, page=None, layout=False):
+class _EncryptedPDF(ValueError):
+    pass
+
+
+def _pdf_reader(raw, strict):
     from pypdf import PdfReader
 
-    if not raw.rstrip().endswith(b"%%EOF"):
+    reader = PdfReader(io.BytesIO(raw), strict=strict)
+    if reader.is_encrypted:
+        raise _EncryptedPDF
+    count = len(reader.pages)
+    if not 1 <= count <= 5000:
         raise ValueError
-    reader = PdfReader(io.BytesIO(raw), strict=True)
-    if reader.is_encrypted or not 1 <= len(reader.pages) <= 5000:
+    # A recovery-mode reader must still expose a genuine page tree.
+    if reader.root_object.get("/Type") != "/Catalog" or any(
+        page.get("/Type") != "/Page" for page in reader.pages
+    ):
         raise ValueError
+    return reader
+
+
+def _pdf(raw, page=None, layout=False):
+    from pypdf.errors import PdfReadError
+
+    # Permit PDF whitespace after EOF, but not appended archives or a missing
+    # trailer. Compatibility mode may repair cross-reference offsets, not
+    # invent a complete document from arbitrary magic bytes or a partial file.
+    trailer = re.search(
+        rb"startxref[\x00\t\n\x0c\r ]+(\d{1,20})[\x00\t\n\x0c\r ]+"
+        rb"%%EOF[\x00\t\n\x0c\r ]*\Z",
+        raw[-65536:],
+    )
+    if (
+        not re.match(rb"%PDF-[12]\.[0-9](?:\r|\n)", raw)
+        or not trailer
+        or not 0 < int(trailer[1]) < len(raw)
+    ):
+        raise ValueError
+    try:
+        reader = _pdf_reader(raw, strict=True)
+    except _EncryptedPDF:
+        raise
+    except (PdfReadError, ValueError, KeyError, IndexError):
+        reader = _pdf_reader(raw, strict=False)
     if page is not None:
         count = len(reader.pages)
         if layout and 1 <= page <= count:
@@ -168,12 +204,16 @@ def _pdf(raw, page=None, layout=False):
             "pages": count,
             "text": reader.pages[page - 1].extract_text() if 1 <= page <= count else None,
         }
-    meta = reader.metadata or {}
+    # Broken optional metadata need not prevent reading an otherwise genuine PDF.
+    try:
+        meta = reader.metadata or {}
+    except (PdfReadError, ValueError, KeyError, UnicodeError):
+        meta = {}
     samples = [str(meta.get(k) or "") for k in ("/Title", "/Keywords", "/Subject")]
     for index in range(min(4, len(reader.pages))):
         try:
             samples.append(reader.pages[index].extract_text()[:5000])
-        except (ValueError, KeyError, UnicodeError, NotImplementedError):
+        except (PdfReadError, ValueError, KeyError, UnicodeError, NotImplementedError):
             continue
     sample = " ".join(samples)
     identifier = re.search(r"10\.\d{4,9}/[^\s<>]+|ISBN[ :\-]*[\d X\-]{10,20}", sample, re.I)
@@ -350,13 +390,24 @@ if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_CPU, (8, 9))
     if sys.platform == "linux":
         resource.setrlimit(resource.RLIMIT_AS, (512 * 1024**2, 512 * 1024**2))
-    data = sys.stdin.buffer.read(100 * 1024**2 + 1)
-    result = (
-        _pdf(data, int(sys.argv[2]), sys.argv[1] == "pdf-layout")
-        if len(sys.argv) == 3
-        else _document(data, sys.argv[1] if len(sys.argv) > 1 else "")
-    )
-    output = json.dumps(result, ensure_ascii=False).encode()
-    if len(output) > 12 * 1024**2 or b"\\u0000" in output:
-        raise ValueError
-    sys.stdout.buffer.write(output)
+    try:
+        data = sys.stdin.buffer.read(100 * 1024**2 + 1)
+        if not data or len(data) > 100 * 1024**2:
+            raise ValueError
+        result = (
+            _pdf(data, int(sys.argv[2]), sys.argv[1] == "pdf-layout")
+            if len(sys.argv) == 3
+            else _document(data, sys.argv[1] if len(sys.argv) > 1 else "")
+        )
+        output = json.dumps(result, ensure_ascii=False).encode()
+        if len(output) > 12 * 1024**2 or b"\\u0000" in output:
+            raise ValueError
+        sys.stdout.buffer.write(output)
+    except _EncryptedPDF:
+        sys.exit(21)
+    except (MemoryError, RecursionError):
+        sys.exit(22)
+    except Exception:
+        # Do not emit tracebacks, parser metadata or document content. The
+        # parent reports only these bounded status codes.
+        sys.exit(20)

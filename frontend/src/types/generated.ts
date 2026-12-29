@@ -13960,6 +13960,11 @@ export interface components {
             succeeded: number;
             /** Total Tokens */
             total_tokens?: number | null;
+            /**
+             * Translation Calls
+             * @default 0
+             */
+            translation_calls: number;
         };
         /** ModelUsageSummary */
         ModelUsageSummary: {
@@ -16133,8 +16138,26 @@ export interface components {
             /** Vocabulary */
             vocabulary: string;
         };
-        /** PrivateFileReceipt */
-        PrivateFileReceipt: {
+        /** PrivateFetchFailure */
+        PrivateFetchFailure: {
+            /** Attachment Key */
+            attachment_key: string;
+            /** Code */
+            code: string;
+            /** Filename */
+            filename: string;
+            /** Message */
+            message: string;
+            /**
+             * Retryable
+             * @default false
+             */
+            retryable: boolean;
+        };
+        /** PrivateFetchedFile */
+        PrivateFetchedFile: {
+            /** Attachment Key */
+            attachment_key?: string | null;
             /** Duplicate */
             duplicate: boolean;
             /**
@@ -16142,6 +16165,22 @@ export interface components {
              * Format: uuid
              */
             file_id: string;
+            /** Filename */
+            filename: string;
+        };
+        /** PrivateFileReceipt */
+        PrivateFileReceipt: {
+            /** Duplicate */
+            duplicate: boolean;
+            /** Failures */
+            failures?: components["schemas"]["PrivateFetchFailure"][];
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /** Files */
+            files?: components["schemas"]["PrivateFetchedFile"][];
             /**
              * Item Id
              * Format: uuid

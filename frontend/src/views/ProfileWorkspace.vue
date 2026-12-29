@@ -79,6 +79,7 @@ function channelTags(entry: ModelUsageEntry) {
   const tags: string[] = []
   if (entry.chat_calls > 0) tags.push(`${bi('对话', 'Chat')} ${entry.chat_calls}`)
   if ((entry.paper_calls || 0) > 0) tags.push(`${bi('论文协作', 'Papers')} ${entry.paper_calls}`)
+  if ((entry.translation_calls || 0) > 0) tags.push(`${bi('翻译', 'Translation')} ${entry.translation_calls}`)
   if (entry.plot_calls > 0) tags.push(`${bi('绘图', 'Plot')} ${entry.plot_calls}`)
   if (entry.rag_calls > 0) tags.push(`${bi('文献问答', 'RAG')} ${entry.rag_calls}`)
   return tags

@@ -113,6 +113,7 @@ def draft_messages(
         )
     if spec.format in ("pdf", "both") and (
         spec.single_page_pdf
+        or spec.expected_pdf_pages == 1
         or re.search(
             r"(?:(?<![0-9一二三四五六七八九十百千])[一1]\s*页(?:的)?\s*PDF|"
             r"PDF\s*(?:控制在|限|为)?\s*[一1]\s*页(?!\s*(?:PPT|幻灯片))|\bone[- ]page PDF)",
@@ -127,6 +128,13 @@ def draft_messages(
             "记录表或表单应合并相关字段为少量简洁表格并保留填写空白，减少说明性文字。"
             "不要为每个字段单独附带长段落，不省略用户明确要求的字段。"
         )
+    for label, pages in (("PDF", spec.expected_pdf_pages), ("Word", spec.expected_docx_pages)):
+        if pages is not None:
+            instructions += (
+                f"用户要求 {label} 正文及标题、来源总计严格为 {pages} 页。"
+                "按照页数组织章节和内容长度，使用可读版式，不遗漏必要材料且不要重复标题、署名。"
+                "单页使用简洁的约450汉字或230英文单词；多页均衡内容、避免无必要的填充。"
+            )
     if re.search(
         r"记录表|登记表|检查表|签到表|清单|log sheet|record sheet|checklist|worksheet",
         spec.title + " " + spec.subtitle,

@@ -251,3 +251,52 @@ def test_single_page_form_keeps_all_tables_in_order_without_repeating_heading():
     assert sections[1]["paragraphs"] == ["下一组"]
     assert sections[3]["paragraphs"] == ["填写备注。"]
     assert all("| --- |" not in p for section in sections for p in section["paragraphs"])
+
+
+def test_discovery_preserves_independent_page_counts_when_generation_omits_them(monkeypatch):
+    from types import SimpleNamespace
+
+    draft = ScriptedModel(AIMessage(content="## 结果\n\n月球观测。"))
+    monkeypatch.setattr("astroagent.agent.chat_model", Mock(return_value=draft))
+    model = ScriptedModel(
+        turn(
+            call(
+                "system_load",
+                "scope",
+                groups=["documents"],
+                document_pdf_pages=2,
+                document_docx_pages=1,
+            )
+        ),
+        turn(
+            call("create_document", "doc", title="观测记录", format="both", filename="record.docx")
+        ),
+        AIMessage(content="文档已生成。"),
+    )
+    executor = Mock(return_value={"status": "success", "outputs": [{"path": "record.docx"}]})
+    hooks = AgentRunHooks(
+        "r",
+        "c",
+        None,
+        "agent",
+        "两页PDF和一页Word",
+        sandbox_executor=executor,
+        system_context=SimpleNamespace(user={"admin": False}, service=SimpleNamespace()),
+    )
+    token = active_run_hooks.set(hooks)
+    try:
+        result = build(model).converse(
+            hooks.goal,
+            None,
+            tool_catalog=build_turn_tool_catalog(include_agent_tools=True, system_admin=False),
+        )
+    finally:
+        active_run_hooks.reset(token)
+    assert result.status == "success"
+    executor.assert_called_once()
+    _, args, _ = executor.call_args.args
+    assert args["expected_pdf_pages"] == 2
+    assert args["expected_docx_pages"] == 1
+    assert hooks.last_resume_state["semantic_document_pages"] == {"pdf": 2, "docx": 1}
+    assert "PDF 正文及标题、来源总计严格为 2 页" in draft.calls[0][0].content
+    assert "Word 正文及标题、来源总计严格为 1 页" in draft.calls[0][0].content

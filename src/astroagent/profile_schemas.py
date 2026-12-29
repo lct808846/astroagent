@@ -11,6 +11,7 @@ class ModelUsageEntry(BaseModel):
     failed: int
     chat_calls: int = 0
     paper_calls: int = 0
+    translation_calls: int = 0
     plot_calls: int = 0
     rag_calls: int = 0
     local_calls: int = 0

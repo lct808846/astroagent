@@ -50,9 +50,13 @@ def _download(url, *, zotero_key=None):
                 url = urljoin(url, location)
                 continue
             if response.status_code == 429:
-                raise ServiceError(429, "fulltext_rate_limited", "全文服务暂时限流，请稍后重试。")
+                raise ServiceError(
+                    429, "fulltext_rate_limited", "全文服务暂时限流，请稍后重试。", retryable=True
+                )
             if response.status_code >= 500:
-                raise ServiceError(502, "fulltext_network", "全文服务暂不可用，请稍后重试。")
+                raise ServiceError(
+                    502, "fulltext_network", "全文服务暂不可用，请稍后重试。", retryable=True
+                )
             if response.status_code != 200:
                 break
             data = _read_bounded_stream(
@@ -60,34 +64,157 @@ def _download(url, *, zotero_key=None):
             )
             if data.startswith(b"%PDF-"):
                 return data
-            break
+            raise ServiceError(415, "fulltext_not_pdf", "全文服务返回的内容不是 PDF 文件。")
     return None
 
 
-def _zotero(service, settings, key):
+_UNREADABLE_PDF = {
+    "fulltext_not_pdf",
+    "library_invalid",
+    "library_pdf_encrypted",
+    "library_resource_limit",
+    "invalid_pdf",
+}
+
+
+def _zotero_candidates(service, settings, key):
     user, token = service._require_zotero_credentials(settings)
     if not user.isdigit() or not re.fullmatch(r"[A-Za-z0-9_-]{4,32}", key):
-        return None
-    children, _ = ZoteroReadOnlyClient()._get(
-        f"/users/{user}/items/{key}/children",
-        api_key=token,
-        params={"itemType": "attachment", "limit": 100},
-    )
-    for child in children:
-        data = child.get("data") or {}
-        attachment = str(child.get("key") or "")
-        if (
-            data.get("contentType") != "application/pdf"
-            or data.get("linkMode") not in ("imported_file", "imported_url")
-            or not re.fullmatch(r"[A-Za-z0-9_-]{4,32}", attachment)
-        ):
-            continue
-        pdf = _download(
-            f"https://api.zotero.org/users/{user}/items/{attachment}/file", zotero_key=token
+        return user, token, []
+    client = ZoteroReadOnlyClient()
+    seen = set()
+    candidates = []
+    start = 0
+    while True:
+        params = {"itemType": "attachment", "limit": 100}
+        if start:
+            params["start"] = start
+        children, headers = client._get(
+            f"/users/{user}/items/{key}/children",
+            api_key=token,
+            params=params,
         )
-        if pdf:
-            return pdf
+        if not isinstance(children, list):
+            raise ServiceError(502, "zotero_invalid_json", "Zotero 返回了无效的附件列表。")
+        fresh = False
+        for child in children:
+            if not isinstance(child, dict) or not isinstance(child.get("data"), dict):
+                continue
+            data = child["data"]
+            attachment = str(child.get("key") or "")
+            if not re.fullmatch(r"[A-Za-z0-9_-]{4,32}", attachment) or attachment in seen:
+                continue
+            seen.add(attachment)
+            fresh = True
+            if (
+                data.get("contentType") != "application/pdf"
+                or data.get("linkMode") not in ("imported_file", "imported_url")
+                or data.get("parentItem", key) != key
+            ):
+                continue
+            # This is a display name, never a local path or download URL.
+            filename = str(data.get("filename") or "").replace("\\", "/").rsplit("/", 1)[-1]
+            filename = "".join(char for char in filename if char.isprintable()).strip()
+            if not filename.lower().endswith(".pdf") or not filename[:-4].strip():
+                filename = f"Zotero-{attachment}.pdf"
+            filename = filename[:-4][:240] + ".pdf"
+            candidates.append((attachment, filename))
+        start += len(children)
+        total = headers.get("total-results", "")
+        if total.isdigit() and start >= int(total):
+            break
+        if not fresh:
+            if (total.isdigit() and start < int(total)) or len(children) >= 100:
+                raise ServiceError(
+                    502,
+                    "zotero_attachment_list_incomplete",
+                    "Zotero 附件列表未完整返回，请稍后重试。",
+                    retryable=True,
+                )
+            break
+        if not total.isdigit() and len(children) < 100:
+            break
+    return user, token, candidates
+
+
+def _zotero(service, settings, key, *, validate=None):
+    """Single-file resolution for legacy project knowledge import."""
+    user, token, candidates = _zotero_candidates(service, settings, key)
+    failure = None
+    for attachment, _ in candidates:
+        try:
+            pdf = _download(
+                f"https://api.zotero.org/users/{user}/items/{attachment}/file", zotero_key=token
+            )
+            if pdf:
+                if validate:
+                    validate(pdf, f"Zotero-{key}.pdf")
+                return pdf
+        except ServiceError as exc:
+            if exc.error.code not in _UNREADABLE_PDF:
+                raise
+            failure = exc
+    if failure:
+        raise failure
     return None
+
+
+def fetch_zotero_attachments(service, settings, key, *, save):
+    """Stream each eligible PDF to independent storage; never retain all bytes."""
+    user, token, candidates = _zotero_candidates(service, settings, key)
+    files = []
+    failures = []
+    first_error = None
+    blocked = None
+    for attachment, filename in candidates:
+        try:
+            if blocked:
+                raise blocked
+            pdf = _download(
+                f"https://api.zotero.org/users/{user}/items/{attachment}/file", zotero_key=token
+            )
+            if not pdf:
+                raise ServiceError(
+                    404, "fulltext_file_unavailable", "Zotero 附件尚未同步或不可下载。"
+                )
+            receipt = save(pdf, filename, "manual_link")
+            files.append({**receipt, "filename": filename, "attachment_key": attachment})
+        except requests.Timeout:
+            exc = ServiceError(
+                504, "fulltext_timeout", "获取全文超时，请稍后重试。", retryable=True
+            )
+            first_error = first_error or exc
+            failures.append(
+                {"attachment_key": attachment, "filename": filename, **exc.error.model_dump()}
+            )
+        except requests.RequestException:
+            exc = ServiceError(
+                502, "fulltext_network", "全文服务暂不可用，请稍后重试。", retryable=True
+            )
+            first_error = first_error or exc
+            failures.append(
+                {"attachment_key": attachment, "filename": filename, **exc.error.model_dump()}
+            )
+        except ServiceError as exc:
+            if (
+                first_error is None
+                or exc.status_code in (401, 403, 429)
+                or exc.error.code in {"library_timeout", "library_parser_unavailable"}
+            ):
+                first_error = exc
+            # Avoid retry storms when shared quota, service capacity or account
+            # credentials are unavailable. Subsequent files can be retried.
+            failures.append(
+                {"attachment_key": attachment, "filename": filename, **exc.error.model_dump()}
+            )
+            if exc.status_code in (401, 429) or exc.error.code == "library_parser_unavailable":
+                blocked = ServiceError(
+                    exc.status_code,
+                    exc.error.code,
+                    "暂未尝试此附件：" + exc.error.message,
+                    retryable=exc.error.retryable,
+                )
+    return files, failures, first_error
 
 
 def _doi_pdf(doi):
@@ -102,6 +229,14 @@ def _doi_pdf(doi):
         allow_redirects=False,
         timeout=(8, 20),
     ) as response:
+        if response.status_code == 429:
+            raise ServiceError(
+                429, "fulltext_rate_limited", "全文服务暂时限流，请稍后重试。", retryable=True
+            )
+        if response.status_code >= 500:
+            raise ServiceError(
+                502, "fulltext_network", "全文服务暂不可用，请稍后重试。", retryable=True
+            )
         if response.status_code != 200:
             return None
         raw = _read_bounded_stream(response, 1024**2, "metadata_size", "全文索引响应过大。")
@@ -128,39 +263,63 @@ def _doi_pdf(doi):
     return None
 
 
-def download_available(service, settings, item, *, arxiv_only=False):
+def download_available(
+    service, settings, item, *, arxiv_only=False, validate=None, skip_zotero=False
+):
     """Resolve a stored reference without choosing a storage destination."""
     if arxiv_only:
         if not item.arxiv_id:
             raise ServiceError(422, "arxiv_id_missing", "该文献未记录 arXiv 编号。")
         data, filename = fetch_arxiv_oa_pdf(item.arxiv_id)
+        if validate:
+            validate(data, filename)
         return data, filename, "arxiv_oa"
 
     key = item.external_refs.get("zotero_item_key")
     attempts = []
-    if key:
+    if key and not skip_zotero:
         attempts.append(
-            ("manual_link", lambda: (_zotero(service, settings, key), f"Zotero-{key}.pdf"))
+            (
+                "manual_link",
+                lambda: (_zotero(service, settings, key, validate=validate), f"Zotero-{key}.pdf"),
+                True,
+            )
         )
     if item.arxiv_id:
-        attempts.append(("arxiv_oa", lambda: fetch_arxiv_oa_pdf(item.arxiv_id)))
+        attempts.append(("arxiv_oa", lambda: fetch_arxiv_oa_pdf(item.arxiv_id), False))
     for doi in dict.fromkeys(item.doi):
         attempts.append(
-            ("manual_link", lambda doi=doi: (_doi_pdf(doi), f"EuropePMC-{item.id}.pdf"))
+            ("manual_link", lambda doi=doi: (_doi_pdf(doi), f"EuropePMC-{item.id}.pdf"), False)
         )
 
     failure = None
-    for candidate_source, fetch in attempts:
+    for candidate_source, fetch, already_validated in attempts:
         try:
             data, filename = fetch()
             if data:
+                if validate and not already_validated:
+                    validate(data, filename)
                 return data, filename, candidate_source
         except ServiceError as exc:
-            if exc.status_code in (403, 413, 429):
+            if exc.status_code in (403, 413, 429) or exc.error.code in {
+                "library_timeout",
+                "library_parser_unavailable",
+            }:
                 raise
-            failure = exc
+            # Preserve a concrete parse failure if a later optional source is
+            # simply unavailable; do not disguise it as an upstream error.
+            if not failure or exc.error.code in _UNREADABLE_PDF:
+                failure = exc
+        except requests.Timeout:
+            if not failure:
+                failure = ServiceError(
+                    504, "fulltext_timeout", "获取全文超时，请稍后重试。", retryable=True
+                )
         except (requests.RequestException, ValueError):
-            failure = ServiceError(502, "fulltext_network", "全文服务暂不可用，请稍后重试。")
+            if not failure:
+                failure = ServiceError(
+                    502, "fulltext_network", "全文服务暂不可用，请稍后重试。", retryable=True
+                )
     if failure:
         raise failure
     raise ServiceError(404, "fulltext_unavailable", "暂无可获取的全文，已保留书目。")
@@ -169,8 +328,15 @@ def download_available(service, settings, item, *, arxiv_only=False):
 def attach_available(service, settings, item_id, payload):
     if not payload.confirmed:
         raise ServiceError(422, "fulltext_confirmation", "请确认获取全文。")
+    from astroagent.library import parse_document_bytes
+
+    def validate_pdf(raw, filename):
+        info, _, _ = parse_document_bytes(raw, filename)
+        if info.format != "pdf":
+            raise ServiceError(422, "invalid_pdf", "未获取到有效的 PDF 文件。")
+
     item = service.store.get_item(item_id)
-    data, filename, source = download_available(service, settings, item)
+    data, filename, source = download_available(service, settings, item, validate=validate_pdf)
     return service._submit_pdf_and_link(
         item,
         project_id=payload.project_id,

@@ -100,6 +100,7 @@ Group = Literal[
     "translation_readonly",
     "settings",
     "astronomy",
+    "gaia_lookup",
     "web",
     "workspace",
     "files",
@@ -275,6 +276,12 @@ class Load(StrictInput):
     )
     presentation_pages: int | None = Field(
         None, ge=1, description="用户明确要求的准确幻灯片页数；不确定或范围不填"
+    )
+    document_pdf_pages: int | None = Field(
+        None, ge=1, le=100, description="用户明确要求的单份 PDF 总页数；多份或不确定时留空"
+    )
+    document_docx_pages: int | None = Field(
+        None, ge=1, le=100, description="用户明确要求的单份 Word 总页数；多份或不确定时留空"
     )
 
 
@@ -1544,7 +1551,8 @@ def entries(admin=False):
         "appearance 界面语言主题，translation_readonly 只读翻译设置与术语，"
         "translation 翻译偏好及术语管理，"
         "preferences 工作台偏好，settings 记忆通知模型技能反馈，"
-        "astronomy 天体外部星表，web 联网，workspace 工作区文件与沙箱，"
+        "gaia_lookup 单次 Gaia 测量/视场查询及 SIMBAD 名称解析，"
+        "astronomy 其他天体星表或综合天文计算，web 联网，workspace 工作区文件与沙箱，"
         "documents Word/PDF，presentations PPT，spreadsheets Excel，files 全部文件生成，"
         "external 已授权外部工具",
         "read_only",
@@ -1562,6 +1570,7 @@ def entries(admin=False):
 # Narrow aliases expose a task-specific subset without changing execution contracts,
 # registry ownership, authorization, or old checkpoints using the broader groups.
 NARROW_GROUPS = {
+    "gaia_lookup": {"query_gaia", "query_simbad"},
     "catalog_browse": {"get_database_overview"},
     "library_browse": {"system_personal_library", "system_public_library"},
     "translation_readonly": {"system_translation_read"},

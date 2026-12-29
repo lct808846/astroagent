@@ -9,6 +9,7 @@ export interface ModelUsageEntry {
   failed: number
   chat_calls: number
   paper_calls?: number
+  translation_calls?: number
   plot_calls: number
   rag_calls: number
   local_calls: number

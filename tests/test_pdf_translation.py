@@ -139,7 +139,7 @@ def test_structured_translation_and_errors(monkeypatch):
 
 @pytest.mark.identity
 @pytest.mark.postgres
-def test_authenticated_pdf_translation(identity_client, monkeypatch):
+def test_authenticated_pdf_translation(identity_client, monkeypatch):  # noqa: F811
     admin = identity_client
     with admin.store.connect() as db:
         db.execute(Path("migrations/0002_library.sql").read_text())
@@ -441,6 +441,7 @@ def test_failed_layout_falls_back_to_plain_text(tmp_path, monkeypatch):
 
 
 def test_provider_timeout_pauses_preserves_and_resumes(tmp_path, monkeypatch):
+    monkeypatch.setattr(pdf, "_retry_delay", lambda *a: 0)
     worker = translator(tmp_path)
     worker.persist(
         1,
@@ -461,7 +462,7 @@ def test_provider_timeout_pauses_preserves_and_resumes(tmp_path, monkeypatch):
     result = wait_for(lambda: worker.handle(command("status")), "paused")
     assert result.job.remaining == [1] and "超时" in result.job.message
     assert "private" not in result.job.message
-    assert calls == [{"1": "3 stars"}]
+    assert calls == [{"1": "3 stars"}] * 4
     monkeypatch.setattr(pdf, "invoke_model", lambda *a: SimpleNamespace(content='{"1":"3 颗恒星"}'))
     worker.handle(command("resume"))
     completed = wait_for(lambda: worker.handle(command("status")))
@@ -563,7 +564,9 @@ def test_openai_status_failure_is_actionable_without_raw_provider_details(
 
     def invoke(*args):
         response = httpx.Response(
-            status, request=httpx.Request("POST", "https://example.org/v1/chat/completions")
+            status,
+            headers={"Retry-After": "17"},
+            request=httpx.Request("POST", "https://example.org/v1/chat/completions"),
         )
         raise APIStatusError("private backend detail", response=response, body={})
 
@@ -571,6 +574,8 @@ def test_openai_status_failure_is_actionable_without_raw_provider_details(
     with pytest.raises(ServiceError) as error:
         pdf.translate(None, "zh", {"0": "A scientific paragraph"})
     assert error.value.error.code == expected
+    if status == 429:
+        assert error.value.retry_after == 17
     assert "private backend detail" not in str(error.value)
 
 
@@ -791,9 +796,142 @@ def test_nonblocking_quality_warning_survives_resume(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pdf, "translate", translate)
     worker.handle(command("start", last=2))
-    paused = wait_for(lambda: worker.handle(command("status")), "paused")
-    assert paused.job.remaining == [2] and worker.quality_marker(1).exists()
-    worker.handle(command("resume"))
     result = wait_for(lambda: worker.handle(command("status")))
+    assert worker.quality_marker(1).exists()
     assert not result.job.failed and "核验" in result.job.message
     assert worker.blocks(2)[0].translation == "第二段"
+
+
+def test_rate_limit_retry_after_releases_slot_and_keeps_checkpoint(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    worker.persist(
+        1,
+        [
+            pdf.PdfParagraph(source="Already translated", translation="已有译文"),
+            pdf.PdfParagraph(source="A cluster"),
+        ],
+    )
+    calls = []
+    waiting = threading.Event()
+
+    def translate(settings, target, batch, **kwargs):
+        calls.append(batch)
+        if len(calls) == 1:
+            failure = ServiceError(503, "model_rate_limited", "模型限流", retryable=True)
+            failure.retry_after = 1.2
+            waiting.set()
+            raise failure
+        return {"1": "一个星团"}
+
+    monkeypatch.setattr(pdf, "translate", translate)
+    monkeypatch.setattr(pdf, "_retry_delay", lambda attempt, failure: failure.retry_after)
+    worker.handle(command("start"))
+    assert waiting.wait(3)
+    for _ in range(100):
+        if "自动等待" in worker.handle(command("status")).job.message:
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("retry wait never started")
+    # During retry delay all three slots are available.
+    for _ in range(40):
+        acquired = [pdf._slots.acquire(blocking=False) for _ in range(3)]
+        for success in acquired:
+            if success:
+                pdf._slots.release()
+        if all(acquired):
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("retry wait did not release the translation slot")
+    result = wait_for(lambda: worker.handle(command("status")))
+    assert [b.translation for b in result.blocks] == ["已有译文", "一个星团"]
+    assert calls == [{"1": "A cluster"}] * 2
+
+
+def test_user_pause_during_retry_wait_does_not_auto_resume(tmp_path, monkeypatch):
+    worker = translator(tmp_path)
+    calls = []
+
+    def translate(settings, target, batch, **kwargs):
+        calls.append(batch)
+        raise ServiceError(503, "model_rate_limited", "模型限流", retryable=True)
+
+    monkeypatch.setattr(pdf, "translate", translate)
+    monkeypatch.setattr(pdf, "_retry_delay", lambda *a: 1)
+    worker.handle(command("start"))
+    for _ in range(150):
+        if "自动等待" in worker.handle(command("status")).job.message:
+            break
+        time.sleep(0.02)
+    worker.handle(command("pause"))
+    result = wait_for(lambda: worker.handle(command("status")), "paused")
+    assert "已暂停" in result.job.message and result.job.remaining == [1]
+    time.sleep(1.1)
+    assert len(calls) == 1
+
+
+@pytest.mark.identity
+@pytest.mark.postgres
+def test_authenticated_translation_ignores_only_agent_cap(identity_client, monkeypatch):  # noqa: F811
+    from langchain_core.messages import AIMessage
+
+    from astroagent.model_client import invoke_model
+    from astroagent.usage import AccountLimits, account_usage, limits_key, translation_usage_key
+
+    admin = identity_client
+    with admin.store.connect() as db:
+        db.execute(Path("migrations/0002_library.sql").read_text())
+    synthetic_admin(admin)
+    with admin.store.connect() as db:
+        principal = db.execute("SELECT id,namespace FROM public.auth_users").fetchone()
+        db.execute(
+            "INSERT INTO public.auth_meta(key,value) VALUES (%s,%s)",
+            (limits_key(principal["id"]), AccountLimits(model_requests=1).model_dump_json()),
+        )
+    model = SimpleNamespace(
+        invoke=lambda *a: AIMessage(
+            content="合成星团研究",
+            usage_metadata={"input_tokens": 11, "output_tokens": 5, "total_tokens": 16},
+        )
+    )
+    with account_usage(admin.store, principal):
+        invoke_model(model, [])
+        with pytest.raises(ServiceError) as limited:
+            invoke_model(model, [])
+        assert limited.value.error.code == "model_requests_quota"
+    monkeypatch.setattr(pdf, "chat_model", lambda *a, **k: model)
+    raw = synthetic_pdf()
+    info = upload(admin, "library/inspect", raw)
+    info["book"]["title"] = "Synthetic paper"
+    info["book"]["authors"] = "QA"
+    info["book"]["kind"] = "article"
+    info["book"]["subjects"] = ["astronomy"]
+    private = upload(admin, "literature/files", raw, info["book"])
+    path = "library/translations/private/" + private["file_id"]
+    assert post(admin, path, command("start").model_dump()).status_code == 200
+    result = wait_for(
+        lambda: pdf.PdfTranslationResponse.model_validate(
+            post(admin, path, command("status").model_dump()).json()
+        )
+    )
+    assert result.blocks[0].translation == "合成星团研究"
+    with account_usage(admin.store, principal), pytest.raises(ServiceError) as still_limited:
+        invoke_model(model, [])
+    assert still_limited.value.error.code == "model_requests_quota"
+    with admin.store.connect() as db:
+        entry = next(
+            iter(
+                json.loads(
+                    db.execute(
+                        "SELECT value FROM public.auth_meta WHERE key=%s",
+                        (translation_usage_key(principal["id"]),),
+                    ).fetchone()["value"]
+                ).values()
+            )
+        )
+    assert entry["calls"] == entry["succeeded"] == 1
+    assert entry["total_tokens"] == 16
+    summary = admin.get("/api/v1/profile/summary")
+    assert summary.is_success, summary.text
+    assert sum(m["translation_calls"] for m in summary.json()["models"]) == 1
