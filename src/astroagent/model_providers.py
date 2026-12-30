@@ -109,7 +109,7 @@ class ProviderInput(BaseModel):
     api_key: SecretStr | None = Field(default=None, max_length=4096)
     enabled: bool = True
     thinking_parameter: Literal["none", "thinking", "enable_thinking"] = "none"
-    models: list[ProviderModel] = Field(default_factory=list, max_length=32)
+    models: list[ProviderModel] = Field(default_factory=list)
 
     @field_validator("base_url")
     @classmethod

@@ -47,6 +47,8 @@
 
 ![v2.8.13 成果下载中状态（独立合成传输夹具）](docs/assets/screenshots/v2.8.13/download-busy.png)
 
+![v2.8.13 单服务商选择40个模型（合成目录）](docs/assets/screenshots/v2.8.13/model-selection-40.png)
+
 ![操作指引：科研、数据与阅读模块](docs/test-records/v2.8.7/guides/guide-directory-light.png)
 
 ### 文献与图书馆

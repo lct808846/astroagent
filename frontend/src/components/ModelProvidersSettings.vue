@@ -209,7 +209,6 @@ function discover() {
   })
 }
 function applyModels() {
-  if (selected.value.length > 32) { error.value = bi('每个服务商最多选择 32 个模型。', 'Select up to 32 models per provider.'); picker.value?.close(); return }
   form.value.models = candidates.value
     .filter(model => selected.value.includes(model.id))
     .map(model => ({
@@ -225,7 +224,6 @@ function selectFiltered() {
   const chosen = new Set(selected.value)
   const all = filteredModels.value.every(model => chosen.has(model.id))
   for (const model of filteredModels.value) { if (all) chosen.delete(model.id); else chosen.add(model.id) }
-  if (chosen.size > 32) { error.value = bi('每个服务商最多选择 32 个模型，请缩小搜索范围。', 'Maximum 32 models per provider; narrow your search.'); picker.value?.close(); return }
   selected.value = [...chosen]
 }
 function setDefault(model: ProviderModel) {
@@ -402,18 +400,18 @@ onMounted(() => { void load() })
               </span>
             </div>
           </div>
-          <button type="button" :disabled="busy || form.models.length >= 32" @click="form.models.push({ id: '', label: '', input_price_per_1m: null, output_price_per_1m: null, price_currency: 'USD' })">{{ bi('＋ 手动添加模型', '+ Add Model') }}</button>
+          <button type="button" :disabled="busy" @click="form.models.push({ id: '', label: '', input_price_per_1m: null, output_price_per_1m: null, price_currency: 'USD' })">{{ bi('＋ 手动添加模型', '+ Add Model') }}</button>
         </section>
         <div class="project-actions"><button type="button" :disabled="busy" @click="closeDialogWithMotion(editor)">{{ bi('取消', 'Cancel') }}</button><button class="button-primary" :disabled="busy">{{ busy ? bi('正在处理…', 'Saving…') : bi('保存服务商', 'Save Provider') }}</button></div>
       </form>
     </dialog>
     <dialog ref="picker" class="project-dialog provider-picker" aria-labelledby="provider-picker-title">
       <header class="provider-dialog-heading"><h2 id="provider-picker-title">{{ bi('选择模型', 'Select Models') }}</h2><button type="button" class="provider-close" :aria-label="bi('关闭模型选择', 'Close')" @click="closeDialogWithMotion(picker)">×</button></header>
-      <p>{{ bi('勾选后加入此服务商的模型列表，最多 32 个。', 'Select up to 32 models to include for this provider.') }}</p>
+      <p>{{ bi('勾选后加入此服务商的模型列表。', 'Select models to include for this provider.') }}</p>
       <p v-if="directoryTruncated" class="settings-footnote">{{ bi('服务商目录尚有更多模型，本次仅显示已获取的部分；找不到的模型可返回手动添加。', 'Catalog truncated; add missing IDs manually.') }}</p>
       <div class="provider-picker-search"><label>{{ bi('搜索模型', 'Search') }}<input v-model="search" type="search" :placeholder="bi('模型名称或 ID', 'Model name or ID')" /></label><button type="button" @click="selectFiltered">{{ bi('全选 / 取消', 'Toggle All') }}</button></div>
       <div class="provider-picker-list"><label v-for="model in filteredModels" :key="model.id"><input v-model="selected" type="checkbox" :value="model.id" /><span>{{ model.id }}</span></label><p v-if="!filteredModels.length" class="settings-footnote">{{ bi('没有匹配模型，可返回手动添加。', 'No matching models.') }}</p></div>
-      <div class="project-actions"><span class="settings-footnote">{{ bi('已选', 'Selected') }} {{ selected.length }} / 32</span><button type="button" @click="closeDialogWithMotion(picker)">{{ bi('取消', 'Cancel') }}</button><button type="button" class="button-primary" @click="applyModels">{{ bi('更新列表', 'Update List') }}</button></div>
+      <div class="project-actions"><span class="settings-footnote">{{ bi('已选', 'Selected') }} {{ selected.length }}</span><button type="button" @click="closeDialogWithMotion(picker)">{{ bi('取消', 'Cancel') }}</button><button type="button" class="button-primary" @click="applyModels">{{ bi('更新列表', 'Update List') }}</button></div>
     </dialog>
     <dialog ref="deleteDialog" class="project-dialog provider-auth-dialog" aria-labelledby="provider-delete-title" @cancel="busy && $event.preventDefault()">
       <h2 id="provider-delete-title">{{ bi(`删除 ${deleting?.name}？`, `Delete ${deleting?.name}?`) }}</h2><p>{{ bi('将移除此服务商和它的可选模型，已有会话与科研记录保留。默认模型被移除时会自动切换至其他可用模型。', 'Removes this provider and its models; existing conversations and records remain intact.') }}</p>

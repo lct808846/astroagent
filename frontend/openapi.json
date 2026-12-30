@@ -27720,7 +27720,6 @@
             "items": {
               "$ref": "#/components/schemas/ProviderModel"
             },
-            "maxItems": 32,
             "title": "Models",
             "type": "array"
           },

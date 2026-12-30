@@ -35,6 +35,8 @@ Start with a sample catalog, target, or literature query and organize conversati
 
 ![v2.8.13 deliverable download in progress (isolated synthetic transport fixture)](docs/assets/screenshots/v2.8.13/download-busy.png)
 
+![v2.8.13 selecting 40 models for one provider (synthetic directory)](docs/assets/screenshots/v2.8.13/model-selection-40.png)
+
 ![Bilingual guide directory](docs/test-records/v2.8.7/guides/guide-directory-dark-en.png)
 
 ### Literature and library

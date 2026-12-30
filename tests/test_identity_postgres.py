@@ -1672,3 +1672,39 @@ def test_invite_only_mode_cannot_bypass_configured_mail_or_closed_registration(
             ).fetchone()["n"]
             == 0
         )
+
+
+@pytest.mark.parametrize("path", ["model-providers", "admin/model-providers"])
+def test_provider_accepts_more_than_32_models_and_preserves_total_limit(identity_client, path):
+    client = identity_client
+    if path.startswith("admin/"):
+        synthetic_admin(client)
+    else:
+        account(client)
+    revision = client.get("/api/v1/" + path).json()["revision"]
+    models = [{"id": f"synthetic-model-{i}", "label": f"Synthetic {i}"} for i in range(40)]
+    body = {
+        "revision": revision,
+        "id": "synthetic-bulk",
+        "name": "Synthetic bulk provider",
+        "base_url": "https://models.example.org/v1",
+        "api_key": "synthetic-qa-private-key",
+        "models": models,
+    }
+    response = post(client, path, body, "PUT")
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    provider = next(p for p in saved["providers"] if p["id"] == body["id"])
+    assert [model["id"] for model in provider["models"]] == [model["id"] for model in models]
+    assert provider["models"][-1]["selection_id"] in {
+        model["id"] for model in client.get("/api/v1/models").json()["models"]
+    }
+    assert "synthetic-qa-private-key" not in response.text
+    body["revision"] = saved["revision"]
+    body["models"] = [{"id": f"synthetic-model-{i}", "label": f"Synthetic {i}"} for i in range(257)]
+    rejected = post(client, path, body, "PUT")
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "provider_model_limit"
+    latest = client.get("/api/v1/" + path).json()
+    assert latest["revision"] == saved["revision"]
+    assert len(next(p for p in latest["providers"] if p["id"] == body["id"])["models"]) == 40
