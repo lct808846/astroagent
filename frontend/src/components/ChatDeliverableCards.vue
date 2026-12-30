@@ -688,7 +688,7 @@ button.chat-deliverable-meta:hover .chat-deliverable-name {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :global(html:not([data-motion="reduced"])) .icon-download-spinner {
+  html:not([data-motion="reduced"]) .icon-download-spinner {
     animation: download-spin 850ms linear infinite;
   }
 }

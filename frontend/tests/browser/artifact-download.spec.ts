@@ -139,3 +139,19 @@ test('chat and canvas downloads survive slow responses and asynchronous consumpt
   expect(dispatched).toEqual(samples.flatMap(sample => [sample.name, sample.name]))
   expect(pdfDownloadAttempts).toBe(3)
 })
+
+test('normal-motion workbench never applies the download spinner animation to the page', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ reducedMotion: false })))
+  await page.goto('/workbench')
+  await expect(page.getByRole('textbox', { name: '\u8f93\u5165\u95ee\u9898\u6216\u4efb\u52a1' })).toBeVisible()
+  const pageMotion = () => page.evaluate(() => ({
+    name: getComputedStyle(document.documentElement).animationName,
+    transform: getComputedStyle(document.documentElement).transform,
+  }))
+  expect(await pageMotion()).toEqual({ name: 'none', transform: 'none' })
+  // Sample after several animation frames so an accidental continuous root
+  // rotation cannot pass by momentarily returning to its initial angle.
+  await page.waitForTimeout(350)
+  expect(await pageMotion()).toEqual({ name: 'none', transform: 'none' })
+})
