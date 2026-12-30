@@ -9,7 +9,12 @@ interface BrowserDownloadReceipt {
   retained?: boolean
 }
 
-test('chat and canvas downloads survive asynchronous consumption for PDF, DOCX, PPTX and XLSX', async ({ page, request }) => {
+test('chat and canvas downloads survive slow responses and asynchronous consumption for PDF, DOCX, PPTX and XLSX', async ({ page, request }) => {
+  test.setTimeout(90000)
+  page.setDefaultTimeout(15000)
+  // Verify transport and busy state independently of UI transition timing.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(() => localStorage.setItem('astroagent.appearance.v1', JSON.stringify({ reducedMotion: true })))
   // Real local Chromium download events and byte checks. The network payloads
   // are isolated transport fixtures; this is not an Office document renderer test.
   const pdf = await PDFDocument.create()
@@ -37,16 +42,30 @@ test('chat and canvas downloads survive asynchronous consumption for PDF, DOCX, 
       preview_url: '/api/v1/runs/' + run.id + '/artifacts/' + id + '/content',
     }
   })
+  let pdfDownloadAttempts = 0
   for (let i = 0; i < artifacts.length; i++) {
     const artifact = artifacts[i]!
     const sample = samples[i]!
-    await page.route('**' + artifact.preview_url + '*', route => {
+    await page.route('**' + artifact.preview_url + '*', async route => {
       const url = new URL(route.request().url())
       if (url.searchParams.has('preview_text')) {
         const body = sample.name.endsWith('.xlsx')
           ? JSON.stringify({ sheets: [{ name: 'QA', rows: [['key', 'value'], ['synthetic', 1]] }] })
           : 'Synthetic preview'
         return route.fulfill({ body, contentType: 'text/plain;charset=utf-8' })
+      }
+      if (i === 0 && url.searchParams.has('download')) {
+        pdfDownloadAttempts++
+        if (pdfDownloadAttempts === 1) {
+          // A proxy or incomplete transfer may deliver a short but 200 response.
+          // Never dispatch this as a successful download.
+          return route.fulfill({ body: sample.body.subarray(0, 4), contentType: sample.type })
+        }
+        if (pdfDownloadAttempts === 2) {
+          // Exceed the previous cloud-browser 15s observation window. A real
+          // download arriving later must still be accepted with exact bytes.
+          await new Promise<void>(resolve => setTimeout(resolve, 16000))
+        }
       }
       return route.fulfill({
         body: sample.body, contentType: sample.type,
@@ -84,7 +103,7 @@ test('chat and canvas downloads survive asynchronous consumption for PDF, DOCX, 
   })
   await page.reload()
   const checkDownload = async (name: string, body: Buffer, trigger: () => Promise<void>) => {
-    const [download] = await Promise.all([page.waitForEvent('download'), trigger()])
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), trigger()])
     expect(download.suggestedFilename()).toBe(name)
     expect(readFileSync(await download.path()).equals(body)).toBe(true)
     await expect.poll(() => page.evaluate(filename => {
@@ -92,12 +111,31 @@ test('chat and canvas downloads survive asynchronous consumption for PDF, DOCX, 
       return receipts.filter(receipt => receipt.name === filename).at(-1)
     }, name)).toMatchObject({ connected: true, retained: true })
   }
+  const pdfCard = page.locator('.chat-deliverable-card').filter({ hasText: samples[0]!.name }).first()
+  const pdfButton = pdfCard.locator('.chat-deliverable-download')
+  const dispatched: string[] = []
+  page.on('download', download => { dispatched.push(download.suggestedFilename()) })
+  await pdfButton.click()
+  await expect(page.getByText('接收到的文件不完整或格式不符，请重新下载。')).toBeVisible()
+  await expect(pdfButton).toBeEnabled()
+  expect(dispatched).toEqual([])
   for (const sample of samples) {
     const card = page.locator('.chat-deliverable-card').filter({ hasText: sample.name }).first()
     await expect(card).toBeVisible()
-    await checkDownload(sample.name, sample.body, () => card.locator('.chat-deliverable-download').click())
+    await checkDownload(sample.name, sample.body, async () => {
+      const button = card.locator('.chat-deliverable-download')
+      await button.click()
+      if (sample.name === samples[0]!.name) {
+        await expect(button).toBeDisabled()
+        await expect(button).toHaveAttribute('aria-busy', 'true')
+        await expect(button.locator('.icon-download-spinner')).toBeVisible()
+        await page.screenshot({ path: test.info().outputPath('download-busy.png') })
+      }
+    })
     await card.locator('.chat-deliverable-meta').click()
     await expect(page.locator('.canvas-spotlight .spotlight-meta')).toContainText(sample.name)
     await checkDownload(sample.name, sample.body, () => page.locator('.canvas-spotlight').getByRole('button', { name: '下载原件', exact: true }).click())
   }
+  expect(dispatched).toEqual(samples.flatMap(sample => [sample.name, sample.name]))
+  expect(pdfDownloadAttempts).toBe(3)
 })

@@ -49,6 +49,7 @@ describe('authenticated artifact downloads', () => {
   it.each([
     { status: 403, body: 'permission denied', type: 'application/json', size: 17, code: 'download_failed' },
     { status: 200, body: '<html>login</html>', type: 'text/html', size: 18, code: 'download_invalid' },
+    { status: 206, body: '%PDF', type: 'application/pdf', size: 4, code: 'download_invalid' },
     { status: 200, body: '%PDF', type: 'application/pdf', size: 8, code: 'download_invalid' },
     { status: 200, body: '', type: 'application/pdf', size: 4, code: 'download_invalid' },
   ])('rejects failed, wrong-format or incomplete bytes ($status $type $size)', async ({ status, body, type, size, code }) => {
@@ -58,20 +59,46 @@ describe('authenticated artifact downloads', () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
+  it('retains progress during an active transfer whose duration exceeds the stall timeout', async () => {
+    let stream!: ReadableStreamDefaultController<Uint8Array>
+    let signal: AbortSignal | null | undefined
+    vi.mocked(sessionFetch).mockImplementationOnce(async (_, init) => {
+      signal = init?.signal
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller
+          signal?.addEventListener('abort', () => controller.error(new DOMException('Abort', 'AbortError')), { once: true })
+        },
+      }), { headers: { 'Content-Type': 'application/pdf' } })
+    })
+    const completed = downloadArtifact(source, '研究报告.pdf', { mediaType: 'application/pdf', sizeBytes: 4 })
+    await vi.advanceTimersByTimeAsync(ARTIFACT_DOWNLOAD_TIMEOUT_MS - 1)
+    stream.enqueue(new Uint8Array([37, 80]))
+    await vi.advanceTimersByTimeAsync(ARTIFACT_DOWNLOAD_TIMEOUT_MS - 1)
+    expect(signal?.aborted).toBe(false)
+    expect(click).not.toHaveBeenCalled()
+    stream.enqueue(new Uint8Array([68, 70]))
+    stream.close()
+    await completed
+    expect(click).toHaveBeenCalledTimes(1)
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]![0] as Blob
+    expect(blob.size).toBe(4)
+    expect(blob.type).toBe('application/pdf')
+  })
+
   it('aborts stalled response bodies and allows another request', async () => {
     let signal: AbortSignal | null | undefined
     vi.mocked(sessionFetch).mockImplementationOnce(async (_, init) => {
       signal = init?.signal
-      return {
-        ok: true,
-        redirected: false,
-        headers: new Headers({ 'Content-Type': 'application/pdf' }),
-        blob: () => new Promise<Blob>((_, reject) => {
-          signal?.addEventListener('abort', () => reject(new DOMException('Abort', 'AbortError')), { once: true })
-        }),
-      } as Response
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([37, 80]))
+          signal?.addEventListener('abort', () => controller.error(new DOMException('Abort', 'AbortError')), { once: true })
+        },
+      }), { headers: { 'Content-Type': 'application/pdf' } })
     })
     const rejected = expect(downloadArtifact(source, '研究报告.pdf')).rejects.toMatchObject({ code: 'download_timeout' })
+    await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(ARTIFACT_DOWNLOAD_TIMEOUT_MS)
     await rejected
     expect(signal?.aborted).toBe(true)

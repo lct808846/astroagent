@@ -230,3 +230,117 @@ def test_explicit_word_page_count_rendered_not_metadata(tmp_path):
     path.write_text(json.dumps(spec), encoding="utf-8")
     with pytest.raises(ValueError, match="2-page DOCX required; rendered 1 pages"):
         exec(compile(script, "<document generator>", "exec"), {})
+    assert not (tmp_path / "word.docx").exists()
+
+
+def _word_spec(group_count):
+    return {
+        "filename": "observation.docx",
+        "format": "docx",
+        "title": "天文观测记录表",
+        "subtitle": "保留用户所需的所有记录字段",
+        "institute_branding": {"name": "大理大学天文与信息研究院"},
+        "sections": [
+            {
+                "heading": f"观测区 {i + 1}",
+                "table": {
+                    "headers": ["项目", "观测记录", "备注"],
+                    "rows": [[f"字段 {i + 1}-{j + 1}", "________________", ""] for j in range(4)],
+                },
+            }
+            for i in range(group_count)
+        ],
+    }
+
+
+@pytest.mark.parametrize("group_count", [6, 7])
+def test_one_page_word_compacts_on_existing_content_and_preserves_rendered_fields(
+    tmp_path, capsys, group_count
+):
+    import shutil
+    import subprocess
+
+    docx = pytest.importorskip("docx")
+    reader = pytest.importorskip("pypdf").PdfReader
+    if (
+        not shutil.which("soffice")
+        or not Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc").is_file()
+    ):
+        pytest.skip("Requires LibreOffice and production sandbox Chinese font")
+    spec = _word_spec(group_count)
+    spec["expected_docx_pages"] = 1
+    path = tmp_path / "document_spec.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    script = _DOCX_PDF_SCRIPT_TEMPLATE.replace('"/input', f'"{tmp_path}').replace(
+        '"/output', f'"{tmp_path}'
+    )
+    exec(compile(script, "<document generator>", "exec"), {})
+    receipt = json.loads(capsys.readouterr().out)["files"][0]
+    assert receipt["pages"] == 1
+    assert receipt["pagination_renderer"] == "libreoffice"
+    assert receipt["pagination_layout"] in ("compact", "compact_dense")
+    assert receipt["pagination_attempts"] in ([1], [2, 1])
+
+    file = tmp_path / "observation.docx"
+    doc = docx.Document(file)
+    assert len(doc.tables) == group_count
+    assert doc.styles["Normal"].font.size.pt >= 10
+    assert sum(len(t.rows) - 1 for t in doc.tables) == group_count * 4
+    # Independently render the actual delivered Word file again.
+    subprocess.run(
+        [
+            "soffice",
+            "-env:UserInstallation=" + (tmp_path / "profile").as_uri(),
+            "--headless",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+            str(tmp_path),
+            str(file),
+        ],
+        capture_output=True,
+        check=True,
+        timeout=25,
+    )
+    pdf = reader(tmp_path / "observation.pdf")
+    assert len(pdf.pages) == 1
+    text = pdf.pages[0].extract_text()
+    assert "大理大学天文与信息研究院" in text
+    for i in range(group_count):
+        for j in range(4):
+            assert f"字段 {i + 1}-{j + 1}" in text
+
+
+def test_word_layout_retry_remains_bounded_and_wrong_docx_is_removed(tmp_path, monkeypatch, capsys):
+    import subprocess
+    from types import SimpleNamespace
+
+    pytest.importorskip("docx")
+    writer = pytest.importorskip("pypdf").PdfWriter
+    spec = _word_spec(4)
+    spec["expected_docx_pages"] = 1
+    path = tmp_path / "document_spec.json"
+    path.write_text(json.dumps(spec), encoding="utf-8")
+    script = _DOCX_PDF_SCRIPT_TEMPLATE.replace('"/input', f'"{tmp_path}').replace(
+        '"/output', f'"{tmp_path}'
+    )
+    calls = []
+
+    def render_count(args, **kwargs):
+        calls.append(kwargs["timeout"])
+        pdf_path = Path(args[args.index("--outdir") + 1]) / "observation.pdf"
+        pdf = writer()
+        pdf.add_blank_page(width=595, height=842)
+        pdf.add_blank_page(width=595, height=842)
+        pdf.write(pdf_path)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", render_count)
+    with pytest.raises(
+        ValueError, match=r"1-page DOCX required; rendered 2 pages. Layout attempts: \[2, 2\]"
+    ):
+        exec(compile(script, "<document generator>", "exec"), {})
+    assert len(calls) == 2
+    assert all(0 < timeout <= 25 for timeout in calls)
+    assert not (tmp_path / "observation.docx").exists()
+    assert not capsys.readouterr().out

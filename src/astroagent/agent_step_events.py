@@ -434,6 +434,11 @@ def build_step_finished_events(
             else "已复用本轮失败记录，未重复请求该来源"
         )
 
+    if name in {"search_ads", "explore_ads_citations"} and msg_payload.get("reused_from_turn"):
+        result_summary = "已复用相同 ADS 查询的真实结果，未再次请求"
+        if type(msg_payload.get("returned_count")) is int:
+            result_count = msg_payload["returned_count"]
+        truncated = msg_payload.get("has_more")
     if msg_payload.get("reused_from_checkpoint"):
         result_summary = "已沿用中断前完成的结果"
     if not result_summary and msg_payload:

@@ -1624,6 +1624,10 @@ if FMT in ("docx", "both"):
     from docx.shared import Inches, Pt, RGBColor
 
     doc = Document()
+    # Keep the default unrestricted Word layout unchanged. Exact page requests
+    # can use a bounded compact layout on the same structured content.
+    table_spacers = []
+    expected_docx_pages = SPEC.get("expected_docx_pages")
     for sec in doc.sections:
         sec.top_margin = Inches(0.85)
         sec.bottom_margin = Inches(0.85)
@@ -1653,6 +1657,7 @@ if FMT in ("docx", "both"):
     r.font.name = "Microsoft YaHei"
     r.font.color.rgb = RGBColor(15, 23, 42)
 
+    p_sub = None
     if SPEC.get("subtitle"):
         p_sub = doc.add_paragraph()
         p_sub.paragraph_format.space_after = Pt(6)
@@ -1718,7 +1723,7 @@ if FMT in ("docx", "both"):
                         cell._tc.get_or_add_tcPr().append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="F1F5F9"/>'))
                     run = cell.paragraphs[0].add_run(str(row[ci]) if ci < len(row) else "")
                     run.font.size = Pt(9.5)
-            doc.add_paragraph()
+            table_spacers.append(doc.add_paragraph())
         img = resolve_img(sec_spec.get("image_path"))
         if img:
             p_img = doc.add_paragraph()
@@ -1742,37 +1747,142 @@ if FMT in ("docx", "both"):
             for run in pr.runs:
                 run.font.size = Pt(9.5)
 
+    def compact_word_layout(*, dense=False):
+        # Fit page-constrained documents through layout, never text deletion.
+        single_page = expected_docx_pages == 1
+        for sec in doc.sections:
+            if single_page:
+                # A4 is the expected printable document size, also used by the
+                # PDF renderer. Do not alter paper size of ordinary reports.
+                sec.page_width = Inches(210 / 25.4)
+                sec.page_height = Inches(297 / 25.4)
+            sec.top_margin = Inches(0.60 if dense else 0.72)
+            sec.bottom_margin = Inches(0.60 if dense else 0.72)
+            sec.left_margin = Inches(0.65 if dense else 0.76)
+            sec.right_margin = Inches(0.65 if dense else 0.76)
+        normal.font.size = Pt(10 if dense else 10.5)
+        heading = doc.styles["Heading 1"]
+        heading.font.size = Pt(12 if dense else 13)
+        heading.font.name = "Microsoft YaHei"
+        heading._element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), "Microsoft YaHei")
+        heading.paragraph_format.space_before = Pt(6 if dense else 8)
+        heading.paragraph_format.space_after = Pt(3 if dense else 4)
+        heading.paragraph_format.line_spacing = 1.08
+        spacer_elements = {spacer._p for spacer in table_spacers}
+        for p in doc.paragraphs:
+            pf = p.paragraph_format
+            if p._p is p_title._p:
+                for run in p.runs:
+                    run.font.size = Pt(17 if dense else 18)
+                pf.space_after = Pt(3 if dense else 4)
+            elif p_sub is not None and p._p is p_sub._p:
+                for run in p.runs:
+                    run.font.size = Pt(10.5 if dense else 11)
+                pf.space_after = Pt(3 if dense else 4)
+            elif p.style.name == "Heading 1":
+                continue
+            elif p._p in spacer_elements:
+                # The generated spacer is only decorative, not a user field.
+                pf.space_before = Pt(0)
+                pf.space_after = Pt(0)
+                pf.line_spacing = Pt(4 if dense else 6)
+                continue
+            else:
+                pf.space_before = Pt(min(pf.space_before.pt, 2)) if pf.space_before else Pt(0)
+                if pf.space_after is None:
+                    pf.space_after = Pt(2 if dense else 3)
+                else:
+                    pf.space_after = Pt(min(pf.space_after.pt, 3 if dense else 4))
+            pf.line_spacing = 1.08 if dense else 1.15
+        for table in doc.tables:
+            for row in table.rows:
+                for cell in row.cells:
+                    for paragraph in cell.paragraphs:
+                        paragraph.paragraph_format.space_before = Pt(0)
+                        paragraph.paragraph_format.space_after = Pt(1 if dense else 2)
+                        paragraph.paragraph_format.line_spacing = 1.08 if dense else 1.12
+        if single_page:
+            # Retain the embedded original and aspect ratio. Constrain only its
+            # displayed height to leave space for accompanying text and captions.
+            max_height = Inches(3.0 if dense else 3.75)
+            for shape in doc.inline_shapes:
+                if shape.height > max_height:
+                    shape.width = int(shape.width * max_height / shape.height)
+                    shape.height = max_height
+
     docx_path = Path("/output") / f"{STEM}.docx"
+    if expected_docx_pages == 1:
+        compact_word_layout()
     doc.save(str(docx_path))
-    # Reopen the generated package before advertising structural verification.
+    docx_pagination = {}
+    if expected_docx_pages is not None:
+        import subprocess
+        import tempfile
+        import time
+        from pypdf import PdfReader
+
+        # A DOCX is reflowable. Count the pages of an actual headless office
+        # render, not its stale document-property page count. Share one bounded
+        # time budget across both possible renders in the same sandbox call.
+        deadline = time.monotonic() + 32
+
+        def rendered_word_pages():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ValueError("Word pagination could not be verified within the layout budget")
+            with tempfile.TemporaryDirectory(prefix="docx-layout-") as tmp:
+                profile = (Path(tmp) / "profile").as_uri()
+                try:
+                    convert = subprocess.run(
+                        ["soffice", "-env:UserInstallation=" + profile, "--headless",
+                         "--convert-to", "pdf", "--outdir", tmp, str(docx_path)],
+                        capture_output=True, timeout=min(25, remaining),
+                    )
+                except subprocess.TimeoutExpired:
+                    raise ValueError("Word pagination could not be verified within the layout budget") from None
+                rendered = Path(tmp) / f"{STEM}.pdf"
+                if convert.returncode or not rendered.is_file():
+                    raise ValueError("Word pagination could not be verified by LibreOffice")
+                return len(PdfReader(str(rendered)).pages)
+
+        try:
+            pages = rendered_word_pages()
+            attempts = [pages]
+            layout = "compact" if expected_docx_pages == 1 else "standard"
+            if pages > expected_docx_pages:
+                # At most one further layout attempt. Reuse all original
+                # paragraphs, tables, images and references; no new model call.
+                compact_word_layout(dense=True)
+                doc.save(str(docx_path))
+                pages = rendered_word_pages()
+                attempts.append(pages)
+                layout = "compact_dense"
+            if pages != expected_docx_pages:
+                raise ValueError(
+                    f"{expected_docx_pages}-page DOCX required; rendered {pages} pages. "
+                    f"Layout attempts: {attempts}. "
+                    "Revise content length or organization while preserving every required field; "
+                    "do not repeat the same content unchanged."
+                )
+        except Exception:
+            # Never leave a wrong-page or unchecked intermediate DOCX for
+            # callers outside the archive validation boundary.
+            docx_path.unlink(missing_ok=True)
+            raise
+        docx_pagination = {
+            "pages": pages,
+            "pagination_renderer": "libreoffice",
+            "pagination_layout": layout,
+            "pagination_attempts": attempts,
+        }
+
+    # Reopen the final generated package before advertising structural verification.
     verified_doc = Document(str(docx_path))
     if not any(p.text.strip() for p in verified_doc.paragraphs):
         raise ValueError("DOCX contains no readable text")
     del verified_doc
-    docx_receipt = {"filename": docx_path.name, "size_bytes": docx_path.stat().st_size}
-    expected_docx_pages = SPEC.get("expected_docx_pages")
-    if expected_docx_pages is not None:
-        import subprocess
-        import tempfile
-        from pypdf import PdfReader
-
-        # A DOCX is reflowable. Count the pages of an actual headless office
-        # render, not its stale document-property page count.
-        with tempfile.TemporaryDirectory(prefix="docx-layout-") as tmp:
-            profile = (Path(tmp) / "profile").as_uri()
-            convert = subprocess.run(
-                ["soffice", "-env:UserInstallation=" + profile, "--headless",
-                 "--convert-to", "pdf", "--outdir", tmp, str(docx_path)],
-                capture_output=True, timeout=25,
-            )
-            rendered = Path(tmp) / f"{STEM}.pdf"
-            if convert.returncode or not rendered.is_file():
-                raise ValueError("Word pagination could not be verified by LibreOffice")
-            pages = len(PdfReader(str(rendered)).pages)
-            if pages != expected_docx_pages:
-                raise ValueError(f"{expected_docx_pages}-page DOCX required; rendered {pages} pages. Revise layout or content length, preserving required fields.")
-            docx_receipt["pages"] = pages
-            docx_receipt["pagination_renderer"] = "libreoffice"
+    docx_receipt = {"filename": docx_path.name, "size_bytes": docx_path.stat().st_size,
+                    **docx_pagination}
     created.append(docx_receipt)
 
 if FMT in ("pdf", "both"):

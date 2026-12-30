@@ -111,7 +111,7 @@ def draft_messages(
         instructions += (
             "视差距离换算应区分角秒与毫角秒：d(pc)=1/parallax(arcsec)=1000/parallax(mas)。"
         )
-    if spec.format in ("pdf", "both") and (
+    single_page_pdf = spec.format in ("pdf", "both") and (
         spec.single_page_pdf
         or spec.expected_pdf_pages == 1
         or re.search(
@@ -120,21 +120,30 @@ def draft_messages(
             revisions[-1] if revisions and "页" in revisions[-1] else user_message,
             re.I,
         )
-    ):
+    )
+    single_page_word = spec.expected_docx_pages == 1
+    if single_page_pdf or single_page_word:
+        if single_page_pdf and single_page_word:
+            instructions += "本次 PDF 和 Word 均采用紧凑的一页 A4 版式；"
+        elif single_page_word:
+            instructions += "本次 Word 采用紧凑的一页 A4 版式；"
+        else:
+            instructions += "本次 PDF 需适合一页 A4，优先保证可读性；"
         instructions += (
-            "本次 PDF 需适合一页 A4，优先保证可读性；"
             "正文不重复元数据中的标题、副标题、作者、日期或研究院署名，不额外附加摘要。"
             "报告可用两到三个小标题和约 450 个汉字或 230 个英文单词，保留核心结论、单位和必要来源。"
             "记录表或表单应合并相关字段为少量简洁表格并保留填写空白，减少说明性文字。"
-            "不要为每个字段单独附带长段落，不省略用户明确要求的字段。"
+            "不要为每个字段单独附带长段落，不删除或省略用户明确要求的字段。"
+            "页数预算是版式建议，并非截断正文的长度限制。"
         )
     for label, pages in (("PDF", spec.expected_pdf_pages), ("Word", spec.expected_docx_pages)):
         if pages is not None:
             instructions += (
                 f"用户要求 {label} 正文及标题、来源总计严格为 {pages} 页。"
                 "按照页数组织章节和内容长度，使用可读版式，不遗漏必要材料且不要重复标题、署名。"
-                "单页使用简洁的约450汉字或230英文单词；多页均衡内容、避免无必要的填充。"
             )
+            if pages > 1:
+                instructions += "多页均衡内容、避免无必要的填充。"
     if re.search(
         r"记录表|登记表|检查表|签到表|清单|log sheet|record sheet|checklist|worksheet",
         spec.title + " " + spec.subtitle,
@@ -204,7 +213,14 @@ def document_from_markdown(spec: CreateDocumentInput, text: str) -> dict:
             not sections
             and (
                 heading.strip() == spec.title.strip()
-                or (spec.single_page_pdf and heading == "正文")
+                or (
+                    (
+                        spec.single_page_pdf
+                        or spec.expected_pdf_pages == 1
+                        or spec.expected_docx_pages == 1
+                    )
+                    and heading == "正文"
+                )
             )
         )
         prose = []

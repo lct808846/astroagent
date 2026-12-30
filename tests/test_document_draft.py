@@ -300,3 +300,34 @@ def test_discovery_preserves_independent_page_counts_when_generation_omits_them(
     assert hooks.last_resume_state["semantic_document_pages"] == {"pdf": 2, "docx": 1}
     assert "PDF 正文及标题、来源总计严格为 2 页" in draft.calls[0][0].content
     assert "Word 正文及标题、来源总计严格为 1 页" in draft.calls[0][0].content
+
+
+def test_one_page_word_draft_uses_compact_guidance_without_synthetic_heading():
+    spec = CreateDocumentInput(title="双星团观测记录", format="docx", expected_docx_pages=1)
+    prompt = draft_messages(spec, "制作一页 Word 记录", [])[0].content
+    assert "Word 正文及标题、来源总计严格为 1 页" in prompt
+    assert "Word 采用紧凑的一页 A4" in prompt
+    assert "不删除或省略用户明确要求的字段" in prompt
+    result = document_from_markdown(spec, "记录所有必要字段。")
+    assert result["sections"][0]["continuation"] is True
+    assert result["sections"][0]["paragraphs"] == ["记录所有必要字段。"]
+
+
+def test_multi_page_word_draft_keeps_normal_heading():
+    spec = CreateDocumentInput(title="双星团研究报告", format="docx", expected_docx_pages=2)
+    prompt = draft_messages(spec, "制作两页 Word 报告", [])[0].content
+    assert "Word 采用紧凑的一页 A4" not in prompt
+    assert "多页均衡内容" in prompt
+    result = document_from_markdown(spec, "报告正文。")
+    assert result["sections"][0]["continuation"] is False
+
+
+def test_both_single_page_document_formats_share_one_length_guidance():
+    spec = CreateDocumentInput(
+        title="观测记录", format="both", expected_docx_pages=1, expected_pdf_pages=1
+    )
+    prompt = draft_messages(spec, "制作一页 Word、一页 PDF", [])[0].content
+    assert "PDF 正文及标题、来源总计严格为 1 页" in prompt
+    assert "Word 正文及标题、来源总计严格为 1 页" in prompt
+    assert "PDF 和 Word 均采用紧凑的一页 A4" in prompt
+    assert prompt.count("450 个汉字") == 1

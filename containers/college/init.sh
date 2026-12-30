@@ -1,6 +1,10 @@
 set -eu
 umask 022
 test ! -e /opt/firmament
+if [[ -e /opt/firmament-live ]]; then
+  echo "Existing image-based research institute instance; legacy initialization refused." >&2
+  exit 1
+fi
 install -d -m700 /opt/firmament
 install -m644 college/compose.yml college/apply.sh containers/dev/10-database.sql scripts/dev_identity.py containers/frontend/ingress.mjs /opt/firmament/
 mkdir -p /opt/firmament/releases/initial

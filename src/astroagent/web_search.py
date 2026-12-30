@@ -37,6 +37,8 @@ _DEFAULT_UA = (
 _RSS_UA = "SiderfolioResearchBot/2.7 (+https://siderfolio.app)"
 _MAX_FETCH_BYTES = 1_500_000
 _MAX_REDIRECTS = 4
+_MAX_PUBLISHER_DISCOVERY_BYTES = 512_000
+_MAX_PUBLISHER_DISCOVERY_REDIRECTS = 1
 
 _NEWS_QUERY_RE = re.compile(
     r"(?:新闻|最新|动态|近期|最近|进展|刚刚|突破|热点|头条|公告|发生了什么|"
@@ -297,6 +299,7 @@ def _blocked_web_result(url: str, title: str = "", snippet: str = "", publisher:
             or not host
             or parsed.username is not None
             or parsed.password is not None
+            or parsed.port not in {None, 80, 443}
             or any(c.isspace() or ord(c) < 32 for c in url)
             or "\\" in url
         ):
@@ -454,8 +457,15 @@ def _pinned_http_connection(
     return conn
 
 
+def _headline_key(title: str, publisher: str = "") -> str:
+    if publisher and title.casefold().endswith((" - " + publisher).casefold()):
+        title = title[: -(len(publisher) + 3)]
+    return re.sub(r"[^\w]+", "", title.casefold())
+
+
 def _article_metadata(soup: BeautifulSoup) -> tuple[str | None, str]:
     """Only use explicit article publication fields; modified dates are not publication dates."""
+    candidates: list[tuple[str, str | None, str]] = []
     for script in soup.select('script[type="application/ld+json"]'):
         try:
             value = json.loads(script.string or "")
@@ -480,27 +490,64 @@ def _article_metadata(soup: BeautifulSoup) -> tuple[str | None, str]:
                 date = _publication_date(str(entry.get("datePublished") or ""))
                 body = entry.get("articleBody")
                 if date or isinstance(body, str):
-                    return date, body.strip() if isinstance(body, str) else ""
+                    candidates.append(
+                        (
+                            _headline_key(str(entry.get("headline") or entry.get("name") or "")),
+                            date,
+                            body.strip() if isinstance(body, str) else "",
+                        )
+                    )
             # Traverse structured containers, not arbitrary nested entities (related articles).
             if "@graph" in entry:
                 pending.append(entry["@graph"])
             if "mainEntity" in entry:
                 pending.append(entry["mainEntity"])
-    return None, ""
+    if not candidates:
+        return None, ""
+    # A page may include related articles or a list of articles in structured data.
+    # Only use a unique article, or one explicitly matching its visible main headline.
+    heading = soup.select_one("article h1") or soup.select_one("main h1")
+    og_title = soup.select_one('meta[property="og:title"]')
+    headline = _headline_key(
+        heading.get_text(" ", strip=True)
+        if heading
+        else str(og_title.get("content") or "")
+        if og_title
+        else ""
+    )
+    matching = [c for c in candidates if headline and c[0] == headline]
+    # Identical structured entries from multiple scripts are harmless.
+    if matching:
+        chosen = set(matching)
+    elif len(set(candidates)) == 1 and (not headline or not candidates[0][0]):
+        chosen = set(candidates)
+    else:
+        return None, ""
+    if len(chosen) != 1:
+        return None, ""
+    _, date, body = chosen.pop()
+    return date, body
 
 
 def _clean_html_to_text(html: str, *, max_chars: int) -> tuple[str, str, bool, str | None]:
     soup = BeautifulSoup(html, "html.parser")
-    meta = soup.select_one(
+    published = None
+    for meta in soup.select(
         'meta[property="article:published_time"], meta[name="datePublished"], '
-        'meta[itemprop="datePublished"], meta[name="pubdate"]'
-    )
-    published = _publication_date(str(meta.get("content") or "")) if meta else None
+        'meta[itemprop="datePublished"], meta[name="pubdate"], meta[name="publishdate"], '
+        'meta[name="publication_date"], meta[name="parsely-pub-date"], '
+        'meta[name="citation_publication_date"], meta[name="DC.date.issued"]'
+    ):
+        published = _publication_date(str(meta.get("content") or ""))
+        if published:
+            break
     structured_date, structured_body = _article_metadata(soup)
     if not published:
         published = structured_date
     if not published:
-        explicit_time = soup.select_one('time[itemprop="datePublished"][datetime]')
+        explicit_time = soup.select_one(
+            'time[itemprop="datePublished"][datetime], article time[pubdate][datetime]'
+        )
         if explicit_time:
             published = _publication_date(str(explicit_time.get("datetime") or ""))
     title = ""
@@ -658,9 +705,7 @@ class WebSearchService:
             actual_host = _hostname_of(url).rstrip(".")
             if not actual_host:
                 continue
-            is_aggregated = actual_host == "news.google.com" and urlsplit(url).path.startswith(
-                "/rss/articles/"
-            )
+            is_aggregated = actual_host == "news.google.com"
             host = (
                 str(raw_item.get("domain") or actual_host).lower().strip().rstrip(".")
                 if (is_aggregated)
@@ -669,9 +714,12 @@ class WebSearchService:
             if _blocked_web_result(url, title, snippet, host):
                 continue
             if (
-                not domain
-                and re.search(r"新闻|要闻|头条|\bnews\b", raw_query, re.I)
-                and is_news_index(url, _publication_date(str(raw_item.get("published_at") or "")))
+                (
+                    query_obj.freshness in {"day", "week", "month"}
+                    or re.search(r"新闻|要闻|头条|\bnews\b", raw_query, re.I)
+                )
+                # An RSS/index date does not turn a landing page into an article.
+                and is_news_index(url)
             ):
                 continue
             if _url_key(url) in seen_urls:
@@ -892,6 +940,11 @@ class WebSearchService:
             current_url = ""
             return failed("web_fetch_blocked", "网页未通过可用来源筛选。")
         host = _hostname_of(current_url) or "web"
+        if host == "news.google.com":
+            return failed(
+                "web_fetch_index_only",
+                "只获得新闻聚合索引，未读取原始发布者正文。请选择可直达的发布者文章。",
+            )
         source = Source(
             name="Web",
             url=current_url,
@@ -981,7 +1034,7 @@ class WebSearchService:
             # RSS descriptions may include a publisher's actual article link.
             # Use only an explicit, same-publisher URL, never construct one from the title.
             if _hostname_of(url) == "news.google.com" and src_url:
-                norm_title = re.sub(r"[^\w]+", "", title.removesuffix(" - " + pub_name).casefold())
+                norm_title = _headline_key(title, pub_name)
                 for anchor in BeautifulSoup(desc_raw, "html.parser").find_all("a", href=True):
                     candidate = str(anchor["href"]).strip()
                     label = re.sub(r"[^\w]+", "", anchor.get_text(" ", strip=True).casefold())
@@ -1001,6 +1054,7 @@ class WebSearchService:
                         "url": url,
                         "domain": domain,
                         "publisher": pub_name or domain,
+                        "publisher_url": src_url,
                         "snippet": desc[:320],
                         "published_at": pub or None,
                         "_ts": self._parse_pub_ts(pub),
@@ -1130,48 +1184,156 @@ class WebSearchService:
         except Exception:
             return []
 
+    def _discover_publisher_article(self, source_url: str, host: str, headline: str) -> str | None:
+        """Find a literal article anchor on the public publisher homepage.
+
+        The feed supplies the homepage URL and headline. Do not guess URL slugs or
+        follow cross-site redirects, scripts, login links or opaque aggregator tokens.
+        """
+        current_url = source_url
+        if not source_url:
+            return None
+        for _ in range(_MAX_PUBLISHER_DISCOVERY_REDIRECTS + 1):
+            if _blocked_web_result(current_url) or not _matches_domain(
+                _hostname_of(current_url), host
+            ):
+                return None
+            target, _ = _resolve_public_http_target(current_url)
+            if target is None:
+                return None
+            url, target_host, port, address = target
+            conn = None
+            try:
+                conn = _pinned_http_connection(
+                    url, target_host, port, address, min(self.timeout_seconds, 3.0)
+                )
+                parts = urlsplit(url)
+                resource = parts.path or "/"
+                if parts.query:
+                    resource += "?" + parts.query
+                conn.request(
+                    "GET",
+                    requests.utils.requote_uri(resource),
+                    headers={
+                        "User-Agent": _DEFAULT_UA,
+                        "Accept": "text/html,application/xhtml+xml",
+                        "Accept-Encoding": "identity",
+                    },
+                )
+                with conn.getresponse() as response:
+                    if response.status in (301, 302, 303, 307, 308):
+                        location = response.headers.get("Location")
+                        if not location:
+                            return None
+                        current_url = urljoin(url, location.strip())
+                        continue
+                    if (
+                        response.status != 200
+                        or "html" not in response.headers.get("Content-Type", "").lower()
+                        or response.headers.get("Content-Encoding", "identity").lower()
+                        != "identity"
+                    ):
+                        return None
+                    content = response.read(_MAX_PUBLISHER_DISCOVERY_BYTES)
+                soup = BeautifulSoup(content, "html.parser")
+                links: dict[tuple, str] = {}
+                for anchor in soup.find_all("a", href=True):
+                    heading = anchor.select_one("h1, h2, h3, h4, [itemprop=headline]")
+                    labels = [
+                        anchor.get_text(" ", strip=True),
+                        str(anchor.get("aria-label") or ""),
+                        heading.get_text(" ", strip=True) if heading else "",
+                    ]
+                    if not any(_headline_key(label) == headline for label in labels):
+                        continue
+                    href = str(anchor["href"]).strip()
+                    if not href or href.startswith("#"):
+                        continue
+                    candidate = urljoin(url, href)
+                    if (
+                        _blocked_web_result(candidate)
+                        or not _matches_domain(_hostname_of(candidate), host)
+                        or _url_key(candidate) == _url_key(url)
+                        or is_news_index(candidate)
+                    ):
+                        continue
+                    links[_url_key(candidate)] = candidate
+                # Two different URLs carrying the same headline are ambiguous.
+                return next(iter(links.values())) if len(links) == 1 else None
+            except (OSError, HTTPException, ValueError, UnicodeError):
+                return None
+            finally:
+                if conn is not None:
+                    conn.close()
+        return None
+
     def _recover_news_publisher_links(
         self, aggregates: list[dict[str, Any]], direct: list[dict[str, Any]], *, freshness: str
     ) -> list[dict[str, Any]]:
         """Bounded rescue pass for opaque news links, using a verified exact headline/domain."""
-        publisher_rows = [
-            row
-            for row in direct
-            if _hostname_of(str(row.get("url") or "")) not in {"", "news.google.com", "msn.com"}
-        ]
-        if len(publisher_rows) >= 3:
+        publisher_rows = []
+        for row in [*direct, *aggregates]:
+            url = str(row.get("url") or "")
+            host = _hostname_of(url)
+            if (
+                host not in {"", "news.google.com", "msn.com", "phys.org"}
+                and not _blocked_web_result(url)
+                and not is_news_index(url)
+            ):
+                publisher_rows.append(row)
+        distinct = {
+            _headline_key(str(row.get("title") or ""), str(row.get("publisher") or ""))
+            or str(_url_key(str(row["url"])))
+            for row in publisher_rows
+        }
+        if len(distinct) >= 3:
             return []
 
         candidates = []
         seen = set()
+        seen_publishers = set()
         for row in aggregates:
             if _hostname_of(str(row.get("url") or "")) != "news.google.com":
                 continue
             host = str(row.get("domain") or "").strip().lower()
             publisher = str(row.get("publisher") or "")
-            title = str(row.get("title") or "").removesuffix(" - " + publisher).strip()
-            key = re.sub(r"[^\w]+", "", title.casefold())
+            title = str(row.get("title") or "").strip()
+            if publisher and title.casefold().endswith((" - " + publisher).casefold()):
+                title = title[: -(len(publisher) + 3)]
+            key = _headline_key(title)
             if (
                 not _SAFE_DOMAIN_RE.fullmatch(host)
                 or host in {"news.google.com", "msn.com"}
-                or len(key) < 12
+                or len(key) < (6 if _CJK_RE.search(key) else 12)
                 or key in seen
+                or host in seen_publishers
                 or _blocked_web_result("https://" + host, title)
             ):
                 continue
             if any(
                 _matches_domain(_hostname_of(str(item.get("url") or "")), host)
-                and re.sub(r"[^\w]+", "", str(item.get("title") or "").casefold()) == key
+                and _headline_key(
+                    str(item.get("title") or ""), str(item.get("publisher") or publisher)
+                )
+                == key
                 for item in publisher_rows
             ):
                 continue
             seen.add(key)
-            candidates.append((title, host, key))
+            seen_publishers.add(host)
+            candidates.append((title, host, key, row))
             if len(candidates) >= 2:
                 break
 
         def search_one(spec):
-            title, host, key = spec
+            title, host, key, feed_row = spec
+            # Google RSS may only have an opaque article token, but its
+            # explicitly named publisher homepage can still list the headline.
+            url = self._discover_publisher_article(
+                str(feed_row.get("publisher_url") or ""), host, key
+            )
+            if url:
+                return {**feed_row, "url": url}
             # Only a public headline and publisher domain from the feed are sent.
             query = f'site:{host} "{title.replace(chr(34), "")}"'
             try:
@@ -1182,14 +1344,20 @@ class WebSearchService:
                 return None
             for item in rows:
                 url = str(item.get("url") or "")
-                candidate_key = re.sub(r"[^\w]+", "", str(item.get("title") or "").casefold())
+                candidate_key = _headline_key(
+                    str(item.get("title") or ""), str(feed_row.get("publisher") or "")
+                )
                 if (
                     _matches_domain(_hostname_of(url), host)
                     and candidate_key == key
                     and not _blocked_web_result(url)
-                    and not is_news_index(url, str(item.get("published_at") or "") or None)
+                    and not is_news_index(url)
                 ):
-                    return item
+                    return {
+                        **feed_row,
+                        **item,
+                        "published_at": item.get("published_at") or feed_row.get("published_at"),
+                    }
             return None
 
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -1209,11 +1377,51 @@ class WebSearchService:
         allow_dict = bool(_DICT_QUERY_RE.search(raw_query))
         has_cjk = bool(_CJK_RE.search(raw_query))
 
-        # 1. Domain-scoped query -> Bing RSS + Google News (if news)
+        # 1. Domain-scoped query -> Bing RSS + Google News (if news).
         if domain:
-            items = self._search_bing_rss(
-                effective_query, max_results=max_results, freshness=freshness
-            )
+            if is_news:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    bing = pool.submit(
+                        self._search_bing_rss,
+                        effective_query,
+                        max_results=max_results,
+                        freshness=freshness,
+                        news_search=True,
+                    )
+                    google = pool.submit(
+                        self._search_google_news_rss,
+                        effective_query,
+                        lang="zh" if has_cjk else "en",
+                        freshness=freshness,
+                        limit=max_results,
+                    )
+                    failures = []
+                    batches = []
+                    for future in (bing, google):
+                        try:
+                            batches.append(future.result())
+                        except Exception as exc:
+                            failures.append(exc)
+                            batches.append([])
+                if len(failures) == 2:
+                    raise failures[0]
+                items, aggregates = batches
+                aggregates = [
+                    row
+                    for row in aggregates
+                    if _matches_domain(
+                        str(row.get("domain") or _hostname_of(str(row.get("url") or ""))).lower(),
+                        domain,
+                    )
+                ]
+                items.extend(
+                    self._recover_news_publisher_links(aggregates, items, freshness=freshness)
+                )
+                items.extend(aggregates)
+            else:
+                items = self._search_bing_rss(
+                    effective_query, max_results=max_results, freshness=freshness
+                )
             filtered = [
                 it
                 for it in items
@@ -1221,7 +1429,7 @@ class WebSearchService:
                     it.get("url", ""), is_news=is_news, allow_dict=allow_dict
                 )
             ]
-            return (filtered or items), "bing_web"
+            return (filtered or items), "bing+google_news" if is_news else "bing_web"
 
         # 2. Astronomy news -> parallel Official Astronomy Feeds (Phys.org/ESA/NASA) +
         # Google News (zh/en)
@@ -1269,7 +1477,10 @@ class WebSearchService:
                 if i < len(gn_en):
                     merged.append(gn_en[i])
             if merged:
-                return merged, "astro_news_feeds+google_news"
+                recovered = self._recover_news_publisher_links(
+                    gn_primary + gn_en, feed_items, freshness=freshness
+                )
+                return merged + recovered, "astro_news_feeds+google_news"
 
             # The broad query already tried News, so switch retrieval methods.
             return self._search_bing_rss(

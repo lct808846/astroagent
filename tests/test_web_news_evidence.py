@@ -151,3 +151,240 @@ def test_opaque_news_recovery_is_bounded_and_rejects_wrong_title_or_domain(monke
     result = web._recover_news_publisher_links(rows, [], freshness="week")
     assert bing.call_count == 2
     assert [r["url"] for r in result] == ["https://source0.org/story"]
+
+
+def test_publisher_homepage_recovers_exact_same_site_anchors(monkeypatch):
+    from unittest.mock import MagicMock
+
+    web = WebSearchService()
+    headline = "New research on planetary formation"
+    html = f"""
+        <a href="/news/story"><h2>{headline}</h2><time>Today</time></a>
+        <a href="https://unrelated.example.net/story">{headline}</a>
+        <a href="/news/another">Other research on planetary formation</a>
+        <a href="/news">{headline}</a>
+    """.encode()
+    response = MagicMock(status=200, headers={"Content-Type": "text/html"})
+    response.read.return_value = html
+    response.__enter__.return_value = response
+    connection = Mock()
+    connection.getresponse.return_value = response
+    pin = Mock(return_value=connection)
+    monkeypatch.setattr("astroagent.web_search._pinned_http_connection", pin)
+    monkeypatch.setattr(
+        "astroagent.web_search._resolve_public_http_target",
+        Mock(
+            return_value=(("https://publisher.example/", "publisher.example", 443, "1.1.1.1"), None)
+        ),
+    )
+    bing = Mock(side_effect=ValueError("news provider unavailable"))
+    monkeypatch.setattr(web, "_search_bing_rss", bing)
+    result = web._recover_news_publisher_links(
+        [
+            {
+                "url": "https://news.google.com/rss/articles/opaque",
+                "domain": "publisher.example",
+                "publisher": "Publisher",
+                "publisher_url": "https://publisher.example/",
+                "title": headline + " - Publisher",
+                "published_at": "2026-12-29",
+            }
+        ],
+        [],
+        freshness="week",
+    )
+    assert len(result) == 1
+    assert result[0]["url"] == "https://publisher.example/news/story"
+    assert result[0]["published_at"] == "2026-12-29"
+    bing.assert_not_called()
+    connection.close.assert_called_once()
+    assert pin.call_args.args[3] == "1.1.1.1"
+
+
+def test_publisher_homepage_refuses_ambiguous_matches(monkeypatch):
+    from unittest.mock import MagicMock
+
+    response = MagicMock(status=200, headers={"Content-Type": "text/html"})
+    response.read.return_value = (
+        b'<a href="/story-one">New astronomy discovery</a>'
+        b'<a href="/story-two">New astronomy discovery</a>'
+    )
+    response.__enter__.return_value = response
+    connection = Mock()
+    connection.getresponse.return_value = response
+    monkeypatch.setattr(
+        "astroagent.web_search._pinned_http_connection", Mock(return_value=connection)
+    )
+    monkeypatch.setattr(
+        "astroagent.web_search._resolve_public_http_target",
+        Mock(
+            return_value=(("https://publisher.example/", "publisher.example", 443, "1.1.1.1"), None)
+        ),
+    )
+    assert (
+        WebSearchService()._discover_publisher_article(
+            "https://publisher.example/", "publisher.example", "newastronomydiscovery"
+        )
+        is None
+    )
+
+
+def test_publisher_homepage_does_not_follow_cross_site_redirect(monkeypatch):
+    from unittest.mock import MagicMock
+
+    response = MagicMock(status=302, headers={"Location": "http://127.0.0.1/admin"})
+    response.__enter__.return_value = response
+    connection = Mock()
+    connection.getresponse.return_value = response
+    pin = Mock(return_value=connection)
+    resolve = Mock(
+        return_value=(("https://publisher.example/", "publisher.example", 443, "1.1.1.1"), None)
+    )
+    monkeypatch.setattr("astroagent.web_search._pinned_http_connection", pin)
+    monkeypatch.setattr("astroagent.web_search._resolve_public_http_target", resolve)
+    assert (
+        WebSearchService()._discover_publisher_article(
+            "https://publisher.example/", "publisher.example", "newastronomydiscovery"
+        )
+        is None
+    )
+    assert pin.call_count == resolve.call_count == 1
+
+
+def test_news_search_does_not_count_dated_index_as_publisher_article():
+    receipt, _ = search_with(
+        [
+            {
+                "title": "News",
+                "url": "https://publisher.example/news",
+                "published_at": "2026-12-29",
+            },
+            {"title": "Original report", "url": "https://publisher.example/report"},
+        ],
+        WebSearchQuery(query="recent news", freshness="week"),
+    )
+    assert [row["url"] for row in receipt["results"]] == ["https://publisher.example/report"]
+
+
+def test_domain_scoped_news_recovers_google_candidates_without_bing(monkeypatch):
+    web = WebSearchService()
+    bing = Mock(side_effect=ValueError("Bing blocked"))
+    google = Mock(
+        return_value=[
+            {
+                "title": "New discovery",
+                "url": "https://publisher.example/news/report",
+                "domain": "publisher.example",
+                "published_at": "2026-12-29",
+            },
+            {
+                "title": "Wrong source",
+                "url": "https://other.example/news/report",
+                "domain": "other.example",
+            },
+        ]
+    )
+    monkeypatch.setattr(web, "_search_bing_rss", bing)
+    monkeypatch.setattr(web, "_search_google_news_rss", google)
+    receipt, _ = web.search(
+        WebSearchQuery(query="latest news", freshness="week", domain="publisher.example")
+    )
+    bing.assert_called_once()
+    google.assert_called_once()
+    assert receipt["status"] == "success"
+    assert [row["url"] for row in receipt["results"]] == ["https://publisher.example/news/report"]
+    assert receipt["results"][0]["publication_date_basis"] == "search_feed_or_index"
+
+
+def test_news_metadata_uses_explicit_pubdate_not_related_articles():
+    import json
+
+    matching = {"@type": "NewsArticle", "headline": "Main article", "datePublished": "2026-12-28"}
+    related = {"@type": "NewsArticle", "headline": "Other article", "datePublished": "2026-12-29"}
+    html = (
+        f'<script type="application/ld+json">{json.dumps({"@graph": [matching, related]})}</script>'
+    )
+    _, _, _, day = _clean_html_to_text(
+        html + "<article><h1>Main article</h1></article>", max_chars=3000
+    )
+    assert day == "2026-12-28"
+    _, _, _, ambiguous_date = _clean_html_to_text(html, max_chars=3000)
+    assert ambiguous_date is None
+
+
+def test_explicit_publisher_date_aliases_and_invalid_first_field():
+    _, _, _, day = _clean_html_to_text(
+        '<meta property="article:published_time" content="invalid">'
+        '<meta name="parsely-pub-date" content="2026-12-24T17:00:00Z">'
+        '<article><time datetime="2026-12-29">Updated</time></article>',
+        max_chars=3000,
+    )
+    assert day == "2026-12-24"
+
+
+def test_fetch_news_index_is_not_verified_publisher_body(monkeypatch):
+    from email.message import Message
+    from unittest.mock import MagicMock
+
+    from astroagent.web_search import WebFetchQuery
+
+    url = "https://news.google.com/rss/articles/opaque"
+    headers = Message()
+    headers["Content-Type"] = "text/html; charset=utf-8"
+    response = MagicMock(status=200, headers=headers)
+    response.read.return_value = (
+        b"<html><title>Google News</title><main>Headline only</main></html>"
+    )
+    response.__enter__.return_value = response
+    connection = Mock()
+    connection.getresponse.return_value = response
+    monkeypatch.setattr(
+        "astroagent.web_search._pinned_http_connection", Mock(return_value=connection)
+    )
+    monkeypatch.setattr(
+        "astroagent.web_search._resolve_public_http_target",
+        Mock(return_value=((url, "news.google.com", 443, "1.1.1.1"), None)),
+    )
+    receipt, sources = WebSearchService().fetch_page(WebFetchQuery(url=url))
+    assert receipt["status"] == "error"
+    assert receipt["code"] == "web_fetch_index_only"
+    assert sources == []
+
+
+def test_repeat_headlines_do_not_suppress_recovery(monkeypatch):
+    web = WebSearchService()
+    headline = "Independent new discovery from the observatory"
+    direct = [{"title": "Same headline", "url": f"https://source{i}.org/report"} for i in range(3)]
+    finder = Mock(return_value="https://publisher.example/report")
+    monkeypatch.setattr(web, "_discover_publisher_article", finder)
+    result = web._recover_news_publisher_links(
+        [
+            {
+                "title": headline,
+                "domain": "publisher.example",
+                "publisher_url": "https://publisher.example/",
+                "url": "https://news.google.com/rss/articles/opaque",
+            }
+        ],
+        direct,
+        freshness="week",
+    )
+    finder.assert_called_once()
+    assert result[0]["url"] == "https://publisher.example/report"
+
+
+def test_news_evidence_guidance_preserves_user_source_scope():
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    from astroagent.agent_inference import inference_copy
+
+    receipt = ToolMessage(
+        name="search_web",
+        tool_call_id="news",
+        content=json.dumps({"status": "success", "results": []}),
+    )
+    note = json.loads(inference_copy([receipt], references={})[0].content)["note"]
+    assert "latest technology news" in note
+    assert "检索语言、地区、站点与准确实体或文章标题" in note

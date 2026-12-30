@@ -677,6 +677,48 @@ def literature_view(result: LiteratureSearchResult) -> dict:
     return view
 
 
+ADS_READ_TOOLS = frozenset({"search_ads", "explore_ads_citations"})
+
+
+def ads_read_key(name: str, arguments: Any) -> str:
+    # Preserve ADS syntax, validated pagination and sort. Do not case-fold or
+    # approximate a scientific query; only identical effective arguments match.
+    return canonical_arguments_sha256(name, "", arguments.model_dump(mode="json"))
+
+
+def ads_reuse_receipt(view: dict, call_id: str) -> dict | None:
+    """A lean receipt for an exact repeat, referring to the original evidence."""
+    if (
+        view.get("status") not in {"success", "not_found"}
+        or not isinstance(view.get("papers"), list)
+        or view.get("reused_from_turn")
+    ):
+        return None
+    return {
+        **{
+            key: view[key]
+            for key in (
+                "status",
+                "query",
+                "filters",
+                "rows",
+                "start",
+                "sort",
+                "total_found",
+                "returned_count",
+                "has_more",
+                "source",
+            )
+            if key in view
+        },
+        "reused_from_turn": True,
+        "previous_tool_call_id": call_id,
+        "message": (
+            "相同 ADS 参数已查询，未再次发起请求。引用前述真实文献及原始来源；有新问题再调整查询。"
+        ),
+    }
+
+
 GAIA_LOOKUP_PROMPT = (
     "Gaia 查询：默认 DR4，明确要求 DR3 时使用 DR3，不得跨版本替代。"
     "按所选版本 source_id 十进制字符串精确查询，或使用 ICRS 赤经赤纬（度）、"
@@ -1033,7 +1075,9 @@ class AstroAgent:
                 "唯一任务是改外观时直接调用 system_appearance；若不需要额外说明、查询或后续步骤，"
                 "指定 completion_language，实际成"
                 "功后程序直接回复。多步骤、复合或不明确任务不要指定。"
-                "其他站内功能先用 system_load 按需加载，可多次组合；"
+                "其他站内功能先用 system_load 按需一次组合所需窄组，不重复加载已可用的工具；"
+                "后续阶段已不需要旧工具时，可 replace_existing=true 只保留本阶段的组，"
+                "已取得的真实结果仍可使用。仅 ADS 检索或引文追踪选 ads_lookup，无须加载整个文献库；"
                 "只读个人和公共文献目录用 library_browse 分页，"
                 "只读翻译设置和术语用 translation_readonly，修改翻译设置才加载 translation。"
                 "目录、表名、记录数或随机样本只加载 catalog_browse，随机抽样同次传 random_sample，"
@@ -1320,6 +1364,7 @@ class AstroAgent:
         web_actions_count = 0
         verified_pages: dict[str, tuple[str, str]] = {}
         web_cache: dict[str, tuple[dict, list]] = {}
+        ads_cache: dict[str, dict] = {}
         resumed_writes = {}
         turn_file_receipts = {}
         indirect_news_urls = set()
@@ -1416,11 +1461,38 @@ class AstroAgent:
                                 _track_news_hit(row)
                         except (ValueError, TypeError, AttributeError):
                             continue
+                previous_calls = {}
                 for rm in restored_msgs:
                     if isinstance(rm, AIMessage):
+                        previous_calls = {}
                         for tc in rm.tool_calls or ():
                             if isinstance(tc, dict) and tc.get("id"):
                                 call_ids.add(str(tc["id"]))
+                                previous_calls[tc["id"]] = tc
+                    elif isinstance(rm, ToolMessage) and rm.name in ADS_READ_TOOLS:
+                        tc = previous_calls.get(rm.tool_call_id)
+                        entry = active_catalog.get(rm.name)
+                        if (
+                            not tc
+                            or tc.get("name") != rm.name
+                            or not entry
+                            or not entry.input_model
+                        ):
+                            continue
+                        try:
+                            receipt = ads_reuse_receipt(json.loads(rm.content), rm.tool_call_id)
+                            arguments = entry.input_model.model_validate(tc["args"])
+                        except (ValueError, TypeError, AttributeError, KeyError):
+                            continue
+                        if receipt is not None:
+                            ads_cache[ads_read_key(rm.name, arguments)] = receipt
+                    elif (
+                        isinstance(rm, HumanMessage)
+                        and isinstance(rm.content, str)
+                        and rm.content.startswith("用户中途补充/修订指令")
+                    ):
+                        # Preserve an earlier cache invalidation across stop/resume.
+                        ads_cache.clear()
                 messages.append(
                     HumanMessage(
                         content=(
@@ -2147,6 +2219,8 @@ class AstroAgent:
                             )
                     if any(wants_no_web_search(note) for note in pending_notes):
                         web_search_disabled = True
+                    # A user's new request can legitimately ask for fresh ADS data.
+                    ads_cache.clear()
                     resumed_writes.clear()
                     turn_creations.clear()
                     turn_file_receipts.clear()
@@ -2668,6 +2742,7 @@ class AstroAgent:
             # and skip requests already attempted or duplicated in this batch.
             normalized = []
             prefetched_web_keys: set[str] = set()
+            prefetched_ads_keys: set[str] = set()
             readonly_batch = []
             for c, e, a in validated:
                 name = c["name"]
@@ -2695,6 +2770,11 @@ class AstroAgent:
                     a = a.model_copy(update={"freshness": "week"})
                 normalized.append((c, e, a))
                 if name in _parallel_names:
+                    if hooks is not None and name in ADS_READ_TOOLS:
+                        key = ads_read_key(name, a)
+                        if key in ads_cache or key in prefetched_ads_keys:
+                            continue
+                        prefetched_ads_keys.add(key)
                     readonly_batch.append((c, e, a))
                 elif (
                     name in WEB_TOOL_NAMES
@@ -2940,8 +3020,12 @@ class AstroAgent:
 
                         if name == "system_load":
                             loaded_groups = list(
-                                dict.fromkeys([*arguments.groups, *loaded_groups])
-                            )[:3]
+                                dict.fromkeys(
+                                    arguments.groups
+                                    if arguments.replace_existing
+                                    else [*loaded_groups, *arguments.groups]
+                                )
+                            )
                             if arguments.web_search_allowed is False:
                                 discovery_web = web_search_disabled = True
                             if arguments.gaia_release and not gaia_locked:
@@ -2989,6 +3073,10 @@ class AstroAgent:
                                         + "\n文件必须实际生成并取得验证通过的可下"
                                         "载回执。用户要求的 PPT 总页数包含封"
                                         "面与总结，优先直接生成；默认文档署名研究院全称文字，不加院徽，明确不要署名时尊重。"
+                                        "同一正文需 Word 与 PDF 时优先一次 "
+                                        "create_document(format=both)，"
+                                        "明确不同内容或版式时分别生成。共同资料齐备后可同轮提交独立文件生成工具，"
+                                        "有前后依赖时再按顺序执行。"
                                         "生成器 status=success 且 verification.status=passed "
                                         "并有可下载产物时，"
                                         "结构核验已完成。不要再加载沙箱、扫描工作区、重复生成或再次检查同一结构，"
@@ -3033,7 +3121,11 @@ class AstroAgent:
                                 for e in active_catalog.entries
                                 if in_groups(e, arguments.groups)
                             ]
-                            payload = {"status": "success", "loaded": available}
+                            payload = {
+                                "status": "success",
+                                "loaded": available,
+                                "active_groups": loaded_groups,
+                            }
                             if not available:
                                 payload.update(
                                     status="error",
@@ -4496,6 +4588,19 @@ class AstroAgent:
                         )
                     continue
 
+                if hooks is not None and name in ADS_READ_TOOLS:
+                    cached = ads_cache.get(ads_read_key(name, arguments))
+                    if cached is not None:
+                        # Policy has already been checked for this tool call. Keep
+                        # one actual scientific batch and one actual network trace.
+                        messages.append(
+                            ToolMessage(
+                                content=json.dumps(cached, ensure_ascii=False),
+                                tool_call_id=call["id"],
+                                name=name,
+                            )
+                        )
+                        continue
                 if name == "search_ads":
                     span_kind, span_name, provider = "tool_ads", "ADS 文献检索", "ADS"
                     transport = "mcp" if isinstance(self.ads, McpAdsAdapter) else "direct"
@@ -4647,6 +4752,10 @@ class AstroAgent:
                     raise
                 mcp_meta = last_mcp_call_meta() or {}
                 results.append(result)
+                if hooks is not None and name in ADS_READ_TOOLS:
+                    receipt = ads_reuse_receipt(view, call["id"])
+                    if receipt is not None:
+                        ads_cache[ads_read_key(name, arguments)] = receipt
                 if on_catalog_result is not None and isinstance(
                     result, (GaiaQueryResult, VizierQueryResult)
                 ):

@@ -31,6 +31,7 @@ let downloadedTimer: number | null = null
 const notice = ref('')
 const lightboxDialog = ref<HTMLDialogElement | null>(null)
 const lightbox = ref<{
+  artifactId: string
   title: string
   subtitle: string
   imageUrl: string
@@ -210,6 +211,7 @@ onBeforeUnmount(() => {
 async function downloadFile(id: string, url: string, filename: string) {
   if (downloadingId.value) return
   downloadingId.value = id
+  if (downloadedId.value === id) downloadedId.value = ''
   notice.value = ''
   try {
     const artifact = props.artifacts?.find(item => item.id === id)
@@ -247,6 +249,7 @@ async function openFigureLightbox(fig: CompanionFigureItem) {
     return
   }
   lightbox.value = {
+    artifactId: fig.id,
     title: fig.name,
     subtitle: fig.sizeLabel ? `${fig.path} · ${fig.sizeLabel}` : fig.path,
     imageUrl: imgUrl,
@@ -301,11 +304,13 @@ function openCanvasFromLightbox() {
               class="chat-deliv-btn is-primary chat-deliverable-download"
               :class="{ 'is-done': downloadedId === card.id }"
               :disabled="Boolean(downloadingId)"
-              :aria-label="downloadingId === card.id ? bi('下载中…', 'Saving…') : downloadedId === card.id ? bi('已开始下载', 'Download started') : bi(`下载 ${card.name}`, `Download ${card.name}`)"
-              :title="downloadedId === card.id ? bi('已开始下载', 'Download started') : bi('下载文件', 'Download file')"
+              :aria-busy="downloadingId === card.id"
+              :aria-label="downloadingId === card.id ? bi('下载中…', 'Downloading…') : downloadedId === card.id ? bi('已开始下载', 'Download started') : bi(`下载 ${card.name}`, `Download ${card.name}`)"
+              :title="downloadingId === card.id ? bi('下载中…', 'Downloading…') : downloadedId === card.id ? bi('已开始下载', 'Download started') : bi('下载文件', 'Download file')"
               @click="downloadFile(card.id, card.downloadUrl, card.name)"
             >
-              <svg v-if="downloadedId === card.id" class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
+              <svg v-if="downloadingId === card.id" class="icon-download-spinner" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 1-9 9" /></svg>
+              <svg v-else-if="downloadedId === card.id" class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
               <svg v-else class="icon-dl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-3.8-3.8M12 15l3.8-3.8M5 19h14" /></svg>
             </button>
           </div>
@@ -379,9 +384,11 @@ function openCanvasFromLightbox() {
               v-if="lightbox.downloadUrl"
               type="button"
               class="chat-deliv-btn is-primary"
-              @click="downloadFile('lightbox', lightbox.downloadUrl, lightbox.downloadName)"
+              :disabled="Boolean(downloadingId)"
+              :aria-busy="downloadingId === lightbox.artifactId"
+              @click="downloadFile(lightbox.artifactId, lightbox.downloadUrl, lightbox.downloadName)"
             >
-              {{ lightbox.downloadLabel }}
+              {{ downloadingId === lightbox.artifactId ? bi('下载中…', 'Downloading…') : lightbox.downloadLabel }}
             </button>
             <button
               type="button"
@@ -679,6 +686,14 @@ button.chat-deliverable-meta:hover .chat-deliverable-name {
   width: 18px;
   height: 18px;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(html:not([data-motion="reduced"])) .icon-download-spinner {
+    animation: download-spin 850ms linear infinite;
+  }
+}
+
+@keyframes download-spin { to { transform: rotate(1turn); } }
 
 .chat-deliverable-actions .chat-deliverable-download:hover:not(:disabled),
 .chat-deliverable-actions .chat-deliverable-download.is-done {

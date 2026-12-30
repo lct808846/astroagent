@@ -1,6 +1,30 @@
 # 研究院独立部署
 
-研究院服务器主动检查本公开仓库的 main 分支。无需向 GitHub 提供服务器密码，也无需开放 SSH 入站。只允许受信任人员合并到 main。合并后的应用能访问研究院实例的数据。
+## 当前正式镜像部署（单实例）
+
+研究院当前使用独立的 `/opt/firmament-live` 和 Compose 项目 `firmament-live`，两个 HTTPS 入口共享同一应用、数据库及账号。维护现有 root 管理的 `site.env`、`release.env`、`compose.yml`、`live.yml`、`research.json`、数据卷和证书。原有 `/opt/firmament` 主分支源码部署属于历史兼容，不应在当前服务器再次初始化或启用。
+
+`firmament-live-update.timer` 每次更新服务结束后五分钟检查一次正式 GitHub Release。候选必须是比已安装版本更新的稳定版本、已安装提交的后继提交，正式 Release CI 和研究院部署门禁均通过，并对应 `release.json` 中实际的 GHCR 摘要。自动更新仅使用已测试镜像；依赖变更不要求在服务器重建源码，Docker 会复用已有镜像层。新增数据库迁移、LaTeX 基础设施或宿主机运行时改变仍需管理员另行审核。不要从 Release 下载并执行宿主机脚本。
+
+### 独立科研执行器与更新门禁
+
+六个服务（postgres/backend/frontend/ingress/latex-compiler/plot-executor）均需存在。研究院采用专用不登录账号的 rootless Docker、私有 socket 目录 `/var/lib/firmament-socket` 和仅后端与执行器共享的内部网络；Python、Gnuplot、通用科研沙箱使用固定镜像 ID 或摘要。只有 broker 接触专用 daemon，后端不可挂载宿主 Docker socket。ADS 凭据位于服务端私有配置，键名 `ADS_API_TOKEN`；发布不可重写此值或将它放入 Release。
+
+Ubuntu rootless Docker 不支持每个容器的 AppArmor 配置（[官方限制](https://docs.docker.com/engine/security/rootless/troubleshoot/)）。研究院曾因 Docker 29.1.3 读取 AppArmor profile 失败，使用独立 29.10.2 runtime 后恢复；宿主机 AppArmor 仍开启，禁止通过切换 rootful daemon 或关闭宿主防护绕过失败。实际任务容器限制为非 root、只读根、无网络、Seccomp、零附加 capability、禁止提权、CPU/内存/PID 限额；另在专用用户的 systemd slice 设置 deny-all IP 策略。现有 runtime、socket、用户及控制组由管理员保留，常规更新不得替换或重新安装它们。
+
+仓库新增 [live_preflight.py](live_preflight.py)，供受信研究院更新器在已排空任务的维护流程内使用。它比较实际生效的 Compose 配置指纹，只允许 backend/frontend/broker 和三个 worker 镜像引用变化；若凭据、网络、卷、权限或其他部署设置发生变化则停止，并检查 rootless 内核资源控制、专用 socket 与实际后端 broker 和 sandbox 就绪端点。CLI 不输出凭据、不修改应用状态。无服务器实际验证前，不宣称该工具已安装或下一版本自动升级已通过。
+
+在下次获批维护窗口，先由管理员审核并将该工具作为 root 所有的受信宿主文件安装到 `/opt/firmament-live/live_preflight.py`，不要覆盖现有 `update-release.py` 或私有配置。以现有更新器的互斥锁与任务 admission gate 为前提接入三段检查：
+
+1. 原站点排空并保留备份后，取得基线指纹：`/usr/bin/python3 -I /opt/firmament-live/live_preflight.py --version v<当前版本>`。执行器忙、缺少服务、rootless 安全资源不齐或镜像不可用时停止；不强杀科研任务。
+2. 更新器仅写候选应用/执行器镜像覆盖，导入经摘要核验的三个 worker 到原独立引擎。候选覆盖写入后、替换任何容器前执行 `--contract-only --expect-contract <基线指纹>`；失败恢复原覆盖文件，保留数据和旧运行服务。
+3. 候选服务通过 Compose 健康检查及现有双 HTTPS 探针后执行 `--expect-contract <基线指纹> --version v<目标版本>`，确保实际运行版和 ADS 配置存在性、Python/Gnuplot 及沙箱就绪；通过后才写已部署版本、释放任务门禁。失败恢复旧覆盖和旧镜像，并复验旧站点及旧沙箱后释放门禁；回退验证失败则停止自动更新、保留备份与门禁，等待人工恢复。
+
+以上不替代新版本真实公网 ADS 检索、文件创建及下载验收。状态查看 `systemctl status firmament-live-update.timer`、`journalctl -u firmament-live-update.service` 和实际网站版本；CI 通过不等于已切换。
+
+## 历史兼容：源码预览实例（/opt/firmament）
+
+以下脚本仅为已存在的历史源码预览环境保留，不适用于当前正式镜像部署。研究院历史服务器主动检查本公开仓库的 main 分支。无需向 GitHub 提供服务器密码，也无需开放 SSH 入站。只允许受信任人员合并到 main。合并后的应用能访问研究院实例的数据。
 
 ## 首次安装
 

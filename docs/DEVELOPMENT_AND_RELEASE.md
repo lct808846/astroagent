@@ -8,7 +8,7 @@
 | Testing | GitHub Actions 托管 Linux Runner | 临时 PostgreSQL／pgvector、合成身份和科研数据、独立绘图环境。Runner 结束后销毁 | 分支推送和批准版本的标签发布检查 |
 | Production | GCP Linux 虚拟机，Compose 项目 `astroagent-gcp` | 通过固定 HTTPS 地址正式使用，保留独立的用户和科研数据及 PostgreSQL／pgvector 持久卷 | 经 CI 核对的版本和镜像摘要、现有 SSH 部署入口 |
 
-研究院服务器独立于 GCP，使用已测试的 main 更新流程，参见[研究院部署手册](../containers/college/README.md)。不能用 GCP 发布成功或 CI 通过代替研究院实际部署验收。
+研究院服务器独立于 GCP，现为单实例正式 Release 镜像自动更新，参见[研究院部署手册](../containers/college/README.md)。不能用 GCP 发布成功或 CI 通过代替研究院实际部署验收。
 
 本机站点经同源代理访问 FastAPI。认证、CSRF、按账号数据边界沿用应用实现。SIMBAD、Gaia、ADS、LangChain 模型客户端、RAG、脚本绘图及计算队列继续使用仓库现有组件。涉及数据库试验或正式业务验收时，使用独立环境与专用数据。
 

@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Literal, get_type_hints
+from typing import Literal, get_args, get_type_hints
 from uuid import UUID, uuid4
 
 from fastapi.encoders import jsonable_encoder
@@ -85,6 +85,7 @@ Group = Literal[
     "conversations",
     "library",
     "library_browse",
+    "ads_lookup",
     "reading",
     "catalogs",
     "catalog_browse",
@@ -257,7 +258,15 @@ class Empty(StrictInput):
 
 
 class Load(StrictInput):
-    groups: list[Group] = Field(min_length=1, max_length=3)
+    groups: list[Group] = Field(
+        min_length=1,
+        max_length=len(get_args(Group)),
+        description="可同时选择当前任务所需的多个窄工具组",
+    )
+    replace_existing: bool = Field(
+        False,
+        description="切换到下一阶段时设为 true，仅保留本次指定组；以前真实结果仍可使用",
+    )
     web_search_allowed: bool | None = Field(
         None,
         description=(
@@ -1545,7 +1554,7 @@ def entries(admin=False):
         "按任务加载工具组，可中途再加载。catalog_browse 总览、星表目录、行数和随机样本，"
         "catalogs 高级星表查询、字段、SQL、统计、匹配、绘图、导入，"
         "catalog_admin 管理员分组发布，library_browse 只读个人与公共馆藏目录，"
-        "library 馆藏及 ADS 检索收藏，reading 正文分类，"
+        "ads_lookup 仅 ADS 检索与引文查询，library 馆藏及 ADS 收藏，reading 正文分类，"
         "projects 项目，conversations 会话，images 图像与项目引用，papers 协作论文，"
         "tasks 运行与定时任务，simulation N体模拟，canvas 产物和数据表，"
         "appearance 界面语言主题，translation_readonly 只读翻译设置与术语，"
@@ -1573,6 +1582,7 @@ NARROW_GROUPS = {
     "gaia_lookup": {"query_gaia", "query_simbad"},
     "catalog_browse": {"get_database_overview"},
     "library_browse": {"system_personal_library", "system_public_library"},
+    "ads_lookup": {"search_ads", "explore_ads_citations"},
     "translation_readonly": {"system_translation_read"},
     "documents": {"create_document"},
     "presentations": {"create_presentation"},

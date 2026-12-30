@@ -1,6 +1,7 @@
 import { apiUrl } from '../api'
 import { sessionFetch } from '../session-http'
 
+// Abort a stalled connection, not a lengthy download that still receives bytes.
 export const ARTIFACT_DOWNLOAD_TIMEOUT_MS = 120_000
 export const ARTIFACT_BLOB_RETAIN_MS = 30_000
 
@@ -34,10 +35,18 @@ export function saveArtifactBlob(blob: Blob, filename: string) {
 /** GET through the same authenticated session; do not download error responses as files. */
 export async function downloadArtifact(url: string, filename: string, expected: AttachmentExpectation = {}) {
   const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), ARTIFACT_DOWNLOAD_TIMEOUT_MS)
+  let timeout: number | undefined
+  const resetTimeout = () => {
+    window.clearTimeout(timeout)
+    timeout = window.setTimeout(() => controller.abort(), ARTIFACT_DOWNLOAD_TIMEOUT_MS)
+  }
+  resetTimeout()
   try {
     const res = await sessionFetch(url.startsWith('http') ? url : apiUrl(url), { signal: controller.signal })
     if (!res.ok) throw new ArtifactDownloadError('download_failed')
+    // A file GET without a Range request must not silently save a partial response.
+    if (res.status === 206) throw new ArtifactDownloadError('download_invalid')
+    resetTimeout()
     const contentType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
     const mediaType = expected.mediaType?.split(';', 1)[0]?.trim().toLowerCase()
     if (res.redirected
@@ -46,7 +55,16 @@ export async function downloadArtifact(url: string, filename: string, expected: 
       || (mediaType && contentType && contentType !== mediaType && contentType !== 'application/octet-stream')) {
       throw new ArtifactDownloadError('download_invalid')
     }
-    const blob = await res.blob()
+    const monitored = res.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, stream) {
+        if (chunk.byteLength) resetTimeout()
+        stream.enqueue(chunk)
+      },
+    }))
+    const blob = monitored
+      ? await new Response(monitored, { headers: res.headers }).blob()
+      : await res.blob()
+    if (controller.signal.aborted) throw new ArtifactDownloadError('download_timeout')
     if ((expected.sizeBytes !== undefined && expected.sizeBytes >= 0 && blob.size !== expected.sizeBytes)
       || (!blob.size && expected.sizeBytes !== 0)) {
       throw new ArtifactDownloadError('download_invalid')

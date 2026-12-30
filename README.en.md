@@ -13,13 +13,13 @@ Firmament, developed in the AstroAgent repository, brings catalog search, image 
 
 [Quick start](#quick-start) · [Architecture](#architecture) · [Documentation](#documentation)
 
-This documentation tracks v2.8.12. See the [release acceptance record](docs/test-records/v2.8.12/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
+This documentation tracks v2.8.13. See the [release acceptance record](docs/test-records/v2.8.13/README.md) for verified tests and deployment boundaries. The institute deployment must be verified separately. Historical screenshots do not show all changes in this version.
 
 ## Screenshots
 
 Responsive light and dark themes and interactive astronomical visuals. See the [homepage visual credits](docs/HOME_VISUAL_ASSETS.md) for source and reconstruction information.
 
-The homepage and paper list show v2.8.0, the personal and shared library lists show v2.8.6, and the guides and public-paper detail show the v2.8.7 candidate. The workbench screenshot shows v2.8.8; the PDF reader and translation settings show the v2.8.11 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
+The homepage and paper list show v2.8.0, the personal and shared library lists show v2.8.6, and the guides and public-paper detail show the v2.8.7 candidate. The workbench screenshot shows v2.8.8; the deliverable download screenshot shows the v2.8.13 candidate; the PDF reader and translation settings show the v2.8.11 candidate. All workspace screenshots use synthetic data and read-only UI display fixtures.
 
 ### Public homepage
 
@@ -32,6 +32,8 @@ Find an overview of the platform, research examples, and the workbench sign-in.
 Start with a sample catalog, target, or literature query and organize conversations in your personal workspace or a research project. Supported models offer a per-conversation reasoning effort; new chats inherit the most recent choice.
 
 ![Query workbench with new starter prompts](docs/assets/screenshots/v2.8.8/workbench.png)
+
+![v2.8.13 deliverable download in progress (isolated synthetic transport fixture)](docs/assets/screenshots/v2.8.13/download-busy.png)
 
 ![Bilingual guide directory](docs/test-records/v2.8.7/guides/guide-directory-dark-en.png)
 
