@@ -76,7 +76,11 @@ def draft_messages(
     evidence = []
     revisions = []
     reference_context = []
-    for msg in compact_research_evidence(messages):
+    from astroagent.agent_inference import inference_copy
+
+    # Send the same compact evidence view to the independent drafting request.
+    # No citation links are converted into placeholders in text-only drafts.
+    for msg in inference_copy(compact_research_evidence(messages)):
         if isinstance(msg, ToolMessage):
             receipt = msg.content
             if isinstance(receipt, str):
@@ -92,7 +96,11 @@ def draft_messages(
                 # Discovery confirms availability, not scientific evidence. The structured
                 # user constraints are already carried separately.
                 continue
-            evidence.append({"tool": msg.name, "receipt": receipt})
+            item = {"tool": msg.name, "receipt": receipt}
+            # Compact web / ADS receipts may refer to an earlier exact item by call ID.
+            if msg.name in {"search_web", "fetch_web_page", "search_ads", "explore_ads_citations"}:
+                item["tool_call_id"] = msg.tool_call_id
+            evidence.append(item)
         elif isinstance(msg, HumanMessage) and isinstance(msg.content, str):
             if msg.content.startswith("用户中途补充/修订指令"):
                 revisions.append(msg.content)

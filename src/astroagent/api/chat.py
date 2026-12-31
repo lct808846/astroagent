@@ -10,7 +10,7 @@ from astroagent.agent import AstroAgent
 from astroagent.config import LocalSettings, Settings
 from astroagent.errors import ServiceError
 from astroagent.execution import MODEL_TASK_SLOTS
-from astroagent.gaia import GaiaService
+from astroagent.gaia import get_shared_gaia_service
 from astroagent.mcp_client import (
     McpAdsAdapter,
     McpGaiaAdapter,
@@ -52,7 +52,7 @@ def get_agent_for_model(model_id=None, *, reasoning_effort=None) -> AstroAgent:
         simbad,
         settings,
         AdsService(settings.ads_api_token, settings.ads_timeout_seconds),
-        GaiaService(settings.gaia_timeout_seconds),
+        get_shared_gaia_service(settings.gaia_timeout_seconds),
         VizierService(settings.vizier_timeout_seconds, simbad=simbad),
     )
 

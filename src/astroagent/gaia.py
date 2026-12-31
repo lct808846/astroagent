@@ -5,9 +5,11 @@ import math
 import socket
 import ssl
 import struct
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import lru_cache
 from io import BytesIO
 
 import numpy as np
@@ -30,6 +32,22 @@ GAIA_AIP_MIRROR_ARCHIVE = "https://gaia.aip.de/metadata/gaiadr4/gaia_source/"
 GAIA_TABLE = "gaiadr4.gaia_source"
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MIRROR_PREFERENCE_SECONDS = 60
+# Brief outage backoff prevents repeated Agent calls from immediately hammering both TAP hosts.
+# This is service health only, never a cache of scientific query results.
+OUTAGE_BACKOFF_SECONDS = 15
+TRANSIENT_GAIA_ERRORS = {"gaia_unavailable", "gaia_timeout", "gaia_rate_limited"}
+# A query timeout can be particular to its cone size/filter or server load. Do not
+# suppress a different query based solely on timeouts.
+ENDPOINT_OUTAGE_CATEGORIES = {
+    "http_unavailable",
+    "http_rate_limited",
+    "html_response",
+    "dns",
+    "tls",
+    "proxy",
+    "connection",
+    "tap_connection",
+}
 LOGGER = logging.getLogger(__name__)
 GAIA_UNITS = {
     "source_id": "1",
@@ -414,7 +432,9 @@ class GaiaService:
         if only_endpoint not in (None, GAIA_ENDPOINT, GAIA_AIP_MIRROR_ENDPOINT):
             raise ValueError("Only configured Gaia endpoints can be selected")
         self._only_endpoint = only_endpoint  # Independent read-only diagnostic probes.
+        self._health_lock = threading.Lock()
         self._mirror_preferred_until: dict[str, float] = {}
+        self._outages: dict[str, tuple[float, str, str, str, Source]] = {}
 
     def query(
         self,
@@ -452,6 +472,25 @@ class GaiaService:
             )
 
         owned = self._session is None
+        # Only a confirmed joint outage can trigger temporary backoff. Diagnostic probes
+        # deliberately bypass it, and different releases have independent health state.
+        if owned and not self._only_endpoint:
+            with self._health_lock:
+                recent = self._outages.get(arguments.release)
+                if recent is not None and recent[0] <= time.monotonic():
+                    self._outages.pop(arguments.release, None)
+                    recent = None
+            if recent is not None:
+                until, code, message, endpoint, source = recent
+                remaining = math.ceil(until - time.monotonic())
+                if remaining > 0:
+                    base.update(endpoint=endpoint, source=source.model_copy(deep=True))
+                    note = (
+                        f"依据近期两个 TAP 端点的实际故障，本次未重新发送查询；"
+                        f"约 {remaining} 秒后可重新探测。"
+                    )
+                    warnings.append("未重新发送查询，也未缓存任何科学查询结果。")
+                    return failure(code, note + message, True)
         session = self._session if self._session is not None else requests.Session()
         endpoints: list[tuple[str, str, bool]] = [
             (GAIA_ENDPOINT, GAIA_ARCHIVE, False),
@@ -467,8 +506,13 @@ class GaiaService:
             endpoints = [entry for entry in endpoints if entry[0] == self._only_endpoint]
         elif not owned:
             endpoints = endpoints[:1]
-        elif self._mirror_preferred_until.get(arguments.release, 0) > time.monotonic():
-            endpoints.reverse()
+        else:
+            with self._health_lock:
+                prefer_mirror = (
+                    self._mirror_preferred_until.get(arguments.release, 0) > time.monotonic()
+                )
+            if prefer_mirror:
+                endpoints.reverse()
 
         # Endpoint health preference is per data release and expires. A failed preferred
         # mirror must still give the primary a chance; successful empty results are terminal.
@@ -644,14 +688,18 @@ class GaiaService:
                     continue
 
                 if owned and not self._only_endpoint:
-                    if endpoint == GAIA_ENDPOINT:
-                        self._mirror_preferred_until.pop(arguments.release, None)
-                    elif len(attempts) > 1:
-                        self._mirror_preferred_until[arguments.release] = (
-                            time.monotonic() + MIRROR_PREFERENCE_SECONDS
-                        )
-                    else:
-                        warnings.append(f"使用近期可用的同版本 Gaia@AIP {arguments.release} TAP。")
+                    with self._health_lock:
+                        self._outages.pop(arguments.release, None)
+                        if endpoint == GAIA_ENDPOINT:
+                            self._mirror_preferred_until.pop(arguments.release, None)
+                        elif len(attempts) > 1:
+                            self._mirror_preferred_until[arguments.release] = (
+                                time.monotonic() + MIRROR_PREFERENCE_SECONDS
+                            )
+                        else:
+                            warnings.append(
+                                f"使用近期可用的同版本 Gaia@AIP {arguments.release} TAP。"
+                            )
                 if len(attempts) > 1:
                     previous = attempts[0]
                     warnings.append(
@@ -694,11 +742,36 @@ class GaiaService:
                 )
                 # One unreachable endpoint means the combined result can be retried later,
                 # even if the last endpoint failed for a non-retryable compatibility error.
-                retryable = retryable or any(
-                    item["error_code"] in {"gaia_unavailable", "gaia_timeout", "gaia_rate_limited"}
-                    for item in attempts
-                )
+                transient = [
+                    item for item in attempts if item["error_code"] in TRANSIENT_GAIA_ERRORS
+                ]
+                if transient and code != "gaia_response_too_large":
+                    # A transient failure on one endpoint means the whole query can be
+                    # retried, even if the other endpoint rejected the template. A terminal
+                    # byte-limit safety stop must never be masked by the other endpoint.
+                    retryable = True
+                    code = transient[-1]["error_code"]
+                if (
+                    owned
+                    and not self._only_endpoint
+                    and len(attempts) == len(endpoints) == 2
+                    and all(item["category"] in ENDPOINT_OUTAGE_CATEGORIES for item in attempts)
+                ):
+                    with self._health_lock:
+                        self._outages[arguments.release] = (
+                            time.monotonic() + OUTAGE_BACKOFF_SECONDS,
+                            code,
+                            message,
+                            base["endpoint"],
+                            base["source"].model_copy(deep=True),
+                        )
             return failure(code, message, retryable)
         finally:
             if owned:
                 session.close()
+
+
+@lru_cache(maxsize=8)
+def get_shared_gaia_service(timeout: float = 45) -> GaiaService:
+    """Reuse public TAP endpoint health across direct requests; query data are never cached."""
+    return GaiaService(timeout)

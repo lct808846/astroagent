@@ -331,7 +331,8 @@ function persistSidebarWidths() {
 function clampLeftSidebarWidth(raw: number): number {
   const vw = viewportWidth.value
   const rightOpenDocked = !profileMode.value && store.panel === 'results' && vw >= 1440
-  const rightReserved = rightOpenDocked ? (rightSidebarWidth.value ?? Math.min(520, Math.max(400, Math.round(vw * 0.34)))) + 10 : 0
+  const rightOpenMedium = !profileMode.value && store.panel === 'results' && vw >= 981 && vw < 1440
+  const rightReserved = rightOpenDocked ? (rightSidebarWidth.value ?? Math.min(520, Math.max(400, Math.round(vw * 0.34)))) + 10 : rightOpenMedium ? MIN_RIGHT_SIDEBAR + 10 : 0
   const maxAllowed = Math.max(MIN_LEFT_SIDEBAR, Math.min(MAX_LEFT_SIDEBAR, vw - rightReserved - MIN_CENTER_CHAT - 30))
   return Math.round(Math.min(maxAllowed, Math.max(MIN_LEFT_SIDEBAR, raw)))
 }
@@ -339,10 +340,8 @@ function clampLeftSidebarWidth(raw: number): number {
 function clampRightSidebarWidth(raw: number): number {
   const vw = viewportWidth.value
   const leftVisible = !sidebarCollapsed.value && vw >= 981
-  const leftReserved = leftVisible ? (leftSidebarWidth.value ?? DEFAULT_LEFT_SIDEBAR) + 10 : 0
-  const maxAllowed = vw >= 1440
-    ? Math.max(MIN_RIGHT_SIDEBAR, vw - leftReserved - MIN_CENTER_CHAT - 30)
-    : Math.max(MIN_RIGHT_SIDEBAR, vw - leftReserved - 32)
+  const leftReserved = leftVisible ? clampLeftSidebarWidth(leftSidebarWidth.value ?? DEFAULT_LEFT_SIDEBAR) + 10 : 0
+  const maxAllowed = Math.max(MIN_RIGHT_SIDEBAR, vw - leftReserved - MIN_CENTER_CHAT - 30)
   return Math.round(Math.min(maxAllowed, Math.max(MIN_RIGHT_SIDEBAR, raw)))
 }
 

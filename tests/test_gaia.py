@@ -664,3 +664,96 @@ def test_diagnostic_endpoint_probe_does_not_fallback_or_accept_other_urls(monkey
     assert attempts[0]["http_status"] == 503
     with pytest.raises(ValueError):
         GaiaService(only_endpoint="https://example.test/tap/sync")
+
+
+def test_joint_outage_backs_off_without_fake_empty_or_new_attempt(monkeypatch):
+    from astroagent import gaia
+
+    now = [100.0]
+    monkeypatch.setattr(gaia.time, "monotonic", lambda: now[0])
+    service = GaiaService()
+    query = cone(limit=3)
+    first = _scripted_session(monkeypatch, [FakeResponse(status=503), FakeResponse(status=503)])
+    result = service.query(query)
+    assert result.status == "error" and result.error.retryable
+    assert len(first.calls) == 2
+
+    second = _scripted_session(monkeypatch, [])
+    observed = []
+    other_query = cone(limit=2)
+    blocked = service.query(other_query, attempt_observer=observed.append)
+    assert blocked.status == "error" and blocked.error.code == "gaia_unavailable"
+    assert blocked.has_more is None and blocked.archive_overflow is None and not blocked.data
+    assert blocked.query == other_query.effective_parameters()
+    assert blocked.adql == build_adql(other_query)[0]
+    assert blocked.source == result.source
+    assert not second.calls and not observed
+    assert any("未重新发送查询" in warning for warning in blocked.warnings)
+
+    # A DR4 outage must not suppress explicitly requested DR3 data.
+    dr3_response = FakeResponse(
+        votable(
+            [source_row(ref_epoch=2016.0, astrometric_params_solved=31, duplicated_source=False)],
+            release="DR3",
+        )
+    )
+    third = _scripted_session(monkeypatch, [dr3_response])
+    dr3 = service.query(GaiaQuery(mode="source_id", source_id=SOURCE_ID, release="DR3"))
+    assert dr3.status == "success" and dr3.release == "Gaia DR3"
+    assert len(third.calls) == 1 and "gaiadr3.gaia_source" in dr3.adql
+
+    now[0] += gaia.OUTAGE_BACKOFF_SECONDS + 1
+    fourth = _scripted_session(monkeypatch, [FakeResponse(votable([], cone=True))])
+    recovered = service.query(query)
+    assert recovered.status == "not_found" and recovered.has_more is False
+    assert recovered.release == "Gaia DR4" and len(fourth.calls) == 1
+
+
+def test_mixed_transient_and_nontransient_error_does_not_back_off(monkeypatch):
+    service = GaiaService()
+    query = cone(limit=3)
+    first = _scripted_session(monkeypatch, [FakeResponse(status=503), FakeResponse(status=400)])
+    result = service.query(query)
+    assert result.status == "error" and result.error.code == "gaia_unavailable"
+    assert result.error.retryable and len(first.calls) == 2
+    assert "HTTP 503" in result.error.message and "HTTP 400" in result.error.message
+    second = _scripted_session(monkeypatch, [FakeResponse(votable(cone=True))])
+    assert service.query(query).status == "success" and len(second.calls) == 1
+
+
+def test_shared_direct_factory_reuses_outage_health_across_requests(monkeypatch):
+    from astroagent.gaia import get_shared_gaia_service
+
+    get_shared_gaia_service.cache_clear()
+    try:
+        first = _scripted_session(monkeypatch, [FakeResponse(status=503), FakeResponse(status=503)])
+        query = cone(limit=3)
+        assert get_shared_gaia_service(45).query(query).status == "error"
+        assert len(first.calls) == 2
+        second = _scripted_session(monkeypatch, [])
+        result = get_shared_gaia_service(45).query(query)
+        assert result.status == "error" and "未重新发送查询" in result.error.message
+        assert not second.calls
+    finally:
+        get_shared_gaia_service.cache_clear()
+
+
+def test_query_specific_timeout_does_not_block_other_queries(monkeypatch):
+    service = GaiaService()
+    first = _scripted_session(monkeypatch, [requests.Timeout(), requests.Timeout()])
+    assert service.query(cone(limit=500)).error.code == "gaia_timeout"
+    assert len(first.calls) == 2
+    second = _scripted_session(monkeypatch, [FakeResponse(votable(cone=True))])
+    assert service.query(cone(limit=1)).status == "success"
+    assert len(second.calls) == 1
+
+
+def test_terminal_safety_error_not_masked_by_previous_transient_error(monkeypatch):
+    service = GaiaService()
+    session = _scripted_session(
+        monkeypatch,
+        [FakeResponse(status=503), FakeResponse(chunks=[b"x" * (MAX_RESPONSE_BYTES + 1)])],
+    )
+    result = service.query(cone(limit=3))
+    assert result.error.code == "gaia_response_too_large" and not result.error.retryable
+    assert len(session.calls) == 2

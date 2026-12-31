@@ -16,8 +16,12 @@ from astroagent.errors import ServiceError
 from astroagent.usage import reserve_request
 from astroagent.zotero_client import ZoteroReadOnlyClient
 
+_JOSS_DOI = re.compile(r"10\.21105/joss\.[0-9]{5,12}", re.ASCII | re.IGNORECASE)
+_JOSS_HOST = "joss.theoj.org"
 
-def _download(url, *, zotero_key=None):
+
+def _download(url, *, zotero_key=None, joss_oa=False):
+    expected_path = urlsplit(url).path if joss_oa else None
     for hop in range(4):
         parts = urlsplit(url)
         host = parts.hostname or ""
@@ -25,6 +29,8 @@ def _download(url, *, zotero_key=None):
             host in {"api.zotero.org", "storage.zotero.org", "zoterofilestorage.s3.amazonaws.com"}
             or bool(re.fullmatch(r"zoterofilestorage\.s3[.-][a-z0-9-]+\.amazonaws\.com", host))
             if zotero_key
+            else host == _JOSS_HOST
+            if joss_oa
             else host in {"europepmc.org", "www.ebi.ac.uk"}
         )
         if (
@@ -33,6 +39,7 @@ def _download(url, *, zotero_key=None):
             or parts.username
             or parts.password
             or parts.netloc != host
+            or (joss_oa and (parts.path != expected_path or parts.query or parts.fragment))
         ):
             raise ServiceError(403, "fulltext_redirect", "未能验证全文下载地址。")
         validate_trusted_scientific_host(host, 443)
@@ -263,6 +270,18 @@ def _doi_pdf(doi):
     return None
 
 
+def _joss_pdf(doi):
+    """JOSS is fully open access; resolve only its canonical paper DOI path.
+
+    Official journal: https://joss.theoj.org/about. Its published papers
+    (including 10.21105/joss.00388) are served as CC-BY PDFs at /papers/{doi}.pdf.
+    No DOI redirect resolver or arbitrary publisher URL is followed.
+    """
+    if not _JOSS_DOI.fullmatch(doi):
+        return None
+    return _download(f"https://{_JOSS_HOST}/papers/{doi.lower()}.pdf", joss_oa=True)
+
+
 def download_available(
     service, settings, item, *, arxiv_only=False, validate=None, skip_zotero=False
 ):
@@ -288,6 +307,14 @@ def download_available(
     if item.arxiv_id:
         attempts.append(("arxiv_oa", lambda: fetch_arxiv_oa_pdf(item.arxiv_id), False))
     for doi in dict.fromkeys(item.doi):
+        if _JOSS_DOI.fullmatch(doi):
+            attempts.append(
+                (
+                    "manual_link",
+                    lambda doi=doi: (_joss_pdf(doi), f"JOSS-{doi.rsplit('.', 1)[1]}.pdf"),
+                    False,
+                )
+            )
         attempts.append(
             ("manual_link", lambda doi=doi: (_doi_pdf(doi), f"EuropePMC-{item.id}.pdf"), False)
         )

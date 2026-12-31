@@ -12,6 +12,36 @@ _SCHEMA_CHILDREN = frozenset(
 
 # Keep the non-obvious conditions and units; types and bounds remain in the schema itself.
 _FIELD_GUIDANCE: dict[str, dict[str, str]] = {
+    # Keep rich document *structure* and constraints, not repeated examples in schemas.
+    # Guidance below retains the non-obvious layout, unit, branding, and format semantics.
+    "create_presentation": {
+        "filename": "输出 .pptx 文件名。",
+        "author": "只有用户指定作者才填写。",
+        "date_label": "日期或会议名。",
+        "theme": "深空、编辑、冷灰或象牙色主题。",
+        "slides": "逐页内容，指定页数含封面和总结。",
+        "render_preview_sheet": "默认生成高清预览总览。",
+        "layout": "选择与内容匹配的单页布局。",
+        "bullets": "要点，支持 **加粗**。",
+        "cards": "cards_grid 版式的 2–6 卡片。",
+        "timeline_items": "timeline 版式的 3–6 节点。",
+        "body": "卡片正文，支持 **加粗**。",
+        "image_path": "真实工作区图件路径，用于 title/hero_image/image_text。",
+        "caption": "图、表说明。",
+        "callout": "底部高亮结论。",
+        "citation": "真实来源脚注。",
+        "notes": "演讲者备注。",
+        "include_institute_branding": "默认研究院全称文字，不加院徽；用户明确不要署名时 false。",
+        "branding_language": "按文档主体语言。",
+    },
+    "create_spreadsheet": {
+        "include_institute_branding": "默认研究院全称文字，不增额外工作表；用户拒绝时 false。",
+        "branding_language": "按文档主体语言。",
+        "summary_formulas": "列名/指标名到 Excel 公式的映射。",
+        "category_col": "分类轴列号，1 起。",
+        "value_cols": "数值列号，1 起。",
+        "import_csv_paths": "真实工作区 CSV 路径，可直接导入工作表。",
+    },
     "search_ads": {
         "query": "ADS 检索式，URL 编码后 ≤1000 字符，固定 astronomy。",
         "start": "0 起偏移；start + rows ≤100。",

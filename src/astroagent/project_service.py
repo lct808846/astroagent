@@ -7,7 +7,7 @@ from astroagent.config import Settings
 from astroagent.conversations import utc_now
 from astroagent.errors import ServiceError
 from astroagent.export_schemas import ExportSnapshot, validate_snapshot
-from astroagent.gaia import GaiaService
+from astroagent.gaia import get_shared_gaia_service
 from astroagent.projects import ProjectRepository
 from astroagent.schemas import ChatResponse, GaiaQuery, LiteratureQuery, ObjectQuery
 from astroagent.simbad import SimbadService
@@ -62,7 +62,7 @@ def get_executor():
             return VizierService(timeout=settings.vizier_timeout_seconds).query(
                 VizierQuery(**parameters)
             )
-        return GaiaService(settings.gaia_timeout_seconds).query(GaiaQuery(**parameters))
+        return get_shared_gaia_service(settings.gaia_timeout_seconds).query(GaiaQuery(**parameters))
 
     return execute
 

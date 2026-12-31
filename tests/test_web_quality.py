@@ -372,7 +372,7 @@ def test_dated_digest_has_a_final_verification_opportunity_not_endless_search():
             "results": [
                 {
                     "title": f"Substantive technology headline {i}",
-                    "url": f"https://s{i}.example.org/news",
+                    "url": f"https://s{i}.example.org/news/technology-headline-{i}",
                     "domain": f"s{i}.example.org",
                     "published_at": today,
                 }
@@ -394,7 +394,7 @@ def test_dated_digest_has_a_final_verification_opportunity_not_endless_search():
 
 def test_two_verified_news_articles_are_enough_for_explicit_brief_request():
     web = Mock()
-    urls = ["https://nasa.gov/mission", "https://esa.int/science"]
+    urls = ["https://nasa.gov/mission/moon-update", "https://esa.int/science/stellar-observations"]
     today = datetime.now(UTC).date().isoformat()
     web.search.return_value = (
         {

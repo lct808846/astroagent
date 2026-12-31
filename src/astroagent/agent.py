@@ -1079,7 +1079,10 @@ class AstroAgent:
                 "唯一任务是改外观时直接调用 system_appearance；若不需要额外说明、查询或后续步骤，"
                 "指定 completion_language，实际成"
                 "功后程序直接回复。多步骤、复合或不明确任务不要指定。"
-                "其他站内功能先用 system_load 按需一次组合所需窄组，不重复加载已可用的工具；"
+                "其他站内功能先用 system_load 一次组合当前阶段所需窄组，不重复加载已有工具；"
+                "检索后生成文件等有前后依赖的复合任务，先加载检索组，"
+                "资料已足够后再换成对应文件组；"
+                "互相独立、可立即执行的交付可并行，不把后续尚无需使用的复杂工具组提前一直加载。"
                 "后续阶段已不需要旧工具时，可 replace_existing=true 只保留本阶段的组，"
                 "已取得的真实结果仍可使用。仅 ADS 检索或引文追踪选 ads_lookup，无须加载整个文献库；"
                 "只读个人和公共文献目录用 library_browse 分页，"
@@ -1265,6 +1268,8 @@ class AstroAgent:
                 "证据不足的条目可省略或明确标为未核实，不必为凑条数继续搜索。"
                 "区分官方原始发布与媒体报道，媒体不能仅因报道完整就称为原始发布机构。"
                 "深入调研、完整专题报告依照用户实际要求继续；区分事件日期与来源发布日期。"
+                "先按本轮日期计算用户要求的时间窗口，排除正文发布日期超出范围的条目；"
+                "生成文件也必须遵守相同时间范围。若不够条数就如实说明。"
             )
             if brief_news:
                 prompt += (
@@ -4567,6 +4572,8 @@ class AstroAgent:
                                 if (
                                     verified_url.startswith(("https://", "http://"))
                                     and len(verified_pages) < 8
+                                    and web_out.get("content_kind")
+                                    not in {"publisher_index", "limited_page"}
                                     and not (
                                         brief_news
                                         and is_news_index(verified_url, web_out.get("published_at"))

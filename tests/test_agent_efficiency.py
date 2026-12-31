@@ -456,3 +456,156 @@ def test_news_citation_marker_is_explicit_and_unverified_home_links_are_not_clic
     assert f"[Hubble telescope observation](<{url}>)" in result
     valid = resolve_news_links("来源【W1】", refs, known_urls={url})
     assert valid == f"来源[nasa.gov](<{url}>)"
+
+
+def test_verified_delivery_compacts_only_identical_manifest_fields():
+    output = {"artifact_id": "a", "path": "x.pdf", "size_bytes": 12, "download_url": "/x"}
+    artifact = {**output, "pages": 2}
+    payload = {
+        "status": "success",
+        "outputs": [output],
+        "stdout": "large log",
+        "verification": {"status": "passed", "artifacts": [artifact]},
+    }
+    msg = ToolMessage(name="create_document", tool_call_id="a1", content=json.dumps(payload))
+    view = json.loads(inference_copy([msg])[0].content)
+    assert view["outputs"] == [output]
+    assert view["verification"]["artifacts"] == [{"artifact_id": "a", "pages": 2}]
+    assert json.loads(msg.content) == payload
+    conflict = {**artifact, "size_bytes": 100}
+    payload["verification"]["artifacts"] = [conflict]
+    msg = ToolMessage(name="create_document", tool_call_id="a2", content=json.dumps(payload))
+    assert (
+        json.loads(inference_copy([msg])[0].content)["verification"]["artifacts"][0]["size_bytes"]
+        == 100
+    )
+    payload["status"] = "error"
+    msg = ToolMessage(name="create_document", tool_call_id="a3", content=json.dumps(payload))
+    assert json.loads(inference_copy([msg])[0].content)["stdout"] == "large log"
+
+
+def test_ads_view_deduplicates_only_identical_abstracts_with_original_call_id():
+    abstract = "The cluster has measured parallax in mas. " * 30
+    rows = [
+        {"bibcode": "B", "abstract": abstract, "doi": "10.1/example"},
+        {"bibcode": "B", "abstract": abstract, "doi": "10.1/example"},
+        {"bibcode": "B", "abstract": abstract + " Revisions.", "doi": "10.1/example"},
+    ]
+    msgs = [
+        ToolMessage(name="search_ads", tool_call_id=str(i), content=json.dumps({"papers": [row]}))
+        for i, row in enumerate(rows)
+    ]
+    view = [json.loads(m.content)["papers"][0] for m in inference_copy(msgs)]
+    assert view[0] == rows[0] and view[2] == rows[2]
+    assert view[1]["abstract"] is None and view[1]["abstract_same_as"] == "0"
+    assert view[1]["doi"] == rows[1]["doi"]
+    assert [json.loads(m.content)["papers"][0] for m in msgs] == rows
+
+
+def test_deliverable_wire_schema_retains_validation_keywords_and_reduces_annotations():
+    from astroagent.deliverable_tools import CreatePresentationInput, CreateSpreadsheetInput
+    from astroagent.tool_model_schema import compact_builtin_schema
+
+    for tool, cls in (
+        ("create_presentation", CreatePresentationInput),
+        ("create_spreadsheet", CreateSpreadsheetInput),
+    ):
+        original = cls.model_json_schema()
+        compact = compact_builtin_schema(tool, original)
+        baseline = compact_builtin_schema("unreviewed", original)
+        assert len(json.dumps(compact, ensure_ascii=False)) < len(
+            json.dumps(baseline, ensure_ascii=False)
+        )
+
+        def redact_descriptions(node):
+            if isinstance(node, dict):
+                return {k: redact_descriptions(v) for k, v in node.items() if k != "description"}
+            if isinstance(node, list):
+                return [redact_descriptions(v) for v in node]
+            return node
+
+        assert redact_descriptions(compact) == redact_descriptions(baseline)
+
+
+def test_completed_file_calls_omit_only_validated_defaults_and_preserve_pending_calls():
+    from astroagent.deliverable_tools import CreatePresentationInput
+
+    args = {
+        "title": "QA",
+        "filename": "QA.pptx",
+        "theme": "observatory_dark",
+        "slides": [
+            {
+                "title": "M45",
+                "layout": "bullets",
+                "bullets": ["8 pc"],
+                "notes": "Exact evidence",
+                "subtitle": "",
+                "citation": "https://example.org",
+            }
+        ],
+        "render_preview_sheet": True,
+        "include_institute_branding": True,
+    }
+    completed = AIMessage(
+        content="", tool_calls=[{"name": "create_presentation", "id": "done", "args": args}]
+    )
+    pending = AIMessage(
+        content="", tool_calls=[{"name": "create_presentation", "id": "pending", "args": args}]
+    )
+    raw = {
+        "status": "success",
+        "outputs": [{"artifact_id": "a", "download_url": "/x", "size_bytes": 5}],
+        "verification": {"status": "passed"},
+    }
+    receipt = ToolMessage(name="create_presentation", tool_call_id="done", content=json.dumps(raw))
+    view = inference_copy([completed, receipt, pending])
+    compact = view[0].tool_calls[0]["args"]
+    assert len(json.dumps(compact)) < len(json.dumps(args))
+    assert (
+        CreatePresentationInput.model_validate(compact).model_dump()
+        == CreatePresentationInput.model_validate(args).model_dump()
+    )
+    assert view[0].tool_calls[0]["id"] == "done" and view[2].tool_calls == pending.tool_calls
+    assert completed.tool_calls[0]["args"] == args
+    native = completed.model_copy(update={"additional_kwargs": {"protocol_blocks": ["native"]}})
+    assert inference_copy([native, receipt])[0] is native
+    raw["status"] = "error"
+    failure = ToolMessage(name="create_presentation", tool_call_id="done", content=json.dumps(raw))
+    assert inference_copy([completed, failure])[0].tool_calls == completed.tool_calls
+
+
+def test_verified_publisher_date_marks_outside_model_selected_freshness():
+    from astroagent.agent_inference import inference_copy
+
+    url = "https://example.org/news/article"
+    search = ToolMessage(
+        name="search_web",
+        tool_call_id="search-week",
+        content=json.dumps({"status": "success", "freshness": "week", "results": [{"url": url}]}),
+    )
+
+    def fetched(age):
+        return ToolMessage(
+            name="fetch_web_page",
+            tool_call_id=f"fetch-{age}",
+            content=json.dumps(
+                {
+                    "status": "success",
+                    "url": url,
+                    "content": "verified article",
+                    "publication_age_days": age,
+                }
+            ),
+        )
+
+    old, recent = [
+        json.loads(message.content)
+        for message in inference_copy([search, fetched(9), fetched(3)])[1:]
+    ]
+    assert old["publisher_date_matches_search_freshness"] == {"week": False}
+    assert "date_window_note" in old
+    assert old["content"] == "verified article"
+    assert recent["publisher_date_matches_search_freshness"] == {"week": True}
+    assert "date_window_note" not in recent
+    assert "publisher_date_matches_search_freshness" not in json.loads(fetched(9).content)

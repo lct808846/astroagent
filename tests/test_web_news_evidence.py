@@ -549,3 +549,119 @@ def test_news_candidate_date_scope_is_explicit_not_a_verified_publisher_date():
     assert all(
         row["publication_date_basis"] == "search_feed_or_index" for row in receipt["results"]
     )
+
+
+def test_specific_news_rejects_unrelated_entertainment_results():
+    receipt, sources = search_with(
+        [
+            {
+                "title": "Iride - TV series",
+                "url": "https://disneyplus.com/watch/iride",
+                "snippet": "Watch the series",
+            },
+            {
+                "title": "Six radar satellites join Italy's IRIDE",
+                "url": "https://www.esa.int/Applications/Observing_the_Earth/iride",
+                "snippet": "New radar satellites join Italy's IRIDE",
+            },
+        ],
+        WebSearchQuery(query="IRIDE six radar satellites join Italy", freshness="week"),
+    )
+    assert [r["url"] for r in receipt["results"]] == [
+        "https://www.esa.int/Applications/Observing_the_Earth/iride"
+    ]
+    assert len(sources) == 1
+
+
+def test_publisher_index_candidates_are_literal_scoped_links():
+    from astroagent.web_search import _publisher_index_candidates
+
+    html = """
+      <main>
+        <article>
+          <a href="/news/example-report"><h3>NASA latest space mission report</h3></a>
+          <time datetime="2026-12-30">30 December</time>
+        </article>
+        <a href="/news"><h3>View all the latest news</h3></a>
+        <a href="https://example.org/news/report"><h3>Related outside article</h3></a>
+        <a href="/news/example-report"><h3>NASA latest space mission report</h3></a>
+      </main>"""
+    rows = _publisher_index_candidates(html, "https://www.jpl.nasa.gov/news/")
+    assert len(rows) == 1
+    assert rows[0]["url"] == "https://www.jpl.nasa.gov/news/example-report"
+    assert rows[0]["published_at"] == "2026-12-30"
+
+
+def test_explicit_publisher_search_uses_direct_scoped_fallback(monkeypatch):
+    web = WebSearchService()
+    monkeypatch.setattr(web, "_search_bing_rss", Mock(return_value=[]))
+    monkeypatch.setattr(web, "_search_google_news_rss", Mock(return_value=[]))
+    official = Mock(
+        return_value=[
+            {
+                "title": "NASA news release",
+                "url": "https://www.jpl.nasa.gov/news/new-mission",
+            }
+        ]
+    )
+    monkeypatch.setattr(web, "_scoped_official_news", official)
+    receipt, _ = web.search(WebSearchQuery(query="NASA news", domain="nasa.gov", freshness="week"))
+    official.assert_called_once()
+    assert receipt["status"] == "success"
+    assert receipt["results"][0]["url"] == "https://www.jpl.nasa.gov/news/new-mission"
+
+
+def test_known_publisher_landing_pages_are_never_dated_articles():
+    from astroagent.web_search import is_news_index
+
+    assert is_news_index("https://www.nasa.gov/news-release/", "2026-12-30")
+    assert is_news_index("https://www.esa.int/Newsroom", "2026-12-30")
+    assert not is_news_index("https://www.nasa.gov/news-release/new-report/")
+
+
+def test_article_body_is_not_replaced_by_first_related_card():
+    html = (
+        "<title>Official mission news</title>"
+        "<article><h2>Different event</h2></article>"
+        "<main><h1>Official mission news</h1><p>Mission completed today.</p></main>"
+    )
+    _, content, _, _ = _clean_html_to_text(html, max_chars=3200)
+    assert "Mission completed today." in content
+    assert "Different event" not in content
+
+
+def test_metadata_shell_is_not_complete_but_short_announcement_can_be():
+    from astroagent.web_search import _html_evidence_kind
+
+    shell = "<title>Expected article</title><article><h2>Unrelated headline</h2></article>"
+    assert (
+        _html_evidence_kind(
+            shell, title="Expected article", text="Unrelated headline", published_at=None
+        )
+        == "limited_page"
+    )
+    article = "<main><h1>Official notice</h1><p>Flight was postponed.</p></main>"
+    assert (
+        _html_evidence_kind(
+            article, title="Official notice", text="Flight was postponed.", published_at=None
+        )
+        == "page"
+    )
+
+
+def test_article_visible_publication_date_not_unlabeled_event_date():
+    _, text, _, date = _clean_html_to_text(
+        "<main><h1>Official mission update</h1>"
+        "<div>28 DEC. 2026</div><div>publication date</div>"
+        "<p>The launch occurred 27 DEC. 2026.</p></main>",
+        max_chars=3200,
+    )
+    assert date == "2026-12-28"
+    assert "27 DEC. 2026" in text
+    assert (
+        _clean_html_to_text(
+            "<main><h1>Mission</h1><p>28 DEC. 2026</p><p>event date</p></main>",
+            max_chars=3200,
+        )[3]
+        is None
+    )

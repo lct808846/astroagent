@@ -4730,6 +4730,21 @@ a.ui-pill:hover {
   }
 }
 
+/* At medium desktop widths the canvas shares the chat's grid cell. Reserve
+   its actual width inside that cell so it cannot cover the chat-card actions.
+   The mobile sheet (<=980px) keeps its separate full-width behavior. */
+@media (min-width: 981px) and (max-width: 1439px) {
+  .conversation-layout.workbench {
+    --medium-canvas-width: min(var(--inspector-width), max(260px, calc(100% - 360px - var(--workspace-gap))));
+  }
+  .conversation-layout.workbench[data-results-open="true"] > .results-panel:not(.canvas-maximized) {
+    width: var(--medium-canvas-width);
+  }
+  .conversation-layout.workbench[data-results-open="true"] > .chat-panel {
+    margin-inline-end: calc(var(--medium-canvas-width) + var(--workspace-gap));
+  }
+}
+
 /* Workbench left/right sidebar free drag-resizing handles */
 .workspace-account-footer {
   flex: none;

@@ -138,6 +138,48 @@ test('chat and canvas downloads survive slow responses and asynchronous consumpt
   }
   expect(dispatched).toEqual(samples.flatMap(sample => [sample.name, sample.name]))
   expect(pdfDownloadAttempts).toBe(3)
+
+  // On medium-width desktops the open research canvas occupies the same grid
+  // cell as the chat. A visible/accessible button can still be hit-tested as
+  // part of the canvas if its right edge is covered. Verify a real pointer hit
+  // and download while the canvas stays open at both affected widths.
+  for (const width of [1280, 1024]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.locator('.conversation-layout')).toHaveAttribute('data-results-open', 'true')
+    if (width === 1280) {
+      // Restore only the old overlapping geometry, not the download implementation.
+      // This proves why the visible chat button failed to receive the pointer click.
+      const oldLayout = await page.addStyleTag({ content: `
+        .conversation-layout.workbench[data-results-open="true"] > .chat-panel { margin-inline-end: 0 !important; }
+        .conversation-layout.workbench[data-results-open="true"] > .results-panel { width: min(var(--inspector-width), 100%) !important; }
+      ` })
+      const covered = page.locator('.chat-deliverable-card').filter({ hasText: '报告.docx' }).first()
+        .locator('.chat-deliverable-download')
+      await covered.scrollIntoViewIfNeeded()
+      await expect(covered).toBeVisible()
+      await expect.poll(() => covered.evaluate(element => {
+        const rect = element.getBoundingClientRect()
+        return Boolean(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('.results-panel'))
+      })).toBe(true)
+      await oldLayout.evaluate(element => element.parentNode?.removeChild(element))
+    }
+    for (const sample of samples.filter(s => /\.(docx|pptx)$/.test(s.name))) {
+      const button = page.locator('.chat-deliverable-card').filter({ hasText: sample.name }).first()
+        .locator('.chat-deliverable-download')
+      await button.scrollIntoViewIfNeeded()
+      await expect.poll(() => button.evaluate(element => {
+        const rect = element.getBoundingClientRect()
+        const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        return Boolean(target && element.contains(target))
+      })).toBe(true)
+      await checkDownload(sample.name, sample.body, () => button.click())
+      await expect(page.locator('.conversation-layout')).toHaveAttribute('data-results-open', 'true')
+    }
+  }
+  expect(dispatched).toEqual([
+    ...samples.flatMap(sample => [sample.name, sample.name]),
+    '报告.docx', '报告.pptx', '报告.docx', '报告.pptx',
+  ])
 })
 
 test('normal-motion workbench never applies the download spinner animation to the page', async ({ page }) => {

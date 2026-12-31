@@ -3,7 +3,7 @@
 import json
 import re
 
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from astroagent.tool_catalog import TurnToolCatalog
 from astroagent.web_search import is_news_index
@@ -35,7 +35,10 @@ NEWS_CITATION_PROMPT = (
     "全球科技新闻可自主提炼为简短英文主题（如 latest technology news），"
     "保留用户指定的检索语言、地区、站点与准确实体或文章标题。"
     "优先官方发布源和可读原文，先核实不同事件，而非反复读取同一事件的转载。"
+    "若搜索或网页回执提供 article_candidates，优先读取实际文章链接，候选并非核实正文。"
     "发布日须有出处；仅索引日期、标题或摘要时明确标注。"
+    "按本轮日期计算用户所要求的时间窗；正文已核实的发布日超出范围时不得计入要闻，"
+    "即使索引日期在范围内。优先选范围内新闻；回答与各生成文件采用同样日期和来源。"
     "若重复检索没有新增可核实信息，优先给出已有结果并说明局限；不要反复请求同一失败来源。"
     "一个来源失败不影响独立的其它任务，继续完成可执行的部分。"
 )
@@ -122,13 +125,117 @@ def resolve_news_links(answer, references, *, known_urls=None, fallback_count=2)
     return answer
 
 
+def _compact_verified_delivery(payload):
+    """Remove exact duplicate artifact metadata, retaining all unique evidence."""
+    verification = payload.get("verification") or {}
+    outputs = payload.get("outputs") or []
+    if not isinstance(verification, dict) or verification.get("status") != "passed":
+        return False
+    if (
+        payload.get("status") != "success"
+        or not outputs
+        or not all(
+            isinstance(item, dict)
+            and item.get("artifact_id")
+            and item.get("download_url")
+            and (item.get("size_bytes") or 0) > 0
+            for item in outputs
+        )
+    ):
+        return False
+    payload.pop("stdout", None)
+    # Only omit fields whose identical values still occur in the same receipt.
+    # Leave every distinct page count, worksheet name, quality warning or conflicting
+    # value intact, even when the output manifest itself omits the field.
+    for artifact in verification.get("artifacts") or []:
+        if not isinstance(artifact, dict) or not artifact.get("artifact_id"):
+            continue
+        matching = [o for o in outputs if o.get("artifact_id") == artifact["artifact_id"]]
+        if len(matching) != 1:
+            continue
+        for key in ("path", "size_bytes", "download_url"):
+            if key in artifact and key in matching[0] and artifact[key] == matching[0][key]:
+                artifact.pop(key)
+    return True
+
+
+def _compact_completed_file_calls(messages):
+    """Use equivalent validated args for completed files, never for retries/pending calls.
+
+    Retain all substantive content, original tool IDs and the untouched stored calls.
+    Only redundant defaults can be omitted: a different historical argument (even a
+    summary of a long slide or sheet) could invalidate provider tool-call pairing or
+    deprive a subsequent revision of exact content.
+    """
+    from astroagent.deliverable_tools import (
+        CreateDocumentInput,
+        CreatePresentationInput,
+        CreateSpreadsheetInput,
+    )
+
+    models = {
+        "create_document": CreateDocumentInput,
+        "create_presentation": CreatePresentationInput,
+        "create_spreadsheet": CreateSpreadsheetInput,
+    }
+    receipts = {}
+    for msg in messages:
+        if not isinstance(msg, ToolMessage) or msg.name not in models:
+            continue
+        try:
+            payload = json.loads(msg.content)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(payload, dict) and _compact_verified_delivery(payload):
+            receipts[msg.tool_call_id] = msg.name
+    for msg in messages:
+        if not isinstance(msg, AIMessage) or not msg.tool_calls:
+            yield msg
+            continue
+        calls = []
+        for call in msg.tool_calls:
+            args = call.get("args")
+            name = call.get("name")
+            if receipts.get(call.get("id")) != name or not isinstance(args, dict):
+                calls.append(call)
+                continue
+            cls = models[name]
+            try:
+                validated = cls.model_validate(args)
+                compact = validated.model_dump(mode="json", exclude_defaults=True)
+                # Ensure full canonical semantics, including implicit document drafting mode.
+                equivalent = cls.model_validate(compact).model_dump() == validated.model_dump()
+            except (TypeError, ValueError):
+                equivalent = False
+            if equivalent and len(json.dumps(compact, ensure_ascii=False)) < len(
+                json.dumps(args, ensure_ascii=False)
+            ):
+                calls.append({**call, "args": compact})
+            else:
+                calls.append(call)
+        if calls != msg.tool_calls:
+            # Some protocol adapters access native additional_kwargs.tool_calls,
+            # not the normalized attribute. Do not rewrite a provider-specific
+            # raw representation or message containing an unknown tool protocol.
+            if msg.additional_kwargs.get("tool_calls") or msg.additional_kwargs.get(
+                "protocol_blocks"
+            ):
+                yield msg
+            else:
+                yield msg.model_copy(update={"tool_calls": calls})
+        else:
+            yield msg
+
+
 def inference_copy(messages, *, references=None):
     """Deduplicate receipts, retaining the first original URL, numbers and citations."""
     seen = {}
     output = []
     web_guidance_emitted = False
     delivery_guidance_emitted = False
-    for msg in messages:
+    ads_rows_seen = {}
+    search_windows = {}
+    for msg in _compact_completed_file_calls(messages):
         if not isinstance(msg, ToolMessage) or not isinstance(msg.content, str):
             output.append(msg)
             continue
@@ -159,6 +266,9 @@ def inference_copy(messages, *, references=None):
                 for row in payload.get("results") or []:
                     if not isinstance(row, dict) or not row.get("url"):
                         continue
+                    freshness = payload.get("freshness")
+                    if freshness in {"day", "week", "month", "year"}:
+                        search_windows.setdefault(row["url"], set()).add(freshness)
                     if row.get("direct_fetchable") is False and row.get("snippet") == row.get(
                         "title"
                     ):
@@ -204,6 +314,17 @@ def inference_copy(messages, *, references=None):
                             row["citation"] = tag
                             row.pop("url")
             elif payload.get("url") and payload.get("content"):
+                age = payload.get("publication_age_days")
+                horizons = {"day": 1, "week": 7, "month": 31, "year": 366}
+                windows = search_windows.get(payload["url"], set())
+                if isinstance(age, int) and windows:
+                    matches = {w: 0 <= age <= horizons[w] for w in sorted(windows)}
+                    payload["publisher_date_matches_search_freshness"] = matches
+                    if not any(matches.values()):
+                        payload["date_window_note"] = (
+                            "正文发布日期超出模型选定的检索时段；仅可作为明确标注的背景，"
+                            "不能计入该时段的新闻或生成文件中的要闻。"
+                        )
                 key = (
                     "fetch_web_page",
                     json.dumps(
@@ -221,6 +342,18 @@ def inference_copy(messages, *, references=None):
                     payload = {"status": "success", "same_as": seen[key]}
                 else:
                     seen[key] = msg.tool_call_id
+        elif msg.name in {"search_ads", "explore_ads_citations"}:
+            for paper in payload.get("papers") or []:
+                if not isinstance(paper, dict) or not paper.get("bibcode"):
+                    continue
+                abstract = paper.get("abstract")
+                key = (paper["bibcode"], abstract) if isinstance(abstract, str) else None
+                if key and key in ads_rows_seen:
+                    # Keep the full first abstract, and do not shorten differing evidence.
+                    paper["abstract"] = None
+                    paper["abstract_same_as"] = ads_rows_seen[key]
+                elif key:
+                    ads_rows_seen[key] = msg.tool_call_id
         elif msg.name in {
             "create_document",
             "create_presentation",
@@ -228,30 +361,18 @@ def inference_copy(messages, *, references=None):
             "sandbox_execute",
             "sandbox_run_notebook",
         }:
-            if (
-                msg.name.startswith("create_")
-                and (payload.get("verification") or {}).get("status") == "passed"
-            ):
-                # Trusted structural receipt supersedes repeated generator JSON in stdout.
-                # Raw stored tool receipts are never mutated and errors keep their logs.
-                payload.pop("stdout", None)
-                if (
-                    payload.get("status") == "success"
-                    and payload.get("outputs")
-                    and all(
-                        isinstance(item, dict)
-                        and item.get("artifact_id")
-                        and item.get("download_url")
-                        and (item.get("size_bytes") or 0) > 0
-                        for item in payload["outputs"]
+            if msg.name.startswith("create_") and _compact_verified_delivery(payload):
+                # The structure is already checked; preserve the artifact IDs and the
+                # relevant facts once, and avoid a duplicate per-receipt instruction.
+                verification = payload["verification"]
+                if delivery_guidance_emitted:
+                    verification.pop("guidance", None)
+                else:
+                    payload["delivery_note"] = (
+                        "生成器已核验结构并保存可下载文件；核验条目按 artifact_id 对应 outputs。"
+                        "勿重复生成或核验同一结构；仅在明确需要其他文件、内容核验或修复时继续。"
                     )
-                ):
-                    if not delivery_guidance_emitted:
-                        payload["delivery_note"] = (
-                            "生成器已完成结构核验并保存可下载文件，勿再次生成或核验相同结构；"
-                            "仅在明确还需其他文件、内容核验或修复异常时继续。"
-                        )
-                        delivery_guidance_emitted = True
+                    delivery_guidance_emitted = True
             for item in payload.get("outputs") or []:
                 if isinstance(item, dict) and item.get("download_url"):
                     item.pop("preview_url", None)

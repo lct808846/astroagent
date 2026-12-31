@@ -107,6 +107,116 @@ def test_doi_only_downloads_exact_open_access_identifier(monkeypatch):
     fetch.assert_called_once_with("https://europepmc.org/articles/PMC789?pdf=render")
 
 
+@pytest.mark.parametrize("doi", ["10.21105/joss.00388", "10.21105/JOSS.00388"])
+def test_joss_public_pdf_uses_exact_publisher_doi_without_credentials(monkeypatch, doi):
+    dns = Mock()
+    quota = Mock()
+    request = Mock(return_value=Response())
+    monkeypatch.setattr(fulltext, "validate_trusted_scientific_host", dns)
+    monkeypatch.setattr(fulltext, "reserve_request", quota)
+    monkeypatch.setattr(fulltext.requests, "get", request)
+    assert fulltext._joss_pdf(doi) == b"%PDF-1.7"
+    dns.assert_called_once_with("joss.theoj.org", 443)
+    quota.assert_called_once_with("astronomy_queries")
+    request.assert_called_once_with(
+        "https://joss.theoj.org/papers/10.21105/joss.00388.pdf",
+        headers={"Accept": "application/pdf"},
+        timeout=(8, 45),
+        stream=True,
+        allow_redirects=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "doi",
+    [
+        "10.1234/joss.00388",
+        "10.21105/joss.00388/extra",
+        "10.21105/joss.00388?anything",
+        "10.21105/joss.00388.pdf",
+        "https://doi.org/10.21105/joss.00388",
+    ],
+)
+def test_joss_rejects_noncanonical_identifiers_without_request(monkeypatch, doi):
+    request = Mock()
+    monkeypatch.setattr(fulltext.requests, "get", request)
+    assert fulltext._joss_pdf(doi) is None
+    request.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "https://example.invalid/paper.pdf",
+        "https://joss.theoj.org/papers/10.21105/joss.08448.pdf",
+        "https://europepmc.org/articles/PMC123?pdf=render",
+        "https://joss.theoj.org:444/papers/10.21105/joss.00388.pdf",
+        "http://joss.theoj.org/file.pdf",
+        "https://joss.theoj.org@127.0.0.1/file.pdf",
+    ],
+)
+def test_joss_does_not_follow_untrusted_redirect(monkeypatch, target):
+    monkeypatch.setattr(fulltext, "validate_trusted_scientific_host", Mock())
+    monkeypatch.setattr(fulltext, "reserve_request", Mock())
+    request = Mock(return_value=Response(302, headers={"Location": target}))
+    monkeypatch.setattr(fulltext.requests, "get", request)
+    with pytest.raises(ServiceError) as exc:
+        fulltext._joss_pdf("10.21105/joss.00388")
+    assert exc.value.status_code == 403
+    request.assert_called_once()
+
+
+def test_joss_is_not_trusted_for_unrelated_downloads(monkeypatch):
+    monkeypatch.setattr(fulltext, "validate_trusted_scientific_host", Mock())
+    monkeypatch.setattr(fulltext, "reserve_request", Mock())
+    request = Mock(
+        return_value=Response(
+            302, headers={"Location": "https://joss.theoj.org/papers/10.21105/joss.00388.pdf"}
+        )
+    )
+    monkeypatch.setattr(fulltext.requests, "get", request)
+    with pytest.raises(ServiceError) as exc:
+        fulltext._download("https://europepmc.org/articles/PMC123?pdf=render")
+    assert exc.value.status_code == 403
+    request.assert_called_once()
+
+
+def test_joss_download_uses_existing_validation_and_fallback_order(monkeypatch):
+    item = SimpleNamespace(
+        id="book-1", external_refs={}, arxiv_id=None, doi=["10.21105/joss.00388"]
+    )
+    joss = Mock(return_value=b"%PDF-1.7")
+    pmc = Mock(return_value=b"%PDF-1.7-pmc")
+    validate = Mock()
+    monkeypatch.setattr(fulltext, "_joss_pdf", joss)
+    monkeypatch.setattr(fulltext, "_doi_pdf", pmc)
+    assert fulltext.download_available(None, None, item, validate=validate) == (
+        b"%PDF-1.7",
+        "JOSS-00388.pdf",
+        "manual_link",
+    )
+    validate.assert_called_once_with(b"%PDF-1.7", "JOSS-00388.pdf")
+    pmc.assert_not_called()
+    joss.return_value = None
+    assert fulltext.download_available(None, None, item, validate=validate) == (
+        b"%PDF-1.7-pmc",
+        "EuropePMC-book-1.pdf",
+        "manual_link",
+    )
+    pmc.assert_called_once_with("10.21105/joss.00388")
+
+
+def test_joss_html_is_not_accepted_as_pdf(monkeypatch):
+    monkeypatch.setattr(fulltext, "validate_trusted_scientific_host", Mock())
+    monkeypatch.setattr(fulltext, "reserve_request", Mock())
+    monkeypatch.setattr(
+        fulltext.requests, "get", Mock(return_value=Response(body=b"<html>login</html>"))
+    )
+    with pytest.raises(ServiceError) as exc:
+        fulltext._joss_pdf("10.21105/joss.00388")
+    assert exc.value.error.code == "fulltext_not_pdf"
+
+
 def test_fulltext_fallback_keeps_book_and_project_link(monkeypatch):
     item = SimpleNamespace(
         id="book-1", external_refs={}, arxiv_id=None, doi=["10.1234/a", "10.1234/b"]
