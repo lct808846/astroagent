@@ -102,6 +102,7 @@ def _enqueue_public_pointer(
                     "     ON CONFLICT (run_id) DO UPD"
                     "ATE SET\n                        "
                     "state = EXCLUDED.state,\n        "
+                    "lease_generation = public.agent_run_queue.lease_generation + 1, "
                     "                lease_until = NU"
                     "LL,\n                        hear"
                     "tbeat_at = clock_timestamp(),\n  "
@@ -221,10 +222,13 @@ class AgentRunService:
             response_preferences=request.response_preferences,
         )
 
-    def fence_lost_lease(self, run_id: str) -> None:
+    def fence_lost_lease(self, run_id: str, *, lease_generation: int | None = None) -> None:
         with self._lock:
             hooks = self._active_hooks.get(run_id)
-            if hooks is not None:
+            if hooks is not None and (
+                lease_generation is None or hooks.lease_generation == lease_generation
+            ):
+                hooks.lease_lost_event.set()
                 hooks.stop_event.set()
 
     def execute_claimed_run(
@@ -511,6 +515,7 @@ class AgentRunService:
             mode=snapshot.mode,
             goal=snapshot.goal,
             turn_attachments=tuple(turn_request.attachments),
+            lease_generation=lease_generation,
             budget=snapshot.budget,
             constraints=constraints,
             stop_event=stop_event,
@@ -965,15 +970,28 @@ class AgentRunService:
                 flush_delta(after_error=True)
                 if not self.store.is_lease_current(run_id, lease_generation):
                     return
-                is_cancelled = exc.error.code == "generation_stopped" or stop_event.is_set()
-                final_state = "cancelled" if is_cancelled else "failed"
                 turn_id_attr = getattr(exc, "turn_id", None)
+                failure = exc
+                lost_lease = hooks.lease_lost_event.is_set() or failure.error.code == "lease_lost"
+                if lost_lease:
+                    # A stale worker losing its lease is not an acknowledged
+                    # user stop and must never opt into manual replay.
+                    failure = ServiceError(
+                        409, "lease_lost", "任务执行租约已失效，已保留现有成果。"
+                    )
+                is_cancelled = not lost_lease and (
+                    failure.error.code == "generation_stopped" or stop_event.is_set()
+                )
+                final_state = "cancelled" if is_cancelled else "failed"
                 if is_cancelled:
                     self.store.save_checkpoint(
                         run_id,
                         data={
                             "reason": "cancelled",
                             "resumable": True,
+                            "clean_user_stop": (
+                                failure.error.code == "generation_stopped" and stop_event.is_set()
+                            ),
                             "stopped_turn_id": str(turn_id_attr) if turn_id_attr else None,
                             "turn_request": turn_request.model_dump(mode="json"),
                             "resume_state": hooks.last_resume_state,
@@ -985,16 +1003,16 @@ class AgentRunService:
                     state=final_state,
                     turn_id=str(turn_id_attr) if turn_id_attr else None,
                     unread=not is_cancelled,
-                    error_code=exc.error.code,
-                    error_message=exc.error.message,
+                    error_code=failure.error.code,
+                    error_message=failure.error.message,
                     summary="已停止当前任务，可再次点击按钮从中断处继续。"
                     if is_cancelled
-                    else exc.error.message,
+                    else failure.error.message,
                     payload={
                         "state": final_state,
                         "turn_id": str(turn_id_attr) if turn_id_attr else None,
-                        "error_code": exc.error.code,
-                        "error_message": exc.error.message,
+                        "error_code": failure.error.code,
+                        "error_message": failure.error.message,
                     },
                 )
                 _update_public_pointer(
@@ -1035,7 +1053,8 @@ class AgentRunService:
                 if paper_token is not None:
                     paper_request_runner.reset(paper_token)
                 with self._lock:
-                    self._active_hooks.pop(run_id, None)
+                    if self._active_hooks.get(run_id) is hooks:
+                        self._active_hooks.pop(run_id, None)
 
         _worker()
 
@@ -1394,6 +1413,7 @@ class AgentRunService:
                     rolled_back = self.service.repository.rollback_stopped_turn(
                         snap.conversation_id, str(stopped_turn_id)
                     )
+                snap_before_resume = snap
                 snap = self.store.reopen_for_resume(run_id)
                 resp.run_state = snap.state
             with self._lock:
@@ -1425,13 +1445,34 @@ class AgentRunService:
                 )
                 with self._lock:
                     self._saved_requests[run_id] = saved_req
+                resume_state = cp_data.get("resume_state")
+                if isinstance(resume_state, dict):
+                    # A cancellation can arrive after a step's start event was
+                    # saved. Never reuse its identity on the next execution.
+                    resume_state = dict(resume_state)
+                    step_ids = [
+                        int(step.id[5:])
+                        for step in snap_before_resume.steps
+                        if step.id.startswith("step-") and step.id[5:].isdigit()
+                    ]
+                    resume_state["step_counter"] = max(
+                        [int(resume_state.get("step_counter") or 0), *step_ids]
+                    )
                 self.store.save_checkpoint(
                     run_id,
                     data={
                         "reason": "resumed",
                         "resumable": True,
+                        # Only a cooperative cancel acknowledged by the
+                        # previous worker may bypass crash-only recovery.
+                        "clean_user_stop": (
+                            cp_data.get("reason") == "cancelled"
+                            and cp_data.get("resumable") is True
+                            and cp_data.get("clean_user_stop", True) is True
+                            and snap_before_resume.error_code == "generation_stopped"
+                        ),
                         "turn_request": saved_req.model_dump(mode="json"),
-                        "resume_state": cp_data.get("resume_state"),
+                        "resume_state": resume_state,
                     },
                 )
             worker = getattr(getattr(app, "state", None), "agent_worker", None)

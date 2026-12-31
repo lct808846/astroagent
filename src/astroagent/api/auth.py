@@ -264,6 +264,17 @@ def _invite_rejection_reason(row: dict | None, now: datetime) -> str | None:
     return None
 
 
+def _email_reset_verified(db, user_id: str) -> bool:
+    # Accounts predating the registration-application flow keep the existing
+    # trusted provisioning behavior. Invite-only registrations have an explicit
+    # application with no verified email and must never authorize email resets.
+    application = db.execute(
+        "SELECT email_verified_at FROM public.auth_registration_applications WHERE user_id=%s",
+        (user_id,),
+    ).fetchone()
+    return application is None or application["email_verified_at"] is not None
+
+
 def issue_email(
     body,
     request,
@@ -419,7 +430,12 @@ def issue_email(
                         and not user["active"]
                         and approval_status in ("pending_email", "approved")
                     )
-                    or (purpose == "reset" and user["active"] and approval_status == "approved")
+                    or (
+                        purpose == "reset"
+                        and user["active"]
+                        and approval_status == "approved"
+                        and _email_reset_verified(db, user["id"])
+                    )
                 )
             )
             if eligible:
@@ -654,7 +670,14 @@ def finish_password(body, request, purpose):
                 purpose == "activate_setup"
                 and (user["active"] or approval_status not in ("pending_email", "approved"))
             )
-            or (purpose == "reset" and (not user["active"] or approval_status != "approved"))
+            or (
+                purpose == "reset"
+                and (
+                    not user["active"]
+                    or approval_status != "approved"
+                    or not _email_reset_verified(db, user_id)
+                )
+            )
         ):
             raise invalid_link()
         result_approval = approval_status

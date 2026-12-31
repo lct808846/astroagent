@@ -1560,6 +1560,10 @@ def test_invite_only_registration_without_email_configuration(identity_client, m
     client = identity_client
     synthetic_admin(client)
     settings = client.identity.settings
+    original_smtp = {
+        name: getattr(settings, name)
+        for name in ("smtp_host", "smtp_user", "smtp_from", "smtp_password")
+    }
     for name in ("smtp_host", "smtp_user", "smtp_from"):
         monkeypatch.setattr(settings, name, "")
     monkeypatch.setattr(settings, "smtp_password", SecretStr(""))
@@ -1625,6 +1629,50 @@ def test_invite_only_registration_without_email_configuration(identity_client, m
         assert review.status_code == 200 and review.json()["notification_queued"] is False
         assert applicant.get("/api/v1/conversations").status_code == 200
         assert post(applicant, "auth/forgot-password", body).status_code == 503
+
+        # Configuring SMTP later does not prove ownership of the address.
+        # Return the same generic result as an unknown email without creating a token.
+        for name, value in original_smtp.items():
+            monkeypatch.setattr(settings, name, value)
+        assert client.identity.email_ready
+        response = post(applicant, "auth/forgot-password", {**body, "request_id": str(uuid4())})
+        unknown = post(
+            applicant,
+            "auth/forgot-password",
+            {"email": "unknown@example.org", "request_id": str(uuid4())},
+        )
+        assert response.status_code == unknown.status_code == 200
+        assert response.json() == unknown.json()
+        with client.store.connect() as db:
+            for table in ("auth_tokens", "auth_outbox"):
+                assert (
+                    db.execute(
+                        sql.SQL("SELECT count(*) AS n FROM public.{} WHERE user_id=%s").format(
+                            sql.Identifier(table)
+                        ),
+                        (row["id"],),
+                    ).fetchone()["n"]
+                    == 0
+                )
+            # Simulate a still-valid reset link issued by an earlier vulnerable version.
+            from astroagent.auth_security import digest, opaque
+
+            stale_token = opaque()
+            db.execute(
+                "INSERT INTO public.auth_tokens VALUES (%s,%s,'reset',"
+                "now()+interval '5 minutes',NULL)",
+                (digest(stale_token), row["id"]),
+            )
+        existing_cookie = applicant.cookies.get("astroagent_session")
+        denied = post(
+            applicant,
+            "auth/reset-password",
+            {"token": stale_token, "password": "Another synthetic nebula password 4096"},
+        )
+        assert denied.status_code == 422
+        assert denied.json()["error"]["code"] == "email_link_invalid"
+        assert client.store.authenticate(existing_cookie) is not None
+        assert applicant.get("/api/v1/conversations").status_code == 200
     finally:
         applicant.close()
 

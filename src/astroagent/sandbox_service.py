@@ -220,7 +220,9 @@ class SandboxService:
                     by_path[art.path] = art
             # Literal references only. Never mount unrelated files or infer
             # access to project documents from code supplied by the model.
-            for name in re.findall(r"""["']/input/([A-Za-z0-9._-]{1,120})["']""", req.code):
+            for name in re.findall(
+                r"""["']/input/([A-Za-z0-9._\-\u4e00-\u9fff ()\[\]+]{1,120})["']""", req.code
+            ):
                 if any(Path(path).name == name for path in by_path) and not any(
                     Path(path).name == name for path in paths
                 ):
@@ -231,11 +233,16 @@ class SandboxService:
         def mount(path, raw):
             nonlocal total
             name = Path(path).name
-            if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", name) or ".." in name or name == ".":
+            if (
+                not re.fullmatch(r"[A-Za-z0-9._\-\u4e00-\u9fff ()\[\]+]{1,120}", name)
+                or len(name.encode("utf-8")) > 255
+                or ".." in name
+                or name == "."
+            ):
                 raise ServiceError(
                     422,
                     "sandbox_input_name",
-                    f"无法挂载 {name}，请使用字母、数字、点、短横线或下划线命名。",
+                    f"无法挂载 {name}，请使用中英文、数字或安全文件名字符命名。",
                 )
             encoded = base64.b64encode(raw).decode("ascii")
             if name in input_files:

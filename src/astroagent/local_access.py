@@ -188,7 +188,10 @@ class LocalAccess:
         )
         literature_pdf_uploading = scope["method"] == "POST" and (
             scope["path"] == "/api/v1/literature/import/extract-file"
-            or re.fullmatch(r"/api/v1/literature/items/[0-9a-fA-F-]{36}/attach-pdf", scope["path"])
+            or re.fullmatch(
+                r"/api/v1/literature/items/[0-9a-fA-F-]{36}/(?:attach-pdf|files/pdf)",
+                scope["path"],
+            )
         )
         library_uploading = scope["method"] == "POST" and scope["path"] in {
             "/api/v1/library/inspect",

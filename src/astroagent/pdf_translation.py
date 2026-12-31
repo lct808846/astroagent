@@ -201,6 +201,70 @@ _SHARED_SCALE = re.compile(
     rf"\b(between|from) ({_NUMBER}) (and|to) ({_NUMBER}) (million|billion)\b", re.I
 )
 
+# Explicit time units are dimensioned; a million stars is not a million years.
+# Match English unit names only at lexical boundaries, while permitting Chinese
+# unit names adjacent to prose. Bare calendar years remain ordinary numbers.
+_YEAR_SCALES = {
+    "Gyr": 9,
+    "Myr": 6,
+    "kyr": 3,
+    "billion": 9,
+    "million": 6,
+    "thousand": 3,
+    "亿": 8,
+    "千万": 7,
+    "百万": 6,
+    "十万": 5,
+    "万": 4,
+    "千": 3,
+}
+_TIME_UNIT_EN = re.compile(
+    rf"(?<![\w.,])({_NUMBER})\s*([GMk]yr)\b|"
+    rf"(?<![\w.,])({_NUMBER})\s*(billion|million|thousand)\s+years?\b"
+)
+_TIME_UNIT_ZH = re.compile(rf"(?<![\d.])({_NUMBER})\s*(亿|千万|百万|十万|万|千)\s*年")
+_TIME_YEARS_EN = re.compile(rf"(?<![\w.,])({_NUMBER})\s*(?:yrs?|years?)\b")
+_TIME_YEARS_ZH = re.compile(rf"(?<![\d.])({_NUMBER})\s*年")
+_DECADE_EN = re.compile(r"(?<![\w.])((?:1[5-9]|20|21)\d0)s\b")
+_DECADE_ZH = re.compile(r"(?<!\d)([1-9]\d?)\s*世纪\s*([0-9]0|0)\s*年代")
+_DECADE_FULL_ZH = re.compile(r"(?<!\d)((?:1[5-9]|20|21)\d0)\s*年代")
+
+
+def _year_measurements(normalized, quantities):
+    # English and Chinese decade forms are explicit historical periods rather
+    # than two unrelated numerical values.
+    def decade(match):
+        quantities[("decade", int(match[1]))] += 1
+        return " "
+
+    normalized = _DECADE_EN.sub(decade, normalized)
+    normalized = _DECADE_FULL_ZH.sub(decade, normalized)
+
+    def century_decade(match):
+        quantities[("decade", (int(match[1]) - 1) * 100 + int(match[2]))] += 1
+        return " "
+
+    normalized = _DECADE_ZH.sub(century_decade, normalized)
+
+    def scaled_years(number, scale):
+        quantities[("duration_years", Decimal(f"{number}e{_YEAR_SCALES[scale]}"))] += 1
+        return " "
+
+    normalized = _TIME_UNIT_EN.sub(lambda m: scaled_years(m[1] or m[3], m[2] or m[4]), normalized)
+    normalized = _TIME_UNIT_ZH.sub(lambda m: scaled_years(m[1], m[2]), normalized)
+
+    def unscaled_years(match):
+        # Keep small unscaled numbers in the existing exact comparison.
+        # Five-plus-digit years are not ordinary modern calendar year labels.
+        number = Decimal(match[1])
+        if abs(number) < 10000:
+            return match[0]
+        quantities[("duration_years", number)] += 1
+        return " "
+
+    normalized = _TIME_YEARS_EN.sub(unscaled_years, normalized)
+    return _TIME_YEARS_ZH.sub(unscaled_years, normalized)
+
 
 def measurements(text):
     # Keep exact digit strings outside explicit named magnitudes. Decimal(string)
@@ -235,6 +299,7 @@ def measurements(text):
     normalized = _DATE_CHINESE.sub(" ", normalized)
     dates.update(("month", int(y), int(m)) for y, m in _DATE_CHINESE_MONTH.findall(normalized))
     normalized = _DATE_CHINESE_MONTH.sub(" ", normalized)
+    normalized = _year_measurements(normalized, dates)
     dates.update(
         ("approx_count", _APPROX_COUNT[v.lower()]) for v in _APPROX_COUNT_EN.findall(normalized)
     )

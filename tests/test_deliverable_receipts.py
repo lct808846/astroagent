@@ -100,7 +100,8 @@ def test_both_document_formats_require_distinct_actual_artifacts():
     ]
 
 
-def test_generator_receipt_parses_original_stdout_and_keeps_mount_path():
+@pytest.mark.parametrize("filename", ["moon.pdf", "QA_研究院星团 观测(一).pdf"])
+def test_generator_receipt_parses_original_stdout_and_keeps_mount_path(filename):
     sandbox = SimpleNamespace(
         service=SimpleNamespace(workspace=Mock()),
         execute=Mock(
@@ -113,11 +114,11 @@ def test_generator_receipt_parses_original_stdout_and_keeps_mount_path():
                 + json.dumps(
                     {
                         "verified": True,
-                        "files": [{"filename": "moon.pdf", "size_bytes": 123, "pages": 1}],
+                        "files": [{"filename": filename, "size_bytes": 123, "pages": 1}],
                     }
                 ),
                 stderr="",
-                outputs=[SandboxOutputFile(**output("moon.pdf"))],
+                outputs=[SandboxOutputFile(**output(filename))],
             )
         ),
     )
@@ -125,7 +126,7 @@ def test_generator_receipt_parses_original_stdout_and_keeps_mount_path():
         sandbox,
         "create_document",
         {
-            "filename": "moon.pdf",
+            "filename": filename,
             "format": "pdf",
             "title": "Moon",
             "sections": [
@@ -139,7 +140,9 @@ def test_generator_receipt_parses_original_stdout_and_keeps_mount_path():
     assert result["status"] == "success"
     assert result["pdf_pages"] == 1
     assert result["verification"]["artifacts"][0]["pages"] == 1
-    assert result["outputs"][0]["next_input"] == "/input/moon.pdf"
+    assert result["outputs"][0]["next_input"] == f"/input/{filename}"
+    assert result["filename"] == filename
+    assert result["verification"]["artifacts"][0]["path"] == f"results/{filename}"
     assert len(result["stdout"]) == 4000
     assert sandbox.execute.call_count == 1
 

@@ -11,6 +11,7 @@ from astroagent.deliverable_tools import (
     CreatePresentationInput,
     CreateSpreadsheetInput,
     _institute_branding,
+    _safe_filename,
 )
 
 NAME = "大理大学天文与信息研究院"
@@ -72,8 +73,9 @@ def test_pptx_brand_and_author(tmp_path, branded, language):
     pytest.importorskip("numpy")
     pytest.importorskip("PIL")
     spec, _, _ = _inputs(include_institute_branding=branded, branding_language=language)
-    _render(tmp_path, spec, "presentation_spec.json", _PPTX_SCRIPT_TEMPLATE, "m45.pptx")
-    slides = pptx.Presentation(str(tmp_path / "m45.pptx")).slides
+    filename = _safe_filename("QA_研究院星团.pptx", "presentation", ".pptx")
+    _render(tmp_path, spec, "presentation_spec.json", _PPTX_SCRIPT_TEMPLATE, filename)
+    slides = pptx.Presentation(str(tmp_path / filename)).slides
     for slide in slides:
         text = " ".join(s.text for s in slide.shapes if s.has_text_frame)
         assert ((NAME_EN if language == "en" else NAME) in text) is branded
@@ -90,14 +92,15 @@ def test_word_pdf_brand_and_author(tmp_path, branded, language):
     if not Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc").is_file():
         pytest.skip("Requires production sandbox font")
     _, spec, _ = _inputs(include_institute_branding=branded, branding_language=language)
-    _render(tmp_path, spec, "document_spec.json", _DOCX_PDF_SCRIPT_TEMPLATE, "m45.docx")
-    document = docx.Document(str(tmp_path / "m45.docx"))
+    filename = _safe_filename("QA_研究院星团.docx", "report", ".docx")
+    _render(tmp_path, spec, "document_spec.json", _DOCX_PDF_SCRIPT_TEMPLATE, filename)
+    document = docx.Document(str(tmp_path / filename))
     header = document.sections[0].header.paragraphs[0]
     name = NAME_EN if language == "en" else NAME
     assert (name in header.text) is branded
     assert not header._p.xpath(".//w:drawing")
     assert any("Test author" in p.text for p in document.paragraphs)
-    pages = reader(tmp_path / "m45.pdf").pages
+    pages = reader(tmp_path / Path(filename).with_suffix(".pdf")).pages
     text = "".join(p.extract_text() for p in pages)
     assert (name in text) is branded
     assert all(not page.images for page in pages)
@@ -109,19 +112,31 @@ def test_workbook_brand_preserves_data_coordinates(tmp_path, branded, language):
     openpyxl = pytest.importorskip("openpyxl")
     pytest.importorskip("PIL")
     _, _, spec = _inputs(include_institute_branding=branded, branding_language=language)
-    _render(tmp_path, spec, "spreadsheet_spec.json", _XLSX_SCRIPT_TEMPLATE, "m45.xlsx")
-    workbook = openpyxl.load_workbook(tmp_path / "m45.xlsx")
+    spec.sheets.append(type(spec.sheets[0])(name="摘要", headers=["项目"], rows=[["M45"]]))
+    filename = _safe_filename("QA_研究院星团 观测.xlsx", "analysis_workbook", ".xlsx")
+    assert filename == "QA_研究院星团 观测.xlsx"
+    _render(tmp_path, spec, "spreadsheet_spec.json", _XLSX_SCRIPT_TEMPLATE, filename)
+    workbook = openpyxl.load_workbook(tmp_path / filename)
     data = workbook["Data"]
     assert data["A1"].value == "Value"
     assert data["A2"].value == 1
     assert data["A4"].value == "=SUM(A2:A3)"
-    sheet_name = "Document info" if language == "en" else "文档信息"
-    assert (sheet_name in workbook.sheetnames) is branded
+    assert workbook.sheetnames == ["Data", "摘要"]
     assert all(not worksheet._images for worksheet in workbook.worksheets)
-    if branded:
-        name = NAME_EN if language == "en" else NAME
-        assert workbook[sheet_name]["B1"].value == name
-        assert data.oddFooter.center.text == name
+    name = NAME_EN if language == "en" else NAME
+    assert (workbook.properties.description == name) is branded
+    assert all(
+        (worksheet.oddFooter.center.text == name) is branded for worksheet in workbook.worksheets
+    )
+
+
+@pytest.mark.parametrize("ext", [".pptx", ".docx", ".pdf", ".xlsx"])
+def test_safe_chinese_filename_and_path_containment(ext):
+    name = "QA_研究院星团 观测(一)" + ext
+    assert _safe_filename(name, "fallback", ext) == name
+    assert _safe_filename("../../" + name, "fallback", ext) == name
+    assert _safe_filename("..\\..\\" + name, "fallback", ext) == name
+    assert _safe_filename("../QA:报表..版本" + ext, "fallback", ext) == "QA_报表_版本" + ext
 
 
 def test_generation_stages_author_and_institute_separately(monkeypatch):

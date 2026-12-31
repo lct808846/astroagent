@@ -155,3 +155,38 @@ def test_client_reads_authenticated_status_from_internal_server(monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(
+    "name,accepted",
+    [
+        ("QA_研究院星团 观测(一).pdf", True),
+        ("../研究院星团.pdf", False),
+        ("研究院星团..pdf", False),
+        ("/研究院星团.pdf", False),
+        ("星" * 90 + ".pdf", False),
+        ("报告\n.pdf", False),
+    ],
+)
+def test_broker_unicode_input_keeps_filename_guard(monkeypatch, name, accepted):
+    import io
+    import tarfile
+
+    broker = DockerDesktopSandbox(SimpleNamespace(), "owner")
+    seeded = []
+
+    def call(*args, **kwargs):
+        if args[:2] == ("cp", "-a"):
+            with tarfile.open(fileobj=io.BytesIO(kwargs["input"])) as archive:
+                seeded.extend(archive.getnames())
+        return b""
+
+    monkeypatch.setattr(broker, "call", call)
+    if accepted:
+        with broker.sandbox_inputs("python", b"pass", {name: b"pdf"}, "qa", "image"):
+            assert name in seeded
+    else:
+        with pytest.raises(ValueError, match="Invalid input filename"):
+            with broker.sandbox_inputs("python", b"pass", {name: b"pdf"}, "qa", "image"):
+                pytest.fail("unsafe path admitted")
+        assert seeded == []

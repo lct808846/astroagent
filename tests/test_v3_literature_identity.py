@@ -99,6 +99,110 @@ def test_pdf_import_link_read_and_doi_fetch(identity_client, monkeypatch):  # no
 
 @pytest.mark.identity
 @pytest.mark.postgres
+def test_private_pdf_direct_upload_existing_item(identity_client, monkeypatch):  # noqa: F811
+    """Both authenticated browser attachment entries post multipart to files/pdf."""
+    from contextlib import closing
+    from pathlib import Path
+
+    client = identity_client
+    with client.store.connect() as db:
+        db.execute(
+            (Path(__file__).resolve().parents[1] / "migrations/0002_library.sql").read_text(
+                encoding="utf-8"
+            )
+        )
+    account(client, "pdf-direct@example.org")
+    preview = post(
+        client,
+        "literature/import/preview",
+        {"mode": "manual", "title": "Synthetic Direct Upload", "authors": ["Test, A."]},
+    )
+    assert preview.is_success, preview.text
+    confirmed = post(
+        client,
+        "literature/import/confirm",
+        {
+            "client_request_id": str(uuid4()),
+            "mode": "manual",
+            "import_source": "manual_form",
+            "candidate": preview.json()["candidate"],
+        },
+    )
+    assert confirmed.is_success, confirmed.text
+    iid = confirmed.json()["items"][0]["item_id"]
+    route = f"/api/v1/literature/items/{iid}/files"
+    pdf = synthetic_pdf()
+    headers = {
+        "Origin": ORIGIN,
+        "X-CSRF-Token": client.get("/api/v1/auth/csrf").json()["csrf_token"],
+    }
+
+    def upload(member, *, request_headers=headers, data=pdf):
+        return member.post(
+            route + "/pdf",
+            files={"file": ("synthetic.pdf", data, "application/pdf")},
+            headers=request_headers,
+        )
+
+    # The transport exception is limited to the exact upload route.
+    assert post(client, f"literature/items/{iid}/files/pdf", {}).status_code == 415
+    assert (
+        client.post(
+            route + "/fetch",
+            headers=headers,
+            files={"file": ("synthetic.pdf", pdf, "application/pdf")},
+        ).status_code
+        == 415
+    )
+    assert (
+        upload(client, request_headers={**headers, "Content-Encoding": "gzip"}).status_code == 415
+    )
+    assert (
+        upload(
+            client, request_headers={**headers, "Origin": "https://untrusted.example"}
+        ).status_code
+        == 403
+    )
+    assert upload(client, request_headers={"Origin": ORIGIN}).status_code == 403
+    with monkeypatch.context() as bounded:
+        bounded.setattr("astroagent.local_access.LITERATURE_PDF_UPLOAD_LIMIT", 1024)
+        oversize = upload(client, data=b"x" * (66 * 1024))
+        assert oversize.status_code == 413, oversize.text
+
+    response = upload(client)
+    assert response.is_success, response.text
+    receipt = response.json()
+    assert receipt["item_id"] == iid
+    assert not receipt["duplicate"]
+    assert (
+        client.get(f"/api/v1/library/files/{receipt['file_id']}/download?scope=private").content
+        == pdf
+    )
+    repeat = upload(client)
+    assert repeat.is_success and repeat.json()["duplicate"], repeat.text
+    assert repeat.json()["file_id"] == receipt["file_id"]
+    assert [item["id"] for item in client.get(route).json()["files"]] == [receipt["file_id"]]
+
+    # Another signed-in tenant cannot attach to or download this item.
+    with closing(client.fresh()) as stranger:
+        stranger.store = client.store
+        account(stranger, "pdf-stranger@example.org")
+        stranger_headers = {
+            "Origin": ORIGIN,
+            "X-CSRF-Token": stranger.get("/api/v1/auth/csrf").json()["csrf_token"],
+        }
+        denied = upload(stranger, request_headers=stranger_headers)
+        assert denied.status_code == 404, denied.text
+        assert (
+            stranger.get(
+                f"/api/v1/library/files/{receipt['file_id']}/download?scope=private"
+            ).status_code
+            == 404
+        )
+
+
+@pytest.mark.identity
+@pytest.mark.postgres
 def test_zotero_multiple_pdfs_partial_success_retry_and_isolation(identity_client, monkeypatch):  # noqa: F811
     from contextlib import closing
     from pathlib import Path

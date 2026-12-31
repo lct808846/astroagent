@@ -20,7 +20,7 @@ SANDBOX_LANGUAGES = {
     "cpp": "entrypoint.cpp",
     "fortran": "entrypoint.f90",
 }
-SAFE_INPUT_NAME = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
+SAFE_INPUT_NAME = re.compile(r"^[A-Za-z0-9._\-\u4e00-\u9fff ()\[\]+]{1,120}$")
 MAX_SANDBOX_OUTPUT_FILES = 32
 MAX_SANDBOX_TOTAL_OUTPUT = 16 * 1024**2
 MAX_SANDBOX_LOG = 192 * 1024
@@ -278,6 +278,7 @@ class DockerVolumeSandbox(Sandbox):
                 for fname, raw in extra_files.items():
                     if (
                         not SAFE_INPUT_NAME.fullmatch(fname)
+                        or len(fname.encode("utf-8")) > 255
                         or fname in (".", "..", entry_name)
                         or ".." in fname
                     ):

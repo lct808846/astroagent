@@ -351,7 +351,8 @@ class AgentWorker:
                 pass
         finally:
             with self._lock:
-                self._active_leases.pop(run_id, None)
+                if self._active_leases.get(run_id) == (lease_gen, user_id):
+                    self._active_leases.pop(run_id, None)
             self._wake.set()
 
     def _heartbeat_loop(self) -> None:
@@ -373,7 +374,7 @@ class AgentWorker:
                                 updated_at = clock_timestamp()
                             WHERE run_id = %s
                               AND lease_generation = %s
-                              AND state IN ('running', 'waiting_approval', 'pausing')
+                              AND state IN ('running', 'waiting_approval', 'pausing', 'cancelling')
                             RETURNING run_id
                             """,
                             (self.lease_seconds, run_id, lease_gen),
@@ -382,7 +383,7 @@ class AgentWorker:
                         user = self._load_active_user(user_id)
                         if user is not None:
                             tenant = self.identity.tenants.for_user(user)
-                            tenant.runs.fence_lost_lease(run_id)
+                            tenant.runs.fence_lost_lease(run_id, lease_generation=lease_gen)
                 except Exception:
                     LOGGER.debug("Lease heartbeat failed for %s", run_id, exc_info=True)
 

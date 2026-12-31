@@ -91,6 +91,75 @@ def test_repair_after_search_resumes_from_results_and_delivers_report_once():
     assert "未执行该批工具" in recovery_messages[-1].content
 
 
+@pytest.mark.parametrize("streaming", [False, True])
+def test_plain_text_provider_tool_protocol_is_never_displayed_or_executed(streaming):
+    bad = (
+        '<｜DSML｜ calls><｜DSML｜ invoke name="create_spreadsheet">private args</｜DSML｜ invoke>'
+    )
+    real = turn(
+        call(
+            "create_spreadsheet",
+            "valid",
+            filename="QA_研究院星团.xlsx",
+            title="QA",
+            sheets=[{"name": "数据", "headers": ["id"], "rows": [[1]]}],
+        )
+    )
+
+    class LeakingModel(ScriptedModel):
+        def stream(self, messages):
+            self.calls.append(list(messages))
+            reply = next(self.replies)
+            for ch in reply.content:
+                yield AIMessageChunk(content=ch)
+            for c in reply.tool_calls:
+                yield AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {
+                            "name": c["name"],
+                            "id": c["id"],
+                            "args": json.dumps(c["args"]),
+                            "index": 0,
+                        }
+                    ],
+                )
+
+    model_type = LeakingModel if streaming else ScriptedModel
+    model = model_type(AIMessage(content=bad), real, AIMessage(content="已完成。"))
+    executor = Mock(return_value={"status": "success", "outputs": [{"path": "QA_研究院星团.xlsx"}]})
+    hooks = AgentRunHooks("r", "c", None, "agent", "生成表格", sandbox_executor=executor)
+    events = []
+    token = active_run_hooks.set(hooks)
+    try:
+        result = build(model)._run(
+            "生成表格",
+            on_event=events.append,
+            tool_catalog=build_turn_tool_catalog(include_agent_tools=True),
+        )
+    finally:
+        active_run_hooks.reset(token)
+    assert result.status == "success"
+    assert result.answer == "已完成。"
+    assert executor.call_count == 1
+    assert all("DSML" not in str(e) and "private args" not in str(e) for e in events)
+    assert all("DSML" not in str(m.content) for m in model.calls[1])
+    assert hooks.retries_used == 1
+
+
+def test_text_tool_guard_does_not_suppress_normal_stream_markup():
+    from astroagent.model_client import _TextToolGuard
+
+    chunks = []
+    guard = _TextToolGuard(chunks.append)
+    text = "a < b and <astroagent-progress>进展</astroagent-progress>。"
+    for char in text:
+        guard.feed(char)
+    guard.finish()
+    assert "".join(chunks) == text
+    assert not guard.blocked
+
+
 def test_unknown_mixed_batch_repaired_before_any_execution():
     web = Mock()
     web.search.return_value = {"status": "success", "results": []}, []

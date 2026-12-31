@@ -656,6 +656,45 @@ def test_scientific_prose_spaced_thousands_and_month_year():
     assert pdf._restore_block(protected["0"], replacements["0"]) == raw["0"]
 
 
+@pytest.mark.parametrize(
+    "source,translated",
+    [
+        ("100 Myr", "1亿年"),
+        ("0.1 Gyr", "1 亿年"),
+        ("100 million years", "1亿年"),
+        ("100000000 yr", "1亿年"),
+        ("25 kyr", "2.5万年"),
+        ("1 Myr", "100万年"),
+        ("1960s", "20世纪60年代"),
+        ("1960s", "1960年代"),
+        ("A 100 Myr interval in the 1960s", "20世纪60年代的1亿年间隔"),
+    ],
+)
+def test_equivalent_duration_and_decade_do_not_warn(source, translated):
+    assert pdf.measurements(source) == pdf.measurements(translated)
+    assert not pdf._quality_warning(source, translated, "zh", ())
+    assert not pdf._quality_warning(translated, source, "en", ())
+
+
+@pytest.mark.parametrize(
+    "source,translated",
+    [
+        ("100 Myr", "10亿年"),
+        ("100 Myr", "100亿颗恒星"),
+        ("100 Myr", "1亿秒"),
+        ("100 Myr", "100 Gyr"),
+        ("-100 Myr", "1亿年"),
+        ("1960s", "20世纪70年代"),
+        ("1960s", "19世纪60年代"),
+        ("1960s", "1960年"),
+        ("100 Myr and 0.32 mas", "1亿年和0.23 mas"),
+    ],
+)
+def test_incorrect_duration_decade_or_other_value_still_warns(source, translated):
+    assert pdf.measurements(source) != pdf.measurements(translated)
+    assert pdf._quality_warning(source, translated, "zh", ())
+
+
 def test_approximate_count_is_not_exact_count():
     assert pdf.measurements("a few 100 m s−1") == pdf.measurements("几百 m s−1")
     assert pdf.measurements("a few 100 m s−1") != pdf.measurements("100 m s−1")

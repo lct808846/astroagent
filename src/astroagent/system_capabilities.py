@@ -277,7 +277,9 @@ class Load(StrictInput):
         None, description="用户明确指定的 Gaia 版本；默认 DR4；只有明确要求比较两版本才填 both"
     )
     news_digest_count: int | None = Field(
-        None, ge=1, description="仅简短新闻概览填写需要的独立事件数量；专题调研不填"
+        None,
+        ge=1,
+        description="仅用户只要求简短新闻概览时填写独立事件数量；专题调研或同时要求文件、其他操作时不填",
     )
     recent_news: bool = Field(False, description="任务需要近期新闻时为 true")
     presentation_required: bool = Field(

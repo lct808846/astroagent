@@ -29,9 +29,11 @@ class AgentRunHooks:
     mode: AgentMode
     goal: str
     turn_attachments: tuple = ()
+    lease_generation: int | None = None
     budget: AgentBudgetSummary = field(default_factory=AgentBudgetSummary)
     constraints: list[ParsedConstraint] = field(default_factory=list)
     stop_event: threading.Event = field(default_factory=threading.Event)
+    lease_lost_event: threading.Event = field(default_factory=threading.Event)
     request_approval_fn: Callable[[str, str, str, PolicyDecision], str] | None = None
     consume_approval_fn: Callable[[str, str, str, str, str], bool] | None = None
     prepare_plan: Callable[..., str] | None = None

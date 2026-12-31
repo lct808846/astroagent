@@ -39,6 +39,17 @@ function trustedRequest(req) {
   return ['127.0.0.1', 'localhost'].includes(hostname) && req.headers.origin === undefined
 }
 const publicPages = new Set(['/', '/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password', '/application-status'])
+// Cross-site top-level links may open known SPA routes, but still pass the
+// normal signedIn/approval gate below. API, docs, internals and asset paths
+// are deliberately excluded. Keep these route families in sync with main.ts.
+const linkedPages = [
+  /^\/(?:workbench|local-assistant|settings|profile|account|extensions|tables|plotting|rag)\/?$/,
+  /^\/(?:library|literature|catalogs|papers|images|knowledge|workflows|compute)(?:\/[A-Za-z0-9_-]+)?\/?$/,
+  /^\/conversations\/[A-Za-z0-9_-]+\/?$/,
+  /^\/projects(?:\/[A-Za-z0-9_-]+)?\/?$/,
+  /^\/projects\/[A-Za-z0-9_-]+\/(?:plotting|overview|rag|tables|papers|(?:knowledge|workflows|compute)(?:\/[A-Za-z0-9_-]+)?)\/?$/,
+  /^\/projects\/[A-Za-z0-9_-]+\/resources\/(?:workspace|knowledge|images|tables|plot|compute|snapshots|schedules)\/?$/,
+]
 let ingressCache = { addresses: new Set(), expiresAt: 0 }
 async function ingressAddresses() {
   const now = Date.now()
@@ -137,13 +148,14 @@ const server = http.createServer(async (req, res) => {
   if (!trustedRequest(req)) { res.writeHead(400); return res.end('Invalid trusted host') }
   let url
   try { url = new URL(req.url || '/', 'http://127.0.0.1') } catch { res.writeHead(400); return res.end() }
-  // Email links are cross-site document navigations. Loading their public page
-  // must not activate/reset anything; writes still require same-origin CSRF.
+  // Permit safe top-level browser links to public and authenticated SPA pages.
+  // Authentication remains below, and all writes/API/embed requests retain
+  // their same-origin and CSRF restrictions.
   const publicBrandAsset = ['GET', 'HEAD'].includes(req.method) && ['/siderfolio-logo.png', '/siderfolio-bimi.svg', '/favicon.svg', '/favicon.ico'].includes(url.pathname)
   const documentNavigation = ['GET', 'HEAD'].includes(req.method)
     && req.headers['sec-fetch-mode'] === 'navigate' && req.headers['sec-fetch-dest'] === 'document'
   if (req.headers['sec-fetch-site'] === 'cross-site') {
-    if (!publicBrandAsset && !(documentNavigation && publicPages.has(url.pathname))) {
+    if (!publicBrandAsset && !(documentNavigation && (publicPages.has(url.pathname) || linkedPages.some(pattern => pattern.test(url.pathname))))) {
       res.writeHead(403)
       return res.end('Unsupported request origin')
     }

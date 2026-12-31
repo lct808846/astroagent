@@ -38,7 +38,11 @@ from astroagent.agent_inference import (
     resolve_news_links,
     task_profile,
 )
-from astroagent.agent_policy import canonical_arguments_sha256, wants_no_web_search
+from astroagent.agent_policy import (
+    canonical_arguments_sha256,
+    classify_tool_risk,
+    wants_no_web_search,
+)
 from astroagent.agent_progress import PublicProgress, split_public_progress
 from astroagent.agent_runtime_hooks import active_run_hooks
 from astroagent.agent_step_events import (
@@ -569,8 +573,8 @@ def _serialize_run_messages(msgs: list) -> list[dict]:
                             "content": json.dumps(
                                 {
                                     "status": "interrupted",
-                                    "message": "该步骤尚未执行，任务在此处被用户停止。现已继续执行"
-                                    "，请按需要补做此步骤并继续后续工作。",
+                                    "message": "该步骤在上次停止时没有完成回执。请先核对已保存"
+                                    "的结果或文件，仅补做确认未完成的工作，不要重放已完成写操作。",
                                 },
                                 ensure_ascii=False,
                             ),
@@ -1445,6 +1449,9 @@ class AstroAgent:
         current_step_attempt = 1
         start_round = 0
         current_round_for_capture = 0
+        # Trusted dispatch evidence: a step-start event alone does not imply
+        # its mutation handler was invoked. Keep only IDs and tool names.
+        write_dispatches: dict[str, dict[str, str]] = {}
 
         if hooks is not None and isinstance(hooks.initial_resume_state, dict):
             rs = hooks.initial_resume_state
@@ -1469,6 +1476,32 @@ class AstroAgent:
                             if isinstance(tc, dict) and tc.get("id"):
                                 call_ids.add(str(tc["id"]))
                                 previous_calls[tc["id"]] = tc
+                    elif isinstance(rm, ToolMessage) and rm.name in WEB_TOOL_NAMES:
+                        # Reconstruct the exact read key from the paired original
+                        # call, retaining genuine successful results on resume.
+                        tc = previous_calls.get(rm.tool_call_id)
+                        entry = active_catalog.get(rm.name)
+                        if (
+                            not tc
+                            or tc.get("name") != rm.name
+                            or not entry
+                            or not entry.input_model
+                        ):
+                            continue
+                        try:
+                            receipt = json.loads(rm.content)
+                            arguments = entry.input_model.model_validate(tc["args"])
+                            if (
+                                rm.name == "search_web"
+                                and (recent_news or rs.get("semantic_recent_news") is True)
+                                and arguments.freshness == "any"
+                            ):
+                                arguments = arguments.model_copy(update={"freshness": "week"})
+                        except (ValueError, TypeError, AttributeError, KeyError):
+                            continue
+                        if isinstance(receipt, dict) and receipt.get("status") == "success":
+                            # Source objects have their own durable checkpoint.
+                            web_cache[_web_cache_key(rm.name, arguments)] = (receipt, [])
                     elif isinstance(rm, ToolMessage) and rm.name in ADS_READ_TOOLS:
                         tc = previous_calls.get(rm.tool_call_id)
                         entry = active_catalog.get(rm.name)
@@ -1493,11 +1526,13 @@ class AstroAgent:
                     ):
                         # Preserve an earlier cache invalidation across stop/resume.
                         ads_cache.clear()
+                        web_cache.clear()
                 messages.append(
                     HumanMessage(
                         content=(
-                            "【任务已从上次中断处继续】以上消息和工具结果均为中断前已完成并保留的真实进度"
-                            "（工作区文件与数据表均完好保存）。请直接接着未完成的步骤继续推进直至最终交付，"
+                            "【任务已从上次中断处继续】以上成功工具回执为中断前已确认的真实进度。"
+                            "interrupted 表示尚无完成回执，并非成功。请先核对已保存的成果，"
+                            "接着未完成的步骤推进直至最终交付，"
                             "不要重复执行已经成功且结果有效的步骤。"
                         )
                     )
@@ -1586,6 +1621,7 @@ class AstroAgent:
                 "semantic_ppt_pages": requested_ppt_pages,
                 "semantic_document_pages": dict(requested_document_pages),
                 "messages": _serialize_run_messages(messages[run_msg_start:]),
+                "write_dispatches": dict(write_dispatches),
                 "model_spans": [
                     span.model_dump(mode="json", exclude_none=True)
                     for span in trace_recorder.spans
@@ -1625,6 +1661,41 @@ class AstroAgent:
             state = _build_resume_state(next_round_idx)
             hooks.last_resume_state = state
             return state
+
+        def _dispatch_guarded(fn, call, entry):
+            # Isolated document generation has its own artifact-commit guard;
+            # neither read-only work nor its mere step-start is an ambiguous
+            # mutation. Real database/browser/workspace callbacks are marked
+            # at their invocation boundary, not when the UI displays a step.
+            risk = classify_tool_risk(call["name"], entry.source, call["args"])
+            if hooks is None or risk not in {"low_risk_write", "high_risk"}:
+                return fn()
+            if hooks.stop_event.is_set():
+                _capture_resume_state(current_round_for_capture)
+                raise ServiceError(409, "generation_stopped", "已停止当前任务。")
+            write_dispatches[call["id"]] = {
+                "name": call["name"],
+                "step_id": current_step_id,
+            }
+            try:
+                return fn()
+            except ServiceError as exc:
+                if exc.error.code in {"generation_stopped", "lease_lost"}:
+                    _capture_resume_state(current_round_for_capture)
+                raise
+
+        if hooks is not None and on_event is not None:
+            publish_event = on_event
+
+            def on_event(ev):
+                # Stopping between a committed receipt and its timeline event
+                # must still preserve the latest tool history and step counter.
+                try:
+                    publish_event(ev)
+                except ServiceError as exc:
+                    if exc.error.code in ("generation_stopped", "lease_lost"):
+                        _capture_resume_state(current_round_for_capture)
+                    raise
 
         def _is_transient_error(exc: ServiceError) -> bool:
             code = (exc.error.code or "").lower()
@@ -1939,7 +2010,8 @@ class AstroAgent:
                     )
                     hint = (
                         reason + "继续原请求并保留已返回的结果与文件，不要重复已经执行的操作。"
-                        "如需新工具，只使用目录允许的工具、全新的调用 ID 和合法 JSON 参数。"
+                        "如需新工具，只使用目录允许的工具、全新的调用 ID 和合法 JSON 参数；"
+                        "必须通过原生结构化工具调用通道，不要在正文输出调用协议。"
                         "不要声称尚未完成的操作已成功。"
                         "不要重复检索已经取得的资料。若要生成长篇 Word/PDF 报告，"
                         "使用 create_document，仅提供标题、格式等简短元数据，"
@@ -3160,7 +3232,9 @@ class AstroAgent:
                                 }
                             else:
                                 payload = _run_interruptible(
-                                    lambda n=name, a=arguments: execute(hooks.system_context, n, a),
+                                    lambda n=name, a=arguments, c=call, e=entry: _dispatch_guarded(
+                                        lambda: execute(hooks.system_context, n, a), c, e
+                                    ),
                                     finish_write=entry.side_effect_level == "internal_write",
                                 )
                                 if directory_key is not None and payload["status"] == "success":
@@ -3251,8 +3325,10 @@ class AstroAgent:
                         )
                         try:
                             ws_out = _run_interruptible(
-                                lambda n=name, args=raw_arg_dict, sid=current_step_id: (
-                                    hooks.workspace_executor(n, args, sid)
+                                lambda n=name, a=raw_arg_dict, s=current_step_id, c=call, e=entry: (
+                                    _dispatch_guarded(
+                                        lambda: hooks.workspace_executor(n, a, s), c, e
+                                    )
                                 ),
                                 finish_write=True,
                             )
@@ -3533,7 +3609,11 @@ class AstroAgent:
                             else None
                         )
                         try:
-                            sc_out = hooks.schedule_executor(name, raw_arg_dict)
+                            sc_out = _dispatch_guarded(
+                                lambda n=name, a=raw_arg_dict: hooks.schedule_executor(n, a),
+                                call,
+                                entry,
+                            )
                             if trace_recorder is not None and sc_span is not None:
                                 trace_recorder.record_span(
                                     span_id=sc_span[0],
@@ -3602,7 +3682,9 @@ class AstroAgent:
                         else None
                     )
                     try:
-                        proposal = external_mcp_proposer(entry, arguments)
+                        proposal = _dispatch_guarded(
+                            lambda e=entry, a=arguments: external_mcp_proposer(e, a), call, entry
+                        )
                         if isinstance(proposal, ExternalMcpProposal):
                             # Older internal adapters can still return a manual proposal.
                             external_mcp_proposals.append(proposal)
@@ -3672,7 +3754,9 @@ class AstroAgent:
                     if nbody_executor is not None:
                         nbody_attempted = True
                         try:
-                            receipt = nbody_executor(proposal)
+                            receipt = _dispatch_guarded(
+                                lambda p=proposal: nbody_executor(p), call, entry
+                            )
                         except ServiceError as exc:
                             receipt = {"status": "error", "message": exc.error.message}
                         messages.append(
@@ -3730,7 +3814,9 @@ class AstroAgent:
                     try:
                         if catalog_tool is None:
                             raise ServiceError(503, "catalog_unavailable", "共享星表工具暂不可用。")
-                        value, reference = catalog_tool(name, arguments)
+                        value, reference = _dispatch_guarded(
+                            lambda n=name, a=arguments: catalog_tool(n, a), call, entry
+                        )
                         catalog_actions_count += 1
                     except ServiceError as exc:
                         code = exc.error.code
@@ -3776,7 +3862,9 @@ class AstroAgent:
                             raise ServiceError(
                                 503, "paper_tool_unavailable", "论文协作工具暂不可用。"
                             )
-                        value, _ = paper_tool(name, arguments)
+                        value, _ = _dispatch_guarded(
+                            lambda n=name, a=arguments: paper_tool(n, a), call, entry
+                        )
                         paper_actions_count += 1
                     except ServiceError as exc:
                         code = exc.error.code
@@ -3992,8 +4080,12 @@ class AstroAgent:
                             raise ServiceError(
                                 503, "table_analysis_unavailable", "当前无法运行项目数据表分析。"
                             )
-                        result = table_analysis_executor(
-                            arguments.operator, validated_op.model_dump(mode="json")
+                        result = _dispatch_guarded(
+                            lambda a=arguments, op=validated_op: table_analysis_executor(
+                                a.operator, op.model_dump(mode="json")
+                            ),
+                            call,
+                            entry,
                         )
                         payload = {"status": "completed", **result}
                     except ServiceError as exc:
@@ -4032,7 +4124,9 @@ class AstroAgent:
                     proposal = PlotProposalResult(**arguments.model_dump())
                     if plot_executor is not None:
                         try:
-                            receipt = plot_executor(proposal, results)
+                            receipt = _dispatch_guarded(
+                                lambda p=proposal: plot_executor(p, results), call, entry
+                            )
                         except ServiceError as exc:
                             receipt = {"status": "error", "message": exc.error.message}
                         if trace_recorder is not None and span is not None:
@@ -4097,7 +4191,11 @@ class AstroAgent:
                     )
                     current_ads = [r for r in results if isinstance(r, LiteratureSearchResult)]
                     try:
-                        receipt = literature_saver(arguments, current_ads)
+                        receipt = _dispatch_guarded(
+                            lambda a=arguments, ads=current_ads: literature_saver(a, ads),
+                            call,
+                            entry,
+                        )
                         literature_receipts.append(receipt)
                         if trace_recorder is not None and span is not None:
                             trace_recorder.record_span(
@@ -4445,7 +4543,11 @@ class AstroAgent:
                             web_out, returned_sources = raw_web
                         else:
                             web_out, returned_sources = raw_web, []
-                        w_ok = isinstance(web_out, dict) and web_out.get("status") == "success"
+                        if not isinstance(web_out, dict):
+                            raise ServiceError(
+                                502, "web_invalid_result", "网页服务未返回有效的结构化结果。"
+                            )
+                        w_ok = web_out.get("status") == "success"
                         w_provider = (
                             str(web_out.get("provider") or "Web")
                             if isinstance(web_out, dict)
@@ -4554,7 +4656,15 @@ class AstroAgent:
                                 name=name,
                             )
                         )
-                    except ServiceError as exc:
+                    except Exception as err:
+                        # A malformed upstream response or unexpected adapter
+                        # error must not abort other independent tools in this
+                        # model batch (including requested documents).
+                        if isinstance(err, ServiceError):
+                            exc = err
+                        else:
+                            LOGGER.warning("Web tool failed: type=%s", type(err).__name__)
+                            exc = ServiceError(502, "web_tool_failed", "网页工具未能返回有效结果。")
                         if trace_recorder is not None and w_span is not None:
                             trace_recorder.record_span(
                                 span_id=w_span[0],
@@ -4925,7 +5035,21 @@ class AstroAgent:
                 if news_synthesis_reason and (
                     hooks is None or not hooks.has_pending_instructions()
                 ):
-                    break
+                    if dynamic and set(loaded_groups) - {"web"}:
+                        # The model selected more than the web capability. A ready
+                        # news digest must not terminate the independent file or
+                        # other system work. Keep the model's tools available.
+                        messages.append(
+                            HumanMessage(
+                                content=news_synthesis_reason
+                                + "新闻部分已有足够材料或应如实说明局限，停止重复检索；"
+                                "请继续完成用户要求的其他独立操作，再交付最终结果。"
+                            )
+                        )
+                        news_synthesis_reason = None
+                        news_digest_ready = False
+                    else:
+                        break
         if ppt_target and not ppt_generated:
             final = self._response(
                 ppt_missing,

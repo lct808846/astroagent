@@ -388,3 +388,164 @@ def test_news_evidence_guidance_preserves_user_source_scope():
     note = json.loads(inference_copy([receipt], references={})[0].content)["note"]
     assert "latest technology news" in note
     assert "检索语言、地区、站点与准确实体或文章标题" in note
+
+
+def test_search_deadline_keeps_fast_original_even_if_other_provider_stalls(monkeypatch):
+    from threading import Event
+    from time import monotonic
+
+    web = WebSearchService(timeout_seconds=0.25)
+    release = Event()
+    started = Event()
+
+    def stalled(*args, **kwargs):
+        started.set()
+        release.wait(3)
+        return []
+
+    monkeypatch.setattr(web, "_search_bing_rss", stalled)
+    monkeypatch.setattr(
+        web,
+        "_search_google_news_rss",
+        Mock(return_value=[{"title": "Direct source", "url": "https://publisher.example/report"}]),
+    )
+    begin = monotonic()
+    try:
+        receipt, _ = web.search(WebSearchQuery(query="recent technology news"))
+        assert started.is_set()
+        assert monotonic() - begin < 1.0
+        assert receipt["status"] == "success"
+        assert receipt["direct_candidate_count"] == 1
+    finally:
+        release.set()
+
+
+def test_transient_provider_cooldown_does_not_repeat_failed_endpoint(monkeypatch):
+    import pytest
+    import requests
+
+    web = WebSearchService()
+    now = [10.0]
+    monkeypatch.setattr("astroagent.web_search.monotonic", lambda: now[0])
+    response = Mock()
+    get = Mock(side_effect=[requests.Timeout("unreachable"), response, response])
+    monkeypatch.setattr("astroagent.web_search.requests.get", get)
+    endpoint = "https://www.bing.com/search"
+    other = "https://news.google.com/rss/search"
+    with pytest.raises(requests.Timeout):
+        web._provider_get(endpoint, cap=2.5)
+    with pytest.raises(requests.ConnectionError):
+        web._provider_get(endpoint, cap=2.5)
+    assert get.call_count == 1
+    assert web._provider_get(other, cap=2.5) is response
+    now[0] += 46
+    assert web._provider_get(endpoint, cap=2.5) is response
+    assert get.call_count == 3
+
+
+def test_total_search_deadline_applies_to_default_any_freshness_bing_fallback(monkeypatch):
+    import requests
+
+    web = WebSearchService()
+    get = Mock(side_effect=requests.Timeout("unreachable"))
+    monkeypatch.setattr("astroagent.web_search.requests.get", get)
+    import pytest
+
+    with pytest.raises(requests.Timeout):
+        web._search_bing_rss("technology news", max_results=6, freshness="any", news_search=True)
+    assert get.call_count == 3
+    assert all(call.kwargs["timeout"] <= 2.5 for call in get.call_args_list)
+
+
+def test_fetch_deadline_returns_structured_error_and_does_not_connect_after_dns_stall(monkeypatch):
+    from threading import Event
+    from time import monotonic
+
+    from astroagent.web_search import WebFetchQuery
+
+    web = WebSearchService(timeout_seconds=0.2)
+    release = Event()
+    started = Event()
+    url = "https://publisher.example/slow-article"
+
+    def resolve(*args, **kwargs):
+        started.set()
+        release.wait(3)
+        return (url, "publisher.example", 443, "1.1.1.1"), None
+
+    monkeypatch.setattr("astroagent.web_search._resolve_public_http_target", resolve)
+    pinned = Mock()
+    monkeypatch.setattr("astroagent.web_search._pinned_http_connection", pinned)
+    begin = monotonic()
+    try:
+        receipt, sources = web.fetch_page(WebFetchQuery(url=url))
+        assert started.is_set()
+        assert monotonic() - begin < 1.0
+        assert receipt["code"] == "web_fetch_timeout"
+        assert receipt["retryable"]
+        assert not sources
+        pinned.assert_not_called()
+    finally:
+        release.set()
+
+
+def test_unexpected_fetch_exception_does_not_escape_as_agent_failure(monkeypatch):
+    from astroagent.web_search import WebFetchQuery
+
+    web = WebSearchService()
+    monkeypatch.setattr(web, "_fetch_page", Mock(side_effect=RuntimeError("private stack detail")))
+    receipt, sources = web.fetch_page(WebFetchQuery(url="https://publisher.example/abc"))
+    assert receipt["status"] == "error"
+    assert receipt["code"] == "web_fetch_failed"
+    assert "private stack detail" not in str(receipt)
+    assert not sources
+
+
+def test_undated_direct_references_do_not_block_recovery_of_recent_articles(monkeypatch):
+    web = WebSearchService()
+    direct = [
+        {"title": f"Reference {i}", "url": f"https://source{i}.org/reference"} for i in range(3)
+    ]
+    finder = Mock(return_value="https://publisher.example/article")
+    monkeypatch.setattr(web, "_discover_publisher_article", finder)
+    result = web._recover_news_publisher_links(
+        [
+            {
+                "title": "Important new technology discovery",
+                "domain": "publisher.example",
+                "publisher_url": "https://publisher.example/",
+                "url": "https://news.google.com/rss/articles/opaque",
+            }
+        ],
+        direct,
+        freshness="week",
+    )
+    assert len(result) == 1
+    finder.assert_called_once()
+
+
+def test_news_candidate_date_scope_is_explicit_not_a_verified_publisher_date():
+    from datetime import timedelta
+
+    now = datetime.now(UTC)
+    receipt, _ = search_with(
+        [
+            {
+                "title": "Recent report",
+                "url": "https://publisher.example/story",
+                "published_at": now.isoformat(),
+            },
+            {
+                "title": "Old report",
+                "url": "https://publisher.example/old",
+                "published_at": (now - timedelta(days=30)).isoformat(),
+            },
+            {"title": "Reference search", "url": "https://publisher.example/search?q=report"},
+        ],
+        WebSearchQuery(query="recent news", freshness="week"),
+    )
+    assert len(receipt["results"]) == 2
+    assert [row["index_date_matches_freshness"] for row in receipt["results"]] == [True, False]
+    assert all(
+        row["publication_date_basis"] == "search_feed_or_index" for row in receipt["results"]
+    )

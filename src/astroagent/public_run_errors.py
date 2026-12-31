@@ -34,6 +34,10 @@ def failure_message(code: str | None, action: str = "") -> str:
         return "服务响应超时，未完成操作。"
     if "not_found" in key:
         return "未找到匹配结果。"
+    if key == "run_resume_uncertain_write":
+        return "上次写入结果尚未确认，请先查看现有记录，避免重复操作。"
+    if key == "run_resume_uncertain_artifact":
+        return "已保留上次的文件，但无法确认是否完整。请先查看成果，再补做缺失部分。"
     if key in {"interrupted", "generation_stopped", "cancelled", "lease_lost"}:
         return "操作已中断。"
     if key in {"validation_error", "invalid_arguments", "invalid_tool_arguments"}:

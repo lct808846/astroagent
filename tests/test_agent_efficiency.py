@@ -164,6 +164,56 @@ def test_receipt_view_preserves_original_and_deduplicates():
     assert msgs[-1].content == raw
 
 
+def test_model_view_deduplicates_guidance_but_retains_changed_news_evidence():
+    from astroagent.agent_inference import NEWS_CITATION_PROMPT
+
+    row = {
+        "index": 1,
+        "url": "https://www.nasa.gov/a",
+        "title": "Example",
+        "published_at": "2026-12-22",
+        "direct_fetchable": False,
+    }
+    rows = [row, dict(row, index=2), dict(row, direct_fetchable=True)]
+    messages = [
+        ToolMessage(
+            name="search_web",
+            tool_call_id=f"w{i}",
+            content=json.dumps({"status": "success", "results": [r]}),
+        )
+        for i, r in enumerate(rows)
+    ]
+    original = [m.content for m in messages]
+    refs = {}
+    view = [json.loads(m.content) for m in inference_copy(messages, references=refs)]
+    assert sum(NEWS_CITATION_PROMPT in v.get("note", "") for v in view) == 1
+    assert view[1]["results"][0] == {"index": 2, "same_as": ["w0", 1]}
+    assert view[2]["results"][0]["direct_fetchable"] is True
+    assert view[2]["results"][0]["url"] == row["url"]
+    assert [m.content for m in messages] == original
+    assert len(refs) == 1
+
+
+def test_model_view_avoids_repeated_delivery_guidance_and_preserves_artifacts():
+    messages = []
+    for i, name in enumerate(("create_document", "create_presentation", "create_spreadsheet")):
+        result = {
+            "status": "success",
+            "verification": {"status": "passed"},
+            "outputs": [
+                {"artifact_id": f"id{i}", "download_url": f"/api/file/{i}", "size_bytes": 10}
+            ],
+            "stdout": "large redundant generator output",
+        }
+        messages.append(ToolMessage(name=name, tool_call_id=f"tool{i}", content=json.dumps(result)))
+    original = [m.content for m in messages]
+    view = [json.loads(m.content) for m in inference_copy(messages)]
+    assert sum("delivery_note" in r for r in view) == 1
+    assert [r["outputs"] for r in view] == [json.loads(r)["outputs"] for r in original]
+    assert all("stdout" not in r for r in view)
+    assert [m.content for m in messages] == original
+
+
 def test_resume_requires_paired_success_and_existing_artifact():
     msg = AIMessage(
         content="", tool_calls=[dict(name="create_document", id="a", args={"title": "test"})]

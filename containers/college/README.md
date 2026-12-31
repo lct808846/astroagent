@@ -6,6 +6,19 @@
 
 `firmament-live-update.timer` 每次更新服务结束后五分钟检查一次正式 GitHub Release。候选必须是比已安装版本更新的稳定版本、已安装提交的后继提交，正式 Release CI 和研究院部署门禁均通过，并对应 `release.json` 中实际的 GHCR 摘要。自动更新仅使用已测试镜像；依赖变更不要求在服务器重建源码，Docker 会复用已有镜像层。新增数据库迁移、LaTeX 基础设施或宿主机运行时改变仍需管理员另行审核。不要从 Release 下载并执行宿主机脚本。
 
+### 发布镜像预下载与断线重试
+
+[辅助脚本 live_image_stage.py](live_image_stage.py) 仅接收现有受信更新器已完成 Release、提交后继、CI、摘要及数据库/LaTeX 文件一致性核验的 GHCR 固定摘要。它支持当前应用与三类独立科研 worker 镜像；PostgreSQL、LaTeX 和 ingress 不纳入常规预下载。逐个镜像下载，单次最长 45 分钟、最多三次尝试、整批最长 90 分钟，并按退避重试临时错误。已在本机引擎中核验过完整摘要的镜像直接复用；Docker 复用已下载完成的层，未完成的层可能仍需重新下载，不承诺从任意字节续传。鉴权失败、摘要或磁盘错误停止并等待管理员处理，不删除镜像、容器或卷。
+
+待下一次批准的维护窗口，在确认当前服务器的私有 `update-release.py` 实现和 systemd 服务总超时后，管理员审核并安装该辅助脚本为 root 所有的受信宿主文件。保持现有互斥锁、版本和迁移校验，先预下载经核验清单的镜像（以下变量必须由更新器从同一已核验的 `release.json` 取得，不是可变标签或用户输入）：
+
+```bash
+/usr/bin/python3 -I /opt/firmament-live/live_image_stage.py \
+  "$backend_ref" "$frontend_ref" "$broker_ref" "$sandbox_ref" "$python_ref" "$gnuplot_ref"
+```
+
+辅助脚本在所有参数通过镜像组件及 `@sha256` 白名单校验后，逐个执行固定 rootful daemon 上的 `docker image inspect` 精确摘要预检查；仅缺失该完整摘要时才执行 `docker pull`，成功后再次核验。全部镜像完整后，更新器才进入原有任务排空、备份、独立引擎镜像导入、切换和回滚流程。常规容器启动不应重新拉取已核验的镜像。预下载失败时旧服务继续运行，不写部署版本、不关闭任务入口；定时器下一次检查时复用完整镜像和已落盘层。systemd 服务应留足预下载预算、原有任务排空、备份和探测时间，不应以缩短安全门禁代替网络重试。这个辅助工具不自行下载或运行宿主脚本，也不替代已安装的私有更新器；仓库 CI 仅验证其离线行为，未接入服务器前不能认为生产更新已修复。
+
 ### 独立科研执行器与更新门禁
 
 六个服务（postgres/backend/frontend/ingress/latex-compiler/plot-executor）均需存在。研究院采用专用不登录账号的 rootless Docker、私有 socket 目录 `/var/lib/firmament-socket` 和仅后端与执行器共享的内部网络；Python、Gnuplot、通用科研沙箱使用固定镜像 ID 或摘要。只有 broker 接触专用 daemon，后端不可挂载宿主 Docker socket。ADS 凭据位于服务端私有配置，键名 `ADS_API_TOKEN`；发布不可重写此值或将它放入 Release。

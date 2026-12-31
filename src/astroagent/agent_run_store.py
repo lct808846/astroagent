@@ -292,6 +292,10 @@ class AgentRunStore:
             # never repeat the operation automatically, even when the old worker vanished.
             uncheckpointed = False
             unfinished = False
+            has_steps = False
+            protocol_valid = False
+            real_receipt_ids = set()
+            calls_by_id = {}
             if cp is not None:
                 uncheckpointed = (
                     db.execute(
@@ -328,28 +332,209 @@ class AgentRunStore:
                     # sufficient evidence to automatically replay after a crash.
                     call_ids = set()
                     tool_ids = set()
+                    pending_ids = set()
+                    protocol_valid = isinstance(messages, list)
                     if isinstance(messages, list):
                         for message in messages:
                             if not isinstance(message, dict):
+                                protocol_valid = False
                                 continue
+                            if message.get("type") != "tool" and pending_ids:
+                                protocol_valid = False
                             if message.get("type") == "ai":
                                 calls = message.get("tool_calls")
                                 for call in calls if isinstance(calls, list) else []:
-                                    if isinstance(call, dict) and isinstance(call.get("id"), str):
+                                    if (
+                                        isinstance(call, dict)
+                                        and isinstance(call.get("id"), str)
+                                        and call["id"]
+                                        and call["id"] not in call_ids
+                                    ):
                                         call_ids.add(call["id"])
+                                        calls_by_id[call["id"]] = call
+                                        pending_ids.add(call["id"])
+                                    else:
+                                        protocol_valid = False
                             elif message.get("type") == "tool":
+                                call_id = message.get("tool_call_id")
+                                if isinstance(call_id, str) and call_id in pending_ids:
+                                    pending_ids.remove(call_id)
+                                else:
+                                    protocol_valid = False
                                 raw_content = message.get("content")
                                 content = (
                                     _loads(raw_content, {}) if isinstance(raw_content, str) else {}
                                 )
-                                if (
-                                    isinstance(content, dict)
-                                    and content.get("status") == "interrupted"
+                                if isinstance(content, dict) and (
+                                    content.get("status") == "interrupted"
+                                    or content.get("code") in {"generation_stopped", "lease_lost"}
                                 ):
                                     continue
                                 if isinstance(message.get("tool_call_id"), str):
                                     tool_ids.add(message["tool_call_id"])
+                                    real_receipt_ids.add(message["tool_call_id"])
+                    protocol_valid = protocol_valid and bool(call_ids) and not pending_ids
                     unfinished = unfinished or not call_ids or call_ids != tool_ids
+            # A user-requested resume is not an automatic crash recovery. The
+            # previous worker has acknowledged a cooperative stop and saved its
+            # final checkpoint. An interrupted tool receipt is intentional in
+            # that case; it must not close the newly queued run as a crash.
+            manual_resume = (
+                row["state"] == "queued"
+                and request_valid
+                and not uncheckpointed
+                and data.get("reason") == "resumed"
+                and data.get("clean_user_stop") is True
+                and data.get("resumable") is True
+                and (not has_steps or protocol_valid)
+            )
+            uncertain_manual_resume = False
+            uncertain_write_resume = False
+            if manual_resume:
+                from astroagent.agent_policy import classify_tool_risk
+                from astroagent.deliverable_tools import DELIVERABLE_TOOL_NAMES
+
+                saved_state = data.get("resume_state") or {}
+                dispatches = saved_state.get("write_dispatches")
+                if not isinstance(dispatches, dict):
+                    # Older checkpoints had only UI step-start records. If a
+                    # mutating callback has no receipt and a matching active step,
+                    # its invocation is unknown; do not assume it never ran.
+                    active_steps = db.execute(
+                        "SELECT id, action FROM agent_steps WHERE run_id=? "
+                        "AND status IN ('running','waiting_approval','waiting_job')",
+                        (run_id,),
+                    ).fetchall()
+                    dispatches = {}
+                    for cid, call in calls_by_id.items():
+                        name = call.get("name")
+                        arguments = call.get("args")
+                        if (
+                            cid not in real_receipt_ids
+                            and isinstance(name, str)
+                            and isinstance(arguments, dict)
+                            and name not in DELIVERABLE_TOOL_NAMES
+                            and not name.startswith("sandbox_")
+                            and classify_tool_risk(name, "builtin", arguments)
+                            in {"low_risk_write", "high_risk"}
+                        ):
+                            for step in active_steps:
+                                if step["action"] == name:
+                                    dispatches[cid] = {"name": name, "step_id": step["id"]}
+                                    break
+
+                for cid, dispatch in dispatches.items():
+                    if cid in real_receipt_ids:
+                        continue
+                    if not isinstance(dispatch, dict):
+                        uncertain_write_resume = True
+                        break
+                    name, sid = dispatch.get("name"), dispatch.get("step_id")
+                    if (
+                        name
+                        in {
+                            "workspace_create_file",
+                            "workspace_edit_file",
+                            "workspace_apply_patch",
+                            "workspace_restore_version",
+                        }
+                        and isinstance(sid, str)
+                        and sid
+                    ):
+                        # These workspace operations commit immutable version rows
+                        # transactionally, even if recording the diff artifact
+                        # fails. No matching version means no durable mutation.
+                        workspace_exists = db.execute(
+                            "SELECT to_regclass('workspace_file_versions') AS table_name"
+                        ).fetchone()["table_name"]
+                        if (
+                            not workspace_exists
+                            or not db.execute(
+                                "SELECT 1 FROM workspace_file_versions "
+                                "WHERE run_id=? AND step_id=? LIMIT 1",
+                                (run_id, sid),
+                            ).fetchone()
+                        ):
+                            continue
+                    # Browser, account, catalog or DB mutation actually invoked
+                    # but has no authoritative completion receipt. A file's
+                    # absence cannot prove these operations were never applied.
+                    uncertain_write_resume = True
+                    break
+                # Do not replay an unacknowledged write if an artifact was
+                # committed but no paired tool receipt confirms the outcome.
+                # Completed-step artifacts are preserved, never deleted.
+                acknowledged = set()
+                workspace_receipts = set()
+                for item in saved_state.get("messages", []):
+                    if not isinstance(item, dict) or item.get("type") != "tool":
+                        continue
+                    raw_content = item.get("content")
+                    content = _loads(raw_content, {}) if isinstance(raw_content, str) else {}
+                    if not isinstance(content, dict):
+                        continue
+                    if content.get("status") not in {"success", "ok", "saved", "created"}:
+                        continue
+                    if (
+                        item.get("name")
+                        in {
+                            "workspace_create_file",
+                            "workspace_edit_file",
+                            "workspace_apply_patch",
+                            "workspace_restore_version",
+                        }
+                        and isinstance(content.get("file_id"), str)
+                        and type(content.get("version")) is int
+                    ):
+                        workspace_receipts.add((content["file_id"], content["version"]))
+                    for output in content.get("outputs") or []:
+                        if isinstance(output, dict) and output.get("artifact_id"):
+                            acknowledged.add(output["artifact_id"])
+                uncertain = db.execute(
+                    "SELECT a.id, a.version, a.record FROM agent_run_artifacts a "
+                    "JOIN agent_steps s "
+                    "ON a.run_id=s.run_id AND a.step_id=s.id WHERE a.run_id=? "
+                    "AND s.status IN ('running','waiting_approval','waiting_job')",
+                    (run_id,),
+                ).fetchall()
+
+                def artifact_acknowledged(artifact):
+                    if artifact["id"] in acknowledged:
+                        return True
+                    source = _loads(artifact["record"], {}).get("source_ref") or {}
+                    return (
+                        source.get("type") == "workspace"
+                        and (source.get("file_id"), int(artifact["version"])) in workspace_receipts
+                    )
+
+                if not uncertain_write_resume and all(artifact_acknowledged(a) for a in uncertain):
+                    # A stopped worker can leave active step rows; do not
+                    # resurrect those attempts or pretend skipped work succeeded.
+                    for table in ("agent_steps", "agent_attempts"):
+                        active_rows = db.execute(
+                            f"SELECT id, record FROM {table} WHERE run_id=? "
+                            "AND status IN ('running','waiting_approval','waiting_job')",
+                            (run_id,),
+                        ).fetchall()
+                        for active in active_rows:
+                            saved = _loads(active["record"], {})
+                            saved.update(
+                                error_code="generation_stopped",
+                                error_message="上次执行已停止；保留现有成果，继续后续步骤。",
+                                ended_at=now,
+                            )
+                            timestamp = "updated_at" if table == "agent_steps" else "ended_at"
+                            db.execute(
+                                f"UPDATE {table} SET status='cancelled', record=?, {timestamp}=? "
+                                "WHERE run_id=? AND id=?",
+                                (_dumps(saved), now, run_id, active["id"]),
+                            )
+                    return True
+                # The incomplete write must be verified rather than blindly replayed.
+                unfinished = True
+                uncertain_manual_resume = not uncertain_write_resume
+            elif data.get("clean_user_stop") is True and not protocol_valid and has_steps:
+                unfinished = True
             interrupted = row["state"] in (
                 "running",
                 "planning",
@@ -366,10 +551,24 @@ class AgentRunStore:
             ):
                 status = "cancelled" if cancelled else "failed"
                 msg = (
-                    "服务重启时任务中断；已保留此前完成的步骤和成果。"
-                    "存在尚未确认的执行进度，为避免重复操作，已停止自动恢复。"
+                    "上次停止时有写入操作已经发起但未确认结果。请先查看当前记录，避免重复写入。"
+                    if uncertain_write_resume
+                    else "上次停止时存在未确认完成的文件；已保留所有成果。"
+                    "为避免重复生成，请先查看已保存文件，再发起只补做缺失部分的任务。"
+                    if uncertain_manual_resume
+                    else (
+                        "服务重启时任务中断；已保留此前完成的步骤和成果。"
+                        "存在尚未确认的执行进度，为避免重复操作，已停止自动恢复。"
+                    )
                 )
-                rec["error_code"] = "run_interrupted"
+                code = (
+                    "run_resume_uncertain_write"
+                    if uncertain_write_resume
+                    else "run_resume_uncertain_artifact"
+                    if uncertain_manual_resume
+                    else "run_interrupted"
+                )
+                rec["error_code"] = code
                 rec["error_message"] = msg
                 for table in ("agent_steps", "agent_attempts"):
                     rows = db.execute(
@@ -379,7 +578,7 @@ class AgentRunStore:
                     ).fetchall()
                     for item in rows:
                         saved = _loads(item["record"], {})
-                        saved.update(error_code="run_interrupted", error_message=msg, ended_at=now)
+                        saved.update(error_code=code, error_message=msg, ended_at=now)
                         timestamp = "updated_at" if table == "agent_steps" else "ended_at"
                         db.execute(
                             f"UPDATE {table} SET status=?, record=?, {timestamp}=? "
@@ -387,7 +586,7 @@ class AgentRunStore:
                             (status, _dumps(saved), now, run_id, item["id"]),
                         )
                 event_type = "run.finished"
-                payload = {"state": status, "error_code": "run_interrupted", "error_message": msg}
+                payload = {"state": status, "error_code": code, "error_message": msg}
                 seq = int(row["last_seq"]) + 1
                 db.execute(
                     "UPDATE agent_runs SET state=?, last_seq=?, updated_at=?, "

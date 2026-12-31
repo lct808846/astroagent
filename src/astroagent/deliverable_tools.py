@@ -17,15 +17,16 @@ from astroagent.sandbox_schemas import SandboxExecuteRequest
 SYSTEM_AUTHOR = "苍穹数智系统"
 DELIVERABLE_TOOL_NAMES = frozenset({"create_presentation", "create_document", "create_spreadsheet"})
 
-_SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._\-\u4e00-\u9fff ()\[\]+]+")
 
 
 def _safe_filename(raw: str, default_stem: str, required_ext: str) -> str:
-    base = Path(str(raw or "").strip()).name
+    base = Path(str(raw or "").strip().replace("\\", "/")).name
     if not base:
         base = default_stem
     stem = Path(base).stem or default_stem
-    stem = _SAFE_STEM_RE.sub("_", stem).strip("._-") or default_stem
+    stem = _SAFE_STEM_RE.sub("_", stem)
+    stem = re.sub(r"\.{2,}", "_", stem).strip(" ._-") or default_stem
     stem = stem[:72]
     ext = required_ext if required_ext.startswith(".") else f".{required_ext}"
     return f"{stem}{ext}"
@@ -2188,18 +2189,10 @@ if BRAND:
     for data_sheet in wb.worksheets:
         data_sheet.oddFooter.center.text = BRAND["name"]
         data_sheet.oddFooter.center.size = 9
-    # Keep existing data coordinates, formulas, filters and imported CSVs intact.
-    info = wb.create_sheet(title=safe_sheet_name("文档信息" if SPEC.get("branding_language") != "en" else "Document info"))
-    info.sheet_view.showGridLines = False
-    info.column_dimensions["A"].width = 3
-    info.column_dimensions["B"].width = 76
-    info.row_dimensions[1].height = 30
-    info.row_dimensions[2].height = 24
-    info["B1"] = BRAND["name"]
-    info["B1"].font = Font(name="Microsoft YaHei", size=14, bold=True, color="1E3A8A")
-    info["B1"].alignment = Alignment(vertical="center", wrap_text=True)
-    info["B2"] = SPEC.get("title", "Workbook")
-    info["B2"].font = body_font
+    # Brand in print footers and workbook properties, never add a sheet or
+    # change the data coordinates the user explicitly requested.
+    wb.properties.title = SPEC.get("title", "Workbook")
+    wb.properties.description = BRAND["name"]
 
 out_path = Path("/output") / SPEC["filename"]
 wb.save(str(out_path))

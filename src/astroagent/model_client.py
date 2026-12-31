@@ -295,7 +295,74 @@ def _extract_chunk_text(content) -> str:
     return ""
 
 
+# Some OpenAI-compatible gateways leak the model's internal textual tool protocol
+# instead of returning structured tool_calls. Never execute or display that text.
+# Match protocol delimiters, not user-language intent or ordinary XML snippets.
+_TEXT_TOOL_MARKERS = tuple(
+    f"<{closing}{bar}DSML{bar}" for closing in ("", "/") for bar in ("｜", "|")
+)
+
+
+class _TextToolGuard:
+    def __init__(self, emit):
+        self.emit = emit
+        self.pending = ""
+        self.blocked = False
+
+    def feed(self, text):
+        if self.blocked:
+            return
+        self.pending += text
+        positions = [self.pending.find(marker) for marker in _TEXT_TOOL_MARKERS]
+        found = [position for position in positions if position >= 0]
+        if found:
+            before = self.pending[: min(found)]
+            if before:
+                self.emit(before)
+            self.pending = ""
+            self.blocked = True
+            return
+        # Retain only a possible split delimiter; ordinary answer text streams
+        # unchanged. This also handles one-character provider SSE chunks.
+        tail = 0
+        for marker in _TEXT_TOOL_MARKERS:
+            for size in range(1, min(len(marker) - 1, len(self.pending)) + 1):
+                if self.pending.endswith(marker[:size]):
+                    tail = max(tail, size)
+        ready = self.pending[:-tail] if tail else self.pending
+        self.pending = self.pending[-tail:] if tail else ""
+        if ready:
+            self.emit(ready)
+
+    def finish(self):
+        if not self.blocked and self.pending:
+            self.emit(self.pending)
+        self.pending = ""
+
+
 def invoke_model(model, messages, on_delta=None, on_tool_start=None):
+    guard = _TextToolGuard(on_delta) if on_delta is not None else None
+    response = _invoke_model(
+        model, messages, on_delta=guard.feed if guard else None, on_tool_start=on_tool_start
+    )
+    text = _extract_chunk_text(getattr(response, "content", ""))
+    if (guard is not None and guard.blocked) or any(
+        marker in text for marker in _TEXT_TOOL_MARKERS
+    ):
+        # No parsing/reconstruction of textual tool calls: recover via the actual
+        # provider's structured channel and breathe no body/arguments into logs.
+        from astroagent.trace_runtime import extract_message_usage
+
+        LOGGER.warning("Model emitted an internal tool protocol as plain text")
+        error = ServiceError(502, "model_invalid_response", "模型未返回有效的结构化工具调用。")
+        error.model_usage = extract_message_usage(response)
+        raise error
+    if guard is not None:
+        guard.finish()
+    return response
+
+
+def _invoke_model(model, messages, on_delta=None, on_tool_start=None):
     reserve_request("model_requests")
     if on_delta is None and on_tool_start is None:
         return model.invoke(messages)

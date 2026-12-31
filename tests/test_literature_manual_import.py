@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, UploadFile
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -466,3 +466,57 @@ def test_zotero_disconnect_bodyless_request(monkeypatch):
         assert client.get(status_path).json()["connected"] is False
         assert service.store.get_zotero_connection() is None
         assert client.delete(path).status_code == 204
+
+
+def test_local_access_private_pdf_media_boundary(monkeypatch):
+    """The exact private PDF endpoint must accept multipart; fetch remains JSON-only."""
+    from astroagent.local_access import LocalAccess
+
+    monkeypatch.setattr(
+        LocalAccess,
+        "_settings",
+        lambda self: SimpleNamespace(
+            allowed_hosts=["testserver"],
+            allowed_origins=["https://testserver"],
+            deployment_mode="local",
+        ),
+    )
+    monkeypatch.setattr("astroagent.local_access.LITERATURE_PDF_UPLOAD_LIMIT", 1024)
+    app = FastAPI()
+    uid = str(uuid4())
+    path = f"/api/v1/literature/items/{uid}/files"
+
+    @app.post(path + "/pdf")
+    async def upload(file: UploadFile):
+        return {"content": (await file.read()).decode("ascii")}
+
+    @app.post(path + "/fetch")
+    def fetch(payload: dict):
+        return payload
+
+    app.add_middleware(LocalAccess)
+    with TestClient(app) as client:
+        files = {"file": ("test.pdf", b"synthetic pdf bytes", "application/pdf")}
+        response = client.post(path + "/pdf", files=files)
+        assert response.is_success and response.json()["content"] == "synthetic pdf bytes"
+        assert client.post(path + "/pdf", json={}).status_code == 415
+        assert client.post(path + "/fetch", files=files).status_code == 415
+        assert client.post(path + "/fetch", json={"test": True}).json() == {"test": True}
+        assert (
+            client.post(
+                path + "/pdf", files=files, headers={"Content-Encoding": "gzip"}
+            ).status_code
+            == 415
+        )
+        assert (
+            client.post(
+                path + "/pdf", files=files, headers={"Origin": "https://other.example"}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                path + "/pdf", files={"file": ("large.pdf", b"x" * (66 * 1024))}
+            ).status_code
+            == 413
+        )

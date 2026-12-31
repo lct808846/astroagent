@@ -122,3 +122,42 @@ def test_failed_builtin_generation_never_exposes_partial_file():
         )
     assert response.exit_code == 1
     assert response.outputs == []
+
+
+def test_reuse_chinese_deliverable_name_keeps_exact_artifact_scope():
+    from unittest.mock import Mock
+
+    raw = b"synthetic artifact"
+    name = "QA_研究院星团 观测(一).pdf"
+    path = f"results/{name}"
+    art = SimpleNamespace(
+        id="artifact",
+        title=name,
+        path=path,
+        preview_url="/artifact/content",
+        source_ref=None,
+        sha256=hashlib.sha256(raw).hexdigest(),
+    )
+    store = SimpleNamespace(
+        get_run=Mock(return_value=SimpleNamespace(conversation_id="conversation", artifacts=[art])),
+        get_artifact_content=Mock(return_value=(raw, "application/pdf", name)),
+    )
+    sandbox = SandboxService(SimpleNamespace(runs=SimpleNamespace(store=store)), SimpleNamespace())
+    with patch(
+        "astroagent.sandbox_service._call_executor",
+        return_value={
+            "status": {"exit_code": 0},
+            "stdout": "",
+            "files": {},
+        },
+    ) as call:
+        result = sandbox.execute_tool(
+            "sandbox_execute",
+            {"code": f"open('/input/{name}', 'rb').read()", "save_outputs": False},
+            project_id=None,
+            conversation_id="conversation",
+            run_id="run",
+        )
+    assert result["status"] == "success"
+    assert call.call_args.kwargs["payload"]["inputs"] == {name: base64.b64encode(raw).decode()}
+    store.get_artifact_content.assert_called_once_with("run", "artifact")

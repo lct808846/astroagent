@@ -13,6 +13,11 @@ test.beforeAll(async () => {
   backend = http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json')
     if (req.method === 'GET' && req.url === '/api/v1/auth/session') {
+      if (req.headers.cookie === 'session=synthetic-approved') { res.end('{}'); return }
+      if (req.headers.cookie === 'session=synthetic-unavailable') { res.writeHead(503); res.end('{}'); return }
+      if (req.headers.cookie === 'session=synthetic-pending') {
+        res.setHeader('X-Astroagent-Approval-Status', 'pending_review'); res.end('{}'); return
+      }
       res.writeHead(401); res.end('{"error":{"code":"login_required"}}'); return
     }
     if (req.method === 'GET' && req.url === '/api/v1/auth/csrf') {
@@ -63,7 +68,7 @@ test.beforeAll(async () => {
   })
   mailbox = http.createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end(`<a href="${origin}/activate#token=${token}">Activation email</a><a href="${origin}/reset-password#token=${token}">Password reset email</a><a href="${origin}/">Siderfolio home</a>`)
+    res.end(`<a href="${origin}/activate#token=${token}">Activation email</a><a href="${origin}/reset-password#token=${token}">Password reset email</a><a href="${origin}/">Siderfolio home</a><a href="${origin}/workbench?tool=plot">Workbench</a>`)
   })
   backend.listen(8102, '127.0.0.1'); await once(backend, 'listening')
   mailbox.listen(5290, '127.0.0.1'); await once(mailbox, 'listening')
@@ -111,13 +116,14 @@ test('real email navigation opens reset page without changing a password', async
   expect(posts).toEqual([])
 })
 
-test('cross-site link to homepage opens the public homepage while workbench stays protected', async ({ page, request }) => {
+test('external links open the homepage and redirect unauthenticated workbench visits to login', async ({ page, request }) => {
   const navigation = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
   for (const method of ['GET', 'HEAD']) {
     const homeResponse = await request.fetch('/', { method, headers: navigation, maxRedirects: 0 })
     expect(homeResponse.status()).toBe(200)
     const workbenchResponse = await request.fetch('/workbench', { method, headers: navigation, maxRedirects: 0 })
-    expect(workbenchResponse.status()).toBe(403)
+    expect(workbenchResponse.status()).toBe(302)
+    expect(workbenchResponse.headers().location).toBe('/login?next=%2Fworkbench')
   }
 
   await page.goto('http://localhost:5290/')
@@ -125,23 +131,47 @@ test('cross-site link to homepage opens the public homepage while workbench stay
   await page.getByRole('link', { name: 'Siderfolio home' }).click()
   expect((await (await rootRequest).allHeaders())['sec-fetch-site']).toBe('cross-site')
   await expect(page).toHaveURL(origin + '/')
+  await page.goto('http://localhost:5290/')
+  const workbenchRequest = page.waitForRequest(req => req.isNavigationRequest() && req.url() === origin + '/workbench?tool=plot')
+  await page.getByRole('link', { name: 'Workbench' }).click()
+  expect((await (await workbenchRequest).allHeaders())['sec-fetch-site']).toBe('cross-site')
+  await expect(page).toHaveURL(origin + '/login?next=%2Fworkbench%3Ftool%3Dplot')
 })
 
-test('cross-site APIs, writes, embeds and private pages stay rejected', async ({ request }) => {
+test('external links to private pages retain session and approval checks', async ({ request }) => {
+  const navigation = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
+  for (const path of ['/workbench', '/projects', '/conversations/qa-1', '/literature/qa-1']) {
+    const unauthenticated = await request.get(path, { headers: navigation, maxRedirects: 0 })
+    expect(unauthenticated.status()).toBe(302)
+    expect(unauthenticated.headers().location).toBe('/login?next=' + encodeURIComponent(path))
+    const pending = await request.get(path, { headers: { ...navigation, Cookie: 'session=synthetic-pending' }, maxRedirects: 0 })
+    expect(pending.status()).toBe(302)
+    expect(pending.headers().location).toBe('/application-status')
+    const approved = await request.get(path, { headers: { ...navigation, Cookie: 'session=synthetic-approved' }, maxRedirects: 0 })
+    expect(approved.status()).toBe(200)
+    expect(approved.headers()['content-type']).toContain('text/html')
+    expect(approved.headers()['cache-control']).toBe('no-store')
+    const unavailable = await request.get(path, { headers: { ...navigation, Cookie: 'session=synthetic-unavailable' }, maxRedirects: 0 })
+    expect(unavailable.status()).toBe(503)
+  }
+  expect(posts).toEqual([])
+})
+
+test('cross-site APIs, writes, embeds and unknown pages stay rejected', async ({ request }) => {
   const navigation = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
   for (const path of ['/', '/login', '/register', '/activate', '/resend', '/forgot-password', '/reset-password']) {
     expect((await request.get(path, { headers: navigation })).status()).toBe(200)
     expect((await request.head(path, { headers: navigation })).status()).toBe(200)
   }
-  for (const path of ['/api/v1/auth/csrf', '/api/v1/auth/session', '/api/v1/conversations', '/workbench', '/projects', '/admin', '/openapi.json']) {
+  for (const path of ['/api/v1/auth/csrf', '/api/v1/auth/session', '/api/v1/conversations', '/admin', '/openapi.json', '/docs', '/redoc', '/__internal/health', '/assets/app.js', '/index.html']) {
     expect((await request.get(path, { headers: navigation })).status()).toBe(403)
   }
   for (const [mode, destination] of [['cors', 'empty'], ['navigate', 'iframe'], ['no-cors', 'image']]) {
-    for (const path of ['/', '/activate']) {
+    for (const path of ['/', '/activate', '/workbench', '/projects']) {
       expect((await request.get(path, { headers: { ...navigation, 'Sec-Fetch-Mode': mode, 'Sec-Fetch-Dest': destination } })).status()).toBe(403)
     }
   }
-  for (const path of ['/', '/activate', '/api/v1/auth/activate/confirm', '/api/v1/auth/reset-password']) {
+  for (const path of ['/', '/activate', '/workbench', '/api/v1/auth/activate/confirm', '/api/v1/auth/reset-password']) {
     expect((await request.post(path, { headers: { ...navigation, Origin: origin, 'X-CSRF-Token': csrf }, data: { token } })).status()).toBe(403)
   }
   expect(posts).toEqual([])
@@ -234,6 +264,15 @@ test('explicit additional HTTPS host keeps same-origin boundary', async ({ reque
     expect((await request.get(url, { headers: {
       Host: 'dev.example.org', Origin: 'https://dev.example.org', 'Sec-Fetch-Site': 'cross-site',
     } })).status()).toBe(403)
+    const externalLink = `http://127.0.0.1:${extraPort}/workbench`
+    const navigation = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }
+    for (const host of ['lan.example.org', 'dev.example.org']) {
+      const response = await request.get(externalLink, { headers: { ...navigation, Host: host }, maxRedirects: 0 })
+      expect(response.status()).toBe(302)
+      expect(response.headers().location).toBe('/login?next=%2Fworkbench')
+      expect((await request.get(externalLink, { headers: { ...navigation, Host: host, Origin: 'https://attacker.example.org' }, maxRedirects: 0 })).status()).toBe(400)
+    }
+    expect((await request.get(externalLink, { headers: { ...navigation, Host: 'attacker.example.org' }, maxRedirects: 0 })).status()).toBe(400)
   } finally {
     if (extra.exitCode === null) { extra.kill(); await once(extra, 'exit') }
   }

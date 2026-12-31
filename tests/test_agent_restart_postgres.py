@@ -454,3 +454,193 @@ def test_supplement_control_is_idempotent_durable_and_rejects_terminal_task(
             run.id, control_request_id=str(uuid4()), action="supplement", message="Too late"
         )
     assert exc.value.error.code == "run_not_active"
+
+
+@pytest.mark.parametrize(
+    "pending_name, dispatch_record, unacknowledged, expected_error",
+    [
+        ("create_document", None, True, "run_resume_uncertain_artifact"),
+        ("create_document", None, False, None),
+        ("system_project_create", False, False, None),
+        ("system_project_create", True, False, "run_resume_uncertain_write"),
+        ("system_project_create", None, False, "run_resume_uncertain_write"),
+        ("workspace_create_file", True, False, None),
+        ("workspace_create_file", True, True, "run_resume_uncertain_write"),
+    ],
+)
+def test_explicit_continue_after_clean_stop_distinguished_from_crash(
+    manual_worker_client, monkeypatch, pending_name, dispatch_record, unacknowledged, expected_error
+):
+    """Actual HTTP resume, durable checkpoint and the PostgreSQL worker claim."""
+    import json
+    from unittest.mock import Mock
+
+    from astroagent.agent_runs import _update_public_pointer
+    from astroagent.agent_schema import install_v27_control_plane
+    from astroagent.agent_worker import AgentWorker
+    from astroagent.conversation_schemas import TurnRequest
+
+    client = manual_worker_client
+    email = "explicit-resume@example.org"
+    account(client, email=email)
+    with client.store.connect() as db:
+        install_v27_control_plane(db)
+        user = dict(
+            db.execute("SELECT * FROM public.auth_users WHERE email_key=%s", (email,)).fetchone()
+        )
+    tenant = client.identity.tenants.for_user(user)
+    store = tenant.runs.store
+    worker = AgentWorker(client.identity)
+    # Exercise the real HTTP entry point while retaining deterministic dispatch.
+    monkeypatch.setattr(client.app.state, "agent_worker", worker)
+    execute = Mock()
+    monkeypatch.setattr(tenant.runs, "_execute_run_sync", execute)
+    conv = post(client, "conversations", {"title": "Synthetic resume"})
+    assert conv.status_code == 201
+    cid = conv.json()["id"]
+    run, _ = store.create_or_get_run(
+        conversation_id=cid,
+        project_id=None,
+        client_request_id=str(uuid4()),
+        mode="agent",
+        goal="Synthetic two files",
+    )
+    req = TurnRequest(
+        message=run.goal, client_request_id=run.client_request_id, expected_revision=0
+    )
+    store.start_step(run.id, step_id="step-1", kind="tool", action="create_document", title="A")
+    art, _ = store.record_artifact(
+        run.id,
+        kind="file",
+        title="A.docx",
+        path="A.docx",
+        step_id="step-1",
+        content_bytes=b"synthetic A receipt",
+        binary=True,
+    )
+    store.finish_step(run.id, step_id="step-1", result_summary="Persisted A")
+    store.start_step(run.id, step_id="step-2", kind="tool", action=pending_name, title="B")
+    if unacknowledged and pending_name == "workspace_create_file":
+        # A real workspace mutation commits a version before best-effort diff
+        # artifact registration. Simulate logging failure, not DB rollback.
+        with monkeypatch.context() as mp:
+            mp.setattr(
+                store, "record_artifact", Mock(side_effect=RuntimeError("lost artifact log"))
+            )
+            tenant.runs.service.workspace.write_file(
+                "conversation",
+                cid,
+                path="B.txt",
+                content="committed",
+                run_id=run.id,
+                step_id="step-2",
+                author_kind="agent",
+            )
+    elif unacknowledged:
+        store.record_artifact(
+            run.id,
+            kind="file",
+            title="B.docx",
+            path="B.docx",
+            step_id="step-2",
+            content_bytes=b"unacknowledged B",
+            binary=True,
+        )
+    cp = {
+        "reason": "cancelled",
+        "resumable": True,
+        "clean_user_stop": True,
+        "turn_request": req.model_dump(mode="json"),
+        "resume_state": {
+            "messages": [
+                {
+                    "type": "ai",
+                    "content": "",
+                    "tool_calls": [
+                        {"id": "a", "name": "create_document", "args": {"filename": "A.docx"}},
+                        {"id": "b", "name": pending_name, "args": {"filename": "B.docx"}},
+                    ],
+                },
+                {
+                    "type": "tool",
+                    "name": "create_document",
+                    "tool_call_id": "a",
+                    "content": json.dumps(
+                        {"status": "success", "outputs": [{"artifact_id": art.id}]}
+                    ),
+                },
+                {
+                    "type": "tool",
+                    "name": pending_name,
+                    "tool_call_id": "b",
+                    "content": '{"status":"interrupted"}',
+                },
+            ],
+            "next_round_index": 0,
+            "step_counter": 1,  # Stop between persisted step event and in-memory checkpoint.
+        },
+    }
+    if dispatch_record is not None:
+        cp["resume_state"]["write_dispatches"] = (
+            {"b": {"name": pending_name, "step_id": "step-2"}} if dispatch_record else {}
+        )
+    store.save_checkpoint(run.id, data=cp)
+    store.append_event(
+        run.id,
+        event_type="run.finished",
+        state="cancelled",
+        error_code="generation_stopped",
+    )
+    assert store.record_lease_generation(run.id, 1)
+    with client.store.connect() as db:
+        db.execute(
+            "INSERT INTO public.agent_run_queue "
+            "(run_id,user_id,user_namespace,conversation_id,state,lease_generation,lease_until) "
+            "VALUES (%s,%s,%s,%s,'done',1,NULL)",
+            (run.id, user["id"], user["namespace"], cid),
+        )
+    try:
+        # A user may leave the conversation and reopen it before continuing.
+        assert client.get("/api/v1/conversations").status_code == 200
+        assert client.get(f"/api/v1/conversations/{cid}").status_code == 200
+        resp = post(
+            client,
+            f"runs/{run.id}/controls",
+            {
+                "control_request_id": str(uuid4()),
+                "action": "resume",
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert store.get_run(run.id).state == "queued"
+        resumed = store.get_latest_checkpoint(run.id)["data"]
+        assert resumed["clean_user_stop"] is True
+        assert resumed["resume_state"]["step_counter"] == 2
+        # Simulate late release from the old worker. This cannot overwrite queued state.
+        _update_public_pointer(
+            client.store, run.id, "cancelled", lease_generation=1, release_lease=True
+        )
+        claimed = worker._claim_next()
+        assert claimed is not None and claimed["run_id"] == run.id
+        worker._execute_claimed(claimed)
+        snapshot = store.get_run(run.id)
+        assert snapshot.steps[0].status == "completed"
+        assert store.get_artifact_content(run.id, art.id)[0] == b"synthetic A receipt"
+        if expected_error:
+            execute.assert_not_called()
+            assert snapshot.state == "failed"
+            assert snapshot.error_code == expected_error
+            assert len(snapshot.artifacts) == (2 if expected_error.endswith("artifact") else 1)
+            public = client.get(f"/api/v1/runs/{run.id}")
+            assert public.status_code == 200
+            assert (
+                "补做缺失部分" if expected_error.endswith("artifact") else "避免重复操作"
+            ) in public.json()["error_message"]
+        else:
+            execute.assert_called_once()
+            assert snapshot.state == "queued"
+            assert snapshot.steps[1].status == "cancelled"
+            assert snapshot.steps[1].attempts[0].status == "cancelled"
+            assert len(snapshot.artifacts) == 1
+    finally:
+        worker.close()

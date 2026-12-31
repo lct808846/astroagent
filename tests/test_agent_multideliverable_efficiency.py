@@ -390,3 +390,94 @@ def test_resume_preserves_cache_invalidation_from_supplied_revision():
     assert result.status == "success"
     assert ads.search.call_count == 2
     assert model_payload(resume_model.calls[-1], "after")["papers"][0]["title"] == "Latest"
+
+
+def test_ready_news_digest_must_not_finish_before_independent_spreadsheet(monkeypatch):
+    from datetime import UTC, datetime
+
+    from astroagent.source_schemas import Source
+
+    urls = ["https://example.test/article1", "https://example.org/article2"]
+    web = Mock()
+    rows = [
+        {"url": url, "title": f"News {i}", "published_at": "2026-12-31", "direct_fetchable": True}
+        for i, url in enumerate(urls)
+    ]
+    sources = [Source(name="Web", url=u, retrieved_at=datetime.now(UTC)) for u in urls]
+    web.search.return_value = {"status": "success", "results": rows}, sources
+    web.fetch_page.side_effect = lambda q: (
+        {
+            "status": "success",
+            "url": str(q.url),
+            "title": f"News {urls.index(str(q.url))}",
+            "content": "Verified content",
+            "published_at": "2026-12-31",
+        },
+        [],
+    )
+    script = ScriptedModel(
+        turn(
+            call(
+                "system_load",
+                "scope",
+                groups=["web", "spreadsheets"],
+                recent_news=True,
+                news_digest_count=2,
+            )
+        ),
+        turn(call("search_web", "search", query="astronomy news")),
+        turn(*(call("fetch_web_page", f"read{i}", url=u) for i, u in enumerate(urls))),
+        turn(
+            call(
+                "create_spreadsheet",
+                "xls",
+                title="QA",
+                filename="QA_研究院.xlsx",
+                sheets=[
+                    {"name": "数据", "headers": ["id"], "rows": [[1]]},
+                    {"name": "摘要", "headers": ["count"], "rows": [[1]]},
+                ],
+            )
+        ),
+        AIMessage(content="新闻核实完成，表格已生成。"),
+    )
+    monkeypatch.setattr("astroagent.agent.create_model", lambda *a, **kw: script)
+    executor = Mock(
+        return_value={
+            "status": "success",
+            "verification": {"status": "passed"},
+            "outputs": [
+                {
+                    "artifact_id": "xlsx",
+                    "path": "QA_研究院.xlsx",
+                    "size_bytes": 42,
+                    "download_url": "/api/file/xlsx",
+                }
+            ],
+        }
+    )
+    hooks = AgentRunHooks(
+        "r",
+        "c",
+        None,
+        "agent",
+        "新闻和独立Excel",
+        sandbox_executor=executor,
+        system_context=SimpleNamespace(user={"admin": False}, service=SimpleNamespace()),
+        artifact_exists_fn=lambda _: True,
+    )
+    token = active_run_hooks.set(hooks)
+    try:
+        result = AstroAgent(None, Mock(), Settings(_env_file=None), web_search=web).converse(
+            hooks.goal,
+            None,
+            tool_catalog=build_turn_tool_catalog(include_agent_tools=True, system_admin=False),
+        )
+    finally:
+        active_run_hooks.reset(token)
+    assert result.status == "success"
+    assert "表格已生成" in result.answer
+    assert executor.call_count == 1
+    assert web.search.call_count == 1
+    assert web.fetch_page.call_count == 2
+    assert len(script.calls) == 5
